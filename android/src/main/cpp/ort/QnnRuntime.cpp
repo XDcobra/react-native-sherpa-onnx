@@ -479,6 +479,8 @@ QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options) {
     r.message = "simulated";
     r.backend_loaded = r.ok;
     r.system_loaded = r.ok;
+    // A simulated success counts as a prepared process, like a real one (QnnRuntimePrepared).
+    if (r.ok) g_prepared.store(true);
     return r;
   }
 

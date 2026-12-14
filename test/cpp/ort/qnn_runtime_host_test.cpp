@@ -296,3 +296,16 @@ TEST(QnnDeviceFacts, SimulationRefusesBadSpecsAndKeepsTheOldOne) {
   }
   EXPECT_EQ(QnnSimulationSpec(), "soc=SM8750");
 }
+
+TEST(QnnRuntimePrepared, ASimulatedSuccessfulPrepareCountsAsPrepared) {
+  // Before any prepare in this test process the state may already be set by another test; a
+  // simulated failure never sets it, a simulated success does.
+  ASSERT_TRUE(SetQnnRuntimeSimulation("library_missing"));
+  const bool before = QnnRuntimePrepared();
+  EXPECT_FALSE(PrepareQnnRuntime(QnnPrepareOptions{}).ok);
+  EXPECT_EQ(QnnRuntimePrepared(), before);
+  ASSERT_TRUE(SetQnnRuntimeSimulation("ok"));
+  EXPECT_TRUE(PrepareQnnRuntime(QnnPrepareOptions{}).ok);
+  EXPECT_TRUE(QnnRuntimePrepared());
+  SetQnnRuntimeSimulation("");
+}

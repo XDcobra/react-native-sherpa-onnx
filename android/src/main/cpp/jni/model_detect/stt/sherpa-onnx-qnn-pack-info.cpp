@@ -79,6 +79,31 @@ QnnInfoTxt ParseQnnInfoTxt(const std::string& text) {
     return out;
 }
 
+namespace {
+/** Up to kMaxInfoTxtBytes of `path`; false when it cannot be opened. */
+bool ReadInfoTxt(const std::string& path, std::string* text) {
+    std::ifstream in(path);
+    if (!in) return false;
+    text->assign(kMaxInfoTxtBytes, '\0');
+    in.read(&(*text)[0], static_cast<std::streamsize>(text->size()));
+    text->resize(static_cast<size_t>(in.gcount()));
+    return true;
+}
+}  // namespace
+
+QnnInfoTxt ReadQnnInfoTxtNextTo(const std::string& contextBinary) {
+    const size_t slash = contextBinary.find_last_of('/');
+    if (slash == std::string::npos) return QnnInfoTxt{};
+    std::string text;
+    if (!ReadInfoTxt(contextBinary.substr(0, slash) + "/info.txt", &text)) return QnnInfoTxt{};
+    return ParseQnnInfoTxt(text);
+}
+
+int32_t QnnStreamingChunkFrames(const std::string& encoderContextBinary) {
+    const QnnInfoTxt info = ReadQnnInfoTxtNextTo(encoderContextBinary);
+    return info.streaming && info.chunkMs ? static_cast<int32_t>(*info.chunkMs / 10) : 0;
+}
+
 QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, const std::string& infoTxtPath) {
     QnnPackInfo info;
     std::vector<std::string> bins;
@@ -86,16 +111,7 @@ QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, co
         if (p.find(',') == std::string::npos) bins.push_back(p);
     }
     std::string info_text;
-    bool has_info_txt = false;
-    if (!infoTxtPath.empty()) {
-        std::ifstream in(infoTxtPath);
-        if (in) {
-            has_info_txt = true;
-            info_text.assign(kMaxInfoTxtBytes, '\0');
-            in.read(&info_text[0], static_cast<std::streamsize>(info_text.size()));
-            info_text.resize(static_cast<size_t>(in.gcount()));
-        }
-    }
+    const bool has_info_txt = !infoTxtPath.empty() && ReadInfoTxt(infoTxtPath, &info_text);
     bool has_role = false;
     for (const std::string& p : bins) has_role = has_role || RoleRank(BaseNameLower(p)) < 100;
     if (bins.empty() || (!has_role && !has_info_txt)) return info;
@@ -120,6 +136,7 @@ QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, co
         info.binaryInfoDetail = target.detail;
     }
 
+    info.hasInfoTxt = has_info_txt;
     if (has_info_txt) {
         const QnnInfoTxt parsed = ParseQnnInfoTxt(info_text);
         info.inputWindowSec = parsed.numSeconds;

@@ -394,6 +394,9 @@ SoInstancePipelines &SttOfflineLivePipelines() {
             NSLog(@"%@", errorMsg);
             if (result.errorCode == sherpaonnx::kSttErrorOutOfMemory) {
                 SherpaRejectOutOfMemory(reject, kSttErrOfflineOom, errorMsg, providerReport);
+            } else if (result.errorCode == sherpaonnx::kSttErrorInvalidArgument) {
+                // Invalid paths found natively before any attempt (a QNN context binary that is not a file).
+                reject(kSttErrInvalidArgument, errorMsg, nil);
             } else {
                 SherpaRejectInit(reject, kSttErrInitFailed, errorMsg, providerReport);
             }

@@ -28,7 +28,6 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -92,7 +91,6 @@ std::unordered_map<std::string, std::string> scanOnlineModelPaths(
       out["qnnDecoder"] = roles.decoder;
       out["qnnJoiner"] = roles.joiner;
       out["tokens"] = tokensPath;
-      if (pack.chunkMs) out["qnnChunkMs"] = std::to_string(*pack.chunkMs);
       return out;
     }
     out["encoder"] = enc;
@@ -316,7 +314,8 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     const std::string files =
         CheckSttQnnFiles(OnlineSttQnnRoles(ParseOnlineSttModelType(modelType)), qnn);
     if (!files.empty()) {
-      result.error = "STT_INVALID_ARGUMENT: " + files;
+      result.error = files;
+      result.errorCode = kSttErrorInvalidArgument;
       LOGE("%s", result.error.c_str());
       return result;
     }
@@ -333,11 +332,11 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   // Upstream calls exit(-1) when the encoder metadata does not match the model
   // class it picks. Check the metadata first and return a coded error instead.
   int32_t encoderChunkFrames = 0;
-  // A QNN set runs no ONNX guard: its files are context binaries. Its chunk size (info.txt,
-  // milliseconds) gives the tail padding; without one the default 0.8 s is used.
+  // A QNN set runs no ONNX guard: its files are context binaries. Its chunk comes from the files
+  // the same way for auto-detected and custom paths (the info.txt next to the encoder binary);
+  // without a chunk in milliseconds the default 0.8 s of tail padding is used.
   if (!qnn.Empty()) {
-    const std::string chunkMs = mapValue(paths, "qnnChunkMs");
-    if (!chunkMs.empty()) encoderChunkFrames = std::atoi(chunkMs.c_str()) / 10;
+    encoderChunkFrames = QnnStreamingChunkFrames(qnn.encoder);
   } else if ((modelType == "transducer" || modelType == "nemo_transducer") &&
              !GuardOnlineTransducerPaths(paths, result.error, encoderChunkFrames)) {
     LOGE("%s", result.error.c_str());
@@ -365,14 +364,14 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
         if (qnnAttempt && !sherpa_onnx::PinQnnEngineLibraries(error)) {
           return false;
         }
-        SHERPAONNX_STT_CAPTURE_ONLINE_CONFIG(config);
+        SHERPAONNX_STT_CAPTURE_ONLINE_CONFIG(config, encoderChunkFrames);
         SHERPAONNX_INJECT_OOM("stt", kInit);
         sherpa_onnx::cxx::OnlineRecognizer rec =
             sherpa_onnx::cxx::OnlineRecognizer::Create(config);
         if (rec.Get() == nullptr) {
           *error = sherpaonnx::NativeCreateNullMessage("OnlineRecognizer::Create");
           if (qnnAttempt && !sherpa_onnx::QnnRuntimePrepared()) {
-            *error += " (prepareQnnRuntime was not called)";
+            *error += " (prepareQnnRuntime has not succeeded in this process)";
           }
           return false;
         }

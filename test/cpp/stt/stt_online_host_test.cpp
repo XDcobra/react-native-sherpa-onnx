@@ -647,6 +647,7 @@ TEST(SttOnlineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
 
 // ---- QNN streaming transducers (Q6) -------------------------------------------------------------
 #include "sherpa-onnx-stt-config-capture.h"
+#include "sherpa-onnx-online-stt-tail-padding.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/QnnRuntime.h"
 
@@ -683,10 +684,13 @@ struct OnlineQnnPack {
 };
 
 std::vector<sherpa_onnx::cxx::OnlineRecognizerConfig> CaptureOnline(
-    const std::function<sherpaonnx::OnlineSttInitResult()>& init, sherpaonnx::OnlineSttInitResult* out) {
+    const std::function<sherpaonnx::OnlineSttInitResult()>& init, sherpaonnx::OnlineSttInitResult* out,
+    std::vector<int32_t>* chunkFrames = nullptr) {
   std::vector<sherpa_onnx::cxx::OnlineRecognizerConfig> seen;
-  sherpaonnx::SttOnlineConfigCaptureForTesting() = [&](const sherpa_onnx::cxx::OnlineRecognizerConfig& c) {
+  sherpaonnx::SttOnlineConfigCaptureForTesting() = [&](const sherpa_onnx::cxx::OnlineRecognizerConfig& c,
+                                                       int32_t frames) {
     seen.push_back(c);
+    if (chunkFrames) chunkFrames->push_back(frames);
   };
   *out = init();
   sherpaonnx::SttOnlineConfigCaptureForTesting() = nullptr;
@@ -698,12 +702,13 @@ TEST(SttOnlineHost, QnnStreamingTransducerAutoAndCustomBuildTheSameConfig) {
   for (const char* type : {"transducer", "nemo_transducer"}) {
     OnlineQnnPack pack("rnso_online_qnn_pack", "chunk_size=160ms\n");
     sherpaonnx::OnlineSttInitResult autoResult, customResult;
+    std::vector<int32_t> autoChunk, customChunk;
     const auto a = CaptureOnline([&] {
       sherpaonnx::OnlineSttWrapper stt;
       return stt.initialize(pack.dir.string(), type, true, "greedy_search", 4, "", 1.5f, 1, "qnn", "",
                             "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f,
                             20.f, "", "");
-    }, &autoResult);
+    }, &autoResult, &autoChunk);
     sherpaonnx::OnlineSttModelPaths paths;
     paths.qnn.encoder = pack.P("encoder.bin");
     paths.qnn.decoder = pack.P("decoder.bin");
@@ -714,7 +719,7 @@ TEST(SttOnlineHost, QnnStreamingTransducerAutoAndCustomBuildTheSameConfig) {
       return stt.initializeCustom(type, paths, true, "greedy_search", 4, "", 1.5f, 1, "qnn", "", "",
                                   0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f,
                                   20.f, "", "");
-    }, &customResult);
+    }, &customResult, &customChunk);
     ASSERT_EQ(a.size(), 1u) << type << ": " << autoResult.error;
     ASSERT_EQ(c.size(), 1u) << type << ": " << customResult.error;
     for (const auto* cfg : {&a[0], &c[0]}) {
@@ -728,6 +733,9 @@ TEST(SttOnlineHost, QnnStreamingTransducerAutoAndCustomBuildTheSameConfig) {
       EXPECT_EQ(cfg->model_config.model_type, std::string(type) == "nemo_transducer" ? "nemo_transducer" : "");
       EXPECT_EQ(cfg->model_config.tokens, pack.P("tokens.txt"));
     }
+    // The tail padding comes from the same files on both paths: 160 ms is 16 frames.
+    EXPECT_EQ(autoChunk, (std::vector<int32_t>{16}));
+    EXPECT_EQ(customChunk, autoChunk);
     // The host sherpa-onnx has no QNN: create_failed, the process lives on.
     EXPECT_FALSE(autoResult.success);
     EXPECT_NE(autoResult.providerReport.find("create_failed"), std::string::npos) << autoResult.providerReport;
@@ -746,6 +754,39 @@ TEST(SttOnlineHost, QnnCustomSetNeedsExistingContextBinaries) {
                                       "", "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f,
                                       false, 0.f, 20.f, "", "");
   EXPECT_FALSE(r.success);
-  EXPECT_NE(r.error.find("STT_INVALID_ARGUMENT"), std::string::npos) << r.error;
+  EXPECT_EQ(r.errorCode, "STT_INVALID_ARGUMENT") << r.error;
   EXPECT_TRUE(r.providerReport.empty());
+}
+
+TEST(SttOnlineHost, QnnStreamingChunkComesFromTheInfoTxtOnBothPaths) {
+  // chunk size -> encoder chunk frames: ms / 10; no ms (chunk_size=32) or no info.txt: 0 (0.8 s).
+  const std::pair<const char*, int32_t> cases[] = {
+      {"chunk_size=1120ms\n", 112}, {"chunk_size_ms=480ms\n", 48}, {"chunk_size=32\n", 0}, {"", 0}};
+  for (const auto& [info, frames] : cases) {
+    OnlineQnnPack pack("rnso_online_qnn_chunk", info);
+    std::vector<int32_t> autoChunk, customChunk;
+    sherpaonnx::OnlineSttInitResult ra, rc;
+    CaptureOnline([&] {
+      sherpaonnx::OnlineSttWrapper stt;
+      return stt.initialize(pack.dir.string(), "transducer", true, "greedy_search", 4, "", 1.5f, 1, "qnn", "",
+                            "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f, 20.f, "", "");
+    }, &ra, &autoChunk);
+    sherpaonnx::OnlineSttModelPaths paths;
+    paths.qnn.encoder = pack.P("encoder.bin");
+    paths.qnn.decoder = pack.P("decoder.bin");
+    paths.qnn.joiner = pack.P("joiner.bin");
+    paths.tokens = pack.P("tokens.txt");
+    CaptureOnline([&] {
+      sherpaonnx::OnlineSttWrapper stt;
+      return stt.initializeCustom("transducer", paths, true, "greedy_search", 4, "", 1.5f, 1, "qnn", "", "",
+                                  0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f, 20.f, "", "");
+    }, &rc, &customChunk);
+    ASSERT_EQ(autoChunk.size(), 1u) << info << ra.error;
+    EXPECT_EQ(autoChunk[0], frames) << info;
+    EXPECT_EQ(customChunk, autoChunk) << info;
+    // The padding the session appends: max(0.8 s, (T + 2) frames).
+    EXPECT_EQ(sherpaonnx::OnlineSttTailPadSamples(16000, autoChunk[0]),
+              sherpaonnx::OnlineSttTailPadSamples(16000, customChunk[0]));
+    if (frames == 112) EXPECT_EQ(sherpaonnx::OnlineSttTailPadSamples(16000, frames), 18240u);
+  }
 }

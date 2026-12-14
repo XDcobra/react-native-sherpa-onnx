@@ -11,6 +11,8 @@ namespace sherpaonnx {
 
 /** Error code of a recognition that ran out of memory (same value as the Kotlin SttErrorCodes). */
 inline constexpr const char* kSttErrorOutOfMemory = "STT_OUT_OF_MEMORY";
+/** Error code of an init whose paths are invalid (a QNN context binary that is not a file). */
+inline constexpr const char* kSttErrorInvalidArgument = "STT_INVALID_ARGUMENT";
 
 /** Why a native recognition call failed. `code` is empty for a general failure. */
 struct SttNativeFailure {

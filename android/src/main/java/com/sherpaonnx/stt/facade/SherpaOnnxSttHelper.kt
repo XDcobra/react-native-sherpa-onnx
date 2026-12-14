@@ -283,6 +283,9 @@ internal class SherpaOnnxSttHelper(
           Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $err")
           if (NativeFailures.isOutOfMemory(raw)) {
             ProviderErrors.rejectOutOfMemory(promise, raw, SttErrorCodes.STT_OUT_OF_MEMORY, err)
+          } else if (raw?.get("errorCode") == SttErrorCodes.INVALID_ARGUMENT) {
+            // Invalid paths found natively before any attempt (a QNN context binary that is not a file).
+            promise.reject(SttErrorCodes.INVALID_ARGUMENT, err)
           } else {
             ProviderErrors.rejectInit(promise, raw, SttErrorCodes.INIT_FAILED, err)
           }

@@ -211,6 +211,9 @@ internal class SherpaOnnxOnlineSttHelper(
         Log.e(logTag, "[SherpaOnnx:init] online-stt Create branch=reject $err")
         if (raw?.get("errorCode") == SttErrorCodes.STT_OUT_OF_MEMORY) {
           ProviderErrors.rejectOutOfMemory(promise, raw, SttErrorCodes.STT_OUT_OF_MEMORY, "Online STT init failed: $err")
+        } else if (raw?.get("errorCode") == SttErrorCodes.INVALID_ARGUMENT) {
+          // Invalid paths found natively before any attempt (a QNN context binary that is not a file).
+          promise.reject(SttErrorCodes.INVALID_ARGUMENT, "Online STT init failed: $err")
         } else {
           ProviderErrors.rejectInit(promise, raw, SttErrorCodes.INIT_FAILED, "Online STT init failed: $err")
         }

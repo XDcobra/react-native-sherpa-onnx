@@ -156,7 +156,7 @@ TEST(SttQnnEngine, EveryFamilyGetsItsQnnConfigInSherpaOrder) {
     // The throw of sherpa-onnx's fatal ends the attempt as create_failed; the process lives on.
     EXPECT_NE(r.providerReport.find("\"reason\":\"create_failed\""), std::string::npos)
         << type << ": " << r.providerReport;
-    EXPECT_NE(r.providerReport.find("prepareQnnRuntime was not called"), std::string::npos)
+    EXPECT_NE(r.providerReport.find("prepareQnnRuntime has not succeeded in this process"), std::string::npos)
         << r.providerReport;
   }
 }
@@ -312,4 +312,33 @@ TEST(SttQnnEngine, IosAnswersPlatformForQnnAndModelMismatchForCpu) {
   r = InitWith(h, "sense_voice", paths, "cpu", &built);
   EXPECT_NE(r.providerReport.find("\"reason\":\"model_mismatch\""), std::string::npos) << r.providerReport;
   EXPECT_EQ(built, 0u);
+}
+
+TEST(SttQnnEngine, AStreamingQnnPackIsRefusedByTheOfflineRecognizerBeforeCreate) {
+  for (const char* type : {"transducer", "nemo_transducer"}) {
+    QnnHost h;
+    sherpa_onnx::SetHostFactsForTesting(Snapdragon());
+    const auto paths = QnnSet(h, sherpaonnx::SttModelKind::kTransducer);
+    h.File("info.txt", "chunk_size=160ms\n");
+    size_t built = 0;
+    sherpaonnx::SttInitializeResult r;
+    built = CaptureCustom(type, paths, "qnn", &r).size();
+    EXPECT_EQ(built, 0u) << type;
+    EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos) << type << ": " << r.error;
+    EXPECT_TRUE(r.providerReport.empty()) << r.providerReport;
+  }
+}
+
+TEST(SttQnnEngine, AWrongSocPackIsModelMismatchWithoutLoadingTheHtpLibrary) {
+  QnnHost h;
+  auto other = Snapdragon();
+  other.soc_model = "SM8750";
+  sherpa_onnx::SetHostFactsForTesting(other);
+  // No libQnnHtp.so: the SoC comparison comes first, so the answer is still model_mismatch.
+  sherpa_onnx::SetQnnLibrariesForTesting("/nonexistent/libQnnHtp.so", QNN_STUB_LIB);
+  size_t built = 0;
+  const auto r = InitWith(h, "sense_voice", QnnSet(h, sherpaonnx::SttModelKind::kSenseVoice), "qnn", &built);
+  EXPECT_EQ(built, 0u);
+  EXPECT_NE(r.providerReport.find("\"reason\":\"model_mismatch\""), std::string::npos) << r.providerReport;
+  EXPECT_EQ(r.providerReport.find("libQnnHtp"), std::string::npos) << r.providerReport;
 }

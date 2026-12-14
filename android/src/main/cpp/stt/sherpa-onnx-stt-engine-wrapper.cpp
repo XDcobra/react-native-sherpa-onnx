@@ -16,6 +16,7 @@
 #include "sherpa-onnx-validate-stt.h"
 #include "sherpa-onnx-stt-online-guard.h"
 #include "sherpa-onnx-stt-qnn.h"
+#include "sherpa-onnx-qnn-pack-info.h"
 #include "sherpa-onnx-stt-qnn-config.h"
 #include "ort/QnnRuntime.h"
 #include <algorithm>
@@ -112,8 +113,16 @@ bool GuardOfflineTransducer(SttModelKind kind, const SttModelPaths& paths, std::
     if (kind != SttModelKind::kTransducer && kind != SttModelKind::kNemoTransducer) {
         return true;
     }
-    // QNN context binaries are no ONNX models: there is no metadata to check.
+    // QNN context binaries are no ONNX models: their pack's info.txt says whether they are a
+    // streaming model (a chunk size), the same fact detection reads.
     if (!paths.qnn.Empty()) {
+        if (model_detect::ReadQnnInfoTxtNextTo(paths.qnn.encoder).streaming) {
+            error =
+                "STT_MODEL_NOT_OFFLINE: this is a streaming transducer (the info.txt of its QNN "
+                "context binaries states a chunk size); it cannot run in the offline recognizer. "
+                "Use createStreamingStt.";
+            return false;
+        }
         return true;
     }
     const auto guard =
@@ -165,7 +174,7 @@ bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, 
                 if (created.Get() == nullptr) {
                     *error = sherpaonnx::NativeCreateNullMessage("OfflineRecognizer::Create");
                     if (qnnAttempt && !sherpa_onnx::QnnRuntimePrepared()) {
-                        *error += " (prepareQnnRuntime was not called)";
+                        *error += " (prepareQnnRuntime has not succeeded in this process)";
                     }
                     return false;
                 }
@@ -235,7 +244,8 @@ SttInitializeResult SttWrapper::createFromPaths(SttModelKind kind, const SttMode
         // Before anything is created: every context binary is an existing file.
         const std::string files = CheckSttQnnFiles(SttQnnRoles(kind), paths.qnn);
         if (!files.empty()) {
-            result.error = "STT_INVALID_ARGUMENT: " + files;
+            result.error = files;
+            result.errorCode = kSttErrorInvalidArgument;
             LOGE("%s", result.error.c_str());
             return result;
         }

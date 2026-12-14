@@ -2649,6 +2649,7 @@ if(_SLID_HAS_C_API)
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-validate-stt.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-stt-qnn.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-qnn-binary-info.cpp"
+    "${STT_DETECT_ROOT}/stt/sherpa-onnx-qnn-pack-info.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
     "${STT_DETECT_ROOT}/common/sherpa-onnx-model-detect-helper.cpp"
     "${STT_DETECT_ROOT}/common/sherpa-onnx-ort-guard-utils.cpp"

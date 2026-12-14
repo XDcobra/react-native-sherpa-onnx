@@ -210,6 +210,9 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
             NSString *message = [NSString stringWithUTF8String:result.error.c_str()];
             if (result.errorCode == "STT_OUT_OF_MEMORY") {
                 SherpaRejectOutOfMemory(reject, @"STT_OUT_OF_MEMORY", message, providerReport);
+            } else if (result.errorCode == "STT_INVALID_ARGUMENT") {
+                // Invalid paths found natively before any attempt (a QNN context binary that is not a file).
+                reject(@"STT_INVALID_ARGUMENT", message, nil);
             } else {
                 SherpaRejectInit(reject, @"STT_INIT_FAILED", message, providerReport);
             }

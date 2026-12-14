@@ -105,7 +105,9 @@ PrecheckResult Mismatch(std::string message) {
 /** Why the device cannot run any QNN context binary: its SoC is not one of the table. */
 std::string DeviceSocDescription(const HostFacts& host) {
   if (host.soc_model.empty() || host.soc_manufacturer.empty()) {
-    return "this device reports no SoC model (Android below 12)";
+    return host.android_api > 0 && host.android_api < 31
+               ? "this device reports no SoC model (Android below 12)"
+               : "this device reports no SoC model (ro.soc.manufacturer / ro.soc.model are empty)";
   }
   std::string d = "this device is " + host.soc_manufacturer + " " + host.soc_model;
   if (!IsQualcommSocManufacturer(host.soc_manufacturer)) return d + ", not a Qualcomm SoC";
@@ -113,8 +115,9 @@ std::string DeviceSocDescription(const HostFacts& host) {
 }
 
 // The QNN rules (see the file comment), in this order: platform, the engine has a QNN path,
-// the file's keys, the model is QNN context binaries, the device has a SoC of the table, the
-// runtime libraries are there, the binaries' SoC (QNN System API) is the device's.
+// the file's keys, the model is QNN context binaries, the device has a SoC of the table,
+// libQnnSystem.so reads the binaries, the binaries' SoC is the device's, and only then
+// libQnnHtp.so is loaded (a pack that cannot run here never maps the HTP library).
 PrecheckResult PrecheckQnn(const ProviderSpec& spec, const EngineTraits& engine, const HostFacts& host) {
   // sherpa-onnx runs QNN through its own QNN code (not ONNX Runtime's EP), for some
   // engines only; elsewhere it exits the process or runs cpu. The SDK adds no QNN.
@@ -144,11 +147,6 @@ PrecheckResult PrecheckQnn(const ProviderSpec& spec, const EngineTraits& engine,
     return Unavailable("runtime_missing", "The QNN runtime is not usable in this app (" + QnnSystemLibrary() +
                                               ": " + target.detail + ")");
   }
-  std::string load_error;
-  if (!PinQnnLibrary(QnnBackendLibrary(), &load_error)) {
-    return Unavailable("runtime_missing",
-                       "The QNN runtime is not usable in this app (" + QnnBackendLibrary() + ": " + load_error + ")");
-  }
   if (target.status == "mixed_soc") {
     return Mismatch("The QNN context binaries target different SoCs");
   }
@@ -165,6 +163,11 @@ PrecheckResult PrecheckQnn(const ProviderSpec& spec, const EngineTraits& engine,
                                                       " (outside the SDK's QNN table)"
                                                 : target.soc;
     return Mismatch("QNN context binaries for " + pack + "; this device is " + host.soc);
+  }
+  std::string load_error;
+  if (!PinQnnLibrary(QnnBackendLibrary(), &load_error)) {
+    return Unavailable("runtime_missing",
+                       "The QNN runtime is not usable in this app (" + QnnBackendLibrary() + ": " + load_error + ")");
   }
   return PrecheckResult{};
 }

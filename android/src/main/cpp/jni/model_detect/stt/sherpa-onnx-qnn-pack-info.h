@@ -41,6 +41,19 @@ struct QnnInfoTxt {
 /** `key=value` lines; `num_seconds=5s` / `num_seconds=5`, `num_frames=100`, `chunk_size=...`, `chunk_size_ms=...`. */
 QnnInfoTxt ParseQnnInfoTxt(const std::string& text);
 
+/**
+ * The info.txt in the folder of a context binary (the pack's), parsed; empty when there is none.
+ * Detection, the custom init and the engines read a pack's facts through this one function.
+ */
+QnnInfoTxt ReadQnnInfoTxtNextTo(const std::string& contextBinary);
+
+/**
+ * The encoder chunk T in feature frames (10 ms each) of a streaming QNN pack, from the info.txt
+ * next to its encoder: chunkMs / 10; 0 when info.txt states no chunk in milliseconds. The tail
+ * padding of a streaming session uses it (sherpa-onnx-online-stt-tail-padding.h).
+ */
+int32_t QnnStreamingChunkFrames(const std::string& encoderContextBinary);
+
 struct QnnPackInfo {
     /** Context binaries in file-role order (model.bin; else encoder, predictor, decoder, joiner, rest). */
     std::vector<std::string> contextBinaries;
@@ -56,6 +69,8 @@ struct QnnPackInfo {
     std::string binaryInfoDetail;
     std::optional<double> inputWindowSec;
     std::optional<int> inputFrames;
+    /** The pack folder has an info.txt. */
+    bool hasInfoTxt = false;
     /** info.txt states a chunk size: a streaming pack (QnnInfoTxt::streaming). */
     bool streaming = false;
     /** The chunk size in milliseconds, when info.txt states it so. */

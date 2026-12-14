@@ -324,7 +324,7 @@ TEST(SttOfflineHost, InitCustomQnnSetNeedsExistingContextBinaries) {
   const auto r = stt.initializeCustom("sense_voice", paths, false, std::nullopt, std::nullopt,
                                       std::nullopt, std::string("qnn"));
   EXPECT_FALSE(r.success);
-  EXPECT_NE(r.error.find("STT_INVALID_ARGUMENT"), std::string::npos) << r.error;
+  EXPECT_EQ(r.errorCode, "STT_INVALID_ARGUMENT") << r.error;
   EXPECT_NE(r.error.find("qnnModel"), std::string::npos) << r.error;
   EXPECT_TRUE(r.providerReport.empty()) << "nothing was attempted: " << r.providerReport;
 }
