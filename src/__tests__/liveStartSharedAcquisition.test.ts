@@ -459,7 +459,7 @@ describe('a worker that started is not cleaned up by its starter', () => {
     const src = read(file);
     expect(src).toMatch(/startedWorker = worker;/);
     expect(src).toMatch(
-      /if \(startedWorker\) stopStartedWorker\(\); else wrapper->releaseStream\(streamId\);/
+      /if \(startedWorker\) stopStartedWorker\(\); else (?:wrapper->releaseStream\(streamId\)|releaseUnstartedStream\(\));/
     );
   });
 

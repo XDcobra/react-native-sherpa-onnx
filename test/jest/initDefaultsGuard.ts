@@ -128,6 +128,12 @@ export type InitBridgeKeysSpec = {
   rows: { path: string; tableName: string };
   /** Repo path of the iOS bridge and the selector of the init method that builds the put-list. */
   ios: { path: string; method: string };
+  /**
+   * Keys of the options type that are neither envelope nor row keys: a nested option block the
+   * feature parses itself (STT `modelOptions`). They must be in the codegen type and the iOS
+   * put-list like every other key.
+   */
+  extraNativeKeys?: readonly string[];
 };
 
 /** The shared row factories that fix their key (SoInitOptionTable.h `SoInitRows`). */
@@ -172,7 +178,11 @@ export function expectInitBridgeKeysMatch(spec: InitBridgeKeysSpec): void {
     if (shared) rowKeys.push(shared);
     else if (m[2]) rowKeys.push(m[2]);
   }
-  const nativeKeys = sorted([...envelope, ...rowKeys]);
+  const nativeKeys = sorted([
+    ...envelope,
+    ...rowKeys,
+    ...(spec.extraNativeKeys ?? []),
+  ]);
 
   const ios = read(spec.ios.path);
   const methodAt = ios.indexOf(`- (void)${spec.ios.method}:`);

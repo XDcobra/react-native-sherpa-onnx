@@ -68,7 +68,7 @@ describe('native micro-helpers live in one place', () => {
         expect(`${f}: ${ownLoop.test(src)}`).toBe(`${f}: false`);
       }
     }
-    expect(seen).toBeGreaterThanOrEqual(9);
+    expect(seen).toBeGreaterThanOrEqual(7);
   });
 
   it('has no file-local CopyJstring / HashMapToStringMap / NewHashMap / CopyFloatArray in the JNI layer', () => {

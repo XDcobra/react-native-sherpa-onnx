@@ -24,6 +24,7 @@ const PARSER = read(
 const TYPES = read('src/stt/types.ts');
 const JNI = read('android/src/main/cpp/jni/stt/sherpa-onnx-stt-jni.cpp');
 const IOS = read('ios/stt/bridge/SherpaOnnx+STT.mm');
+const INIT_CPP = read('android/src/main/cpp/stt/sherpa-onnx-stt-init.cpp');
 const KOTLIN = read(
   'android/src/main/java/com/sherpaonnx/stt/facade/SherpaOnnxSttHelper.kt'
 );
@@ -109,7 +110,9 @@ describe('STT model options on the wire', () => {
     // Android: typed values to the JNI, parsed once in C++; no text round trip.
     expect(JNI).not.toMatch(/std::sto[if]\(/);
     expect(JNI).not.toMatch(/Fill\w+Opts/);
-    expect(JNI).toContain('ParseSttModelOptions');
+    // The parse runs once, in the shared resolve both bridges call.
+    expect(JNI).toContain('ResolveSttInit(');
+    expect(INIT_CPP).toContain('ParseSttModelOptions');
     expect(KOTLIN).not.toMatch(
       /stringOptionsMap|getDouble\(key\)\.toString\(\)/
     );
@@ -121,7 +124,7 @@ describe('STT model options on the wire', () => {
     expect(KOTLIN_WIRE).toContain('UnsupportedOptionValue');
     expect(KOTLIN_WIRE).not.toMatch(/"(seed|tailPaddings|maxNewTokens)"/);
     // iOS: a generic dictionary conversion, no per-key reads.
-    expect(IOS).toContain('ParseSttModelOptions');
+    expect(IOS).toContain('ResolveSttInit(');
     expect(IOS).not.toMatch(
       /\[@"(seed|tailPaddings|maxNewTokens|temperature)"\]/
     );

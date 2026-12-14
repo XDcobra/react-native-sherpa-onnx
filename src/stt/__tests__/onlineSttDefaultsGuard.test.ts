@@ -5,8 +5,12 @@
  * again, and no bridge (Kotlin, ObjC++, the TS bridge builders, the pipeline workers) keeps a
  * literal of its own.
  */
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import {
+  expectInitBridgeKeysMatch,
+  expectInitDefaultsMatch,
+} from '../../../test/jest/initDefaultsGuard';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -36,29 +40,44 @@ function headerConst(name: string): string {
 
 const num = (s: string) => parseFloat(s.replace(/f$/, ''));
 
-function docDefault(name: string): string {
-  const m = docOf(TYPES, name).match(/Default:\s*"?(\w+(?:\.\d+)?)"?/);
-  expect(m).not.toBeNull();
-  return (m as RegExpMatchArray)[1]!;
-}
-
 describe('online STT init defaults: TS docs equal the C++ defaults', () => {
-  it('scalar defaults', () => {
-    expect(docDefault('enableEndpoint')).toBe(headerConst('kEnableEndpoint'));
-    expect(docDefault('decodingMethod')).toBe(
-      headerConst('kDecodingMethod').replace(/"/g, '')
-    );
-    expect(num(docDefault('maxActivePaths'))).toBe(
-      num(headerConst('kMaxActivePaths'))
-    );
-    expect(num(docDefault('hotwordsScore'))).toBe(
-      num(headerConst('kHotwordsScore'))
-    );
-    expect(num(docDefault('numThreads'))).toBe(num(headerConst('kNumThreads')));
-    expect(docDefault('debug')).toBe(headerConst('kDebug'));
-    expect(docOf(TYPES, 'provider')).toContain(
-      `default \`${headerConst('kProvider').replace(/"/g, "'")}\``
-    );
+  it('scalar defaults: the TS option docs and the docs page state the native defaults', () => {
+    expectInitDefaultsMatch({
+      header: 'android/src/main/cpp/stt/sherpa-onnx-online-stt-init-defaults.h',
+      types: 'src/stt/streamingTypes.ts',
+      docSection: {
+        path: 'docs/stt-streaming.md',
+        heading: '### `createStreamingStt(options)`',
+      },
+      keyMap: {
+        enableEndpoint: 'kEnableEndpoint',
+        decodingMethod: 'kDecodingMethod',
+        maxActivePaths: 'kMaxActivePaths',
+        hotwordsScore: 'kHotwordsScore',
+        numThreads: 'kNumThreads',
+        provider: 'kProvider',
+        debug: 'kDebug',
+        dither: 'kDither',
+        blankPenalty: 'kBlankPenalty',
+      },
+    });
+  });
+
+  it('the codegen spec, the iOS put-list and the native option keys are one set', () => {
+    expectInitBridgeKeysMatch({
+      codegenSpec: {
+        path: 'src/NativeSherpaOnnx.ts',
+        typeName: 'StreamingSttInitBridgeOptions',
+      },
+      rows: {
+        path: 'android/src/main/cpp/stt/sherpa-onnx-online-stt-init.h',
+        tableName: 'kOnlineSttInitRows',
+      },
+      ios: {
+        path: 'ios/stt/bridge/SherpaOnnx+OnlineSTT.mm',
+        method: 'initializeStreamingStt',
+      },
+    });
   });
 
   it('endpoint rule defaults', () => {
@@ -131,7 +150,6 @@ describe('online STT init defaults: TS docs equal the C++ defaults', () => {
   it('the bridges keep no default of their own', () => {
     const online = [
       'android/src/main/java/com/sherpaonnx/stt/facade/SherpaOnnxOnlineSttHelper.kt',
-      'android/src/main/java/com/sherpaonnx/stt/config/OnlineSttInitOptionsParser.kt',
       'android/src/main/java/com/sherpaonnx/stt/pipeline/SttPipelineWorker.kt',
       'ios/stt/bridge/SherpaOnnx+OnlineSTT.mm',
       'ios/stt/pipeline/SttPipelineWorker.h',
@@ -165,11 +183,56 @@ describe('online STT init defaults: TS docs equal the C++ defaults', () => {
     );
   });
 
-  it('Kotlin forwards the init options without a key list', () => {
-    const parser = read(
-      'android/src/main/java/com/sherpaonnx/stt/config/OnlineSttInitOptionsParser.kt'
+  it('Kotlin forwards the init options without a key list or a parser, in one native call', () => {
+    expect(
+      existsSync(
+        join(
+          ROOT,
+          'android/src/main/java/com/sherpaonnx/stt/config/OnlineSttInitOptionsParser.kt'
+        )
+      )
+    ).toBe(false);
+    const kotlin = read(
+      'android/src/main/java/com/sherpaonnx/stt/facade/SherpaOnnxOnlineSttHelper.kt'
     );
-    expect(parser).not.toMatch(/SCALAR_KEYS|rule1MinTrailingSilenceMs/);
-    expect(parser).toContain('typedOptionMap');
+    expect(kotlin).toContain('typedOptionMap(options, setOf("modelPaths"))');
+    expect(kotlin).not.toMatch(
+      /SCALAR_KEYS|rule1MinTrailingSilenceMs|nativeInitializeCustom|ModelPathValidationNative|OnlineSttInitOptionsParser/
+    );
+    expect(kotlin).toMatch(
+      /private external fun nativeInitialize\(\s*instanceId: String,\s*options: HashMap<String, Any>,\s*modelPaths: HashMap<String, Any>\?,\s*quiesce: Runnable,\s*\)/
+    );
+  });
+
+  it('every use goes through the native lease registry; no gate, no instance map, no code of the bridge', () => {
+    const kotlin = read(
+      'android/src/main/java/com/sherpaonnx/stt/facade/SherpaOnnxOnlineSttHelper.kt'
+    );
+    const jni = read(
+      'android/src/main/cpp/jni/stt/sherpa-onnx-online-stt-jni.cpp'
+    );
+    const ios = read('ios/stt/bridge/SherpaOnnx+OnlineSTT.mm');
+    expect(ios).toContain('g_online_stt_engines.reinit(');
+    expect(ios).toContain('g_online_stt_engines.remove(');
+    expect(jni).toContain('g_online_stt.reinit(');
+    expect(jni).toContain('g_online_stt.remove(');
+    expect(ios).toContain('ResolveOnlineSttInit(');
+    expect(jni).toContain('ResolveOnlineSttInit(');
+    expect(`${kotlin}\n${ios}\n${jni}`).not.toMatch(
+      /NativeInstanceGate|gateKey|ConcurrentHashMap<String, OnlineSttInstance>|g_online_stt_instances|getOnlineSttInstance|OnlineSttInitRequest/
+    );
+    const codes =
+      /STT_(INVALID_ARGUMENT|INIT_FAILED|PROVIDER_FAILED|INSTANCE_BUSY|INSTANCE_NOT_FOUND|NOT_INITIALIZED|PIPELINE_INSTANCE_NOT_FOUND)/;
+    const strip = (src: string) =>
+      src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '');
+    expect(strip(kotlin)).not.toMatch(codes);
+    expect(strip(jni)).not.toMatch(codes);
+    // The init, destroy and instance paths (the pipeline start keeps its own argument codes).
+    const iosInit = ios.slice(
+      ios.indexOf('- (void)initializeStreamingStt:'),
+      ios.indexOf('- (void)startSttPipeline:')
+    );
+    expect(strip(iosInit)).not.toMatch(codes);
+    expect(ios).not.toMatch(/STT_PIPELINE_INSTANCE_NOT_FOUND/);
   });
 });
