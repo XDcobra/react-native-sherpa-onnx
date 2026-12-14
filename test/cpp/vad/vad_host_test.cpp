@@ -1,4 +1,5 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
+#include "init/SoReinit.h"
 
 #include <algorithm>
 #include <cmath>
@@ -192,6 +193,45 @@ TEST(VadHost, InitRejectsMissingFile) {
       vad.initialize(MakeConfig("silero_vad", "/no/such/silero.onnx"));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(vad.isInitialized());
+}
+
+TEST(VadHost, FailedFirstInitRegistersNothing) {
+  sherpaonnx::SoEngineRegistry<sherpaonnx::VadEngineWrapper> registry;
+  const auto state = registry.reinit("v", [](sherpaonnx::VadEngineWrapper& engine) {
+    return engine.initialize(MakeConfig("silero_vad", "/no/such/silero.onnx")).success;
+  });
+  EXPECT_EQ(state, sherpaonnx::SoReinitResult::kFailed);
+  EXPECT_FALSE(registry.registered("v"));
+}
+
+TEST(VadHost, FailedReinitReleasesTheOldEngineAndLeavesTheIdUninitialized) {
+  if (!HostInferenceEnabled()) {
+    GTEST_SKIP() << "Opt-in inference off (set SHERPA_HOST_INFERENCE=1 to enable)";
+  }
+  std::string model;
+  std::string modelType;
+  if (!HaveVadFixture(&model, &modelType)) {
+    GTEST_SKIP() << "Set SHERPA_VAD_MODEL (optional SHERPA_VAD_TYPE=silero_vad|ten_vad)";
+  }
+  sherpaonnx::SoEngineRegistry<sherpaonnx::VadEngineWrapper> registry;
+  auto load = [&](const std::string& path) {
+    return [path, modelType](sherpaonnx::VadEngineWrapper& engine) {
+      return engine.initialize(MakeConfig(modelType, path)).success;
+    };
+  };
+  ASSERT_EQ(registry.reinit("v", load(model)), sherpaonnx::SoReinitResult::kReady);
+  const auto old = registry.get("v");
+  ASSERT_NE(old, nullptr);
+  ASSERT_TRUE(old->isInitialized());
+  EXPECT_EQ(registry.reinit("v", load("/no/such/silero.onnx")), sherpaonnx::SoReinitResult::kFailed);
+  // Released first: the old engine is gone, the id is registered but has no engine.
+  EXPECT_FALSE(old->isInitialized());
+  EXPECT_TRUE(registry.registered("v"));
+  EXPECT_EQ(registry.get("v"), nullptr);
+  // A later init of the same id works.
+  EXPECT_EQ(registry.reinit("v", load(model)), sherpaonnx::SoReinitResult::kReady);
+  ASSERT_NE(registry.get("v"), nullptr);
+  EXPECT_TRUE(registry.get("v")->isInitialized());
 }
 
 TEST(VadHost, AcceptBeforeInitIsNoOp) {

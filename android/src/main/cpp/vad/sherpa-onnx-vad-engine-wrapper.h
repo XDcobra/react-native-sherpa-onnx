@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "sherpa-onnx-vad-init-defaults.h"
+
 namespace sherpaonnx {
 
 struct VadEngineInitializeResult {
@@ -51,19 +53,20 @@ inline bool VadFlushNeedsPadWindow(bool speechOpen, int64_t realSamplesSinceFlus
   return !speechOpen && realSamplesSinceFlush > 0;
 }
 
+/** The resolved engine config; the defaults are the single source (sherpa-onnx-vad-init-defaults.h). */
 struct VadEngineConfig {
   std::string modelType;  // "silero_vad" | "ten_vad"
   std::string modelPath;
-  int32_t sampleRate = 16000;
-  int32_t numThreads = 1;
-  std::string provider = "cpu";
-  bool debug = false;
-  double scoreThreshold = 0.5;
-  int32_t minSilenceDurationMs = 250;
-  int32_t minSpeechDurationMs = 250;
-  int32_t maxSpeechDurationMs = 5000;
-  int32_t windowSize = 512;
-  float bufferSizeSeconds = 30.0f;
+  int32_t sampleRate = VadInitDefaults::kSampleRate;
+  int32_t numThreads = VadInitDefaults::kNumThreads;
+  std::string provider = VadInitDefaults::kProvider;
+  bool debug = VadInitDefaults::kDebug;
+  double scoreThreshold = VadInitDefaults::kThreshold;
+  int32_t minSilenceDurationMs = VadInitDefaults::kMinSilenceDurationMs;
+  int32_t minSpeechDurationMs = VadInitDefaults::kMinSpeechDurationMs;
+  int32_t maxSpeechDurationMs = VadInitDefaults::kMaxSpeechDurationMs;
+  int32_t windowSize = VadInitDefaults::kWindowSizeSilero;
+  float bufferSizeSeconds = VadInitDefaults::kBufferSizeSeconds;
 };
 
 /**

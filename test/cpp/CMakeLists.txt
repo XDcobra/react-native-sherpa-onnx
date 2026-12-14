@@ -82,6 +82,9 @@ add_executable(model_detect_test
   "${MODEL_DETECT_TEST_DIR}/model_path_map_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/tts_catalog_hints_fixture_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/stt_catalog_hints_fixture_test.cpp"
+  # The shared VAD init (defaults, scalar rules, detect + validate of both init modes).
+  "${CMAKE_CURRENT_SOURCE_DIR}/vad/vad_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/vad/sherpa-onnx-vad-init.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -112,6 +115,8 @@ target_include_directories(model_detect_test PRIVATE
   "${JNI_DIR}"
   "${MODEL_DETECT_TEST_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/vad"
 )
 
 find_package(GTest QUIET)
@@ -2623,6 +2628,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(vad_host_test PRIVATE
     "${VAD_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_VAD}"
   )

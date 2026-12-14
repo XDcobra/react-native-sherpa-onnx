@@ -243,6 +243,7 @@ set(SOURCES
     punctuation/sherpa-onnx-punct-engine-wrapper.cpp
     jni/punctuation/sherpa-onnx-punctuation-jni.cpp
     vad/sherpa-onnx-vad-engine-wrapper.cpp
+    vad/sherpa-onnx-vad-init.cpp
     jni/vad/sherpa-onnx-vad-jni.cpp
     kws/sherpa-onnx-kws-engine-wrapper.cpp
     jni/kws/sherpa-onnx-kws-jni.cpp

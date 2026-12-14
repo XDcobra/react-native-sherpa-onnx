@@ -8,4 +8,4 @@
  * for a model id. `catalogDerivation.test.ts` fails when those sources changed
  * without a matching bump, so a stale revision cannot slip through.
  */
-export const CATALOG_DERIVATION_REVISION = 7;
+export const CATALOG_DERIVATION_REVISION = 8;

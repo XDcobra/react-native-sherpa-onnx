@@ -1,5 +1,6 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
 
+#include "init/SoRequiredPaths.h"
 #include "sherpa-onnx-model-detect.h"
 
 #include <algorithm>
@@ -51,7 +52,7 @@ class VadEngineWrapper::Impl {
     release();
     VadEngineInitializeResult out;
     if (config.modelPath.empty()) {
-      out.error = "VAD model path is empty";
+      out.error = FormatMissingRequiredKeys("VAD", "config", {"model"});
       VAD_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
