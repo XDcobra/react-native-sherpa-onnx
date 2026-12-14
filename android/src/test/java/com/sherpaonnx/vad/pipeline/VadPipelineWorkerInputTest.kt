@@ -63,7 +63,6 @@ class VadPipelineWorkerInputTest {
     override fun reset() = Unit
     override fun isSpeechDetected() = false
     override fun popSegments(): List<VadSegment> = emptyList()
-    override fun close() = Unit
   }
 
   private class Run(val worker: VadPipelineWorker, val events: List<Pair<String, Map<String, Any?>>>)
@@ -72,7 +71,6 @@ class VadPipelineWorkerInputTest {
     val events = CopyOnWriteArrayList<Pair<String, Map<String, Any?>>>()
     val config = VadInstanceConfig(
       instanceId = "vad_input_test_${System.nanoTime()}",
-      modelType = "silero_vad",
       sampleRate = 16000,
       windowSize = 512,
       runtime = runtime,
@@ -128,7 +126,6 @@ class VadPipelineWorkerInputTest {
     val runtime = QuietRuntime()
     val config = VadInstanceConfig(
       instanceId = "vad_input_wait_${System.nanoTime()}",
-      modelType = "silero_vad",
       sampleRate = 16000,
       windowSize = 512,
       runtime = runtime,

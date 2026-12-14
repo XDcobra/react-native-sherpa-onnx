@@ -68,7 +68,6 @@ class VadPipelineWorkerStopTest {
     override fun reset() = Unit
     override fun isSpeechDetected() = false
     override fun popSegments(): List<VadSegment> = emptyList()
-    override fun close() = Unit
   }
 
   @Test
@@ -77,7 +76,6 @@ class VadPipelineWorkerStopTest {
     val runtime = StuckRuntime()
     val config = VadInstanceConfig(
       instanceId = "vad_stop_test_${System.nanoTime()}",
-      modelType = "silero_vad",
       sampleRate = 16000,
       windowSize = 512,
       runtime = runtime,

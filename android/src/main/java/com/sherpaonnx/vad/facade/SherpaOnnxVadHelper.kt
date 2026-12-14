@@ -11,7 +11,6 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReadableType
 import com.facebook.react.modules.core.DeviceEventManagerModule
-import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
@@ -19,7 +18,6 @@ import com.sherpaonnx.audio.pipeline.PipelineNotFoundException
 import com.sherpaonnx.audio.pipeline.PipelineNotRunningException
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.lifecycle.ActivePipelineStop
-import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
@@ -50,7 +48,6 @@ class SherpaOnnxVadHelper(
     quantization: String?
   ) -> HashMap<String, Any>?
 ) {
-  private val instances = ConcurrentHashMap<String, VadInstanceConfig>()
   private val instancePipeline = ConcurrentHashMap<String, String>()
   private val workers = ConcurrentHashMap<String, VadPipelineWorker>()
 
@@ -67,26 +64,33 @@ class SherpaOnnxVadHelper(
 
     /**
      * The whole init in one native call: `options` is the caller's option map as typed values
-     * (initMode, modelDir, modelType, quantization and the scalars; no defaults here), `modelPaths`
-     * the custom path map. Releases the old engine of the id first. Returns success / error and,
-     * on success, the modelType, sampleRate and windowSize the engine runs with.
+     * (initMode, modelDir, modelType, quantization and the option rows; no defaults here),
+     * `modelPaths` the custom path map. The native side resolves everything first (a failure
+     * leaves the old engine untouched), then re-inits the id in the engine registry and runs
+     * `quiesce` (stop the live pipeline of the id) before it waits for the uses of the old engine
+     * to end. Returns success, or `code` (the VAD code row of the shared C++) and `error`, with
+     * the provider fields either way.
      */
     @JvmStatic
     private external fun nativeInitialize(
       instanceId: String,
       options: HashMap<String, Any>,
       modelPaths: HashMap<String, Any>?,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
 
+    /** sampleRate and windowSize of the engine of the id (under a lease); throws coded. */
+    @JvmStatic
+    private external fun nativeInstanceInfo(instanceId: String): HashMap<String, Any>?
+
+    // Every call below holds a native lease on the engine for its duration and throws a coded
+    // VAD_INVALID_ARGUMENT / VAD_INSTANCE_NOT_FOUND when the id has no usable engine.
     @JvmStatic
     private external fun nativeAcceptWaveform(instanceId: String, samples: FloatArray)
 
+    /** The whole offline run under one lease: { chunks, sampleRate, segments }. */
     @JvmStatic
-    private external fun nativeAcceptOfflineBuffer(
-      instanceId: String,
-      bufferId: String,
-      windowSize: Int,
-    ): Int
+    private external fun nativeRunOffline(instanceId: String, bufferId: String): HashMap<String, Any>?
 
     @JvmStatic
     private external fun nativeFlush(instanceId: String)
@@ -100,52 +104,18 @@ class SherpaOnnxVadHelper(
     @JvmStatic
     private external fun nativePopSegments(instanceId: String): ArrayList<HashMap<String, Any>>?
 
+    /** Destroy (an unknown id is a no-op); runs `quiesce` once no new use can start; throws coded. */
     @JvmStatic
-    private external fun nativeHasInstance(instanceId: String): Boolean
-
-    @JvmStatic
-    private external fun nativeUnload(instanceId: String)
+    private external fun nativeUnload(instanceId: String, quiesce: Runnable)
 
     @JvmStatic
     private external fun nativeShutdownAll()
-  }
 
-  private class NativeVadRuntime(
-    private val instanceId: String,
-    private val unloadOnClose: Boolean = false,
-  ) : VadRuntime {
-    @Volatile private var closed = false
-
-    @Synchronized
-    override fun acceptWaveform(chunk: FloatArray) {
-      if (closed) return
-      nativeAcceptWaveform(instanceId, chunk)
-    }
-
-    @Synchronized
-    override fun flush() {
-      if (closed) return
-      nativeFlush(instanceId)
-    }
-
-    @Synchronized
-    override fun reset() {
-      if (closed) return
-      nativeReset(instanceId)
-    }
-
-    @Synchronized
-    override fun isSpeechDetected(): Boolean {
-      if (closed) return false
-      return nativeIsSpeechDetected(instanceId)
-    }
-
-    @Synchronized
-    override fun popSegments(): List<VadSegment> {
-      if (closed) return emptyList()
-      val raw = nativePopSegments(instanceId) ?: return emptyList()
+    private fun segmentsOf(raw: List<*>?): List<VadSegment> {
+      if (raw == null) return emptyList()
       val out = ArrayList<VadSegment>(raw.size)
-      for (item in raw) {
+      for (entry in raw) {
+        val item = entry as? Map<*, *> ?: continue
         val start = (item["startSample"] as? Number)?.toLong() ?: 0L
         val end = (item["endSample"] as? Number)?.toLong() ?: start
         val durationUs = (item["durationUs"] as? Number)?.toLong() ?: 0L
@@ -153,36 +123,34 @@ class SherpaOnnxVadHelper(
       }
       return out
     }
-
-    @Synchronized
-    override fun close() {
-      if (closed) return
-      closed = true
-      if (unloadOnClose) {
-        try {
-          nativeUnload(instanceId)
-        } catch (_: Exception) {
-        }
-      }
-    }
   }
 
-  private fun releaseRuntimeSafely(cfg: VadInstanceConfig, where: String) {
-    val gateKey = cfg.gateKey()
-    val inFlight = NativeInstanceGate.inFlight(gateKey)
-    if (inFlight > 0) {
-      Log.w(TAG, "UNLOAD_DURING_COMPUTE where=$where instanceId=${cfg.instanceId} inFlight=$inFlight")
-    }
-    NativeInstanceGate.releaseWhenIdle(gateKey) {
-      try {
-        nativeUnload(cfg.instanceId)
-      } catch (_: Exception) {
-      }
-      try {
-        cfg.runtime.close()
-      } catch (_: Exception) {
-      }
-    }
+  /** The engine of an id through native calls; each call leases the engine natively (no state here). */
+  private class NativeVadRuntime(private val instanceId: String) : VadRuntime {
+    override fun acceptWaveform(chunk: FloatArray) = nativeAcceptWaveform(instanceId, chunk)
+
+    override fun flush() = nativeFlush(instanceId)
+
+    override fun reset() = nativeReset(instanceId)
+
+    override fun isSpeechDetected(): Boolean = nativeIsSpeechDetected(instanceId)
+
+    override fun popSegments(): List<VadSegment> = segmentsOf(nativePopSegments(instanceId))
+  }
+
+  /**
+   * What the engine of the id runs with, from native code (the registry is the only state of an
+   * instance); throws a coded VAD_INVALID_ARGUMENT / VAD_INSTANCE_NOT_FOUND.
+   */
+  private fun instanceConfig(instanceId: String): VadInstanceConfig {
+    val info = nativeInstanceInfo(instanceId)
+      ?: throw IllegalStateException("VAD instance info returned null: $instanceId")
+    return VadInstanceConfig(
+      instanceId = instanceId,
+      sampleRate = (info["sampleRate"] as Number).toInt(),
+      windowSize = (info["windowSize"] as Number).toInt(),
+      runtime = NativeVadRuntime(instanceId),
+    )
   }
 
   private fun stopAndRemovePipelineInternal(pipelineId: String): String? {
@@ -285,76 +253,35 @@ class SherpaOnnxVadHelper(
   }
 
   fun initializeVad(instanceId: String, options: ReadableMap?, promise: Promise) {
-    if (instanceId.isBlank()) {
-      promise.reject(VadErrorCodes.INVALID_ARGUMENT, "instanceId is required")
+    // A converter only: the shared C++ checks the id, resolves the options (vad/sherpa-onnx-vad-init.h),
+    // re-inits the id in the engine registry and names the code of a failure (the VAD code row).
+    val optionMap = typedOptionMap(options)
+    val modelPaths = options
+      ?.takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
+      ?.getMap("modelPaths")
+      ?.let { typedOptionMap(it) }
+    val result = nativeInitialize(instanceId, optionMap, modelPaths, Runnable { stopAndRemovePipelineForInstance(instanceId) })
+    if (result == null) {
+      promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD init returned no result")
       return
     }
-    try {
-      // A converter only: the shared C++ owns the init mode rules, the model detection, the
-      // defaults and every range check (vad/sherpa-onnx-vad-init.h).
-      val optionMap = typedOptionMap(options)
-      val modelPaths = options
-        ?.takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
-        ?.getMap("modelPaths")
-        ?.let { typedOptionMap(it) }
-
-      // Re-init: the live pipeline of the instance stops and its engine is released before the
-      // new one loads (native side); a failed init leaves the id uninitialized.
-      val previous = instances.remove(instanceId)
-      stopAndRemovePipelineForInstance(instanceId)
-      var raw: HashMap<String, Any>? = null
-      if (previous != null) {
-        val ran = NativeInstanceGate.releaseWhenIdle(previous.gateKey()) {
-          raw = nativeInitialize(instanceId, optionMap, modelPaths)
-        }
-        try {
-          previous.runtime.close()
-        } catch (_: Exception) {
-        }
-        if (!ran) {
-          promise.reject(VadErrorCodes.INIT_FAILED, "VAD instance is still in use: $instanceId")
-          return
-        }
-      } else {
-        raw = nativeInitialize(instanceId, optionMap, modelPaths)
-      }
-      val result = raw
-      val ok = result?.get("success") as? Boolean ?: false
-      if (!ok) {
-        val err = result?.get("error") as? String ?: "Failed to initialize VAD runtime"
-        if (NativeFailures.isOutOfMemory(result)) {
-          ProviderErrors.rejectOutOfMemory(promise, result, VadErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize VAD ($err)")
-          return
-        }
-        ProviderErrors.rejectInit(promise, result, VadErrorCodes.INIT_FAILED, err)
-        return
-      }
-      val modelType = result?.get("modelType") as? String
-      val sampleRate = (result?.get("sampleRate") as? Number)?.toInt()
-      val windowSize = (result?.get("windowSize") as? Number)?.toInt()
-      if (modelType == null || sampleRate == null || windowSize == null) {
-        promise.reject(VadErrorCodes.INIT_FAILED, "VAD init returned no engine settings")
-        return
-      }
-      instances[instanceId] = VadInstanceConfig(
-        instanceId = instanceId,
-        modelType = modelType,
-        sampleRate = sampleRate,
-        windowSize = windowSize,
-        runtime = NativeVadRuntime(instanceId),
+    if (result["success"] as? Boolean != true) {
+      ProviderErrors.rejectInitFailure(
+        promise,
+        result["code"] as? String ?: VadErrorCodes.INTERNAL_ERROR,
+        result["error"] as? String ?: "VAD init failed",
+        ProviderErrors.reportOf(result),
       )
-      promise.resolve(Arguments.createMap().apply { ProviderErrors.putExecutionProvider(this, result) })
-    } catch (e: NativeOutOfMemoryException) {
-      promise.reject(VadErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize VAD (${e.message})", e)
-    } catch (e: Exception) {
-      promise.reject(VadErrorCodes.INIT_FAILED, "Failed to initialize VAD runtime: ${e.message}", e)
+      return
     }
+    promise.resolve(Arguments.createMap().apply { ProviderErrors.putExecutionProvider(this, result) })
   }
 
   fun startVadPipeline(instanceId: String, audioInBufferId: String, segmentOutBufferId: String, options: ReadableMap?, promise: Promise) {
-    val cfg = instances[instanceId]
-    if (cfg == null || !nativeHasInstance(instanceId)) {
-      promise.reject(VadErrorCodes.INVALID_ARGUMENT, "VAD instance not initialized: $instanceId")
+    val cfg = try {
+      instanceConfig(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     if (!audioInBufferId.startsWith("live_")) {
@@ -426,9 +353,11 @@ class SherpaOnnxVadHelper(
     @Suppress("UNUSED_PARAMETER") options: ReadableMap?,
     promise: Promise,
   ) {
-    val cfg = instances[instanceId]
-    if (cfg == null || !nativeHasInstance(instanceId)) {
-      promise.reject(VadErrorCodes.INVALID_ARGUMENT, "VAD instance not initialized: $instanceId")
+    // The instance first (blank id, no usable engine), then the one shared preflight.
+    try {
+      nativeInstanceInfo(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     // One shared preflight (kind, existence, not empty), the same on both platforms.
@@ -451,16 +380,11 @@ class SherpaOnnxVadHelper(
       return
     }
     val records = mutableListOf<SegmentRecord>()
-    val gateKey = cfg.gateKey()
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      promise.reject(VadErrorCodes.INVALID_ARGUMENT, "VAD instance released: $instanceId")
-      return
-    }
     // The native detector reports an engine failure (ONNX Runtime Run / execution
     // provider error) as a RuntimeException: reject instead of crashing the app.
     val stats = try {
       runAcceptFlushPopSegmentation(
-        cfg = cfg,
+        instanceId = instanceId,
         sourceAudioBufferId = audioInBufferId,
         liveOut = liveOut,
         records = records,
@@ -481,8 +405,6 @@ class SherpaOnnxVadHelper(
       Log.e("SherpaOnnxVad", "runVadOffline", e)
       promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD failed: ${e.message}", e)
       return
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
     }
     if (offlineOut != null) {
       offlineOut.populate(records)
@@ -508,29 +430,25 @@ class SherpaOnnxVadHelper(
     val speechDurationUs: Long,
   )
 
-  /** iOS-aligned offline path: windowed AcceptWaveform → Flush → PopSegments. */
+  /** iOS-aligned offline path, one native call under one lease: reset → windows → flush → pop. */
   private fun runAcceptFlushPopSegmentation(
-    cfg: VadInstanceConfig,
+    instanceId: String,
     sourceAudioBufferId: String,
     liveOut: com.sherpaonnx.segment.pipeline.LiveSegmentEntry?,
     records: MutableList<SegmentRecord>,
   ): OfflineInferenceStats {
-    val frameSize = cfg.windowSize.coerceAtLeast(1)
-    cfg.runtime.reset()
-    val chunksProcessed = nativeAcceptOfflineBuffer(cfg.instanceId, sourceAudioBufferId, frameSize)
-    if (chunksProcessed < 0) {
-      // The instance and the buffer fail coded (NativeCodedException); only a failed engine run is left.
-      throw IllegalStateException("VAD failed to read the offline audio buffer: $sourceAudioBufferId")
-    }
-    cfg.runtime.flush()
-    val segments = cfg.runtime.popSegments()
+    // The instance and the buffer fail coded (NativeCodedException); only a failed engine run is left.
+    val run = nativeRunOffline(instanceId, sourceAudioBufferId)
+      ?: throw IllegalStateException("VAD failed to read the offline audio buffer: $sourceAudioBufferId")
+    val sampleRate = (run["sampleRate"] as Number).toInt()
+    val segments = segmentsOf(run["segments"] as? List<*>)
     var speechDurationUs = 0L
     for (segment in segments) {
       appendSegmentRecord(
         records,
         liveOut,
         sourceAudioBufferId,
-        cfg,
+        sampleRate,
         segment.startSample.toSegmentSample(),
         segment.endSample.toSegmentSample(),
         1.0,
@@ -538,7 +456,7 @@ class SherpaOnnxVadHelper(
       speechDurationUs += segment.durationUs
     }
     return OfflineInferenceStats(
-      chunksProcessed = chunksProcessed,
+      chunksProcessed = (run["chunks"] as Number).toInt(),
       segmentCount = segments.size,
       speechDurationUs = speechDurationUs,
     )
@@ -548,19 +466,19 @@ class SherpaOnnxVadHelper(
     records: MutableList<SegmentRecord>,
     liveTarget: com.sherpaonnx.segment.pipeline.LiveSegmentEntry?,
     sourceAudioBufferId: String,
-    cfg: VadInstanceConfig,
+    sampleRate: Int,
     start: Int,
     end: Int,
     confidence: Double,
   ) {
-    val durationUs = SegmentRecord.framesToUs((end - start).toLong(), cfg.sampleRate)
+    val durationUs = SegmentRecord.framesToUs((end - start).toLong(), sampleRate)
     if (liveTarget != null) {
       liveTarget.appendSegment(
         "speech",
         sourceAudioBufferId,
         start,
         end,
-        cfg.sampleRate,
+        sampleRate,
         durationUs,
         confidence,
         """{"source":"vad","engine":"vad","decision":"model","score":$confidence}"""
@@ -573,7 +491,7 @@ class SherpaOnnxVadHelper(
           sourceAudioBufferId = sourceAudioBufferId,
           startSample = start,
           endSample = end,
-          sampleRate = cfg.sampleRate,
+          sampleRate = sampleRate,
           durationUs = durationUs,
           confidence = confidence,
           payloadJson = """{"source":"vad","engine":"vad","decision":"model","score":$confidence}"""
@@ -627,27 +545,26 @@ class SherpaOnnxVadHelper(
   }
 
   fun isVadSpeechDetected(instanceId: String, promise: Promise) {
-    val pipelineId = instancePipeline[instanceId]
-    val worker = if (pipelineId == null) null else workers[pipelineId]
-    if (worker != null) {
-      promise.resolve(worker.isSpeechDetectedNow())
-      return
+    try {
+      // The instance first (the same answer as the iOS bridge for a blank, unknown, destroyed or
+      // uninitialized id); a running pipeline answers from its own state, else the engine (leased).
+      nativeInstanceInfo(instanceId)
+      val pipelineId = instancePipeline[instanceId]
+      val worker = if (pipelineId == null) null else workers[pipelineId]
+      promise.resolve(worker?.isSpeechDetectedNow() ?: nativeIsSpeechDetected(instanceId))
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     }
-    if (nativeHasInstance(instanceId)) {
-      promise.resolve(nativeIsSpeechDetected(instanceId))
-      return
-    }
-    // Unknown or uninitialized (a failed re-init): the same answer as the iOS bridge.
-    promise.reject(VadErrorCodes.INVALID_ARGUMENT, "VAD instance not initialized: $instanceId")
   }
 
   fun destroyVad(instanceId: String, promise: Promise) {
-    stopAndRemovePipelineForInstance(instanceId)
-    val instance = instances.remove(instanceId)
-    if (instance != null) {
-      releaseRuntimeSafely(instance, where = "unload:$instanceId")
-    } else {
-      nativeUnload(instanceId)
+    try {
+      // Native closes the id first (no new use), then runs the pipeline stop, waits for the uses
+      // and releases the engine; busy (an init of the id, or a use that did not end) keeps it.
+      nativeUnload(instanceId, Runnable { stopAndRemovePipelineForInstance(instanceId) })
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+      return
     }
     promise.resolve(null)
   }
@@ -657,10 +574,6 @@ class SherpaOnnxVadHelper(
     pipelineIds.addAll(instancePipeline.values)
     pipelineIds.addAll(workers.keys)
     pipelineIds.forEach { stopAndRemovePipelineInternal(it) }
-    for ((id, cfg) in instances) {
-      releaseRuntimeSafely(cfg, where = "shutdown:$id")
-    }
-    instances.clear()
     instancePipeline.clear()
     workers.clear()
     nativeShutdownAll()

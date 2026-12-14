@@ -12,8 +12,9 @@ data class VadSegment(
 )
 
 /**
- * JNI-backed VAD engine (shared C API AcceptWaveform / Flush / Front / Pop).
- * No Kotlin AAR handle.
+ * JNI-backed VAD engine (shared C API AcceptWaveform / Flush / Front / Pop). Each call leases the
+ * engine in the native registry for its duration (common/init/SoEngineRegistry.h) and throws a
+ * coded VAD_INSTANCE_NOT_FOUND once the id has no usable engine; no Kotlin handle, no gate.
  */
 interface VadRuntime {
   fun acceptWaveform(chunk: FloatArray)
@@ -21,22 +22,18 @@ interface VadRuntime {
   fun reset()
   fun isSpeechDetected(): Boolean
   fun popSegments(): List<VadSegment>
-  fun close()
 }
 
 /**
- * A running VAD instance. [modelType], [sampleRate] and [windowSize] are what the native engine
- * resolved at init (the defaults live only in native code).
+ * What a live pipeline needs of a VAD instance: [sampleRate] and [windowSize] are what the native
+ * engine runs with (read from native code at the start; the defaults live only there).
  */
 data class VadInstanceConfig(
   val instanceId: String,
-  val modelType: String,
   val sampleRate: Int,
   val windowSize: Int,
   val runtime: VadRuntime,
-) {
-  fun gateKey(): String = "vad:$instanceId"
-}
+)
 
 data class VadSummary(
   val chunksProcessed: Long,

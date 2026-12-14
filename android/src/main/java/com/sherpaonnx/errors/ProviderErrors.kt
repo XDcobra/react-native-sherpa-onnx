@@ -142,6 +142,25 @@ object ProviderErrors {
   }
 
   /**
+   * Rejects a failed init with the code the shared C++ chose (common/init/SoInitError.h through
+   * the module's code row; the bridge writes no code of its own): a `<MODULE>_PROVIDER_FAILED`
+   * gets `userInfo` { provider, phase: 'init', attempts }, every other code `{ attempts }` (empty
+   * without a report, e.g. an invalid option or a busy instance).
+   */
+  fun rejectInitFailure(promise: Promise, code: String, message: String, report: String?) {
+    val attempts = attemptsOf(report)
+    val cause: Throwable? = null
+    if (isProviderFailedCode(code)) {
+      val provider = parseReport(report)?.optString("provider")?.ifEmpty { null } ?: UNKNOWN_PROVIDER
+      promise.reject(code, message, cause, userInfo(provider, "init", attempts))
+      return
+    }
+    val info = Arguments.createMap()
+    info.putArray("attempts", attempts)
+    promise.reject(code, message, cause, info)
+  }
+
+  /**
    * Rejects an init that ran out of memory with `code` (`<MODULE>_OUT_OF_MEMORY`): `userInfo`
    * `{ attempts }` lists what was tried (empty without a report). The list ends there, so there
    * is no `provider` or `phase`.

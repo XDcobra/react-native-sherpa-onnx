@@ -4,7 +4,6 @@ import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
-import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.livePipeline.LiveAudioInput
 import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.livePipeline.StreamingPipelineEvents
@@ -67,7 +66,6 @@ class VadPipelineWorker internal constructor(
   private val pendingCommands = LinkedBlockingQueue<Cmd>()
   private val cmdLock = Any()
   private val queueDepth = AtomicInteger(0)
-  private val gateKey = config.gateKey()
 
   @Volatile private var chunksProcessed = 0L
   @Volatile private var unitsRead = 0L
@@ -94,14 +92,8 @@ class VadPipelineWorker internal constructor(
   }
 
   override fun start() {
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      throw IllegalStateException("VAD instance released: $instanceId")
-    }
-    try {
-      config.runtime.reset()
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
-    }
+    // Every runtime call leases the engine natively (an id without a usable engine throws coded).
+    config.runtime.reset()
     isRunning = true
     loopActive = true
     emitEvent("pipeline.started", emptyMap())
@@ -226,20 +218,13 @@ class VadPipelineWorker internal constructor(
   }
 
   private fun processVadFrame(frame: FloatArray) {
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      throw IllegalStateException("VAD instance released: $instanceId")
+    config.runtime.acceptWaveform(frame)
+    val detected = config.runtime.isSpeechDetected()
+    if (detected != speech) {
+      speech = detected
+      emitEvent("vad.stateChanged", mapOf("isSpeechDetected" to speech))
     }
-    try {
-      config.runtime.acceptWaveform(frame)
-      val detected = config.runtime.isSpeechDetected()
-      if (detected != speech) {
-        speech = detected
-        emitEvent("vad.stateChanged", mapOf("isSpeechDetected" to speech))
-      }
-      appendDetectedSegments()
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
-    }
+    appendDetectedSegments()
   }
 
   private fun appendDetectedSegments() {
@@ -263,19 +248,14 @@ class VadPipelineWorker internal constructor(
   }
 
   private fun flushInternal() {
-    if (!NativeInstanceGate.beginUse(gateKey)) return
-    try {
-      if (pendingVadSamples.isNotEmpty()) {
-        // The detector keeps a partial window. The flush adds it to an open segment; without one the
-        // engine wrapper scores it in a zero-padded window (positions clamped to the real input).
-        config.runtime.acceptWaveform(pendingVadSamples)
-        pendingVadSamples = FloatArray(0)
-      }
-      config.runtime.flush()
-      appendDetectedSegments()
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
+    if (pendingVadSamples.isNotEmpty()) {
+      // The detector keeps a partial window. The flush adds it to an open segment; without one the
+      // engine wrapper scores it in a zero-padded window (positions clamped to the real input).
+      config.runtime.acceptWaveform(pendingVadSamples)
+      pendingVadSamples = FloatArray(0)
     }
+    config.runtime.flush()
+    appendDetectedSegments()
     emitEvent("pipeline.flushed", emptyMap())
   }
 
@@ -294,13 +274,7 @@ class VadPipelineWorker internal constructor(
         }
         is Cmd.Reset -> {
           try {
-            if (NativeInstanceGate.beginUse(gateKey)) {
-              try {
-                config.runtime.reset()
-              } finally {
-                NativeInstanceGate.endUse(gateKey)
-              }
-            }
+            config.runtime.reset()
             speech = false
             pendingVadSamples = FloatArray(0)
             cmd.done.complete(Unit)
