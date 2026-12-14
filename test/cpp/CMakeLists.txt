@@ -2633,7 +2633,9 @@ if(_SLID_HAS_C_API)
   add_executable(stt_offline_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_offline_host_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_offline_host_detect_stubs.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_offline_config_capture_test.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-engine-wrapper.cpp"
+    "${STT_CPP_ROOT}/sherpa-onnx-stt-offline-config.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-validate-stt.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
     "${STT_DETECT_ROOT}/common/sherpa-onnx-model-detect-helper.cpp"
@@ -2670,6 +2672,9 @@ if(_SLID_HAS_C_API)
   sherpa_host_add_lib_guard(stt_offline_host_test)
   # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init tests.
   target_compile_definitions(stt_offline_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+  # The config each attempt hands to OfflineRecognizer::Create (stt/sherpa-onnx-stt-offline-config.h).
+  target_compile_definitions(stt_offline_host_test PRIVATE SHERPAONNX_STT_CONFIG_CAPTURE_HOST_TEST=1
+    STT_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/stt")
   target_compile_options(stt_offline_host_test PRIVATE -UNDEBUG)
   add_test(NAME stt_offline_host_test
     COMMAND $<TARGET_FILE:stt_offline_host_test>)

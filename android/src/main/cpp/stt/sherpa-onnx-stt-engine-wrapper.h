@@ -11,6 +11,8 @@
 
 namespace sherpaonnx {
 
+struct SttOfflineConfigOptions;
+
 /**
  * Result of STT initialization.
  */
@@ -194,6 +196,12 @@ public:
     void release();
 
 private:
+    /** Both init paths end here: one config builder, one attempt list. */
+    SttInitializeResult createFromPaths(SttModelKind kind, const SttModelPaths& paths,
+                                        const SttOfflineConfigOptions& opts,
+                                        const std::optional<std::string>& provider,
+                                        const char* logWhat);
+
     class Impl;
     std::unique_ptr<Impl> pImpl;
 };

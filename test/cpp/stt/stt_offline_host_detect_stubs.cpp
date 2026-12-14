@@ -4,6 +4,9 @@
 
 namespace sherpaonnx {
 
+// Set by a test to make DetectSttModel answer it (the auto-detect path of SttWrapper::initialize).
+const SttDetectResult* g_sttDetectStubResult = nullptr;
+
 SttModelKind ParseSttModelType(const std::string& modelType) {
   if (modelType == "transducer") return SttModelKind::kTransducer;
   if (modelType == "nemo_transducer") return SttModelKind::kNemoTransducer;
@@ -34,6 +37,7 @@ SttDetectResult DetectSttModel(
     const std::string& /*modelType*/,
     const std::string& /*quantization*/,
     bool /*debug*/) {
+  if (g_sttDetectStubResult != nullptr) return *g_sttDetectStubResult;
   SttDetectResult out;
   out.ok = false;
   out.error = "DetectSttModel stub: use initializeCustom in host tests";
