@@ -24,15 +24,6 @@ using sherpaonnx::NewHashMap;
 
 namespace {
 
-std::string JstringToStd(JNIEnv* env, jstring value) {
-  if (!value) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (!chars) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
 void PutString(JNIEnv* env, jobject map, jmethodID put, const char* key,
                const std::string& value) {
   jstring jkey = env->NewStringUTF(key);
@@ -132,7 +123,7 @@ void ApplyPathOverrides(JNIEnv* env, jobject pathOverrides,
     jobject val = env->CallObjectMethod(pathOverrides, get, jkey);
     env->DeleteLocalRef(jkey);
     if (!val) return {};
-    std::string out = JstringToStd(env, static_cast<jstring>(val));
+    std::string out = sherpaonnx::JStringToUtf8(env, static_cast<jstring>(val));
     env->DeleteLocalRef(val);
     return out;
   };
@@ -167,9 +158,9 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeLoad(
     jboolean useOrientationCls, jfloat detBoxThresh, jfloat detBoxScoreThresh,
     jfloat detUnclipRatio, jint maxNewTokens, jint maxPixels,
     jstring quantization, jobject pathOverrides) {
-  const std::string id = JstringToStd(env, instanceId);
-  const std::string dir = JstringToStd(env, modelDir);
-  const std::string type = JstringToStd(env, modelType);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string dir = sherpaonnx::JStringToUtf8(env, modelDir);
+  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
   try {
     auto& engine = sherpa_onnx::ocr::OcrEngineRegistry::Instance().Create(id);
     sherpa_onnx::ocr::OcrLoadOptions opts;
@@ -181,8 +172,8 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeLoad(
     opts.det_unclip_ratio = detUnclipRatio;
     opts.max_new_tokens = maxNewTokens;
     opts.max_pixels = maxPixels;
-    opts.provider = JstringToStd(env, provider);
-    opts.quantization = JstringToStd(env, quantization);
+    opts.provider = sherpaonnx::JStringToUtf8(env, provider);
+    opts.quantization = sherpaonnx::JStringToUtf8(env, quantization);
     ApplyPathOverrides(env, pathOverrides, opts);
     LOGI("nativeLoad instance=%s type=%s provider=%s threads=%d dir=%s",
          id.c_str(), type.c_str(),
@@ -211,7 +202,7 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeLoad(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_ocr_OcrNative_nativeUnload(JNIEnv* env, jclass /*clazz*/,
                                                jstring instanceId) {
-  const std::string id = JstringToStd(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   sherpa_onnx::ocr::OcrEngineRegistry::Instance().Destroy(id);
   LOGI("unload instance=%s", id.c_str());
 }
@@ -221,7 +212,7 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeCancelRecognize(JNIEnv* env,
                                                         jclass /*clazz*/,
                                                         jstring operationId) {
   sherpa_onnx::ocr::OcrCancelRegistry::Instance().RequestCancel(
-      JstringToStd(env, operationId));
+      sherpaonnx::JStringToUtf8(env, operationId));
 }
 
 JNIEXPORT jobject JNICALL
@@ -229,10 +220,10 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeDetect(JNIEnv* env, jclass /*clazz*/,
                                                jstring modelDir,
                                                jstring modelType,
                                                jstring quantization) {
-  const std::string type = JstringToStd(env, modelType);
+  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
   auto detect = sherpa_onnx::ocr::DetectOcrModel(
-      JstringToStd(env, modelDir), type.empty() ? "auto" : type,
-      JstringToStd(env, quantization));
+      sherpaonnx::JStringToUtf8(env, modelDir), type.empty() ? "auto" : type,
+      sherpaonnx::JStringToUtf8(env, quantization));
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   if (!map) return nullptr;
@@ -334,10 +325,10 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
     jintArray frameIndices, jstring granularity, jstring operationId,
     jint progressMinIntervalMs, jstring recognizeSpec, jstring readingDirection,
     jstring textOutBufferId) {
-  const std::string id = JstringToStd(env, instanceId);
-  const std::string imageId = JstringToStd(env, imageBufferId);
-  const std::string opId = JstringToStd(env, operationId);
-  const std::string gran = JstringToStd(env, granularity);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string imageId = sherpaonnx::JStringToUtf8(env, imageBufferId);
+  const std::string opId = sherpaonnx::JStringToUtf8(env, operationId);
+  const std::string gran = sherpaonnx::JStringToUtf8(env, granularity);
 
   auto* engine = sherpa_onnx::ocr::OcrEngineRegistry::Instance().Get(id);
   jmethodID put = nullptr;
@@ -355,11 +346,11 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
   opts.granularity = ParseGranularity(gran);
   opts.progress_min_interval_ms =
       progressMinIntervalMs < 0 ? 0 : static_cast<int>(progressMinIntervalMs);
-  opts.recognize_spec = JstringToStd(env, recognizeSpec);
-  if (JstringToStd(env, readingDirection) == "rtl") {
+  opts.recognize_spec = sherpaonnx::JStringToUtf8(env, recognizeSpec);
+  if (sherpaonnx::JStringToUtf8(env, readingDirection) == "rtl") {
     opts.reading_direction = sherpa_onnx::ocr::OcrReadingDirection::kRtl;
   }
-  const std::string textId = JstringToStd(env, textOutBufferId);
+  const std::string textId = sherpaonnx::JStringToUtf8(env, textOutBufferId);
   if (frameIndices != nullptr) {
     const jsize n = env->GetArrayLength(frameIndices);
     jint* elems = env->GetIntArrayElements(frameIndices, nullptr);
@@ -532,7 +523,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_ocr_OcrNative_nativeGetCapabilities(JNIEnv* env,
                                                         jclass /*clazz*/,
                                                         jstring instanceId) {
-  const std::string id = JstringToStd(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto* engine = sherpa_onnx::ocr::OcrEngineRegistry::Instance().Get(id);
   if (!engine || !engine->IsLoaded()) return nullptr;
   const char* family = engine->Family();
@@ -584,7 +575,7 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeGetCapabilities(JNIEnv* env,
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_ocr_OcrNative_nativeProviderReport(JNIEnv* env, jclass /*clazz*/,
                                                        jstring instanceId) {
-  const std::string id = JstringToStd(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto* engine = sherpa_onnx::ocr::OcrEngineRegistry::Instance().Get(id);
   // Paths and ONNX Runtime messages: not Modified UTF-8 (NewStringUTF would abort under CheckJNI).
   return sherpaonnx::NewJStringUtf8(env, engine != nullptr ? engine->ProviderReport() : std::string());

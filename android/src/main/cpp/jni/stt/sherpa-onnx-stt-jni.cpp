@@ -23,6 +23,7 @@
 using sherpaonnx::NewHashMap;
 using sherpaonnx::CopyFloatArray;
 using sherpaonnx::JStringToUtf8;
+using sherpaonnx::OptionalJStringToUtf8;
 using sherpaonnx::JavaHashMapToStringMap;
 
 #define STT_JNI_TAG "SherpaOnnx:stt"
@@ -42,13 +43,6 @@ void PutSttFailure(JNIEnv* env, jobject map, jmethodID mapPut,
   if (!failure.code.empty()) {
     sherpaonnx::PutString(env, map, mapPut, "errorCode", failure.code);
   }
-}
-
-std::optional<std::string> OptJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return std::nullopt;
-  auto s = JStringToUtf8(env, value);
-  if (s.empty()) return std::nullopt;
-  return s;
 }
 
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
@@ -130,18 +124,18 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeInitializeCustom(
     return FailedInitMap(env, type, optionError);
   }
 
-  std::optional<std::string> hw = OptJstring(env, hotwordsFile);
+  std::optional<std::string> hw = OptionalJStringToUtf8(env, hotwordsFile);
   std::optional<float> hwScore =
       hotwordsScore >= 0.f ? std::optional<float>(hotwordsScore) : std::nullopt;
   std::optional<int32_t> threads =
       numThreads > 0 ? std::optional<int32_t>(numThreads) : std::nullopt;
-  auto prov = OptJstring(env, provider);
-  auto rfst = OptJstring(env, ruleFsts);
-  auto rfar = OptJstring(env, ruleFars);
+  auto prov = OptionalJStringToUtf8(env, provider);
+  auto rfst = OptionalJStringToUtf8(env, ruleFsts);
+  auto rfar = OptionalJStringToUtf8(env, ruleFars);
   std::optional<float> dith =
       dither >= 0.f ? std::optional<float>(dither) : std::nullopt;
-  auto unit = OptJstring(env, modelingUnit);
-  auto bpe = OptJstring(env, bpeVocab);
+  auto unit = OptionalJStringToUtf8(env, modelingUnit);
+  auto bpe = OptionalJStringToUtf8(env, bpeVocab);
 
   sherpaonnx::SttInitializeResult result;
   {
@@ -336,13 +330,13 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeSetConfig(
   }
   try {
     sherpaonnx::SttRuntimeConfigOptions opts;
-    if (auto s = OptJstring(env, decodingMethod)) opts.decoding_method = s;
+    if (auto s = OptionalJStringToUtf8(env, decodingMethod)) opts.decoding_method = s;
     if (maxActivePaths > 0) opts.max_active_paths = maxActivePaths;
-    if (auto s = OptJstring(env, hotwordsFile)) opts.hotwords_file = s;
+    if (auto s = OptionalJStringToUtf8(env, hotwordsFile)) opts.hotwords_file = s;
     if (hotwordsScore >= 0.f) opts.hotwords_score = hotwordsScore;
     if (blankPenalty >= 0.f) opts.blank_penalty = blankPenalty;
-    if (auto s = OptJstring(env, ruleFsts)) opts.rule_fsts = s;
-    if (auto s = OptJstring(env, ruleFars)) opts.rule_fars = s;
+    if (auto s = OptionalJStringToUtf8(env, ruleFsts)) opts.rule_fsts = s;
+    if (auto s = OptionalJStringToUtf8(env, ruleFars)) opts.rule_fars = s;
     inst->setConfig(opts);
     sherpaonnx::PutBoolean(env, map, mapPut, "success", true);
   } catch (const std::exception& e) {

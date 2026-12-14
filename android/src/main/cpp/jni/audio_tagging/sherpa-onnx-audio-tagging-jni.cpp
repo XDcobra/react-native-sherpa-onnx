@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 #include "jni/jni_common.h"
+#include "jni/jni_utf8.h"
 
 using sherpaonnx::NewHashMap;
 using sherpaonnx::CopyFloatArray;
@@ -26,15 +27,6 @@ namespace {
 std::mutex g_at_mutex;
 std::unordered_map<std::string, std::shared_ptr<sherpaonnx::AudioTaggingWrapper>>
     g_at;
-
-std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
 
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   jclass listClass = env->FindClass("java/util/ArrayList");
@@ -117,11 +109,11 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeIniti
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelType,
     jstring modelPath, jstring labelsPath, jint topK, jint numThreads,
     jstring provider, jboolean debug) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string type = CopyRequiredJstring(env, modelType);
-  const std::string model = CopyRequiredJstring(env, modelPath);
-  const std::string labels = CopyRequiredJstring(env, labelsPath);
-  const std::string prov = CopyRequiredJstring(env, provider);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
+  const std::string model = sherpaonnx::JStringToUtf8(env, modelPath);
+  const std::string labels = sherpaonnx::JStringToUtf8(env, labelsPath);
+  const std::string prov = sherpaonnx::JStringToUtf8(env, provider);
 
   sherpaonnx::AudioTaggingInitializeResult result;
   {
@@ -156,7 +148,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompute(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
     jint sampleRate, jint topK) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = Lookup(id);
 
   jmethodID mapPut = nullptr;
@@ -219,7 +211,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeComputeFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
     jint startSample, jint endSampleExclusive, jint topK) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = Lookup(id);
 
   jmethodID mapPut = nullptr;
@@ -288,7 +280,7 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeDefaultTopK(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = Lookup(id);
   if (!inst) return 5;
   return inst->defaultTopK();
@@ -297,14 +289,14 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeDefau
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeHasInstance(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   return Lookup(id) != nullptr ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   std::shared_ptr<sherpaonnx::AudioTaggingWrapper> removed;
   {
     std::lock_guard<std::mutex> lock(g_at_mutex);

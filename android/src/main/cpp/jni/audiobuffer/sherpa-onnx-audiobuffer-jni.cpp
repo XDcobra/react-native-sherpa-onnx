@@ -51,14 +51,6 @@ struct CallerSendsAppendEvent {
   ~CallerSendsAppendEvent() { pa_live_append_event_from_caller = false; }
 };
 
-std::string jstringToUtf8(JNIEnv *env, jstring s) {
-  if (!s) return {};
-  const char *chars = env->GetStringUTFChars(s, nullptr);
-  std::string out = chars ? chars : "";
-  if (chars) env->ReleaseStringUTFChars(s, chars);
-  return out;
-}
-
 jstring utf8ToJstring(JNIEnv *env, const std::string &s) {
   return sherpaonnx::NewJStringUtf8(env, s);
 }
@@ -114,7 +106,7 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeInit(JNIEnv *env, jclass,
                                                                 jstring cacheDir,
                                                                 jlong totalRamBytes) {
-  pa_configure_cache_dir(jstringToUtf8(env, cacheDir));
+  pa_configure_cache_dir(sherpaonnx::JStringToUtf8(env, cacheDir));
   pa_configure_threshold((uint64_t)totalRamBytes);
   pa_sweepOrphanedTempFiles();
   pa_cleanupOrphanedOrchestrationFiles();
@@ -175,7 +167,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateLive(
     jboolean temporarySpool, jdouble spoolMaxSeconds, jboolean emitEvents, jint minIntervalMs) {
   std::string id, errCode, errMsg;
   PaLiveSpoolOptions spool;
-  spool.path = jstringToUtf8(env, spoolPath);
+  spool.path = sherpaonnx::JStringToUtf8(env, spoolPath);
   spool.temporary = temporarySpool == JNI_TRUE;
   spool.maxSeconds = spoolMaxSeconds;
   if (!pa_create_live(sampleRate, channelCount, windowSec, spool, emitEvents == JNI_TRUE,
@@ -203,7 +195,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLive(
   if (n <= 0) return packAppendResult(false, 0);
 
   // Resolve id before critical — no other JNI calls while array is pinned.
-  const std::string id = jstringToUtf8(env, bufferId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, bufferId);
   jfloat *elems = static_cast<jfloat *>(env->GetPrimitiveArrayCritical(samples, nullptr));
   if (!elems) return packAppendResult(false, 0);
   std::string errCode, errMsg;
@@ -226,7 +218,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLiveWa
   if (!samples) return packAppendResult(false, 0);
   const jsize n = env->GetArrayLength(samples);
   if (n <= 0) return packAppendResult(false, 0);
-  const std::string id = jstringToUtf8(env, bufferId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, bufferId);
   // One buffer per decode thread, reused chunk after chunk (an ingest appends thousands of
   // equal-sized chunks): no allocation per call. Its capacity stays at the largest chunk this
   // thread appended (a few dozen KB for the ingest's 8192-sample chunks) until the thread ends;
@@ -260,7 +252,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendInt16SamplesToL
   if (n <= 0) return JNI_FALSE;
 
   // Resolve id before critical — no other JNI calls while array is pinned.
-  const std::string id = jstringToUtf8(env, bufferId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, bufferId);
   jshort *elems = static_cast<jshort *>(env->GetPrimitiveArrayCritical(samples, nullptr));
   if (!elems) return JNI_FALSE;
   std::string errCode, errMsg;
@@ -278,13 +270,13 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeFinalizeLive(JNIEnv *env, jclass,
                                                                         jstring bufferId) {
   std::string errCode, errMsg;
-  return pa_finalize_live(jstringToUtf8(env, bufferId), &errCode, &errMsg) ? JNI_TRUE : JNI_FALSE;
+  return pa_finalize_live(sherpaonnx::JStringToUtf8(env, bufferId), &errCode, &errMsg) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeRelease(JNIEnv *env, jclass,
                                                                    jstring bufferId) {
-  return pa_release_buffer(jstringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
+  return pa_release_buffer(sherpaonnx::JStringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jfloatArray JNICALL
@@ -293,7 +285,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeReadAllOfflineSamples
                                                                                  jstring bufferId) {
   std::vector<float> samples;
   int sr = 0;
-  const std::string id = jstringToUtf8(env, bufferId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, bufferId);
   if (!pa_read_offline_samples(id, &samples, &sr)) {
     auto entry = pa_get_offline_entry(id);
     if (entry && entry->sourceModified()) {
@@ -310,7 +302,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeReadOfflineSlice(
     JNIEnv *env, jclass, jstring bufferId, jint start, jint count) {
   std::vector<float> out;
   std::string errCode, errMsg;
-  if (!pa_get_offline_samples_slice(jstringToUtf8(env, bufferId), start, count, &out, &errCode,
+  if (!pa_get_offline_samples_slice(sherpaonnx::JStringToUtf8(env, bufferId), start, count, &out, &errCode,
                                     &errMsg)) {
     if (errCode == kSourceModifiedCode) ThrowPipelineAudioException(env, errCode, errMsg);
     return nullptr;
@@ -330,7 +322,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeReadOfflineInto(
   if (toCopy <= 0) return 0;
 
   // Resolve id before critical — no other JNI calls while array is pinned.
-  const std::string id = jstringToUtf8(env, bufferId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, bufferId);
   jfloat *elems = static_cast<jfloat *>(env->GetPrimitiveArrayCritical(out, nullptr));
   if (!elems) return 0;
   int copied = 0;
@@ -349,7 +341,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeReadOfflineInto(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeOfflineSourceModified(
     JNIEnv *env, jclass, jstring bufferId) {
-  auto entry = pa_get_offline_entry(jstringToUtf8(env, bufferId));
+  auto entry = pa_get_offline_entry(sherpaonnx::JStringToUtf8(env, bufferId));
   return entry && entry->sourceModified() ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -359,7 +351,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeReadLiveSlice(JNIEnv 
                                                                          jint start, jint count) {
   std::vector<float> out;
   std::string errCode, errMsg;
-  if (!pa_get_live_samples_slice(jstringToUtf8(env, bufferId), start, count, &out, &errCode,
+  if (!pa_get_live_samples_slice(sherpaonnx::JStringToUtf8(env, bufferId), start, count, &out, &errCode,
                                  &errMsg)) {
     return nullptr;
   }
@@ -371,7 +363,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeOfflineNumSamples(JNI
                                                                              jstring bufferId) {
   int sr = 0, n = 0;
   std::string errCode, errMsg;
-  if (!pa_get_offline_metadata(jstringToUtf8(env, bufferId), &sr, &n, &errCode, &errMsg)) return -1;
+  if (!pa_get_offline_metadata(sherpaonnx::JStringToUtf8(env, bufferId), &sr, &n, &errCode, &errMsg)) return -1;
   return n;
 }
 
@@ -380,7 +372,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeOfflineSampleRate(JNI
                                                                              jstring bufferId) {
   int sr = 0, n = 0;
   std::string errCode, errMsg;
-  if (!pa_get_offline_metadata(jstringToUtf8(env, bufferId), &sr, &n, &errCode, &errMsg)) return -1;
+  if (!pa_get_offline_metadata(sherpaonnx::JStringToUtf8(env, bufferId), &sr, &n, &errCode, &errMsg)) return -1;
   return sr;
 }
 
@@ -389,7 +381,7 @@ JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeOfflineChannelCount(JNIEnv *env, jclass,
                                                                                jstring bufferId) {
   std::lock_guard<std::mutex> lock(g_pa_mutex);
-  auto it = g_pa_offline.find(jstringToUtf8(env, bufferId));
+  auto it = g_pa_offline.find(sherpaonnx::JStringToUtf8(env, bufferId));
   if (it == g_pa_offline.end() || !it->second) return -1;
   return it->second->channelCount;
 }
@@ -398,27 +390,27 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeIsOffline(JNIEnv *env, jclass,
                                                                      jstring bufferId) {
   std::lock_guard<std::mutex> lock(g_pa_mutex);
-  return g_pa_offline.count(jstringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
+  return g_pa_offline.count(sherpaonnx::JStringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeIsLive(JNIEnv *env, jclass,
                                                                   jstring bufferId) {
   std::lock_guard<std::mutex> lock(g_pa_mutex);
-  return g_pa_live.count(jstringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
+  return g_pa_live.count(sherpaonnx::JStringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeIsInvalidatedLive(JNIEnv *env, jclass,
                                                                              jstring bufferId) {
-  return pa_is_live_invalidated(jstringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
+  return pa_is_live_invalidated(sherpaonnx::JStringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateOfflineFromF32File(
     JNIEnv *env, jclass, jstring path, jint sampleRate, jint channelCount) {
   std::string id, errCode, errMsg;
-  if (!pa_create_offline_from_f32_file(jstringToUtf8(env, path), sampleRate, channelCount, &id,
+  if (!pa_create_offline_from_f32_file(sherpaonnx::JStringToUtf8(env, path), sampleRate, channelCount, &id,
                                        &errCode, &errMsg)) {
     return nullptr;
   }
@@ -435,7 +427,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAdoptIfEmpty(JNIEnv *
   std::vector<float> buf((size_t)n);
   if (n > 0) env->GetFloatArrayRegion(samples, 0, n, buf.data());
   std::string errCode, errMsg;
-  return pa_adopt_offline_samples_if_empty(jstringToUtf8(env, bufferId), std::move(buf), &errCode,
+  return pa_adopt_offline_samples_if_empty(sherpaonnx::JStringToUtf8(env, bufferId), std::move(buf), &errCode,
                                            &errMsg, static_cast<int>(producerSampleRate))
              ? JNI_TRUE
              : JNI_FALSE;
@@ -445,8 +437,8 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePopulateOfflineIfEmpty(
     JNIEnv *env, jclass, jstring targetBufferId, jstring sourceBufferId) {
   std::string errCode, errMsg;
-  return pa_populate_offline_from_source_if_empty(jstringToUtf8(env, targetBufferId),
-                                                  jstringToUtf8(env, sourceBufferId), &errCode,
+  return pa_populate_offline_from_source_if_empty(sherpaonnx::JStringToUtf8(env, targetBufferId),
+                                                  sherpaonnx::JStringToUtf8(env, sourceBufferId), &errCode,
                                                   &errMsg)
              ? JNI_TRUE
              : JNI_FALSE;
@@ -455,7 +447,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePopulateOfflineIfEmpt
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeUpgradeToMmap(JNIEnv *env, jclass,
                                                                          jstring bufferId) {
-  pa_upgradeToMmapIfNeeded(jstringToUtf8(env, bufferId));
+  pa_upgradeToMmapIfNeeded(sherpaonnx::JStringToUtf8(env, bufferId));
 }
 
 /**
@@ -474,7 +466,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeMoveLiveToOffline(
   env->DeleteLocalRef(stringClass);
   if (!out) return nullptr;
 
-  const std::string liveId = jstringToUtf8(env, liveBufferId);
+  const std::string liveId = sherpaonnx::JStringToUtf8(env, liveBufferId);
   std::string offlineId, errCode, errMsg;
   bool moved = false;
   try {
@@ -514,7 +506,7 @@ JNIEXPORT jobjectArray JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCloneOffline(JNIEnv *env, jclass,
                                                                         jstring sourceBufferId) {
   std::string offlineId, errCode, errMsg;
-  if (!pa_clone_offline(jstringToUtf8(env, sourceBufferId), &offlineId, &errCode, &errMsg)) {
+  if (!pa_clone_offline(sherpaonnx::JStringToUtf8(env, sourceBufferId), &offlineId, &errCode, &errMsg)) {
     offlineId.clear();
     if (errCode.empty()) errCode = "AUDIO_INTERNAL_ERROR";
   }
@@ -541,7 +533,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateOfflineFromOffl
     JNIEnv *env, jclass, jstring sourceBufferId, jlong startFrame, jlong endFrame,
     jint targetRate) {
   std::string offlineId, errCode, errMsg;
-  pa_create_offline_from_offline_range(jstringToUtf8(env, sourceBufferId), startFrame,
+  pa_create_offline_from_offline_range(sherpaonnx::JStringToUtf8(env, sourceBufferId), startFrame,
                                        endFrame, targetRate, &offlineId, &errCode, &errMsg);
   jclass stringClass = env->FindClass("java/lang/String");
   jobjectArray out = env->NewObjectArray(3, stringClass, nullptr);
@@ -560,8 +552,8 @@ JNIEXPORT jobjectArray JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateOfflineFromDifference(
     JNIEnv *env, jclass, jstring mixBufferId, jstring partBufferId, jfloat gain) {
   std::string offlineId, errCode, errMsg;
-  if (!pa_create_offline_from_difference(jstringToUtf8(env, mixBufferId),
-                                         jstringToUtf8(env, partBufferId), gain, &offlineId,
+  if (!pa_create_offline_from_difference(sherpaonnx::JStringToUtf8(env, mixBufferId),
+                                         sherpaonnx::JStringToUtf8(env, partBufferId), gain, &offlineId,
                                          &errCode, &errMsg)) {
     offlineId.clear();
     if (errCode.empty()) errCode = "AUDIO_INTERNAL_ERROR";
@@ -584,8 +576,8 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendOfflineToLive(
     JNIEnv *env, jclass, jstring liveBufferId, jstring offlineBufferId) {
   std::string errCode, errMsg;
-  if (pa_append_offline_to_live(jstringToUtf8(env, liveBufferId),
-                                jstringToUtf8(env, offlineBufferId), &errCode, &errMsg)) {
+  if (pa_append_offline_to_live(sherpaonnx::JStringToUtf8(env, liveBufferId),
+                                sherpaonnx::JStringToUtf8(env, offlineBufferId), &errCode, &errMsg)) {
     return JNI_TRUE;
   }
   // A finalize that came after the Kotlin state check: the same code as the check.
@@ -597,7 +589,7 @@ JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateCursor(JNIEnv *env, jclass,
                                                                         jstring liveBufferId) {
   // -1: no such live buffer, or it was moved or released (the caller reports it invalidated).
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   if (!live) return -1;
   return live->createCursorHandle();
 }
@@ -607,7 +599,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeDrainCursor(JNIEnv *e
                                                                        jstring liveBufferId,
                                                                        jint cursorId,
                                                                        jint maxSamples) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   if (!live) return nullptr;
   try {
     auto v = live->drainCursor(cursorId, maxSamples);
@@ -623,7 +615,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeDrainCursorInto(
     jint maxSamples) {
   if (cursorId < 0) return 0;
   // Resolve id before critical — no other JNI calls while array is pinned.
-  const std::string id = jstringToUtf8(env, liveBufferId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, liveBufferId);
   return DrainInto(env, out, outOffset, maxSamples,
                    [&](float *dest, int n, int *copied, std::string *code, std::string *msg) {
                      return pa_drain_cursor_into(id, cursorId, dest, n, copied, code, msg);
@@ -634,7 +626,7 @@ JNIEXPORT jlong JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinLive(JNIEnv *env, jclass,
                                                                    jstring liveBufferId) {
   // 0: no such live buffer (released or moved). Every non-zero handle needs one nativeUnpinLive.
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   if (!live) return 0;
   return static_cast<jlong>(so_pin_live(live));
 }
@@ -700,7 +692,7 @@ JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveCursorAtEnd(JNIEnv *env, jclass,
                                                                            jstring liveBufferId,
                                                                            jint cursorId) {
-  return pa_live_cursor_at_end(jstringToUtf8(env, liveBufferId), cursorId);
+  return pa_live_cursor_at_end(sherpaonnx::JStringToUtf8(env, liveBufferId), cursorId);
 }
 
 JNIEXPORT jfloatArray JNICALL
@@ -708,7 +700,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePeekCursor(JNIEnv *en
                                                                       jstring liveBufferId,
                                                                       jint cursorId,
                                                                       jint maxSamples) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   if (!live) return nullptr;
   try {
     auto v = live->peekCursor(cursorId, maxSamples);
@@ -722,42 +714,42 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeReleaseCursor(JNIEnv *env, jclass,
                                                                          jstring liveBufferId,
                                                                          jint cursorId) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   if (live) live->releaseCursor(cursorId);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveSampleRate(JNIEnv *env, jclass,
                                                                           jstring liveBufferId) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   return live ? live->sampleRate : -1;
 }
 
 JNIEXPORT jlong JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveTotalSamples(JNIEnv *env, jclass,
                                                                             jstring liveBufferId) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   return live ? (jlong)live->totalSamplesWritten : -1;
 }
 
 JNIEXPORT jlong JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveNumSamples(JNIEnv *env, jclass,
                                                                           jstring liveBufferId) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   return live ? (jlong)live->numSamples() : -1;
 }
 
 JNIEXPORT jlong JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveRingEvictedSamples(
     JNIEnv *env, jclass, jstring liveBufferId) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   return live ? (jlong)live->totalSamplesDropped : -1;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveState(JNIEnv *env, jclass,
                                                                      jstring liveBufferId) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   if (!live) return -1;
   return live->state == PaLiveEntry::FINISHED ? 1 : 0;
 }
@@ -765,7 +757,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveState(JNIEnv *env
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveHasActiveSpool(JNIEnv *env, jclass,
                                                                              jstring liveBufferId) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   return live && live->hasActiveSpool ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -778,21 +770,21 @@ JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePrepareForOverwrite(JNIEnv *env,
                                                                              jclass,
                                                                              jstring path) {
-  return static_cast<jint>(pa_prepare_path_for_overwrite(jstringToUtf8(env, path)));
+  return static_cast<jint>(pa_prepare_path_for_overwrite(sherpaonnx::JStringToUtf8(env, path)));
 }
 
 /** A write to the spool failed (see PaLiveEntry::spoolFailed). */
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveSpoolFailed(JNIEnv *env, jclass,
                                                                          jstring liveBufferId) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   return live && live->spoolFailed ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveSpoolPath(JNIEnv *env, jclass,
                                                                         jstring liveBufferId) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   if (!live || live->spoolPath.empty()) return nullptr;
   return utf8ToJstring(env, live->spoolPath);
 }
@@ -800,7 +792,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveSpoolPath(JNIEnv 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveActiveCursorCount(
     JNIEnv *env, jclass, jstring liveBufferId) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   if (!live) return 0;
   return live->activeCursorCount();
 }
@@ -810,7 +802,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeSeekCursor(JNIEnv *en
                                                                      jstring liveBufferId,
                                                                      jint cursorId,
                                                                      jlong absolutePos) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
   if (live) live->seekCursor(cursorId, (int64_t)absolutePos);
 }
 
@@ -819,8 +811,8 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeEnableSpool(JNIEnv *e
                                                                       jstring liveBufferId,
                                                                       jstring path,
                                                                       jboolean temporary) {
-  auto live = pa_get_live_entry(jstringToUtf8(env, liveBufferId));
-  if (live) live->enableSpool(jstringToUtf8(env, path), temporary == JNI_TRUE);
+  auto live = pa_get_live_entry(sherpaonnx::JStringToUtf8(env, liveBufferId));
+  if (live) live->enableSpool(sherpaonnx::JStringToUtf8(env, path), temporary == JNI_TRUE);
 }
 
 JNIEXPORT jstring JNICALL
@@ -829,7 +821,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeOfflineStorageKind(JN
   std::shared_ptr<PaOfflineEntry> off;
   {
     std::lock_guard<std::mutex> lock(g_pa_mutex);
-    auto it = g_pa_offline.find(jstringToUtf8(env, bufferId));
+    auto it = g_pa_offline.find(sherpaonnx::JStringToUtf8(env, bufferId));
     if (it == g_pa_offline.end()) return nullptr;
     off = it->second;
   }
@@ -842,7 +834,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeOfflineFilePath(JNIEn
   std::shared_ptr<PaOfflineEntry> off;
   {
     std::lock_guard<std::mutex> lock(g_pa_mutex);
-    auto it = g_pa_offline.find(jstringToUtf8(env, bufferId));
+    auto it = g_pa_offline.find(sherpaonnx::JStringToUtf8(env, bufferId));
     if (it == g_pa_offline.end()) return nullptr;
     off = it->second;
   }

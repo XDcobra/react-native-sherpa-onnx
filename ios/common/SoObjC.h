@@ -16,13 +16,7 @@
 #include <string>
 #include <string_view>
 
-/** nil or empty -> nullopt, else the UTF-8 bytes. */
-static inline std::optional<std::string> OptionalUtf8String(NSString *value) {
-  if (value == nil || [value length] == 0) {
-    return std::nullopt;
-  }
-  return std::string([value UTF8String]);
-}
+#include "jni/utf8_lenient.h"  // JNI-free; the same lenient UTF-16 -> UTF-8 as Android's JStringToUtf8
 
 /** Null-safe std::string -> NSString (an empty or invalid UTF-8 string gives @""). */
 static inline NSString *NSStringFromUtf8(std::string_view value) {
@@ -33,11 +27,26 @@ static inline NSString *NSStringFromUtf8(std::string_view value) {
   return s != nil ? s : @"";
 }
 
-/** Null-safe NSString -> std::string (nil gives an empty string). */
+/**
+ * Null-safe NSString -> std::string (nil gives an empty string). A string with a lone surrogate has
+ * no UTF-8 form (UTF8String returns NULL): it is converted leniently, the surrogate becoming U+FFFD.
+ */
 static inline std::string Utf8FromNSString(NSString *value) {
   if (value == nil) return std::string();
   const char *utf8 = [value UTF8String];
-  return utf8 != nullptr ? std::string(utf8) : std::string();
+  if (utf8 != nullptr) return std::string(utf8);
+  const NSUInteger n = [value length];
+  std::u16string units(n, u'\0');
+  [value getCharacters:reinterpret_cast<unichar *>(units.data()) range:NSMakeRange(0, n)];
+  return sherpaonnx::Utf16ToUtf8Lenient(units.data(), units.size());
+}
+
+/** nil or empty -> nullopt, else the UTF-8 bytes (never crashes on a lone surrogate). */
+static inline std::optional<std::string> OptionalUtf8String(NSString *value) {
+  if (value == nil || [value length] == 0) {
+    return std::nullopt;
+  }
+  return Utf8FromNSString(value);
 }
 
 /**

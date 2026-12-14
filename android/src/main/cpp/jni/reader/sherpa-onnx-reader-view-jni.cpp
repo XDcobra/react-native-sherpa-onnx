@@ -28,14 +28,6 @@ const rdr::ReaderSnapshot* Snap(jlong h) {
   return p ? p->get() : nullptr;
 }
 
-std::string Std(JNIEnv* env, jstring js) {
-  if (!js) return {};
-  const char* c = env->GetStringUTFChars(js, nullptr);
-  std::string s = c ? c : "";
-  if (c) env->ReleaseStringUTFChars(js, c);
-  return s;
-}
-
 jintArray Ints(JNIEnv* env, const std::vector<jint>& v) {
   jintArray out = env->NewIntArray(static_cast<jsize>(v.size()));
   if (!v.empty()) env->SetIntArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
@@ -50,7 +42,7 @@ extern "C" {
 
 JNIEXPORT jlong JNICALL
 Java_com_sherpaonnx_reader_ReaderViewNative_nativeSnapshotRetain(JNIEnv* env, jclass, jstring docId) {
-  SnapPtr snap = rdr::ReaderRegistry::Instance().Snapshot(Std(env, docId));
+  SnapPtr snap = rdr::ReaderRegistry::Instance().Snapshot(sherpaonnx::JStringToUtf8(env, docId));
   return snap ? reinterpret_cast<jlong>(new SnapPtr(std::move(snap))) : 0;
 }
 
@@ -96,7 +88,7 @@ Java_com_sherpaonnx_reader_ReaderViewNative_nativePlanRows(JNIEnv* env, jclass, 
   const auto* s = Snap(h);
   std::vector<jint> out;
   if (!s) return Ints(env, out);
-  const std::string m = Std(env, mode);
+  const std::string m = sherpaonnx::JStringToUtf8(env, mode);
   const auto rows = rdr::PlanRows(*s, rdr::PageDisplayFromName(m.c_str()));
   out.reserve(rows.size() * 4);
   for (const auto& r : rows) out.insert(out.end(), {r.block, r.coverFirst, r.coverLast, r.page ? 1 : 0});
@@ -221,13 +213,13 @@ Java_com_sherpaonnx_reader_ReaderViewNative_nativeLanguage(JNIEnv* env, jclass, 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_reader_ReaderViewNative_nativeBlockIndex(JNIEnv* env, jclass, jlong h, jstring id) {
   const auto* s = Snap(h);
-  return s ? s->BlockIndex(Std(env, id)) : -1;
+  return s ? s->BlockIndex(sherpaonnx::JStringToUtf8(env, id)) : -1;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_reader_ReaderViewNative_nativeSectionIndex(JNIEnv* env, jclass, jlong h, jstring id) {
   const auto* s = Snap(h);
-  return s ? s->SectionIndex(Std(env, id)) : -1;
+  return s ? s->SectionIndex(sherpaonnx::JStringToUtf8(env, id)) : -1;
 }
 
 // ---- Tracker ------------------------------------------------------------
@@ -325,7 +317,7 @@ Java_com_sherpaonnx_reader_ReaderViewNative_nativeResolveHighlights(
   };
   auto str = [env](jobjectArray a, jsize i) {
     auto* js = static_cast<jstring>(env->GetObjectArrayElement(a, i));
-    std::string r = Std(env, js);
+    std::string r = sherpaonnx::JStringToUtf8(env, js);
     if (js) env->DeleteLocalRef(js);
     return r;
   };
@@ -394,7 +386,7 @@ Java_com_sherpaonnx_reader_ReaderViewNative_nativeResolveMarkers(JNIEnv* env, jc
   for (jsize i = 0; i < n; ++i) {
     auto* jid = static_cast<jstring>(env->GetObjectArrayElement(ids, i));
     auto* jb = static_cast<jstring>(env->GetObjectArrayElement(blockIds, i));
-    inputs[i] = {Std(env, jid), Std(env, jb), st[i], en[i]};
+    inputs[i] = {sherpaonnx::JStringToUtf8(env, jid), sherpaonnx::JStringToUtf8(env, jb), st[i], en[i]};
     if (jid) env->DeleteLocalRef(jid);
     if (jb) env->DeleteLocalRef(jb);
   }

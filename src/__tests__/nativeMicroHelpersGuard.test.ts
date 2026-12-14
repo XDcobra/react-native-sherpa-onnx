@@ -62,9 +62,10 @@ describe('native micro-helpers live in one place', () => {
         expect(`${f}: ${body}`).toContain('StringMapFromDictionary');
       }
       if (f !== 'ios/common/SoObjC.h') {
-        expect(src).not.toMatch(
-          /std::map<std::string,\s*std::string>\s+pathMap;\s*for\s*\(NSString/
-        );
+        // A dictionary -> string map loop of its own, whatever its variable is called.
+        const ownLoop =
+          /std::map<std::string,\s*std::string>\s+\w+\s*;\s*for\s*\(\s*(?:NSString|id)\b[^)]*\bin\b/;
+        expect(`${f}: ${ownLoop.test(src)}`).toBe(`${f}: false`);
       }
     }
     expect(seen).toBeGreaterThanOrEqual(10);
@@ -90,17 +91,29 @@ describe('native micro-helpers live in one place', () => {
     expect(common).toContain('JStringToUtf8');
   });
 
-  it('keeps JNI string reads off the modified-UTF-8 GetStringUTFChars in the migrated bindings', () => {
-    for (const f of [
-      'alignment/sherpa-onnx-alignment-jni.cpp',
-      'stt/sherpa-onnx-stt-jni.cpp',
-      'stt/sherpa-onnx-online-stt-jni.cpp',
-      'tts/sherpa-onnx-tts-jni.cpp',
-      'segment/sherpa-onnx-pyannote-segmentation-jni.cpp',
-      'model_detect/common/sherpa-onnx-detect-jni-common.cpp',
-    ]) {
-      expect(read(`${CPP}/jni/${f}`)).not.toContain('GetStringUTFChars');
+  it('reads every Java string through JStringToUtf8 (no GetStringUTFChars / GetStringChars of its own)', () => {
+    // file -> why it may call the JNI string accessors itself
+    const allowed: Record<string, string> = {
+      [`${CPP}/jni/jni_utf8.h`]:
+        'JStringToUtf8 / OptionalJStringToUtf8: the one conversion of the native layer',
+    };
+    const accessorCall = /\bGetString(?:UTF)?Chars\s*\(/;
+    // Former file-local converters, by name (a definition or a leftover call).
+    const legacyHelper =
+      /\b(?:CopyRequiredJstring|CopyOptionalJstring|CopyJstring|JstringToStd|jstringToUtf8|jstringToContentUtf8|OptionalJstring|OptJstring|JniOfflineBufferId)\s*\(/;
+    // Any new one-line wrapper: (JNIEnv* env, jstring x) { [null check] return JStringToUtf8(env, x); }
+    const wrapper =
+      /\(\s*JNIEnv\s*\*\s*(\w+)\s*,\s*jstring\s+(\w+)\s*\)\s*\{\s*(?:if\s*\([^)]*\)\s*return[^;]*;\s*)?return\s+(?:sherpaonnx::)?JStringToUtf8\(\s*\1\s*,\s*\2\s*\);\s*\}/;
+    const files = walk(CPP).filter((f) => /\.(cpp|cc|h|hpp)$/.test(f));
+    expect(files.length).toBeGreaterThan(100);
+    for (const f of files) {
+      if (f in allowed) continue;
+      const src = read(f);
+      expect(`${f}: ${accessorCall.test(src)}`).toBe(`${f}: false`);
+      expect(`${f}: ${legacyHelper.test(src)}`).toBe(`${f}: false`);
+      expect(`${f}: ${wrapper.test(src)}`).toBe(`${f}: false`);
     }
+    for (const f of Object.keys(allowed)) expect(exists(f)).toBe(true);
     expect(
       read(`${CPP}/jni/alignment/sherpa-onnx-alignment-jni.cpp`)
     ).not.toMatch(/^std::string\s+JStringToUtf8\s*\(/m);

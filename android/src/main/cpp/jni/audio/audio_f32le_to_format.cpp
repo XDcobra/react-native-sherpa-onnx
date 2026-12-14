@@ -41,19 +41,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeConvertFloat32MonoFileToFormat(
     if (rawPath == nullptr || outputPath == nullptr || formatHint == nullptr) {
         return env->NewStringUTF("rawPath, outputPath and formatHint must be non-null");
     }
-    const char* raw = env->GetStringUTFChars(rawPath, nullptr);
-    const char* out = env->GetStringUTFChars(outputPath, nullptr);
-    const char* fmt = env->GetStringUTFChars(formatHint, nullptr);
-    if (raw == nullptr || out == nullptr || fmt == nullptr) {
-        if (raw) env->ReleaseStringUTFChars(rawPath, raw);
-        if (out) env->ReleaseStringUTFChars(outputPath, out);
-        if (fmt) env->ReleaseStringUTFChars(formatHint, fmt);
-        return env->NewStringUTF("Failed to get path/format strings");
-    }
-    std::string err = convertF32leMonoFileToFormat(raw, (int)pcmSampleRate, out, fmt, (int)outputSampleRateHz);
-    env->ReleaseStringUTFChars(rawPath, raw);
-    env->ReleaseStringUTFChars(outputPath, out);
-    env->ReleaseStringUTFChars(formatHint, fmt);
+    const std::string raw = sherpaonnx::JStringToUtf8(env, rawPath);
+    const std::string out = sherpaonnx::JStringToUtf8(env, outputPath);
+    const std::string fmt = sherpaonnx::JStringToUtf8(env, formatHint);
+    std::string err = convertF32leMonoFileToFormat(raw.c_str(), (int)pcmSampleRate, out.c_str(), fmt.c_str(), (int)outputSampleRateHz);
     return sherpaonnx::NewJStringUtf8(env, err);
 }
 

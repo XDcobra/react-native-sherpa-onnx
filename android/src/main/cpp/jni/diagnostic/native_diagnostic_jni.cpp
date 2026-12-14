@@ -4,6 +4,8 @@
 
 #include <jni.h>
 
+#include <string>
+
 extern "C" {
 
 JNIEXPORT void JNICALL
@@ -30,10 +32,8 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeSetDebugOomInjection(JNIEnv* env, job
   if (spec == nullptr) {
     sherpaonnx::SetOomInjectionOverride(nullptr);
   } else {
-    const char* chars = env->GetStringUTFChars(spec, nullptr);
-    if (chars == nullptr) return JNI_FALSE;
-    sherpaonnx::SetOomInjectionOverride(chars);
-    env->ReleaseStringUTFChars(spec, chars);
+    const std::string chars = sherpaonnx::JStringToUtf8(env, spec);
+    sherpaonnx::SetOomInjectionOverride(chars.c_str());
   }
   return sherpaonnx::IsOomInjectionAvailable() ? JNI_TRUE : JNI_FALSE;
 }

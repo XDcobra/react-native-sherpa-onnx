@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 #include "jni/jni_common.h"
+#include "jni/jni_utf8.h"
 
 using sherpaonnx::NewHashMap;
 
@@ -48,25 +49,6 @@ LookupStreamingDiarization(const std::string& id) {
   if (it == g_streaming_diarization_instances.end() || !it->second)
     return nullptr;
   return it->second;
-}
-
-std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
-std::optional<std::string> CopyOptionalJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return std::nullopt;
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return std::nullopt;
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  if (out.empty()) return std::nullopt;
-  return out;
 }
 
 bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key, jint value) {
@@ -242,10 +224,10 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitial
     jstring provider,
     jboolean debug
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
-  const std::string segmentationPath = CopyRequiredJstring(env, segmentationModelPath);
-  const std::string embeddingPath = CopyRequiredJstring(env, embeddingModelPath);
-  const auto providerOpt = CopyOptionalJstring(env, provider);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string segmentationPath = sherpaonnx::JStringToUtf8(env, segmentationModelPath);
+  const std::string embeddingPath = sherpaonnx::JStringToUtf8(env, embeddingModelPath);
+  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
 
   LOGI(
       "nativeInitializeDiarization: instanceId=%s threads=%d numClusters=%d computeConfidence=%d",
@@ -303,7 +285,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
     jint sampleRate,
     jboolean includeOverlap
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
 
   jsize n = samples != nullptr ? env->GetArrayLength(samples) : 0;
   if (n <= 0 || sampleRate <= 0) {
@@ -371,7 +353,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
     jboolean includeOverlap,
     jobject progressCallback
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
   if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
@@ -446,7 +428,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeReclust
     jfloat threshold,
     jboolean computeConfidence
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   LOGI(
       "nativeReclusterDiarization: instanceId=%s numClusters=%d threshold=%f computeConfidence=%d",
       instanceIdStr.c_str(),
@@ -474,7 +456,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeGetClus
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
 
   std::vector<sherpaonnx::DiarizationClusterEmbeddingDto> embeddings;
   auto wrapper = LookupDiarization(instanceIdStr);
@@ -544,7 +526,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeCancelD
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   LOGI("nativeCancelDiarization: instanceId=%s", instanceIdStr.c_str());
   auto wrapper = LookupDiarization(instanceIdStr);
   if (wrapper) {
@@ -558,7 +540,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeUnloadD
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   LOGI("nativeUnloadDiarization: instanceId=%s", instanceIdStr.c_str());
   std::shared_ptr<sherpaonnx::DiarizationWrapper> doomed;
   {
@@ -685,12 +667,12 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitial
     jint fifoLen,
     jstring latencyPreset
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
-  const std::string modelPathStr = CopyRequiredJstring(env, modelPath);
-  const std::string metadataPathStr = metadataPath ? CopyRequiredJstring(env, metadataPath) : "";
-  const auto providerOpt = CopyOptionalJstring(env, provider);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string modelPathStr = sherpaonnx::JStringToUtf8(env, modelPath);
+  const std::string metadataPathStr = metadataPath ? sherpaonnx::JStringToUtf8(env, metadataPath) : "";
+  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
   const std::string latencyPresetStr =
-      latencyPreset ? CopyRequiredJstring(env, latencyPreset) : "";
+      latencyPreset ? sherpaonnx::JStringToUtf8(env, latencyPreset) : "";
 
   LOGI("nativeInitializeStreamingDiarization: id=%s model=%s meta=%s threads=%d chunkLen=%d rightContext=%d fifoLen=%d preset=%s",
        instanceIdStr.c_str(), modelPathStr.c_str(), metadataPathStr.c_str(),
@@ -732,7 +714,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
     jstring instanceId,
     jfloatArray samples
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   auto wrapper = LookupStreamingDiarization(instanceIdStr);
   if (!wrapper) {
     sherpaonnx::StreamingDiarizationFeedResult res;
@@ -760,7 +742,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
     jstring instanceId,
     jstring bufferId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   auto wrapper = LookupStreamingDiarization(instanceIdStr);
   if (!wrapper) {
     sherpaonnx::StreamingDiarizationFeedResult res;
@@ -787,7 +769,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFlushSt
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   auto wrapper = LookupStreamingDiarization(instanceIdStr);
   if (!wrapper) {
     sherpaonnx::StreamingDiarizationFeedResult res;
@@ -807,7 +789,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeHasStre
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   return LookupStreamingDiarization(instanceIdStr) ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -817,7 +799,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeResetSt
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   auto wrapper = LookupStreamingDiarization(instanceIdStr);
   if (wrapper) {
     wrapper->reset();
@@ -830,7 +812,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeRelease
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
   LOGI("nativeReleaseStreamingDiarization: id=%s", instanceIdStr.c_str());
   std::shared_ptr<sherpaonnx::StreamingDiarizationWrapper> doomed;
   {

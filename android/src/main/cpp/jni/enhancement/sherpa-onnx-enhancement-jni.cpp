@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 #include "jni/jni_common.h"
+#include "jni/jni_utf8.h"
 
 using sherpaonnx::NewHashMap;
 using sherpaonnx::CopyFloatArray;
@@ -31,25 +32,6 @@ std::unordered_map<std::string, std::shared_ptr<sherpaonnx::EnhancementWrapper>>
 std::unordered_map<std::string,
                    std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper>>
     g_online;
-
-std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
-std::optional<std::string> CopyOptionalJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return std::nullopt;
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return std::nullopt;
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  if (out.empty()) return std::nullopt;
-  return out;
-}
 
 bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
             jint value) {
@@ -167,10 +149,10 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeInitializeOfflineAuto(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelDir,
     jstring modelType, jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string dir = CopyRequiredJstring(env, modelDir);
-  const std::string type = CopyRequiredJstring(env, modelType);
-  const auto providerOpt = CopyOptionalJstring(env, provider);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string dir = sherpaonnx::JStringToUtf8(env, modelDir);
+  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
+  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
 
   sherpaonnx::EnhancementInitializeResult result;
   {
@@ -195,9 +177,9 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeInitializeOfflineCustom(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelType,
     jobject modelPaths, jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string type = CopyRequiredJstring(env, modelType);
-  const auto providerOpt = CopyOptionalJstring(env, provider);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
+  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
 
   sherpaonnx::EnhancementModelPaths paths;
   sherpaonnx::FillEnhancementModelPathsFromStringMap(
@@ -225,10 +207,10 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeInitializeOnlineAuto(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelDir,
     jstring modelType, jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string dir = CopyRequiredJstring(env, modelDir);
-  const std::string type = CopyRequiredJstring(env, modelType);
-  const auto providerOpt = CopyOptionalJstring(env, provider);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string dir = sherpaonnx::JStringToUtf8(env, modelDir);
+  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
+  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
 
   sherpaonnx::EnhancementInitializeResult result;
   {
@@ -253,9 +235,9 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeInitializeOnlineCustom(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelType,
     jobject modelPaths, jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string type = CopyRequiredJstring(env, modelType);
-  const auto providerOpt = CopyOptionalJstring(env, provider);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
+  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
 
   sherpaonnx::EnhancementModelPaths paths;
   sherpaonnx::FillEnhancementModelPathsFromStringMap(
@@ -283,7 +265,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoiceSample(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
     jint sampleRate) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
@@ -325,7 +307,7 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoic
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoiceSampleFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
@@ -377,7 +359,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOfflineRun(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
     jint sampleRate) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = LookupOffline(id);
   if (!inst) {
     return AudioResultToJava(env, {}, false,
@@ -391,7 +373,7 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOffline
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOfflineRunFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = LookupOffline(id);
   if (!inst) {
     return AudioResultToJava(env, {}, false,
@@ -414,7 +396,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOnlineRun(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
     jint sampleRate) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = LookupOnline(id);
   if (!inst) {
     return AudioResultToJava(
@@ -428,7 +410,7 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOnlineR
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOnlineFlush(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = LookupOnline(id);
   if (!inst) {
     return AudioResultToJava(
@@ -440,7 +422,7 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOnlineF
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOnlineReset(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = LookupOnline(id);
   if (inst) {
     inst->reset();
@@ -450,7 +432,7 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOnlineR
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeGetSampleRate(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   if (auto offline = LookupOffline(id)) {
     return offline->getSampleRate();
   }
@@ -463,7 +445,7 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeGetSamp
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeGetFrameShift(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   auto inst = LookupOnline(id);
   if (!inst) return 0;
   return inst->getFrameShiftInSamples();
@@ -472,7 +454,7 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeGetFram
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeUnloadOffline(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   std::shared_ptr<sherpaonnx::EnhancementWrapper> doomed;
   {
     std::lock_guard<std::mutex> lock(g_enhancement_mutex);
@@ -487,7 +469,7 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeUnloadO
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeUnloadOnline(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
   std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> doomed;
   {
     std::lock_guard<std::mutex> lock(g_enhancement_mutex);

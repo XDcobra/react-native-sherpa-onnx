@@ -22,6 +22,7 @@
 using sherpaonnx::NewHashMap;
 using sherpaonnx::CopyFloatArray;
 using sherpaonnx::JStringToUtf8;
+using sherpaonnx::OptionalJStringToUtf8;
 using sherpaonnx::JavaHashMapToStringMap;
 
 #define TTS_JNI_TAG "SherpaOnnx:tts"
@@ -33,13 +34,6 @@ namespace {
 
 std::mutex g_tts_mutex;
 std::unordered_map<std::string, std::shared_ptr<sherpaonnx::TtsWrapper>> g_tts;
-
-std::optional<std::string> OptJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return std::nullopt;
-  auto s = JStringToUtf8(env, value);
-  if (s.empty()) return std::nullopt;
-  return s;
-}
 
 std::optional<float> OptFloat(jfloat value) {
   if (std::isnan(value)) return std::nullopt;
@@ -188,9 +182,9 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitializeCustom(
     result = inst->initializeCustom(
         JStringToUtf8(env, modelType), paths, numThreads, debug == JNI_TRUE,
         OptFloat(noiseScale), OptFloat(noiseScaleW), OptFloat(lengthScale),
-        OptJstring(env, ruleFsts), OptJstring(env, ruleFars),
+        OptionalJStringToUtf8(env, ruleFsts), OptionalJStringToUtf8(env, ruleFars),
         OptInt(maxNumSentences), OptFloat(silenceScale),
-        OptJstring(env, provider));
+        OptionalJStringToUtf8(env, provider));
     if (result.success) {
       g_tts[id] = std::move(inst);
       LOGI("nativeInitializeCustom ok id=%s", id.c_str());

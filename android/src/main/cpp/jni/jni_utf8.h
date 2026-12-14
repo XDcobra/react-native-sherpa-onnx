@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 
 #include "jni/utf8_lenient.h"
@@ -50,39 +51,28 @@ inline jstring NewJStringUtf8(JNIEnv* env, const char* s) {
 /**
  * A Java string as standard UTF-8. `GetStringUTFChars` gives modified UTF-8
  * (an emoji as two 3-byte surrogates), which is not valid UTF-8 in a file
- * or for the texts parser.
+ * or for the texts parser. Null-safe: a null jstring (or a failed GetStringChars)
+ * gives an empty string. A lone surrogate becomes U+FFFD; U+0000 stays one 0x00
+ * byte (see Utf16ToUtf8Lenient). The one jstring -> std::string conversion of the
+ * JNI layer: a binding never calls GetStringUTFChars itself.
  */
 inline std::string JStringToUtf8(JNIEnv* env, jstring value) {
   if (!value) return {};
   const jsize n = env->GetStringLength(value);
   const jchar* u = env->GetStringChars(value, nullptr);
   if (!u) return {};
-  std::string out;
-  out.reserve(static_cast<size_t>(n) * 2);
-  for (jsize i = 0; i < n; ++i) {
-    uint32_t cp = u[i];
-    if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < n && u[i + 1] >= 0xDC00 && u[i + 1] < 0xE000) {
-      cp = 0x10000 + ((cp - 0xD800) << 10) + (u[i + 1] - 0xDC00);
-      ++i;
-    }
-    if (cp < 0x80) {
-      out.push_back(static_cast<char>(cp));
-    } else if (cp < 0x800) {
-      out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else if (cp < 0x10000) {
-      out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else {
-      out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-      out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    }
-  }
+  std::string out =
+      Utf16ToUtf8Lenient(reinterpret_cast<const char16_t*>(u), static_cast<size_t>(n));
   env->ReleaseStringChars(value, u);
   return out;
+}
+
+/** An optional Java string argument: null or empty gives nullopt, else its standard UTF-8. */
+inline std::optional<std::string> OptionalJStringToUtf8(JNIEnv* env, jstring value) {
+  if (!value) return std::nullopt;
+  std::string s = JStringToUtf8(env, value);
+  if (s.empty()) return std::nullopt;
+  return s;
 }
 
 }  // namespace sherpaonnx
