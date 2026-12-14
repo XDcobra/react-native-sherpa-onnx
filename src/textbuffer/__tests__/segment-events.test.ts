@@ -425,4 +425,28 @@ describe('textbuffer segment event wiring', () => {
 
     unsub();
   });
+
+  it('has no error callback: a stray error event reaches nobody', async () => {
+    const onPartial = jest.fn();
+    const onSegment = jest.fn();
+    const ref = await createEmptyLiveTextBuffer({
+      onPartial,
+      onSegment,
+      // A caller that still passes the removed callback is ignored, never subscribed.
+      onError: jest.fn(),
+    } as any);
+    const strayError = jest.fn();
+    const unsub = subscribeLiveTextBufferEvents(ref.bufferId, {
+      onError: strayError,
+    } as any);
+    emitEvent('pipelineLiveTextError', {
+      liveBufferId: ref.bufferId,
+      message: 'boom',
+    });
+    expect(strayError).not.toHaveBeenCalled();
+    expect(onPartial).not.toHaveBeenCalled();
+    expect(onSegment).not.toHaveBeenCalled();
+    unsub();
+    ref.unsubscribeEvents();
+  });
 });

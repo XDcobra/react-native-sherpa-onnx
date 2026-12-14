@@ -289,7 +289,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
     NSMutableDictionary *body = [NSMutableDictionary dictionary];
     body[@"segmentBufferId"] = seg_nsstring_from_std(segmentBufferId);
     body[@"segmentId"] = seg_nsstring_from_std(rec.id);
-    body[@"kind"] = rec.kind.empty() ? @"speech" : seg_nsstring_from_std(rec.kind);
+    body[@"kind"] = seg_nsstring_from_std(rec.kind);
     body[@"segmentIndex"] = @(segIdx);
     body[@"totalSegments"] = @(totalSegments);
     body[@"sourceAudioBufferId"] = seg_nsstring_from_std(rec.sourceAudioBufferId);

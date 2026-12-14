@@ -19,7 +19,6 @@ import type {
   LiveSegmentBufferSpoolInfo,
   LiveSegmentBufferIdSource,
   LiveSegmentBufferRecordingSource,
-  LiveSegmentBufferErrorEvent,
   LiveSegmentBufferSegmentAppendedEvent,
   OfflineSegmentBufferFromLiveMode,
   OfflineSegmentBufferIdSource,
@@ -665,14 +664,9 @@ const segmentAppendedCallbacks = new Map<
   string,
   Set<(event: LiveSegmentBufferSegmentAppendedEvent) => void>
 >();
-const segmentErrorCallbacks = new Map<
-  string,
-  Set<(event: LiveSegmentBufferErrorEvent) => void>
->();
 const lastSegmentIndexByBuffer = new Map<string, number>();
 
 let segmentAppendedSub: NativeSubscription | null = null;
-let segmentErrorSub: NativeSubscription | null = null;
 
 function dispatchLiveSegmentNotify(
   event: LiveSegmentBufferSegmentAppendedEvent
@@ -696,7 +690,7 @@ function dispatchLiveSegmentNotify(
 }
 
 function ensureLiveSegmentEventSubscriptions(): void {
-  if (segmentAppendedSub && segmentErrorSub) return;
+  if (segmentAppendedSub) return;
   const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
 
   if (!segmentAppendedSub) {
@@ -755,30 +749,12 @@ function ensureLiveSegmentEventSubscriptions(): void {
       }
     );
   }
-
-  if (!segmentErrorSub) {
-    segmentErrorSub = emitter.addListener(
-      'pipelineLiveSegmentError',
-      (raw: { segmentBufferId?: string; message?: string }) => {
-        const id = raw?.segmentBufferId;
-        if (typeof id !== 'string' || id.length === 0) return;
-        const cbs = segmentErrorCallbacks.get(id);
-        if (!cbs || cbs.size === 0) return;
-        const e: LiveSegmentBufferErrorEvent = {
-          segmentBufferId: id,
-          message: raw?.message ?? 'Unknown live segment buffer error',
-        };
-        for (const cb of cbs) cb(e);
-      }
-    );
-  }
 }
 
 function registerLiveSegmentBufferCallbacks(
   segmentBufferId: string,
   callbacks: {
     onSegmentAppended?: (event: LiveSegmentBufferSegmentAppendedEvent) => void;
-    onError?: (event: LiveSegmentBufferErrorEvent) => void;
   }
 ): () => void {
   if (callbacks.onSegmentAppended) {
@@ -790,28 +766,12 @@ function registerLiveSegmentBufferCallbacks(
     }
     set.add(callbacks.onSegmentAppended);
   }
-  if (callbacks.onError) {
-    ensureLiveSegmentEventSubscriptions();
-    let setE = segmentErrorCallbacks.get(segmentBufferId);
-    if (!setE) {
-      setE = new Set();
-      segmentErrorCallbacks.set(segmentBufferId, setE);
-    }
-    setE.add(callbacks.onError);
-  }
   return () => {
     if (callbacks.onSegmentAppended) {
       const set = segmentAppendedCallbacks.get(segmentBufferId);
       if (set) {
         set.delete(callbacks.onSegmentAppended);
         if (set.size === 0) segmentAppendedCallbacks.delete(segmentBufferId);
-      }
-    }
-    if (callbacks.onError) {
-      const setE = segmentErrorCallbacks.get(segmentBufferId);
-      if (setE) {
-        setE.delete(callbacks.onError);
-        if (setE.size === 0) segmentErrorCallbacks.delete(segmentBufferId);
       }
     }
   };
@@ -826,7 +786,6 @@ export function subscribeLiveSegmentBufferEvents(
   liveBufferId: LiveSegmentBufferIdSource,
   callbacks: {
     onSegmentAppended?: (event: LiveSegmentBufferSegmentAppendedEvent) => void;
-    onError?: (event: LiveSegmentBufferErrorEvent) => void;
   }
 ): () => void {
   const id = resolveLiveSegmentBufferId(liveBufferId);
@@ -875,7 +834,6 @@ export async function createEmptyLiveSegmentBuffer(
     segmentBufferId,
     {
       onSegmentAppended: options.onSegmentAppended,
-      onError: options.onError,
     }
   );
 
@@ -1208,7 +1166,6 @@ export async function releasePipelineSegmentBuffer(
 ): Promise<void> {
   const id = resolvePipelineSegmentBufferId(buffer);
   segmentAppendedCallbacks.delete(id);
-  segmentErrorCallbacks.delete(id);
   lastSegmentIndexByBuffer.delete(id);
   await getNative().releasePipelineSegmentBuffer(id);
 }
@@ -1315,7 +1272,6 @@ export type {
   CreateEmptyLiveSegmentBufferOptions,
   CreateEmptyOfflineSegmentBufferOptions,
   LiveSegmentBufferSegmentAppendedEvent,
-  LiveSegmentBufferErrorEvent,
   PipelineSegmentErrorCodeValue,
 } from './types';
 export { PipelineSegmentErrorCode } from './types';

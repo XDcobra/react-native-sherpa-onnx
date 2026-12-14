@@ -396,3 +396,39 @@ TEST_F(SegmentRegistryFixture, Spool_WriteFinalizeFullIfSpooled) {
   ASSERT_NE(off, nullptr);
   EXPECT_FALSE(off->segments.empty());
 }
+
+namespace {
+std::vector<std::string> g_emitted_kinds;
+void CollectKind(const std::string &, const SegRecord &rec, int, int) {
+  g_emitted_kinds.push_back(rec.kind);
+}
+}  // namespace
+
+// The appended event carries `speech` for a record without a kind, on both emit hooks, so no
+// platform has to default it.
+TEST_F(SegmentRegistryFixture, AppendedEvent_DefaultsEmptyKindToSpeechOnEveryHook) {
+  std::string id;
+  std::string err;
+  ASSERT_TRUE(seg_create_live("", 100, "off", "", true, 0, true, 0, &id, &err)) << err;
+  auto entry = seg_get_live_entry(id);
+  ASSERT_NE(entry, nullptr);
+  g_emitted_kinds.clear();
+  entry->segmentAppendedEmitter = [](const std::string &, const SegRecord &rec, int, int) {
+    g_emitted_kinds.push_back(rec.kind);
+  };
+  seg_set_appended_emit_fn(&CollectKind);
+  {
+    SegRecord rec;
+    rec.id = "seg_no_kind";
+    rec.sampleRate = 16000;
+    std::lock_guard<std::mutex> lock(entry->lock);
+    entry->segments.push_back(rec);
+  }
+  seg_live_emit_appended(id, "seg_no_kind", 0);
+  seg_set_appended_emit_fn(nullptr);
+  ASSERT_EQ(g_emitted_kinds.size(), 2u);
+  EXPECT_EQ(g_emitted_kinds[0], "speech");
+  EXPECT_EQ(g_emitted_kinds[1], "speech");
+  // The stored record is not rewritten.
+  EXPECT_TRUE(entry->segments[0].kind.empty());
+}

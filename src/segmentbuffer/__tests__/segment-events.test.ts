@@ -208,4 +208,24 @@ describe('segmentbuffer appended event wiring', () => {
     });
     expect(onSegmentAppended).toHaveBeenCalledTimes(1);
   });
+
+  it('has no error callback: a stray error event reaches nobody', () => {
+    const onSegmentAppended = jest.fn();
+    const strayError = jest.fn();
+    const unsub = subscribeLiveSegmentBufferEvents(
+      liveBufferId as any,
+      {
+        onSegmentAppended,
+        // A caller that still passes the removed callback is ignored, never subscribed.
+        onError: strayError,
+      } as any
+    );
+    emitEvent('pipelineLiveSegmentError', {
+      segmentBufferId: liveBufferId,
+      message: 'boom',
+    });
+    expect(strayError).not.toHaveBeenCalled();
+    expect(onSegmentAppended).not.toHaveBeenCalled();
+    unsub();
+  });
 });

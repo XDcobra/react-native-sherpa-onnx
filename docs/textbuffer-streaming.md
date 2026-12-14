@@ -204,7 +204,6 @@ const live = await createEmptyLiveTextBuffer({
   onPartial: async (e) => console.log(await readLiveTextPartial(e)),
   onSegment: async (e) =>
     console.log('[commit]', (await readLiveTextSegment(e))?.text),
-  onError: (e) => console.warn(e.message),
 });
 ```
 
@@ -230,14 +229,13 @@ const unsub = subscribeLiveTextBufferEvents(live, {
   onPartial: async (e) => console.log(await readLiveTextPartial(e)),
   onSegment: async (e) =>
     console.log((await readLiveTextSegment(e))?.text),
-  onError: (e) => console.error(e.message),
 });
 
 // later:
 unsub();
 ```
 
-`onError` is reserved: native does not send `pipelineLiveTextError` yet. Failures reject the call that failed, and a pipeline reports them in its `completed` result.
+The live text buffer has no error event: a failure rejects the call that failed, and a pipeline reports it in its `completed` result.
 
 Use this for the **advanced "two-level" event story** (shared with `audiobuffer`):
 1. **Default:** Pass callbacks to `createEmptyLiveTextBuffer` and use `live.unsubscribeEvents()`.
@@ -418,7 +416,6 @@ import type {
   LiveTextSegment, // committed segment shape from live segment log
   LiveTextBufferPartialEvent, // partial event payload for streaming updates
   LiveTextBufferSegmentEvent, // committed-segment event payload (`onSegment`)
-  LiveTextBufferErrorEvent, // error event payload for live buffer
   CreateEmptyLiveTextBufferOptions, // options for createEmptyLiveTextBuffer
   OfflineTextBufferFromLiveMode, // conversion mode from live to offline
   PipelineTextBufferInfo, // offline/live metadata union
