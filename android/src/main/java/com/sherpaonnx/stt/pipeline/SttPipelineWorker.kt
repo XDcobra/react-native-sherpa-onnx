@@ -4,6 +4,7 @@ import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
+import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.errors.NativeOutOfMemoryException
@@ -258,7 +259,11 @@ class SttPipelineWorker internal constructor(
       error = e.message
       errorBuffer = e.errorBuffer
     } catch (e: Exception) {
-      when (val refusal = outputs.refusal(e)) {
+      if (e is NativeCodedException && e.code == SttErrorCodes.INSTANCE_NOT_FOUND) {
+        // The engine was destroyed or re-initialized under this worker (the registry closed the id
+        // before the stop reaches it): the pipeline ends as stopped, no error.
+        StreamingPipelineRegistry.noteStopped(pipelineId)
+      } else when (val refusal = outputs.refusal(e)) {
         // A write into a finalized output: the pipeline ends normally.
         OutputRefusal.Finalized -> outputFinalized = true
         // A released output: the pipeline fails with STT_BUFFER_NOT_FOUND (the buffer in userInfo).
