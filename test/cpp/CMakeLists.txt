@@ -92,6 +92,7 @@ add_executable(model_detect_test
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-init.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-online-stt-init.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-model-options.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-text-options.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -2731,6 +2732,7 @@ if(_SLID_HAS_C_API)
     "${STT_CPP_ROOT}/sherpa-onnx-stt-engine-wrapper.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-model-options.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-offline-config.cpp"
+    "${STT_CPP_ROOT}/sherpa-onnx-stt-text-options.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-qnn-config.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_qnn_engine_host_test.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-validate-stt.cpp"

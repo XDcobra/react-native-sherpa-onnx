@@ -7,6 +7,7 @@
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx-stt-init.h"
+#include "sherpa-onnx-stt-text-options.h"
 #include "sherpa-onnx-validate-stt.h"
 
 #include <optional>
@@ -43,6 +44,17 @@ inline void ApplyRows(sherpaonnx::SttEngineConfig& c, bool debug, const TextOpt&
   if (cohere) c.modelOptions.cohereTranscribe = *cohere;
 }
 
+/** The text option checks ResolveSttInit runs before the load, then the load. */
+inline sherpaonnx::SttInitializeResult Load(sherpaonnx::SttWrapper& stt, const sherpaonnx::SttEngineConfig& c) {
+  if (const auto error = sherpaonnx::CheckSttTextOptions(c.kind, c.paths, c.hotwordsFile, c.modelingUnit, c.bpeVocab)) {
+    sherpaonnx::SttInitializeResult failed;
+    failed.success = false;
+    failed.error = error->message;
+    return failed;
+  }
+  return stt.initialize(c);
+}
+
 /** A custom init: the type and the paths are checked as ResolveSttInit does, then the engine loads. */
 inline sherpaonnx::SttInitializeResult InitCustom(
     sherpaonnx::SttWrapper& stt, const std::string& modelType, const sherpaonnx::SttModelPaths& paths,
@@ -77,7 +89,7 @@ inline sherpaonnx::SttInitializeResult InitCustom(
   if (dither.has_value()) c.dither = *dither;
   ApplyRows(c, debug, hotwordsFile, hotwordsScore, numThreads, provider, ruleFsts, ruleFars, whisper, senseVoice,
             canary, funasrNano, qwen3Asr, cohere, modelingUnit, bpeVocab);
-  return stt.initialize(c);
+  return Load(stt, c);
 }
 
 /** An auto init: the (stubbed) detection result of the host test, as ResolveSttInit takes it. */
@@ -110,7 +122,7 @@ inline sherpaonnx::SttInitializeResult InitAuto(
   if (dither.has_value()) c.dither = *dither;
   ApplyRows(c, debug, hotwordsFile, hotwordsScore, numThreads, provider, ruleFsts, ruleFars, whisper, senseVoice,
             canary, funasrNano, qwen3Asr, cohere, modelingUnit, bpeVocab);
-  return stt.initialize(c);
+  return Load(stt, c);
 }
 
 }  // namespace stt_test

@@ -12,6 +12,7 @@
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "sherpa-onnx-stt-text-options.h"
 #include "sherpa-onnx/c-api/cxx-api.h"
 #include "sherpa-onnx-stt-config-capture.h"
 
@@ -34,27 +35,16 @@ struct SttOfflineConfigOptions {
     std::optional<std::string> bpeVocab;
 };
 
-/** True for the model kinds the offline recognizer builds (FillOfflineModelConfig knows them). */
-bool OfflineConfigSupportsKind(SttModelKind kind);
-
 /**
  * Fills `config` for `kind` from `paths` and `opts`, in this order: the family's model paths,
- * tokens and BPE vocabulary, how hotwords are tokenized, the family's options, the hotwords file
- * check, then decoding, threads, hotwords and rule files. The provider is not set (the attempt
- * list sets it per attempt). Returns the coded error (`STT_MODELING_UNIT_INVALID`,
- * `STT_BPE_VOCAB_REQUIRED`, `STT_HOTWORDS_UNSUPPORTED`, `STT_HOTWORDS_FILE_INVALID`) or nullopt.
- * A kind without an offline config (OfflineConfigSupportsKind false) is an error too; callers
- * check it first to word their own message.
+ * tokens and BPE vocabulary, how hotwords are tokenized, the family's options, then decoding, threads, hotwords and rule files. The provider is not set (the attempt
+ * list sets it per attempt). Builds only: the text options were checked at resolve time
+ * (CheckSttTextOptions). A kind without an offline config (OfflineConfigSupportsKind false) is an
+ * error; callers check it first to word their own message.
  */
 std::optional<std::string> FillOfflineModelConfig(SttModelKind kind, const SttModelPaths& paths,
                                                   const SttOfflineConfigOptions& opts,
                                                   sherpa_onnx::cxx::OfflineRecognizerConfig* config);
 
-
-/** Hotwords are supported for transducer and NeMo transducer (sherpa-onnx; NeMo: #3077). */
-bool SttKindSupportsHotwords(SttModelKind kind);
-
-/** The error message when the hotwords file is invalid, else nullopt. */
-std::optional<std::string> ValidateSttHotwordsFile(const std::string& filePath);
 
 }  // namespace sherpaonnx

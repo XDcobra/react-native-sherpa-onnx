@@ -5,6 +5,7 @@
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-qnn-pack-info.h"
+#include "sherpa-onnx-stt-modeling-unit.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-stt-qnn.h"
 
@@ -124,11 +125,9 @@ SoInitError ResolveOnlineSttInit(const OptionMap& options, const OptionMap& mode
     OnlineSttModelPaths paths;
     FillOnlineSttModelPathsFromStringMap(envelope.modelPaths, paths);
     const OnlineSttValidationResult validation = ValidateOnlineSttPaths(kind, paths, "modelPaths");
-    if (!validation.ok) {
-      // A QNN set that is not valid (mixed with ONNX keys, a missing role) names its paths.
-      return SoInitError::Of(paths.qnn.Empty() ? SoInitErrorKind::kModel : SoInitErrorKind::kInvalidOption,
-                             "modelPaths", validation.error);
-    }
+    // A missing required custom path (a QNN set mixed with ONNX keys or missing a role too) is an
+    // option the caller can fix: the same as the TS validation.
+    if (!validation.ok) return SoInitError::Invalid("modelPaths", validation.error);
     config.paths = PathsToMap(paths);
     qnn = paths.qnn;
   } else {
@@ -147,6 +146,15 @@ SoInitError ResolveOnlineSttInit(const OptionMap& options, const OptionMap& mode
     qnn.encoder = PathOf(config.paths, "qnnEncoder");
     qnn.decoder = PathOf(config.paths, "qnnDecoder");
     qnn.joiner = PathOf(config.paths, "qnnJoiner");
+  }
+  // The value checks of the hotwords tokenization, before an engine is released or loaded: the
+  // explicit bpeVocab wins over the one of the model paths.
+  {
+    const std::string vocab = !config.bpeVocab.empty() ? config.bpeVocab : PathOf(config.paths, "bpeVocab");
+    if (const auto unitError = CheckHotwordsModelingUnit(config.modelingUnit, !config.hotwordsFile.empty(),
+                                                         PathOf(config.paths, "tokens"), vocab)) {
+      return SoInitError::Invalid(unitError->key, unitError->message);
+    }
   }
   // Context binaries that are no files fail here, before an engine is released or loaded.
   if (!qnn.Empty()) {

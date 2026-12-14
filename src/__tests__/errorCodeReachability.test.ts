@@ -251,13 +251,13 @@ const NATIVE_TEST_ONLY: Record<string, string> = {
 const MESSAGE_PREFIXES: Record<string, string> = {
   DECODE_UNSUPPORTED_SOURCE:
     'message prefix inside FILEIO_UNSUPPORTED_ON_PLATFORM',
-  STT_BPE_VOCAB_REQUIRED: 'message prefix inside STT_INIT_FAILED',
+  STT_BPE_VOCAB_REQUIRED: 'message prefix inside STT_INVALID_ARGUMENT',
   STT_HOTWORDS_FILE_INVALID:
-    'message prefix inside STT_INIT_FAILED / STT_CONFIG_FAILED',
+    'message prefix inside STT_INVALID_ARGUMENT / STT_CONFIG_FAILED',
   STT_HOTWORDS_UNSUPPORTED:
-    'message prefix inside STT_INIT_FAILED / STT_CONFIG_FAILED',
+    'message prefix inside STT_INVALID_ARGUMENT / STT_CONFIG_FAILED',
   STT_MODEL_NOT_OFFLINE: 'message prefix inside STT_INIT_FAILED',
-  STT_MODELING_UNIT_INVALID: 'message prefix inside STT_INIT_FAILED',
+  STT_MODELING_UNIT_INVALID: 'message prefix inside STT_INVALID_ARGUMENT',
 };
 
 /** Upper-snake TS literals that are not error codes. */

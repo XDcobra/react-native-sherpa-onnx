@@ -125,7 +125,7 @@ Both `hotwordsFile` and `hotwordsScore` can be set independently via `setConfig(
 
 ### Validation
 
-The native layer validates the hotwords file on init and `setConfig()`. The two `STT_HOTWORDS_*` names are **message prefixes**, not error codes: they start the message of the rejection, which carries the module's existing code (`STT_INIT_FAILED` when the engine is created, `STT_CONFIG_FAILED` for `setConfig()`).
+The native layer validates the hotwords file on init and `setConfig()`. The two `STT_HOTWORDS_*` names are **message prefixes**, not error codes: they start the message of the rejection, which carries the module's existing code (`STT_INVALID_ARGUMENT` when the engine is created, before anything is released or loaded, so a running engine of the instance stays as it was; `STT_CONFIG_FAILED` for `setConfig()`).
 
 | Message prefix | Meaning |
 | --- | --- |
@@ -161,7 +161,7 @@ import type {
 
 ## Error codes
 
-The native STT layer validates hotword configuration during initialization and runtime updates. The two `STT_HOTWORDS_*` names are message prefixes inside `STT_INIT_FAILED` (create) or `STT_CONFIG_FAILED` (`setConfig()`), not codes of their own; the two below are likewise prefixes of an `STT_INIT_FAILED` message.
+The native STT layer validates hotword configuration during initialization and runtime updates. The two `STT_HOTWORDS_*` names are message prefixes inside `STT_INVALID_ARGUMENT` (create) or `STT_CONFIG_FAILED` (`setConfig()`), not codes of their own; the two below are likewise prefixes of an `STT_INVALID_ARGUMENT` message.
 
 | Message prefix | Meaning |
 | --- | --- |
@@ -216,7 +216,7 @@ The BPE vocabulary is usually shipped with the model as `bpe.vocab`. It is taken
 2. `customConfig.bpeVocab` (custom init; transducer / nemo_transducer),
 3. a `bpe.vocab` file in the model directory (auto init).
 
-When `modelingUnit` is `'bpe'` or `'cjkchar+bpe'` and none of these is available, init fails with `STT_BPE_VOCAB_REQUIRED`. An unknown `modelingUnit` fails with `STT_MODELING_UNIT_INVALID`. Both options work the same for `createStt` and `createStreamingStt`.
+When `modelingUnit` is `'bpe'` or `'cjkchar+bpe'` and none of these is available, init rejects with `STT_INVALID_ARGUMENT` (message prefix `STT_BPE_VOCAB_REQUIRED`). An unknown `modelingUnit` rejects the same way (prefix `STT_MODELING_UNIT_INVALID`). Both options work the same for `createStt` and `createStreamingStt`.
 
 ```typescript
 const stt = await createStt({

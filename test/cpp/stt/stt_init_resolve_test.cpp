@@ -71,6 +71,18 @@ struct ModelDir {
 
 }  // namespace
 
+namespace {
+std::string WriteHotwords(const std::string& body) {
+  const fs::path dir = fs::temp_directory_path() / ("stt_hotwords_" + std::to_string(std::rand()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "hotwords.txt";
+  std::ofstream(file) << body;
+  return file.string();
+}
+const OptionMap kWhisperPaths =
+    Opts({{"whisperEncoder", S("/m/e.onnx")}, {"whisperDecoder", S("/m/d.onnx")}, {"tokens", S("/m/t.txt")}});
+}  // namespace
+
 TEST(SttInitResolve, DefaultsOfACustomInit) {
   SttEngineConfig c;
   const SoInitError e = Resolve(Custom("transducer"), kTransducerPaths, &c);
@@ -97,6 +109,8 @@ TEST(SttInitResolve, DefaultsOfACustomInit) {
 }
 
 TEST(SttInitResolve, OptionRows) {
+  const std::string hotwordsFile = WriteHotwords("hello world\n");  // a hotwords file is checked at resolve time
+  const std::string paddedHotwords = " " + hotwordsFile + " ";
   struct Row {
     const char* name;
     OptionMap options;
@@ -106,16 +120,16 @@ TEST(SttInitResolve, OptionRows) {
   const std::vector<Row> rows = {
       {"set values",
        Custom("transducer", {{"numThreads", N(3)}, {"provider", S(" nnapi ")}, {"debug", B(true)},
-                             {"hotwordsScore", N(2.5)}, {"dither", N(0.25)}, {"hotwordsFile", S(" /h.txt ")},
+                             {"hotwordsScore", N(2.5)}, {"dither", N(0.25)}, {"hotwordsFile", S(paddedHotwords.c_str())},
                              {"ruleFsts", S("/a.fst,/b.fst")}, {"ruleFars", S("/r.far")},
                              {"modelingUnit", S(" bpe ")}, {"bpeVocab", S(" /b.vocab ")}}),
-       [](const SttEngineConfig& c) {
+       [&](const SttEngineConfig& c) {
          EXPECT_EQ(c.numThreads, 3);
          EXPECT_EQ(c.provider, "nnapi");
          EXPECT_TRUE(c.debug);
          EXPECT_FLOAT_EQ(c.hotwordsScore, 2.5f);
          EXPECT_FLOAT_EQ(c.dither, 0.25f);
-         EXPECT_EQ(c.hotwordsFile, "/h.txt");
+         EXPECT_EQ(c.hotwordsFile, hotwordsFile);
          EXPECT_EQ(c.ruleFsts, "/a.fst,/b.fst");
          EXPECT_EQ(c.ruleFars, "/r.far");
          EXPECT_EQ(c.modelingUnit, "bpe");
@@ -242,10 +256,11 @@ TEST(SttInitResolve, CustomInitRules) {
   EXPECT_EQ(e.key, "modelPaths");
   e = Resolve(Custom("transducer"), Opts({{"encoder", S("   ")}}), &c);
   EXPECT_EQ(e.key, "modelPaths");
-  // Missing paths among others: a model error through the shared message.
+  // Missing paths among others: an invalid option (as the TS validation) with the shared message.
   e = Resolve(Custom("transducer"), Opts({{"encoder", S("/e")}, {"tokens", S("/t")}}), &c);
-  EXPECT_EQ(e.kind, SoInitErrorKind::kModel);
-  EXPECT_STREQ(kSttCodes.codeFor(e.kind), "STT_INIT_FAILED");
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.key, "modelPaths");
+  EXPECT_STREQ(kSttCodes.codeFor(e.kind), "STT_INVALID_ARGUMENT");
   EXPECT_NE(e.message.find("missing required paths in modelPaths: "), std::string::npos) << e.message;
   EXPECT_NE(e.message.find("decoder"), std::string::npos) << e.message;
   EXPECT_NE(e.message.find("joiner"), std::string::npos) << e.message;
@@ -375,4 +390,59 @@ TEST(SttInitResolve, CodeRowOfEveryKind) {
   EXPECT_STREQ(kSttCodes.codeFor(SoInitErrorKind::kProvider), "STT_PROVIDER_FAILED");
   EXPECT_STREQ(kSttCodes.codeFor(SoInitErrorKind::kBusy), "STT_INSTANCE_BUSY");
   EXPECT_STREQ(kSttCodes.codeFor(SoInitErrorKind::kInstance), "STT_INSTANCE_NOT_FOUND");
+}
+
+// ---- text options: value and kind checks at resolve time (no load, nothing released) ----------------
+
+
+TEST(SttInitResolve, ModelingUnitValuesAreChecked) {
+  SttEngineConfig c;
+  SoInitError e = Resolve(Custom("transducer", {{"modelingUnit", S("phone")}}), kTransducerPaths, &c);
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.key, "modelingUnit");
+  EXPECT_STREQ(kSttCodes.codeFor(e.kind), "STT_INVALID_ARGUMENT");
+  EXPECT_NE(e.message.find("STT_MODELING_UNIT_INVALID"), std::string::npos) << e.message;
+  // A BPE unit needs a vocabulary: the option or the one of the model paths.
+  e = Resolve(Custom("transducer", {{"modelingUnit", S("bpe")}}), kTransducerPaths, &c);
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_NE(e.message.find("STT_BPE_VOCAB_REQUIRED"), std::string::npos) << e.message;
+  e = Resolve(Custom("transducer", {{"modelingUnit", S("cjkchar+bpe")}, {"bpeVocab", S("/m/b.vocab")}}),
+              kTransducerPaths, &c);
+  EXPECT_FALSE(e.failed()) << e.message;
+  OptionMap withVocab = kTransducerPaths;
+  withVocab["bpeVocab"] = S("/m/b.vocab");
+  e = Resolve(Custom("transducer", {{"modelingUnit", S("bpe")}}), withVocab, &c);
+  EXPECT_FALSE(e.failed()) << e.message;
+  e = Resolve(Custom("transducer", {{"modelingUnit", S("cjkchar")}}), kTransducerPaths, &c);
+  EXPECT_FALSE(e.failed()) << e.message;
+}
+
+TEST(SttInitResolve, HotwordsNeedASupportingKindAndAValidFile) {
+  SttEngineConfig c;
+  const std::string good = WriteHotwords("hello world\n");
+  SoInitError e = Resolve(Custom("transducer", {{"hotwordsFile", S(good.c_str())}}), kTransducerPaths, &c);
+  EXPECT_FALSE(e.failed()) << e.message;
+  EXPECT_EQ(c.hotwordsFile, good);
+  // A kind without hotwords: the same file is an invalid option.
+  e = Resolve(Custom("whisper", {{"hotwordsFile", S(good.c_str())}}), kWhisperPaths, &c);
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.key, "hotwordsFile");
+  EXPECT_NE(e.message.find("STT_HOTWORDS_UNSUPPORTED"), std::string::npos) << e.message;
+  // A file that is not usable.
+  e = Resolve(Custom("transducer", {{"hotwordsFile", S("/nonexistent/hotwords.txt")}}), kTransducerPaths, &c);
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.key, "hotwordsFile");
+  EXPECT_STREQ(kSttCodes.codeFor(e.kind), "STT_INVALID_ARGUMENT");
+  EXPECT_NE(e.message.find("STT_HOTWORDS_FILE_INVALID"), std::string::npos) << e.message;
+  fs::remove_all(fs::path(good).parent_path());
+}
+
+TEST(SttInitResolve, AKindWithoutAnOfflineConfigIsAnInvalidModelType) {
+  SttEngineConfig c;
+  const SoInitError e =
+      Resolve(Custom("tone_ctc"), Opts({{"model", S("/m/m.onnx")}, {"ctcModel", S("/m/m.onnx")}, {"tokens", S("/m/t.txt")}}), &c);
+  ASSERT_TRUE(e.failed());
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption) << e.message;
+  EXPECT_EQ(e.key, "modelType") << e.message;
+  EXPECT_NE(e.message.find("Unsupported custom STT model kind"), std::string::npos) << e.message;
 }
