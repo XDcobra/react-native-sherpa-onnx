@@ -16,11 +16,6 @@ bool ParseBlock(const char* name, const OptionMap& map, std::string* error,
                 const std::function<void(OptionReader&)>& fill, bool* present) {
     *present = false;
     if (map.empty()) return true;
-    std::string bad;
-    if (!RejectUnsupportedOptions(map, &bad)) {
-        *error = std::string("modelOptions.") + name + ": " + bad;
-        return false;
-    }
     OptionReader r(map);
     fill(r);
     if (!r.ok()) {

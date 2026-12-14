@@ -111,7 +111,7 @@ TEST(KwsInitDefaults, ChunkSizeFollowsTheSharedRule) {
   }
 }
 
-TEST(KwsInitDefaults, ParseRequestFromTypedMapIgnoresUnknownKeysAndRejectsUnsupported) {
+TEST(KwsInitDefaults, ParseRequestFromTypedMapIgnoresUnknownKeysAndRejectsUnsupportedKnownKeys) {
   using sherpaonnx::OptionValue;
   sherpaonnx::OptionMap m;
   m["keywordsScore"] = OptionValue::Number(2.5);
@@ -123,6 +123,12 @@ TEST(KwsInitDefaults, ParseRequestFromTypedMapIgnoresUnknownKeysAndRejectsUnsupp
   EXPECT_EQ(q.keywordsScore, std::optional<double>(2.5));
   EXPECT_FALSE(q.maxActivePaths.has_value());
 
+  // An array under a key the parser does not read is ignored like any unknown key.
+  m["notAnOption"] = OptionValue::Unsupported();
+  ASSERT_TRUE(sherpaonnx::ParseKwsInitRequest(m, &q, &err)) << err;
+  EXPECT_EQ(q.keywordsScore, std::optional<double>(2.5));
+
+  // An array under a known key rejects.
   m["debug"] = OptionValue::Unsupported();
   EXPECT_FALSE(sherpaonnx::ParseKwsInitRequest(m, &q, &err));
   EXPECT_EQ(err, "option 'debug' has an unsupported value type");

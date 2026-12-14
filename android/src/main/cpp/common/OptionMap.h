@@ -7,9 +7,9 @@
  *
  * A key that is absent (or null on the bridge) means "unset" (the shared C++ applies its default).
  * A key that is present with the wrong type is an error that names the key. A value of any other
- * type (an array, a map, ...) crosses as an "unsupported" entry that the parsers reject with one
- * message (RejectUnsupportedOptions), so both platforms fail alike. Keys a parser does not know
- * are ignored.
+ * type (an array, a map, ...) crosses as an "unsupported" entry; OptionReader rejects it with one
+ * message when a known key is read (so both platforms fail alike). Keys a parser does not know
+ * are ignored, whatever their value.
  *
  * Integer options accept whole numbers only (no rounding): 1.5 is an error, not 2.
  */
@@ -72,17 +72,6 @@ inline bool IsWholeInt32(double d) {
 
 /** A finite number a float can hold (a bigger one would turn into infinity). */
 inline bool FitsFloat(double d) { return std::isfinite(d) && std::fabs(d) <= static_cast<double>(FLT_MAX); }
-
-/** False with `error` set when any entry is unsupported; the one message of both platforms. */
-inline bool RejectUnsupportedOptions(const OptionMap& map, std::string* error) {
-  for (const auto& entry : map) {
-    if (entry.second.kind == OptionValue::Kind::kUnsupported) {
-      if (error) *error = "option '" + entry.first + "' has an unsupported value type";
-      return false;
-    }
-  }
-  return true;
-}
 
 /**
  * Typed reads over an OptionMap. The first type mismatch is kept in error(); later reads still

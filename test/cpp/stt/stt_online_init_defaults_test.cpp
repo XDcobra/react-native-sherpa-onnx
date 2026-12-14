@@ -249,12 +249,17 @@ TEST(OnlineSttInitDefaults, ParseRequestRejectsAWronglyTypedValue) {
   EXPECT_NE(err.find("numThreads"), std::string::npos) << err;
 }
 
-TEST(OnlineSttInitDefaults, ParseRequestRejectsAnUnsupportedEntryLikeIos) {
+TEST(OnlineSttInitDefaults, ParseRequestRejectsAnUnsupportedKnownKeyAndIgnoresAnUnknownOne) {
   using sherpaonnx::OptionValue;
-  sherpaonnx::OptionMap m;
-  m["maxActivePaths"] = OptionValue::Unsupported();
   OnlineSttInitRequest q;
   std::string err;
+  // An array under a key the parser does not read is ignored (same on both platforms).
+  sherpaonnx::OptionMap unknown;
+  unknown["notAnOption"] = OptionValue::Unsupported();
+  EXPECT_TRUE(sherpaonnx::ParseOnlineSttInitRequest(unknown, &q, &err)) << err;
+  // An array under a known key rejects.
+  sherpaonnx::OptionMap m;
+  m["maxActivePaths"] = OptionValue::Unsupported();
   EXPECT_FALSE(sherpaonnx::ParseOnlineSttInitRequest(m, &q, &err));
   EXPECT_EQ(err, "option 'maxActivePaths' has an unsupported value type");
 }

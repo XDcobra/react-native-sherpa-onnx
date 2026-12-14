@@ -263,10 +263,9 @@ inline bool ResolveOnlineSttInit(const OnlineSttInitRequest& q, OnlineSttInitSet
 /**
  * Builds the request from an OptionMap (the Android bridge: only the keys the caller set are in
  * the map). Keys are the TS option names; a key it does not know (the init mode, the model
- * directory, ...) is ignored. False with `error` set on an unsupported or wrongly typed value.
+ * directory, ...) is ignored. False with `error` set on an unsupported or wrongly typed value of a known key.
  */
 inline bool ParseOnlineSttInitRequest(const OptionMap& map, OnlineSttInitRequest* out, std::string* error) {
-  if (!RejectUnsupportedOptions(map, error)) return false;
   OptionReader r(map);
   OnlineSttInitRequest q;
   q.modelType = r.str("modelType");
