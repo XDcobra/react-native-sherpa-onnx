@@ -77,7 +77,6 @@ jobs:
           set -a
           source third_party/onnxruntime_prebuilt/VERSIONS
           set +a
-          echo "QNN_SDK_VERSION=$QNN_SDK_VERSION" >> "$GITHUB_OUTPUT"
           echo "ONNXRUNTIME_VERSION=$ONNXRUNTIME_VERSION" >> "$GITHUB_OUTPUT"
           TAG_FILE=third_party/onnxruntime_prebuilt/ANDROID_RELEASE_TAG
           ORT_TAG=$(grep -v '^#' "$TAG_FILE" | grep -v '^[[:space:]]*$' | head -1 | tr -d '\r\n')
@@ -117,43 +116,6 @@ jobs:
         run: |
           echo "sherpa=$(git -C third_party/sherpa-onnx rev-parse HEAD 2>/dev/null || echo 'none')" >> "$GITHUB_OUTPUT"
 
-      - name: Cache QNN SDK
-        uses: actions/cache@v6
-        id: qnn-cache
-        with:
-          path: qnn-sdk
-          key: qnn-sdk-${{ steps.versions.outputs.QNN_SDK_VERSION }}
-
-      - name: Download and extract QNN SDK
-        if: steps.qnn-cache.outputs.cache-hit != 'true'
-        run: |
-          QNN_VER="${{ steps.versions.outputs.QNN_SDK_VERSION }}"
-          QNN_URL="https://softwarecenter.qualcomm.com/api/download/software/sdks/Qualcomm_AI_Runtime_Community/All/${QNN_VER}/v${QNN_VER}.zip"
-          mkdir -p qnn-sdk
-          cd qnn-sdk
-          echo "Downloading QNN SDK ${QNN_VER} from Qualcomm..."
-          if ! curl -sSfL -o qnn-archive "$QNN_URL"; then
-            echo "::error::QNN SDK download failed."
-            exit 1
-          fi
-          unzip -q -o qnn-archive
-          rm -f qnn-archive
-
-      - name: Get QNN SDK root
-        id: qnn
-        run: |
-          cd qnn-sdk
-          QNN_IFACE=$(find . -path '*/include/QNN/QnnInterface.h' -type f 2>/dev/null | head -1)
-          if [ -z "$QNN_IFACE" ]; then
-            echo "::error::QNN SDK must contain include/QNN/QnnInterface.h"
-            find . -name "QnnInterface.h" 2>/dev/null || true
-            exit 1
-          fi
-          QNN_REL=$(dirname "$(dirname "$(dirname "$QNN_IFACE")")")
-          QNN_ROOT="$(cd "$QNN_REL" && pwd)"
-          echo "root=$QNN_ROOT" >> "$GITHUB_OUTPUT"
-          echo "QNN SDK root: $QNN_ROOT"
-
       - name: Cache sherpa-onnx prebuilts
         uses: actions/cache@v6
         id: sherpa-cache
@@ -161,7 +123,7 @@ jobs:
           path: |
             third_party/sherpa-onnx-prebuilt/android
             third_party/sherpa-onnx-prebuilt/android-native-debug-symbols
-          key: sherpa-android-prebuilt-qnn-both-cxxshared-v5-${{ steps.submodules.outputs.sherpa }}-${{ hashFiles('third_party/sherpa-onnx-prebuilt/build_sherpa_onnx.sh', 'third_party/sherpa-onnx-prebuilt/prepare_sherpa_source.sh', 'third_party/sherpa-onnx-prebuilt/patches/**', 'third_party/sherpa-onnx-prebuilt/kotlin-api-build/**', 'third_party/onnxruntime_prebuilt/VERSIONS', 'third_party/onnxruntime_prebuilt/ANDROID_RELEASE_TAG', 'third_party/sherpa-onnx-prebuilt/ANDROID_RELEASE_TAG') }}
+          key: sherpa-android-prebuilt-qnn-both-cxxshared-v5-${{ steps.submodules.outputs.sherpa }}-${{ hashFiles('third_party/sherpa-onnx-prebuilt/build_sherpa_onnx.sh', 'third_party/sherpa-onnx-prebuilt/prepare_sherpa_source.sh', 'third_party/sherpa-onnx-prebuilt/QNN_HEADERS', 'third_party/sherpa-onnx-prebuilt/patches/**', 'third_party/sherpa-onnx-prebuilt/kotlin-api-build/**', 'third_party/onnxruntime_prebuilt/VERSIONS', 'third_party/onnxruntime_prebuilt/ANDROID_RELEASE_TAG', 'third_party/sherpa-onnx-prebuilt/ANDROID_RELEASE_TAG') }}
 
       - name: Build sherpa-onnx (Android, all ABIs, with QNN; Kotlin + Java API)
         if: steps.sherpa-cache.outputs.cache-hit != 'true'
@@ -175,7 +137,6 @@ jobs:
           ANDROID_NDK: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
-          QNN_SDK_ROOT: ${{ steps.qnn.outputs.root }}
 
       - name: Verify the native libs use the shared libc++
         run: |

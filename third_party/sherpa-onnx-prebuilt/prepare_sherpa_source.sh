@@ -12,6 +12,9 @@
 # the build: the submodule moved past what the patch expects, or upstream already
 # contains it (delete the patch file then).
 #
+# prepare_sherpa_source also exports CFLAGS/CXXFLAGS with -DSHERPA_ONNX_THROW_ON_FATAL (patches/0003),
+# so the cmake configure of the calling script defines it; BUILD_INFO records it as defines=.
+#
 # After a successful prepare, write_sherpa_build_info <file> [key=value ...] records the
 # commit and the applied patches (name and sha256) in <file>, which the Gradle build and
 # scripts/setup-ios-framework.sh verify before they use the prebuilt. The host build
@@ -68,6 +71,13 @@ prepare_sherpa_source() {
     echo "Applied patch: $(basename "$p")"
   done
   echo "sherpa-onnx source: $work (submodule commit $sha;${applied:- no patches})"
+
+  # Every prebuilt of the SDK is built with SHERPA_ONNX_THROW_ON_FATAL (patch 0003): a fatal
+  # model or QNN error then throws std::runtime_error instead of ending the process with _Exit.
+  # CMake takes CFLAGS/CXXFLAGS of the environment as the initial flags of the first configure.
+  export CFLAGS="${CFLAGS:+$CFLAGS }-DSHERPA_ONNX_THROW_ON_FATAL"
+  export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-DSHERPA_ONNX_THROW_ON_FATAL"
+  SHERPA_BUILD_DEFINES="SHERPA_ONNX_THROW_ON_FATAL"
 }
 
 # write_sherpa_build_info <file> [key=value ...]
@@ -78,6 +88,7 @@ write_sherpa_build_info() {
   {
     echo "# sherpa-onnx prebuilt built by third_party/sherpa-onnx-prebuilt (verified by the SDK build; see docs/internal/PREBUILT_RESOLUTION.md)"
     echo "sherpa_onnx_commit=$SHERPA_PREPARED_COMMIT"
+    echo "defines=${SHERPA_BUILD_DEFINES:-}"
     local kv
     for kv in "$@"; do echo "$kv"; done
     for p in $SHERPA_PREPARED_PATCHES; do

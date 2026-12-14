@@ -202,6 +202,7 @@ third_party/sherpa-onnx-prebuilt/*
 !third_party/sherpa-onnx-prebuilt/prepare_sherpa_source.sh
 !third_party/sherpa-onnx-prebuilt/IOS_RELEASE_TAG
 !third_party/sherpa-onnx-prebuilt/LOCAL_PREBUILTS_REQUIRED
+!third_party/sherpa-onnx-prebuilt/QNN_HEADERS
 !third_party/sherpa-onnx-prebuilt/create_sherpa_onnx_aar.sh
 !third_party/sherpa-onnx-prebuilt/copy_prebuilts_to_sdk.js
 !third_party/sherpa-onnx-prebuilt/patches/

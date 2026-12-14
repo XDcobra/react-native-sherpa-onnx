@@ -29,16 +29,18 @@ cd third_party/sherpa-onnx-prebuilt
 
 To enable QNN acceleration on supported Snapdragon devices:
 
-1. Download and install the [Qualcomm QNN SDK](https://qpm.qualcomm.com/) and set `QNN_SDK_ROOT` to its installation directory.
-2. Run the build with the `--qnn` flag:
+The QNN support of sherpa-onnx is compiled against QNN (QAIRT) headers only. `QNN_HEADERS` (next to this README) names the header archive of QAIRT 2.40.0.251030, the version upstream builds with (release asset of k2-fsa/sherpa-onnx, about 400 KB). `./build_sherpa_onnx.sh --qnn` downloads it, checks its sha256 and records `qairt=2.40.0.251030` in `android/BUILD_INFO.txt`; no Qualcomm SDK download is needed:
 
 ```sh
-export QNN_SDK_ROOT=/path/to/qnn-sdk
 cd third_party/sherpa-onnx-prebuilt
 ./build_sherpa_onnx.sh --qnn
 ```
 
-If `QNN_SDK_ROOT` is not set or invalid, the script exits with a clear error before running CMake. See [sherpa-onnx QNN build docs](https://k2-fsa.github.io/sherpa/onnx/qnn/build.html) for details.
+To build against another header set, set `QNN_SDK_ROOT` to a QAIRT SDK or to any directory with `include/QNN/QnnInterface.h`; the script then takes `qairt=` from its `sdk.yaml`. See [sherpa-onnx QNN build docs](https://k2-fsa.github.io/sherpa/onnx/qnn/build.html).
+
+This version is independent of `QNN_SDK_VERSION` in `third_party/onnxruntime_prebuilt/VERSIONS`, which pins the ONNX Runtime QNN execution provider (QAIRT 2.43.1 until the ONNX Runtime prebuilt is rebuilt with the next release). The runtime libraries an app ships must be the sherpa-onnx header version or newer.
+
+All builds define `SHERPA_ONNX_THROW_ON_FATAL` (patch 0003): a fatal model or QNN error throws `std::runtime_error` instead of ending the process. `BUILD_INFO.txt` records `defines=SHERPA_ONNX_THROW_ON_FATAL`.
 
 ### Using the build in the React Native SDK
 

@@ -3,10 +3,12 @@
 #
 # Usage:
 #   ./build_sherpa_onnx.sh              # Build without QNN (default; no QNN SDK required)
-#   ./build_sherpa_onnx.sh --qnn        # Build with QNN for arm64-v8a (requires QNN_SDK_ROOT)
+#   ./build_sherpa_onnx.sh --qnn        # Build with QNN for arm64-v8a (QNN headers: QNN_SDK_ROOT or the QNN_HEADERS archive)
 #
 # Requires: ANDROID_NDK (or ANDROID_NDK_HOME / ANDROID_NDK_ROOT).
-# For --qnn: QNN_SDK_ROOT must point to the Qualcomm QNN SDK installation.
+# For --qnn: QNN_SDK_ROOT may point to a QAIRT SDK (or any directory with include/QNN/QnnInterface.h); when it is
+# not set, the header-only archive of QNN_HEADERS (QAIRT 2.40.0.251030, ~400 KB) is downloaded and checked.
+# BUILD_INFO.txt records qairt=<version of the headers>.
 # Sherpa-onnx source: third_party/sherpa-onnx (submodule, or SHERPA_ONNX_SOURCE_DIR). The build runs in a
 # scratch copy of that commit with patches/*.patch applied (SHERPA_ONNX_WORK_DIR; default
 # third_party/sherpa-onnx-prebuilt/build_android_work/sherpa-onnx-source); the submodule is never modified.
@@ -48,7 +50,7 @@ for arg in "$@"; do
         -h|--help)
             echo "Usage: $0 [--qnn] [--no-nnapi] [--kotlin|--java|--both]"
             echo "  Build sherpa-onnx Android prebuilts (all ABIs)."
-            echo "  --qnn    Enable Qualcomm NPU (QNN) for arm64-v8a. Requires QNN_SDK_ROOT to be set."
+            echo "  --qnn    Enable Qualcomm NPU (QNN) for arm64-v8a. Uses QNN_SDK_ROOT, or the QNN_HEADERS header archive when it is not set."
             echo "  --no-nnapi Do not require NNAPI: skip the nnapi_provider_factory.h and built-library checks."
             echo "  --kotlin Build Kotlin API (default): data classes, WaveReader.readWave(), etc. For Kotlin/RN apps."
             echo "  --java   Build Java API only: Builder pattern. Use for Java consumers or Maven classifier 'java'."
@@ -82,11 +84,37 @@ else
     exit 1
 fi
 
-# If QNN requested, require QNN_SDK_ROOT so CMake does not fail later with a vague error
+# With --qnn the QNN headers come from QNN_SDK_ROOT (a QAIRT SDK or any directory with
+# include/QNN/QnnInterface.h) or, when it is not set, from the header archive named in QNN_HEADERS
+# (QAIRT 2.40, the version upstream builds with; about 400 KB, checked against its sha256).
+QNN_HEADERS_FILE="$SCRIPT_DIR/QNN_HEADERS"
+QNN_HEADERS_VERSION_USED=""
 if [ "$ENABLE_QNN" = ON ]; then
-    if [ -z "${QNN_SDK_ROOT}" ] || [ ! -d "${QNN_SDK_ROOT}" ]; then
-        echo "Error: --qnn requires QNN_SDK_ROOT to be set and point to the Qualcomm QNN SDK directory."
-        echo "Example: export QNN_SDK_ROOT=/path/to/qnn-sdk"
+    if [ -z "${QNN_SDK_ROOT}" ]; then
+        [ -f "$QNN_HEADERS_FILE" ] || { echo "Error: --qnn needs QNN_SDK_ROOT or $QNN_HEADERS_FILE."; exit 1; }
+        # shellcheck disable=SC1090
+        . "$QNN_HEADERS_FILE"
+        QNN_CACHE_DIR="${SHERPA_QNN_HEADERS_CACHE:-$SCRIPT_DIR/build_android_work/qnn-headers}"
+        QNN_ARCHIVE="$QNN_CACHE_DIR/$QNN_HEADERS_ASSET"
+        mkdir -p "$QNN_CACHE_DIR"
+        if [ ! -f "$QNN_ARCHIVE" ] || [ "$(shasum -a 256 "$QNN_ARCHIVE" | cut -d' ' -f1)" != "$QNN_HEADERS_SHA256" ]; then
+            echo "Downloading QNN headers $QNN_HEADERS_VERSION ($QNN_HEADERS_ASSET)"
+            curl -sSfL -o "$QNN_ARCHIVE" "https://github.com/$QNN_HEADERS_REPO/releases/download/$QNN_HEADERS_TAG/$QNN_HEADERS_ASSET" \
+                || { rm -f "$QNN_ARCHIVE"; echo "Error: cannot download the QNN headers. Set QNN_SDK_ROOT to a directory with include/QNN/QnnInterface.h."; exit 1; }
+        fi
+        if [ "$(shasum -a 256 "$QNN_ARCHIVE" | cut -d' ' -f1)" != "$QNN_HEADERS_SHA256" ]; then
+            rm -f "$QNN_ARCHIVE"
+            echo "Error: $QNN_HEADERS_ASSET does not match QNN_HEADERS_SHA256."
+            exit 1
+        fi
+        rm -rf "$QNN_CACHE_DIR/extracted"
+        mkdir -p "$QNN_CACHE_DIR/extracted"
+        tar -xjf "$QNN_ARCHIVE" -C "$QNN_CACHE_DIR/extracted"
+        QNN_SDK_ROOT="$(dirname "$(dirname "$(dirname "$(find "$QNN_CACHE_DIR/extracted" -path '*/include/QNN/QnnInterface.h' -type f | head -1)")")")"
+        QNN_HEADERS_VERSION_USED="$QNN_HEADERS_VERSION"
+    fi
+    if [ ! -d "${QNN_SDK_ROOT}" ] || [ ! -f "${QNN_SDK_ROOT}/include/QNN/QnnInterface.h" ]; then
+        echo "Error: --qnn needs QNN_SDK_ROOT to contain include/QNN/QnnInterface.h (or leave it unset to use the QNN_HEADERS archive)."
         echo "See: https://k2-fsa.github.io/sherpa/onnx/qnn/build.html"
         exit 1
     fi
@@ -417,6 +445,7 @@ fi
 QAIRT_INFO=()
 if [ "$ENABLE_QNN" = ON ]; then
     QAIRT_VERSION="$(sed -n 's/^version: *//p' "$QNN_SDK_ROOT/sdk.yaml" 2>/dev/null | head -1)"
+    [ -n "$QAIRT_VERSION" ] || QAIRT_VERSION="$QNN_HEADERS_VERSION_USED"
     QAIRT_BUILD_ID="$(sed -n 's/^build_id: *//p' "$QNN_SDK_ROOT/sdk.yaml" 2>/dev/null | head -1)"
     QAIRT_INFO=("qairt=${QAIRT_VERSION:-unknown}")
     [ -n "$QAIRT_BUILD_ID" ] && QAIRT_INFO+=("qairt_build_id=$QAIRT_BUILD_ID")

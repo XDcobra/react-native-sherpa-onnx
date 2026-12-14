@@ -16,6 +16,8 @@ Every externally supplied Android artifact (native `.so`, C headers, `classes.ja
 
 **sherpa-onnx: local patched prebuilts only (until the maintainer publishes).** The SDK needs the sherpa-onnx the build scripts produce: the submodule commit (`third_party/sherpa-onnx`) with the patch files of `third_party/sherpa-onnx-prebuilt/patches/` applied (see its `README.md`). The release prebuilts that `ANDROID_RELEASE_TAG` / `IOS_RELEASE_TAG` name predate those patches, so while the marker file `third_party/sherpa-onnx-prebuilt/LOCAL_PREBUILTS_REQUIRED` exists, sherpa-onnx is never taken from Maven or GitHub on either platform. The tag files stay as they are. The marker is tracked and shipped in the package; the build outputs are git-ignored.
 
+**QNN versions (split).** The sherpa-onnx QNN support is compiled against the QAIRT 2.40.0.251030 headers named in `third_party/sherpa-onnx-prebuilt/QNN_HEADERS` (upstream's header archive, downloaded and checked by `build_sherpa_onnx.sh --qnn`; `BUILD_INFO.txt` records `qairt=`). The ONNX Runtime QNN execution provider stays at `QNN_SDK_VERSION` of `third_party/onnxruntime_prebuilt/VERSIONS` (2.43.1) until its prebuilt is rebuilt with the next release; `ANDROID_RELEASE_TAG` of the ONNX Runtime prebuilt is not touched. Every sherpa-onnx build defines `SHERPA_ONNX_THROW_ON_FATAL` (`defines=` in `BUILD_INFO.txt`).
+
 Build them once per submodule commit or patch change:
 
 - Android (all ABIs; `--qnn` adds QNN for arm64-v8a): `cd third_party/sherpa-onnx-prebuilt && ./build_sherpa_onnx.sh`. Put the `.github/scripts/android-cmake-shared-stl.sh` shim first on `PATH`; the script fails when the libraries do not use the shared libc++ or lack the NNAPI path, and it ignores `SHERPA_ONNX_ONNXRUNTIME_ROOT`.

@@ -1,0 +1,1439 @@
+From 5a803b6581337d4d86f27c63ce99f71c9064bbdc Mon Sep 17 00:00:00 2001
+From: XDcobra <xdcobra11@gmail.com>
+Date: Mon, 7 Dec 2026 18:10:55 +0700
+Subject: [PATCH 2/3] Expose QnnConfig in the C and C++ APIs
+
+Add SherpaOnnxQnnConfig and a qnn_config field to the C and C++ model configs that have one in csrc, matching the Java/Kotlin bindings (#4126). Add the Moonshine decoder field that csrc needs for QNN. Update the bindings that mirror the C struct layout.
+---
+ c-api-examples/CMakeLists.txt                 |  3 +
+ c-api-examples/sense-voice-qnn-c-api.c        | 95 +++++++++++++++++++
+ .../lib/src/sherpa_onnx_bindings.dart         | 26 +++++
+ scripts/dotnet/OfflineMoonshineModelConfig.cs |  7 ++
+ .../dotnet/OfflineNemoEncDecCtcModelConfig.cs |  3 +
+ .../dotnet/OfflineParaformerModelConfig.cs    |  3 +
+ .../dotnet/OfflineSenseVoiceModelConfig.cs    |  3 +
+ .../dotnet/OfflineTransducerModelConfig.cs    |  3 +
+ scripts/dotnet/OfflineWhisperModelConfig.cs   |  3 +
+ .../dotnet/OfflineZipformerCtcModelConfig.cs  |  3 +
+ scripts/dotnet/OnlineTransducerModelConfig.cs |  3 +
+ scripts/dotnet/QnnConfig.cs                   | 36 +++++++
+ sherpa-onnx/c-api/c-api.cc                    | 30 ++++++
+ sherpa-onnx/c-api/c-api.h                     | 44 +++++++++
+ sherpa-onnx/c-api/cxx-api.cc                  | 27 ++++++
+ sherpa-onnx/c-api/cxx-api.h                   | 38 ++++++++
+ sherpa-onnx/pascal-api/sherpa_onnx.pas        | 16 ++++
+ sherpa-onnx/rust/sherpa-onnx-sys/src/lib.rs   | 23 +++++
+ .../rust/sherpa-onnx-sys/src/offline_asr.rs   |  8 ++
+ .../rust/sherpa-onnx-sys/src/online_asr.rs    |  1 +
+ .../rust/sherpa-onnx/src/offline_asr.rs       |  8 ++
+ .../rust/sherpa-onnx/src/online_asr.rs        |  1 +
+ swift-api-examples/SherpaOnnx.swift           | 76 +++++++++++----
+ wasm/asr/sherpa-onnx-asr.js                   | 32 +++++--
+ wasm/asr/sherpa-onnx-wasm-main-asr.cc         |  2 +-
+ wasm/kws/sherpa-onnx-kws.js                   |  4 +-
+ wasm/kws/sherpa-onnx-wasm-main-kws.cc         |  2 +-
+ wasm/nodejs/sherpa-onnx-wasm-nodejs.cc        | 14 +--
+ 28 files changed, 480 insertions(+), 34 deletions(-)
+ create mode 100644 c-api-examples/sense-voice-qnn-c-api.c
+ create mode 100644 scripts/dotnet/QnnConfig.cs
+
+diff --git a/c-api-examples/CMakeLists.txt b/c-api-examples/CMakeLists.txt
+index d1bb5ab..44cd9a5 100644
+--- a/c-api-examples/CMakeLists.txt
++++ b/c-api-examples/CMakeLists.txt
+@@ -134,6 +134,9 @@ target_link_libraries(funasr-nano-c-api sherpa-onnx-c-api)
+ add_executable(qwen3-asr-c-api qwen3-asr-c-api.c)
+ target_link_libraries(qwen3-asr-c-api sherpa-onnx-c-api)
+ 
++add_executable(sense-voice-qnn-c-api sense-voice-qnn-c-api.c)
++target_link_libraries(sense-voice-qnn-c-api sherpa-onnx-c-api)
++
+ add_executable(sense-voice-with-hr-c-api sense-voice-with-hr-c-api.c)
+ target_link_libraries(sense-voice-with-hr-c-api sherpa-onnx-c-api)
+ 
+diff --git a/c-api-examples/sense-voice-qnn-c-api.c b/c-api-examples/sense-voice-qnn-c-api.c
+new file mode 100644
+index 0000000..befee3a
+--- /dev/null
++++ b/c-api-examples/sense-voice-qnn-c-api.c
+@@ -0,0 +1,95 @@
++// c-api-examples/sense-voice-qnn-c-api.c
++//
++// Copyright (c)  2026  Xiaomi Corporation
++
++//
++// This file demonstrates how to run SenseVoice on the Qualcomm QNN backend
++// with sherpa-onnx's C API. sherpa-onnx must be built with
++// -DSHERPA_ONNX_ENABLE_QNN=ON.
++//
++// Usage:
++//
++//   ./sense-voice-qnn-c-api \
++//       /path/to/model.so /path/to/tokens.txt /path/to/test.wav \
++//       /path/to/libQnnHtp.so
++//
++// To load or save a context binary, add two more arguments:
++//
++//   ./sense-voice-qnn-c-api \
++//       /path/to/model.so /path/to/tokens.txt /path/to/test.wav \
++//       /path/to/libQnnHtp.so /path/to/context.bin /path/to/libQnnSystem.so
++//
++// If context.bin exists, it is loaded and libQnnSystem.so is required.
++// Otherwise it is saved there on the first run.
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "sherpa-onnx/c-api/c-api.h"
++
++int32_t main(int32_t argc, char *argv[]) {
++  if (argc != 5 && argc != 7) {
++    fprintf(stderr,
++            "Usage: %s model.so tokens.txt test.wav libQnnHtp.so "
++            "[context.bin libQnnSystem.so]\n",
++            argv[0]);
++    return -1;
++  }
++
++  const char *model_filename = argv[1];
++  const char *tokens_filename = argv[2];
++  const char *wav_filename = argv[3];
++  const char *backend_lib = argv[4];
++
++  const SherpaOnnxWave *wave = SherpaOnnxReadWave(wav_filename);
++  if (wave == NULL) {
++    fprintf(stderr, "Failed to read %s\n", wav_filename);
++    return -1;
++  }
++
++  SherpaOnnxOfflineRecognizerConfig recognizer_config;
++  memset(&recognizer_config, 0, sizeof(recognizer_config));
++  recognizer_config.decoding_method = "greedy_search";
++  recognizer_config.model_config.debug = 1;
++  recognizer_config.model_config.num_threads = 1;
++  recognizer_config.model_config.provider = "qnn";
++  recognizer_config.model_config.tokens = tokens_filename;
++  recognizer_config.model_config.sense_voice.model = model_filename;
++  recognizer_config.model_config.sense_voice.language = "auto";
++  recognizer_config.model_config.sense_voice.use_itn = 1;
++  recognizer_config.model_config.sense_voice.qnn_config.backend_lib =
++      backend_lib;
++  if (argc == 7) {
++    recognizer_config.model_config.sense_voice.qnn_config.context_binary =
++        argv[5];
++    recognizer_config.model_config.sense_voice.qnn_config.system_lib = argv[6];
++  }
++
++  const SherpaOnnxOfflineRecognizer *recognizer =
++      SherpaOnnxCreateOfflineRecognizer(&recognizer_config);
++
++  if (recognizer == NULL) {
++    fprintf(stderr, "Please check your config!\n");
++    SherpaOnnxFreeWave(wave);
++    return -1;
++  }
++
++  const SherpaOnnxOfflineStream *stream =
++      SherpaOnnxCreateOfflineStream(recognizer);
++
++  SherpaOnnxAcceptWaveformOffline(stream, wave->sample_rate, wave->samples,
++                                  wave->num_samples);
++  SherpaOnnxDecodeOfflineStream(recognizer, stream);
++  const SherpaOnnxOfflineRecognizerResult *result =
++      SherpaOnnxGetOfflineStreamResult(stream);
++
++  fprintf(stderr, "Decoded text: %s\n", result->text);
++
++  SherpaOnnxDestroyOfflineRecognizerResult(result);
++  SherpaOnnxDestroyOfflineStream(stream);
++  SherpaOnnxDestroyOfflineRecognizer(recognizer);
++  SherpaOnnxFreeWave(wave);
++
++  return 0;
++}
+diff --git a/flutter/sherpa_onnx/lib/src/sherpa_onnx_bindings.dart b/flutter/sherpa_onnx/lib/src/sherpa_onnx_bindings.dart
+index d5cbb86..77cca6b 100644
+--- a/flutter/sherpa_onnx/lib/src/sherpa_onnx_bindings.dart
++++ b/flutter/sherpa_onnx/lib/src/sherpa_onnx_bindings.dart
+@@ -384,18 +384,33 @@ final class SherpaOnnxFeatureConfig extends Struct {
+   external int featureDim;
+ }
+ 
++final class SherpaOnnxQnnConfig extends Struct {
++  external Pointer<Utf8> backendLib;
++  external Pointer<Utf8> contextBinary;
++  external Pointer<Utf8> systemLib;
++
++  @Int32()
++  external int htpPerfMode;
++}
++
+ final class SherpaOnnxOfflineTransducerModelConfig extends Struct {
+   external Pointer<Utf8> encoder;
+   external Pointer<Utf8> decoder;
+   external Pointer<Utf8> joiner;
++
++  external SherpaOnnxQnnConfig qnnConfig;
+ }
+ 
+ final class SherpaOnnxOfflineParaformerModelConfig extends Struct {
+   external Pointer<Utf8> model;
++
++  external SherpaOnnxQnnConfig qnnConfig;
+ }
+ 
+ final class SherpaOnnxOfflineNemoEncDecCtcModelConfig extends Struct {
+   external Pointer<Utf8> model;
++
++  external SherpaOnnxQnnConfig qnnConfig;
+ }
+ 
+ final class SherpaOnnxOfflineDolphinModelConfig extends Struct {
+@@ -404,6 +419,8 @@ final class SherpaOnnxOfflineDolphinModelConfig extends Struct {
+ 
+ final class SherpaOnnxOfflineZipformerCtcModelConfig extends Struct {
+   external Pointer<Utf8> model;
++
++  external SherpaOnnxQnnConfig qnnConfig;
+ }
+ 
+ final class SherpaOnnxOfflineWenetCtcModelConfig extends Struct {
+@@ -492,6 +509,8 @@ final class SherpaOnnxOfflineWhisperModelConfig extends Struct {
+ 
+   @Int32()
+   external int enableSegmentTimestamps;
++
++  external SherpaOnnxQnnConfig qnnConfig;
+ }
+ 
+ final class SherpaOnnxOfflineCanaryModelConfig extends Struct {
+@@ -522,6 +541,9 @@ final class SherpaOnnxOfflineMoonshineModelConfig extends Struct {
+   external Pointer<Utf8> uncachedDecoder;
+   external Pointer<Utf8> cachedDecoder;
+   external Pointer<Utf8> mergedDecoder;
++  external Pointer<Utf8> decoder;
++
++  external SherpaOnnxQnnConfig qnnConfig;
+ }
+ 
+ final class SherpaOnnxOfflineFireRedAsrModelConfig extends Struct {
+@@ -539,6 +561,8 @@ final class SherpaOnnxOfflineSenseVoiceModelConfig extends Struct {
+ 
+   @Int32()
+   external int useInverseTextNormalization;
++
++  external SherpaOnnxQnnConfig qnnConfig;
+ }
+ 
+ final class SherpaOnnxOfflineLMConfig extends Struct {
+@@ -625,6 +649,8 @@ final class SherpaOnnxOnlineTransducerModelConfig extends Struct {
+   external Pointer<Utf8> encoder;
+   external Pointer<Utf8> decoder;
+   external Pointer<Utf8> joiner;
++
++  external SherpaOnnxQnnConfig qnnConfig;
+ }
+ 
+ final class SherpaOnnxOnlineParaformerModelConfig extends Struct {
+diff --git a/scripts/dotnet/OfflineMoonshineModelConfig.cs b/scripts/dotnet/OfflineMoonshineModelConfig.cs
+index 6c86484..269e921 100644
+--- a/scripts/dotnet/OfflineMoonshineModelConfig.cs
++++ b/scripts/dotnet/OfflineMoonshineModelConfig.cs
+@@ -19,6 +19,8 @@ namespace SherpaOnnx
+             UncachedDecoder = "";
+             CachedDecoder = "";
+             MergedDecoder = "";
++            Decoder = "";
++            QnnConfig = new QnnConfig();
+         }
+         [MarshalAs(UnmanagedType.LPStr)]
+         public string Preprocessor;
+@@ -34,5 +36,10 @@ namespace SherpaOnnx
+ 
+         [MarshalAs(UnmanagedType.LPStr)]
+         public string MergedDecoder;
++
++        [MarshalAs(UnmanagedType.LPStr)]
++        public string Decoder;
++
++        public QnnConfig QnnConfig;
+     }
+ }
+diff --git a/scripts/dotnet/OfflineNemoEncDecCtcModelConfig.cs b/scripts/dotnet/OfflineNemoEncDecCtcModelConfig.cs
+index 18bf5a3..82b1f0f 100644
+--- a/scripts/dotnet/OfflineNemoEncDecCtcModelConfig.cs
++++ b/scripts/dotnet/OfflineNemoEncDecCtcModelConfig.cs
+@@ -13,8 +13,11 @@ namespace SherpaOnnx
+         public OfflineNemoEncDecCtcModelConfig()
+         {
+             Model = "";
++            QnnConfig = new QnnConfig();
+         }
+         [MarshalAs(UnmanagedType.LPStr)]
+         public string Model;
++
++        public QnnConfig QnnConfig;
+     }
+ }
+\ No newline at end of file
+diff --git a/scripts/dotnet/OfflineParaformerModelConfig.cs b/scripts/dotnet/OfflineParaformerModelConfig.cs
+index ef1cabb..2f50e27 100644
+--- a/scripts/dotnet/OfflineParaformerModelConfig.cs
++++ b/scripts/dotnet/OfflineParaformerModelConfig.cs
+@@ -10,9 +10,12 @@ namespace SherpaOnnx
+         public OfflineParaformerModelConfig()
+         {
+             Model = "";
++            QnnConfig = new QnnConfig();
+         }
+         [MarshalAs(UnmanagedType.LPStr)]
+         public string Model;
++
++        public QnnConfig QnnConfig;
+     }
+ 
+ }
+\ No newline at end of file
+diff --git a/scripts/dotnet/OfflineSenseVoiceModelConfig.cs b/scripts/dotnet/OfflineSenseVoiceModelConfig.cs
+index 3ab0b63..41b952b 100644
+--- a/scripts/dotnet/OfflineSenseVoiceModelConfig.cs
++++ b/scripts/dotnet/OfflineSenseVoiceModelConfig.cs
+@@ -12,6 +12,7 @@ namespace SherpaOnnx
+             Model = "";
+             Language = "";
+             UseInverseTextNormalization = 0;
++            QnnConfig = new QnnConfig();
+         }
+         [MarshalAs(UnmanagedType.LPStr)]
+         public string Model;
+@@ -20,5 +21,7 @@ namespace SherpaOnnx
+         public string Language;
+ 
+         public int UseInverseTextNormalization;
++
++        public QnnConfig QnnConfig;
+     }
+ }
+diff --git a/scripts/dotnet/OfflineTransducerModelConfig.cs b/scripts/dotnet/OfflineTransducerModelConfig.cs
+index 5a21503..7ea85c3 100644
+--- a/scripts/dotnet/OfflineTransducerModelConfig.cs
++++ b/scripts/dotnet/OfflineTransducerModelConfig.cs
+@@ -12,6 +12,7 @@ namespace SherpaOnnx
+             Encoder = "";
+             Decoder = "";
+             Joiner = "";
++            QnnConfig = new QnnConfig();
+         }
+         [MarshalAs(UnmanagedType.LPStr)]
+         public string Encoder;
+@@ -21,6 +22,8 @@ namespace SherpaOnnx
+ 
+         [MarshalAs(UnmanagedType.LPStr)]
+         public string Joiner;
++
++        public QnnConfig QnnConfig;
+     }
+ 
+ }
+\ No newline at end of file
+diff --git a/scripts/dotnet/OfflineWhisperModelConfig.cs b/scripts/dotnet/OfflineWhisperModelConfig.cs
+index 0b93b74..d5f7095 100644
+--- a/scripts/dotnet/OfflineWhisperModelConfig.cs
++++ b/scripts/dotnet/OfflineWhisperModelConfig.cs
+@@ -16,6 +16,7 @@ namespace SherpaOnnx
+             TailPaddings = -1;
+             EnableTokenTimestamps = 0;
+             EnableSegmentTimestamps = 0;
++            QnnConfig = new QnnConfig();
+         }
+         [MarshalAs(UnmanagedType.LPStr)]
+         public string Encoder;
+@@ -32,6 +33,8 @@ namespace SherpaOnnx
+         public int TailPaddings;
+         public int EnableTokenTimestamps;
+         public int EnableSegmentTimestamps;
++
++        public QnnConfig QnnConfig;
+     }
+ 
+ }
+diff --git a/scripts/dotnet/OfflineZipformerCtcModelConfig.cs b/scripts/dotnet/OfflineZipformerCtcModelConfig.cs
+index ce18356..d5e58a2 100644
+--- a/scripts/dotnet/OfflineZipformerCtcModelConfig.cs
++++ b/scripts/dotnet/OfflineZipformerCtcModelConfig.cs
+@@ -11,8 +11,11 @@ namespace SherpaOnnx
+         public OfflineZipformerCtcModelConfig()
+         {
+             Model = "";
++            QnnConfig = new QnnConfig();
+         }
+         [MarshalAs(UnmanagedType.LPStr)]
+         public string Model;
++
++        public QnnConfig QnnConfig;
+     }
+ }
+diff --git a/scripts/dotnet/OnlineTransducerModelConfig.cs b/scripts/dotnet/OnlineTransducerModelConfig.cs
+index 0dc6790..de3ee2f 100644
+--- a/scripts/dotnet/OnlineTransducerModelConfig.cs
++++ b/scripts/dotnet/OnlineTransducerModelConfig.cs
+@@ -15,6 +15,7 @@ namespace SherpaOnnx
+             Encoder = "";
+             Decoder = "";
+             Joiner = "";
++            QnnConfig = new QnnConfig();
+         }
+ 
+         [MarshalAs(UnmanagedType.LPStr)]
+@@ -25,6 +26,8 @@ namespace SherpaOnnx
+ 
+         [MarshalAs(UnmanagedType.LPStr)]
+         public string Joiner;
++
++        public QnnConfig QnnConfig;
+     }
+ 
+ }
+\ No newline at end of file
+diff --git a/scripts/dotnet/QnnConfig.cs b/scripts/dotnet/QnnConfig.cs
+new file mode 100644
+index 0000000..6919037
+--- /dev/null
++++ b/scripts/dotnet/QnnConfig.cs
+@@ -0,0 +1,36 @@
++/// Copyright (c)  2026  Xiaomi Corporation
++
++using System.Runtime.InteropServices;
++
++// Configuration of the Qualcomm QNN backend. It is used only if the
++// provider is "qnn".
++namespace SherpaOnnx
++{
++    [StructLayout(LayoutKind.Sequential)]
++    public struct QnnConfig
++    {
++        public QnnConfig()
++        {
++            BackendLib = "";
++            ContextBinary = "";
++            SystemLib = "";
++            HtpPerfMode = 0;
++        }
++
++        // Path to the backend library, e.g., /some/path/to/libQnnHtp.so
++        [MarshalAs(UnmanagedType.LPStr)]
++        public string BackendLib;
++
++        // Path to a context binary. If it exists, SystemLib must also be set.
++        // If it does not exist, the context binary is saved to this path.
++        [MarshalAs(UnmanagedType.LPStr)]
++        public string ContextBinary;
++
++        // Path to libQnnSystem.so. Needed only if ContextBinary exists.
++        [MarshalAs(UnmanagedType.LPStr)]
++        public string SystemLib;
++
++        // Non-zero to pin the Qualcomm HTP to its maximum clocks.
++        public int HtpPerfMode;
++    }
++}
+diff --git a/sherpa-onnx/c-api/c-api.cc b/sherpa-onnx/c-api/c-api.cc
+index 2dea605..3b4d1c3 100644
+--- a/sherpa-onnx/c-api/c-api.cc
++++ b/sherpa-onnx/c-api/c-api.cc
+@@ -53,6 +53,15 @@
+ 
+ #define SHERPA_ONNX_OR(x, y) (x ? x : y)
+ 
++static sherpa_onnx::QnnConfig GetQnnConfig(const SherpaOnnxQnnConfig &config) {
++  sherpa_onnx::QnnConfig ans;
++  ans.backend_lib = SHERPA_ONNX_OR(config.backend_lib, "");
++  ans.context_binary = SHERPA_ONNX_OR(config.context_binary, "");
++  ans.system_lib = SHERPA_ONNX_OR(config.system_lib, "");
++  ans.htp_perf_mode = config.htp_perf_mode != 0;
++  return ans;
++}
++
+ // Copy a std::string to a new C string; the caller must delete[] it.
+ static char *CopyString(const std::string &s) {
+   char *ans = new char[s.size() + 1];
+@@ -114,6 +123,8 @@ static sherpa_onnx::OnlineRecognizerConfig GetOnlineRecognizerConfig(
+ 
+   recognizer_config.model_config.transducer.joiner =
+       SHERPA_ONNX_OR(config->model_config.transducer.joiner, "");
++  recognizer_config.model_config.transducer.qnn_config =
++      GetQnnConfig(config->model_config.transducer.qnn_config);
+ 
+   recognizer_config.model_config.paraformer.encoder =
+       SHERPA_ONNX_OR(config->model_config.paraformer.encoder, "");
+@@ -476,12 +487,18 @@ static sherpa_onnx::OfflineRecognizerConfig GetOfflineRecognizerConfig(
+ 
+   recognizer_config.model_config.transducer.joiner_filename =
+       SHERPA_ONNX_OR(config->model_config.transducer.joiner, "");
++  recognizer_config.model_config.transducer.qnn_config =
++      GetQnnConfig(config->model_config.transducer.qnn_config);
+ 
+   recognizer_config.model_config.paraformer.model =
+       SHERPA_ONNX_OR(config->model_config.paraformer.model, "");
++  recognizer_config.model_config.paraformer.qnn_config =
++      GetQnnConfig(config->model_config.paraformer.qnn_config);
+ 
+   recognizer_config.model_config.nemo_ctc.model =
+       SHERPA_ONNX_OR(config->model_config.nemo_ctc.model, "");
++  recognizer_config.model_config.nemo_ctc.qnn_config =
++      GetQnnConfig(config->model_config.nemo_ctc.qnn_config);
+ 
+   recognizer_config.model_config.whisper.encoder =
+       SHERPA_ONNX_OR(config->model_config.whisper.encoder, "");
+@@ -507,6 +524,9 @@ static sherpa_onnx::OfflineRecognizerConfig GetOfflineRecognizerConfig(
+   recognizer_config.model_config.whisper.enable_segment_timestamps =
+       config->model_config.whisper.enable_segment_timestamps;
+ 
++  recognizer_config.model_config.whisper.qnn_config =
++      GetQnnConfig(config->model_config.whisper.qnn_config);
++
+   recognizer_config.model_config.tdnn.model =
+       SHERPA_ONNX_OR(config->model_config.tdnn.model, "");
+ 
+@@ -548,6 +568,8 @@ static sherpa_onnx::OfflineRecognizerConfig GetOfflineRecognizerConfig(
+ 
+   recognizer_config.model_config.sense_voice.use_itn =
+       config->model_config.sense_voice.use_itn;
++  recognizer_config.model_config.sense_voice.qnn_config =
++      GetQnnConfig(config->model_config.sense_voice.qnn_config);
+ 
+   recognizer_config.model_config.moonshine.preprocessor =
+       SHERPA_ONNX_OR(config->model_config.moonshine.preprocessor, "");
+@@ -563,6 +585,10 @@ static sherpa_onnx::OfflineRecognizerConfig GetOfflineRecognizerConfig(
+ 
+   recognizer_config.model_config.moonshine.merged_decoder =
+       SHERPA_ONNX_OR(config->model_config.moonshine.merged_decoder, "");
++  recognizer_config.model_config.moonshine.decoder =
++      SHERPA_ONNX_OR(config->model_config.moonshine.decoder, "");
++  recognizer_config.model_config.moonshine.qnn_config =
++      GetQnnConfig(config->model_config.moonshine.qnn_config);
+ 
+   recognizer_config.model_config.fire_red_asr.encoder =
+       SHERPA_ONNX_OR(config->model_config.fire_red_asr.encoder, "");
+@@ -575,6 +601,8 @@ static sherpa_onnx::OfflineRecognizerConfig GetOfflineRecognizerConfig(
+ 
+   recognizer_config.model_config.zipformer_ctc.model =
+       SHERPA_ONNX_OR(config->model_config.zipformer_ctc.model, "");
++  recognizer_config.model_config.zipformer_ctc.qnn_config =
++      GetQnnConfig(config->model_config.zipformer_ctc.qnn_config);
+ 
+   recognizer_config.model_config.canary.encoder =
+       SHERPA_ONNX_OR(config->model_config.canary.encoder, "");
+@@ -1030,6 +1058,8 @@ static sherpa_onnx::KeywordSpotterConfig GetKeywordSpotterConfig(
+       SHERPA_ONNX_OR(config->model_config.transducer.decoder, "");
+   spotter_config.model_config.transducer.joiner =
+       SHERPA_ONNX_OR(config->model_config.transducer.joiner, "");
++  spotter_config.model_config.transducer.qnn_config =
++      GetQnnConfig(config->model_config.transducer.qnn_config);
+ 
+   spotter_config.model_config.paraformer.encoder =
+       SHERPA_ONNX_OR(config->model_config.paraformer.encoder, "");
+diff --git a/sherpa-onnx/c-api/c-api.h b/sherpa-onnx/c-api/c-api.h
+index 931e832..253ab40 100644
+--- a/sherpa-onnx/c-api/c-api.h
++++ b/sherpa-onnx/c-api/c-api.h
+@@ -179,6 +179,31 @@ SHERPA_ONNX_API const char *SherpaOnnxGetOnnxruntimeVersionStr();
+  */
+ SHERPA_ONNX_API int32_t SherpaOnnxFileExists(const char *filename);
+ 
++/**
++ * @brief Configuration for the Qualcomm QNN backend.
++ *
++ * It is used only when the provider is "qnn". Zero-initialize it and set
++ * only the fields you need. Unset (NULL) strings are treated as empty.
++ */
++typedef struct SherpaOnnxQnnConfig {
++  /** Path to the backend library, e.g., /some/path/to/libQnnHtp.so. */
++  const char *backend_lib;
++  /**
++   * Path to a context binary. If it exists, @c system_lib must also be set
++   * and the model library is ignored. If it does not exist, the context
++   * binary is saved to this path. Models with several QNN components accept
++   * several comma-separated paths.
++   */
++  const char *context_binary;
++  /** Path to libQnnSystem.so. Needed only if @c context_binary exists. */
++  const char *system_lib;
++  /**
++   * Non-zero to pin the Qualcomm HTP to its maximum clocks. Useful only for
++   * latency-critical autoregressive decoders.
++   */
++  int32_t htp_perf_mode;
++} SherpaOnnxQnnConfig;
++
+ /**
+  * @brief Configuration for a streaming transducer model.
+  *
+@@ -193,6 +218,8 @@ typedef struct SherpaOnnxOnlineTransducerModelConfig {
+   const char *decoder;
+   /** Path to the joiner ONNX model. */
+   const char *joiner;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  SherpaOnnxQnnConfig qnn_config;
+ } SherpaOnnxOnlineTransducerModelConfig;
+ 
+ /**
+@@ -878,18 +905,24 @@ typedef struct SherpaOnnxOfflineTransducerModelConfig {
+   const char *decoder;
+   /** Path to the joiner ONNX model. */
+   const char *joiner;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  SherpaOnnxQnnConfig qnn_config;
+ } SherpaOnnxOfflineTransducerModelConfig;
+ 
+ /** @brief Configuration for a non-streaming Paraformer model. */
+ typedef struct SherpaOnnxOfflineParaformerModelConfig {
+   /** Path to the ONNX model. */
+   const char *model;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  SherpaOnnxQnnConfig qnn_config;
+ } SherpaOnnxOfflineParaformerModelConfig;
+ 
+ /** @brief Configuration for a non-streaming NeMo CTC model. */
+ typedef struct SherpaOnnxOfflineNemoEncDecCtcModelConfig {
+   /** Path to the ONNX model. */
+   const char *model;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  SherpaOnnxQnnConfig qnn_config;
+ } SherpaOnnxOfflineNemoEncDecCtcModelConfig;
+ 
+ /**
+@@ -912,6 +945,8 @@ typedef struct SherpaOnnxOfflineWhisperModelConfig {
+ 
+   /** Non-zero to enable Whisper segment-level timestamps. */
+   int32_t enable_segment_timestamps;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  SherpaOnnxQnnConfig qnn_config;
+ } SherpaOnnxOfflineWhisperModelConfig;
+ 
+ /** @brief Configuration for a Canary model. */
+@@ -974,6 +1009,11 @@ typedef struct SherpaOnnxOfflineMoonshineModelConfig {
+   const char *cached_decoder;
+   /** Path to the merged decoder ONNX model. */
+   const char *merged_decoder;
++  /** Path to the decoder model library or context binary. Used only with the
++   * "qnn" provider. */
++  const char *decoder;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  SherpaOnnxQnnConfig qnn_config;
+ } SherpaOnnxOfflineMoonshineModelConfig;
+ 
+ /** @brief Configuration for a TDNN model. */
+@@ -998,6 +1038,8 @@ typedef struct SherpaOnnxOfflineSenseVoiceModelConfig {
+   const char *language;
+   /** Non-zero to enable inverse text normalization. */
+   int32_t use_itn;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  SherpaOnnxQnnConfig qnn_config;
+ } SherpaOnnxOfflineSenseVoiceModelConfig;
+ 
+ /** @brief Configuration for a Dolphin model. */
+@@ -1010,6 +1052,8 @@ typedef struct SherpaOnnxOfflineDolphinModelConfig {
+ typedef struct SherpaOnnxOfflineZipformerCtcModelConfig {
+   /** Path to the ONNX model. */
+   const char *model;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  SherpaOnnxQnnConfig qnn_config;
+ } SherpaOnnxOfflineZipformerCtcModelConfig;
+ 
+ /** @brief Configuration for an offline WeNet CTC model. */
+diff --git a/sherpa-onnx/c-api/cxx-api.cc b/sherpa-onnx/c-api/cxx-api.cc
+index e920a2c..56a7db1 100644
+--- a/sherpa-onnx/c-api/cxx-api.cc
++++ b/sherpa-onnx/c-api/cxx-api.cc
+@@ -14,6 +14,13 @@
+ 
+ namespace sherpa_onnx::cxx {
+ 
++static void CopyQnnConfig(const QnnConfig &src, SherpaOnnxQnnConfig *dst) {
++  dst->backend_lib = src.backend_lib.c_str();
++  dst->context_binary = src.context_binary.c_str();
++  dst->system_lib = src.system_lib.c_str();
++  dst->htp_perf_mode = src.htp_perf_mode;
++}
++
+ static void FillSpeechDenoiserModelConfig(
+     const OfflineSpeechDenoiserModelConfig &src,
+     SherpaOnnxOfflineSpeechDenoiserModelConfig *dst) {
+@@ -94,6 +101,8 @@ OnlineRecognizer OnlineRecognizer::Create(
+ 
+   c.model_config.transducer.joiner =
+       config.model_config.transducer.joiner.c_str();
++  CopyQnnConfig(config.model_config.transducer.qnn_config,
++                &c.model_config.transducer.qnn_config);
+ 
+   c.model_config.paraformer.encoder =
+       config.model_config.paraformer.encoder.c_str();
+@@ -272,11 +281,17 @@ static SherpaOnnxOfflineRecognizerConfig Convert(
+ 
+   c.model_config.transducer.joiner =
+       config.model_config.transducer.joiner.c_str();
++  CopyQnnConfig(config.model_config.transducer.qnn_config,
++                &c.model_config.transducer.qnn_config);
+ 
+   c.model_config.paraformer.model =
+       config.model_config.paraformer.model.c_str();
++  CopyQnnConfig(config.model_config.paraformer.qnn_config,
++                &c.model_config.paraformer.qnn_config);
+ 
+   c.model_config.nemo_ctc.model = config.model_config.nemo_ctc.model.c_str();
++  CopyQnnConfig(config.model_config.nemo_ctc.qnn_config,
++                &c.model_config.nemo_ctc.qnn_config);
+ 
+   c.model_config.whisper.encoder = config.model_config.whisper.encoder.c_str();
+ 
+@@ -295,6 +310,8 @@ static SherpaOnnxOfflineRecognizerConfig Convert(
+ 
+   c.model_config.whisper.enable_segment_timestamps =
+       config.model_config.whisper.enable_segment_timestamps;
++  CopyQnnConfig(config.model_config.whisper.qnn_config,
++                &c.model_config.whisper.qnn_config);
+ 
+   c.model_config.tdnn.model = config.model_config.tdnn.model.c_str();
+ 
+@@ -321,6 +338,8 @@ static SherpaOnnxOfflineRecognizerConfig Convert(
+       config.model_config.sense_voice.language.c_str();
+ 
+   c.model_config.sense_voice.use_itn = config.model_config.sense_voice.use_itn;
++  CopyQnnConfig(config.model_config.sense_voice.qnn_config,
++                &c.model_config.sense_voice.qnn_config);
+ 
+   c.model_config.moonshine.preprocessor =
+       config.model_config.moonshine.preprocessor.c_str();
+@@ -336,6 +355,10 @@ static SherpaOnnxOfflineRecognizerConfig Convert(
+ 
+   c.model_config.moonshine.merged_decoder =
+       config.model_config.moonshine.merged_decoder.c_str();
++  c.model_config.moonshine.decoder =
++      config.model_config.moonshine.decoder.c_str();
++  CopyQnnConfig(config.model_config.moonshine.qnn_config,
++                &c.model_config.moonshine.qnn_config);
+ 
+   c.model_config.fire_red_asr.encoder =
+       config.model_config.fire_red_asr.encoder.c_str();
+@@ -347,6 +370,8 @@ static SherpaOnnxOfflineRecognizerConfig Convert(
+ 
+   c.model_config.zipformer_ctc.model =
+       config.model_config.zipformer_ctc.model.c_str();
++  CopyQnnConfig(config.model_config.zipformer_ctc.qnn_config,
++                &c.model_config.zipformer_ctc.qnn_config);
+ 
+   c.model_config.canary.encoder = config.model_config.canary.encoder.c_str();
+ 
+@@ -802,6 +827,8 @@ KeywordSpotter KeywordSpotter::Create(const KeywordSpotterConfig &config) {
+       config.model_config.transducer.decoder.c_str();
+   c.model_config.transducer.joiner =
+       config.model_config.transducer.joiner.c_str();
++  CopyQnnConfig(config.model_config.transducer.qnn_config,
++                &c.model_config.transducer.qnn_config);
+   c.feat_config.feature_dim = config.feat_config.feature_dim;
+ 
+   c.model_config.paraformer.encoder =
+diff --git a/sherpa-onnx/c-api/cxx-api.h b/sherpa-onnx/c-api/cxx-api.h
+index 6a13f47..0557d1b 100644
+--- a/sherpa-onnx/c-api/cxx-api.h
++++ b/sherpa-onnx/c-api/cxx-api.h
+@@ -54,6 +54,25 @@
+ 
+ namespace sherpa_onnx::cxx {
+ 
++// ============================================================================
++// Common
++// ============================================================================
++/** @brief Qualcomm QNN backend configuration. Used only with the "qnn"
++ * provider. */
++struct QnnConfig {
++  /** Path to the backend library, e.g., /some/path/to/libQnnHtp.so. */
++  std::string backend_lib;
++  /** Path to a context binary. If it exists, `system_lib` must also be set.
++   * If it does not exist, the context binary is saved to this path. Models
++   * with several QNN components accept several comma-separated paths. */
++  std::string context_binary;
++  /** Path to libQnnSystem.so. Needed only if `context_binary` exists. */
++  std::string system_lib;
++  /** Pin the Qualcomm HTP to its maximum clocks. Useful only for
++   * latency-critical autoregressive decoders. */
++  bool htp_perf_mode = false;
++};
++
+ // ============================================================================
+ // Streaming ASR
+ // ============================================================================
+@@ -65,6 +84,8 @@ struct OnlineTransducerModelConfig {
+   std::string decoder;
+   /** Joiner ONNX model. */
+   std::string joiner;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  QnnConfig qnn_config;
+ };
+ 
+ /** @brief Streaming Paraformer model files. */
+@@ -445,18 +466,24 @@ struct OfflineTransducerModelConfig {
+   std::string decoder;
+   /** Joiner ONNX model. */
+   std::string joiner;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  QnnConfig qnn_config;
+ };
+ 
+ /** @brief Offline Paraformer model file. */
+ struct OfflineParaformerModelConfig {
+   /** Model ONNX file. */
+   std::string model;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  QnnConfig qnn_config;
+ };
+ 
+ /** @brief Offline NeMo EncDec CTC model file. */
+ struct OfflineNemoEncDecCtcModelConfig {
+   /** Model ONNX file. */
+   std::string model;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  QnnConfig qnn_config;
+ };
+ 
+ /** @brief Offline Whisper model configuration. */
+@@ -475,6 +502,8 @@ struct OfflineWhisperModelConfig {
+   bool enable_token_timestamps = false;
+   /** Enable segment timestamps in the result JSON. */
+   bool enable_segment_timestamps = false;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  QnnConfig qnn_config;
+ };
+ 
+ /** @brief Offline Canary model configuration. */
+@@ -539,6 +568,8 @@ struct OfflineSenseVoiceModelConfig {
+   std::string language;
+   /** Enable inverse text normalization. */
+   bool use_itn = false;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  QnnConfig qnn_config;
+ };
+ 
+ /** @brief Offline Dolphin model file. */
+@@ -551,6 +582,8 @@ struct OfflineDolphinModelConfig {
+ struct OfflineZipformerCtcModelConfig {
+   /** Model ONNX file. */
+   std::string model;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  QnnConfig qnn_config;
+ };
+ 
+ /** @brief Offline WeNet CTC model file. */
+@@ -583,6 +616,11 @@ struct OfflineMoonshineModelConfig {
+   std::string cached_decoder;
+   /** Merged decoder model file. */
+   std::string merged_decoder;
++  /** Decoder model library or context binary. Used only with the "qnn"
++   * provider. */
++  std::string decoder;
++  /** QNN backend configuration. Used only with the "qnn" provider. */
++  QnnConfig qnn_config;
+ };
+ 
+ /** @brief Offline FunASR Nano model configuration. */
+diff --git a/sherpa-onnx/pascal-api/sherpa_onnx.pas b/sherpa-onnx/pascal-api/sherpa_onnx.pas
+index 983c852..74f05fc 100644
+--- a/sherpa-onnx/pascal-api/sherpa_onnx.pas
++++ b/sherpa-onnx/pascal-api/sherpa_onnx.pas
+@@ -993,10 +993,18 @@ type
+ 
+   PSherpaOnnxWave = ^SherpaOnnxWave;
+ 
++  SherpaOnnxQnnConfig = record
++    BackendLib: PAnsiChar;
++    ContextBinary: PAnsiChar;
++    SystemLib: PAnsiChar;
++    HtpPerfMode: cint32;
++  end;
++
+   SherpaOnnxOnlineTransducerModelConfig = record
+     Encoder: PAnsiChar;
+     Decoder: PAnsiChar;
+     Joiner: PAnsiChar;
++    QnnConfig: SherpaOnnxQnnConfig;
+   end;
+   SherpaOnnxOnlineParaformerModelConfig = record
+     Encoder: PAnsiChar;
+@@ -1076,18 +1084,22 @@ type
+     Encoder: PAnsiChar;
+     Decoder: PAnsiChar;
+     Joiner: PAnsiChar;
++    QnnConfig: SherpaOnnxQnnConfig;
+   end;
+   SherpaOnnxOfflineParaformerModelConfig = record
+     Model: PAnsiChar;
++    QnnConfig: SherpaOnnxQnnConfig;
+   end;
+   SherpaOnnxOfflineNemoEncDecCtcModelConfig = record
+     Model: PAnsiChar;
++    QnnConfig: SherpaOnnxQnnConfig;
+   end;
+   SherpaOnnxOfflineDolphinModelConfig = record
+     Model: PAnsiChar;
+   end;
+   SherpaOnnxOfflineZipformerCtcModelConfig = record
+     Model: PAnsiChar;
++    QnnConfig: SherpaOnnxQnnConfig;
+   end;
+   SherpaOnnxOfflineWenetCtcModelConfig = record
+     Model: PAnsiChar;
+@@ -1139,6 +1151,7 @@ type
+     TailPaddings: cint32;
+     EnableTokenTimestamps: cint32;
+     EnableSegmentTimestamps: cint32;
++    QnnConfig: SherpaOnnxQnnConfig;
+   end;
+   SherpaOnnxOfflineCanaryModelConfig = record
+     Encoder: PAnsiChar;
+@@ -1164,6 +1177,8 @@ type
+     UncachedDecoder: PAnsiChar;
+     CachedDecoder: PAnsiChar;
+     MergedDecoder: PAnsiChar;
++    Decoder: PAnsiChar;
++    QnnConfig: SherpaOnnxQnnConfig;
+   end;
+   SherpaOnnxOfflineTdnnModelConfig = record
+     Model: PAnsiChar;
+@@ -1176,6 +1191,7 @@ type
+     Model: PAnsiChar;
+     Language: PAnsiChar;
+     UseItn: cint32;
++    QnnConfig: SherpaOnnxQnnConfig;
+   end;
+   SherpaOnnxOfflineModelConfig = record
+     Transducer: SherpaOnnxOfflineTransducerModelConfig;
+diff --git a/sherpa-onnx/rust/sherpa-onnx-sys/src/lib.rs b/sherpa-onnx/rust/sherpa-onnx-sys/src/lib.rs
+index 3b6e1a4..d358730 100644
+--- a/sherpa-onnx/rust/sherpa-onnx-sys/src/lib.rs
++++ b/sherpa-onnx/rust/sherpa-onnx-sys/src/lib.rs
+@@ -32,6 +32,29 @@ extern "C" {
+     pub fn SherpaOnnxFileExists(filename: *const c_char) -> i32;
+ }
+ 
++/// Configuration of the Qualcomm QNN backend; used only with the `qnn`
++/// provider.
++#[repr(C)]
++#[derive(Debug, Copy, Clone)]
++pub struct QnnConfig {
++    pub backend_lib: *const c_char,
++    pub context_binary: *const c_char,
++    pub system_lib: *const c_char,
++    pub htp_perf_mode: i32,
++}
++
++impl QnnConfig {
++    /// A configuration with all fields unset.
++    pub const fn empty() -> Self {
++        Self {
++            backend_lib: std::ptr::null(),
++            context_binary: std::ptr::null(),
++            system_lib: std::ptr::null(),
++            htp_perf_mode: 0,
++        }
++    }
++}
++
+ pub mod audio_tagging;
+ pub mod forced_alignment;
+ pub mod kaldi;
+diff --git a/sherpa-onnx/rust/sherpa-onnx-sys/src/offline_asr.rs b/sherpa-onnx/rust/sherpa-onnx-sys/src/offline_asr.rs
+index 239f341..fad72a2 100644
+--- a/sherpa-onnx/rust/sherpa-onnx-sys/src/offline_asr.rs
++++ b/sherpa-onnx/rust/sherpa-onnx-sys/src/offline_asr.rs
+@@ -11,18 +11,21 @@ pub struct OfflineTransducerModelConfig {
+     pub encoder: *const c_char,
+     pub decoder: *const c_char,
+     pub joiner: *const c_char,
++    pub qnn_config: crate::QnnConfig,
+ }
+ 
+ #[repr(C)]
+ #[derive(Debug, Copy, Clone)]
+ pub struct OfflineParaformerModelConfig {
+     pub model: *const c_char,
++    pub qnn_config: crate::QnnConfig,
+ }
+ 
+ #[repr(C)]
+ #[derive(Debug, Copy, Clone)]
+ pub struct OfflineNemoEncDecCtcModelConfig {
+     pub model: *const c_char,
++    pub qnn_config: crate::QnnConfig,
+ }
+ 
+ #[repr(C)]
+@@ -35,6 +38,7 @@ pub struct OfflineWhisperModelConfig {
+     pub tail_paddings: i32,
+     pub enable_token_timestamps: i32,
+     pub enable_segment_timestamps: i32,
++    pub qnn_config: crate::QnnConfig,
+ }
+ 
+ #[repr(C)]
+@@ -62,6 +66,8 @@ pub struct OfflineMoonshineModelConfig {
+     pub uncached_decoder: *const c_char,
+     pub cached_decoder: *const c_char,
+     pub merged_decoder: *const c_char,
++    pub decoder: *const c_char,
++    pub qnn_config: crate::QnnConfig,
+ }
+ 
+ #[repr(C)]
+@@ -83,6 +89,7 @@ pub struct OfflineSenseVoiceModelConfig {
+     pub model: *const c_char,
+     pub language: *const c_char,
+     pub use_itn: i32,
++    pub qnn_config: crate::QnnConfig,
+ }
+ 
+ #[repr(C)]
+@@ -95,6 +102,7 @@ pub struct OfflineDolphinModelConfig {
+ #[derive(Debug, Copy, Clone)]
+ pub struct OfflineZipformerCtcModelConfig {
+     pub model: *const c_char,
++    pub qnn_config: crate::QnnConfig,
+ }
+ 
+ #[repr(C)]
+diff --git a/sherpa-onnx/rust/sherpa-onnx-sys/src/online_asr.rs b/sherpa-onnx/rust/sherpa-onnx-sys/src/online_asr.rs
+index 64aeaf2..6cbb2d7 100644
+--- a/sherpa-onnx/rust/sherpa-onnx-sys/src/online_asr.rs
++++ b/sherpa-onnx/rust/sherpa-onnx-sys/src/online_asr.rs
+@@ -11,6 +11,7 @@ pub struct OnlineTransducerModelConfig {
+     pub encoder: *const c_char,
+     pub decoder: *const c_char,
+     pub joiner: *const c_char,
++    pub qnn_config: crate::QnnConfig,
+ }
+ 
+ #[repr(C)]
+diff --git a/sherpa-onnx/rust/sherpa-onnx/src/offline_asr.rs b/sherpa-onnx/rust/sherpa-onnx/src/offline_asr.rs
+index b221ba4..ad6254a 100644
+--- a/sherpa-onnx/rust/sherpa-onnx/src/offline_asr.rs
++++ b/sherpa-onnx/rust/sherpa-onnx/src/offline_asr.rs
+@@ -62,6 +62,7 @@ impl OfflineTransducerModelConfig {
+             encoder: to_c_ptr(&self.encoder, cstrings),
+             decoder: to_c_ptr(&self.decoder, cstrings),
+             joiner: to_c_ptr(&self.joiner, cstrings),
++            qnn_config: sys::QnnConfig::empty(),
+         }
+     }
+ }
+@@ -77,6 +78,7 @@ impl OfflineParaformerModelConfig {
+     fn to_sys(&self, cstrings: &mut Vec<CString>) -> sys::OfflineParaformerModelConfig {
+         sys::OfflineParaformerModelConfig {
+             model: to_c_ptr(&self.model, cstrings),
++            qnn_config: sys::QnnConfig::empty(),
+         }
+     }
+ }
+@@ -92,6 +94,7 @@ impl OfflineNemoEncDecCtcModelConfig {
+     fn to_sys(&self, cstrings: &mut Vec<CString>) -> sys::OfflineNemoEncDecCtcModelConfig {
+         sys::OfflineNemoEncDecCtcModelConfig {
+             model: to_c_ptr(&self.model, cstrings),
++            qnn_config: sys::QnnConfig::empty(),
+         }
+     }
+ }
+@@ -119,6 +122,7 @@ impl OfflineWhisperModelConfig {
+             tail_paddings: self.tail_paddings,
+             enable_token_timestamps: self.enable_token_timestamps as i32,
+             enable_segment_timestamps: self.enable_segment_timestamps as i32,
++            qnn_config: sys::QnnConfig::empty(),
+         }
+     }
+ }
+@@ -188,6 +192,8 @@ impl OfflineMoonshineModelConfig {
+             uncached_decoder: to_c_ptr(&self.uncached_decoder, cstrings),
+             cached_decoder: to_c_ptr(&self.cached_decoder, cstrings),
+             merged_decoder: to_c_ptr(&self.merged_decoder, cstrings),
++            decoder: std::ptr::null(),
++            qnn_config: sys::QnnConfig::empty(),
+         }
+     }
+ }
+@@ -246,6 +252,7 @@ impl OfflineSenseVoiceModelConfig {
+             model: to_c_ptr(&self.model, cstrings),
+             language: to_c_ptr(&self.language, cstrings),
+             use_itn: self.use_itn as i32,
++            qnn_config: sys::QnnConfig::empty(),
+         }
+     }
+ }
+@@ -276,6 +283,7 @@ impl OfflineZipformerCtcModelConfig {
+     fn to_sys(&self, cstrings: &mut Vec<CString>) -> sys::OfflineZipformerCtcModelConfig {
+         sys::OfflineZipformerCtcModelConfig {
+             model: to_c_ptr(&self.model, cstrings),
++            qnn_config: sys::QnnConfig::empty(),
+         }
+     }
+ }
+diff --git a/sherpa-onnx/rust/sherpa-onnx/src/online_asr.rs b/sherpa-onnx/rust/sherpa-onnx/src/online_asr.rs
+index b3929dc..c83c65b 100644
+--- a/sherpa-onnx/rust/sherpa-onnx/src/online_asr.rs
++++ b/sherpa-onnx/rust/sherpa-onnx/src/online_asr.rs
+@@ -62,6 +62,7 @@ impl OnlineTransducerModelConfig {
+             encoder: to_c_ptr(&self.encoder, cstrings),
+             decoder: to_c_ptr(&self.decoder, cstrings),
+             joiner: to_c_ptr(&self.joiner, cstrings),
++            qnn_config: sys::QnnConfig::empty(),
+         }
+     }
+ }
+diff --git a/swift-api-examples/SherpaOnnx.swift b/swift-api-examples/SherpaOnnx.swift
+index a1e9868..a08944e 100644
+--- a/swift-api-examples/SherpaOnnx.swift
++++ b/swift-api-examples/SherpaOnnx.swift
+@@ -18,6 +18,31 @@ public func toCPointer(_ s: String) -> UnsafePointer<Int8>! {
+   return UnsafePointer<Int8>(cs)
+ }
+ 
++/// Return an instance of SherpaOnnxQnnConfig.
++///
++/// It is used only if the provider is "qnn".
++///
++/// - Parameters:
++///   - backendLib: Path to the backend library, e.g., /some/path/to/libQnnHtp.so
++///   - contextBinary: Path to a context binary. If it exists, systemLib must also be set.
++///   - systemLib: Path to libQnnSystem.so. Needed only if contextBinary exists.
++///   - htpPerfMode: Pin the Qualcomm HTP to its maximum clocks.
++///
++/// - Returns: Return an instance of SherpaOnnxQnnConfig
++public func sherpaOnnxQnnConfig(
++  backendLib: String = "",
++  contextBinary: String = "",
++  systemLib: String = "",
++  htpPerfMode: Bool = false
++) -> SherpaOnnxQnnConfig {
++  return SherpaOnnxQnnConfig(
++    backend_lib: toCPointer(backendLib),
++    context_binary: toCPointer(contextBinary),
++    system_lib: toCPointer(systemLib),
++    htp_perf_mode: htpPerfMode ? 1 : 0
++  )
++}
++
+ /// Return an instance of SherpaOnnxOnlineTransducerModelConfig.
+ ///
+ /// Please refer to
+@@ -28,17 +53,20 @@ public func toCPointer(_ s: String) -> UnsafePointer<Int8>! {
+ ///   - encoder: Path to encoder.onnx
+ ///   - decoder: Path to decoder.onnx
+ ///   - joiner: Path to joiner.onnx
++///   - qnnConfig: Qualcomm QNN backend configuration, used only if the provider is "qnn"
+ ///
+ /// - Returns: Return an instance of SherpaOnnxOnlineTransducerModelConfig
+ public func sherpaOnnxOnlineTransducerModelConfig(
+   encoder: String = "",
+   decoder: String = "",
+-  joiner: String = ""
++  joiner: String = "",
++  qnnConfig: SherpaOnnxQnnConfig = sherpaOnnxQnnConfig()
+ ) -> SherpaOnnxOnlineTransducerModelConfig {
+   return SherpaOnnxOnlineTransducerModelConfig(
+     encoder: toCPointer(encoder),
+     decoder: toCPointer(decoder),
+-    joiner: toCPointer(joiner)
++    joiner: toCPointer(joiner),
++    qnn_config: qnnConfig
+   )
+ }
+ 
+@@ -357,28 +385,34 @@ public class SherpaOnnxRecognizer {
+ public func sherpaOnnxOfflineTransducerModelConfig(
+   encoder: String = "",
+   decoder: String = "",
+-  joiner: String = ""
++  joiner: String = "",
++  qnnConfig: SherpaOnnxQnnConfig = sherpaOnnxQnnConfig()
+ ) -> SherpaOnnxOfflineTransducerModelConfig {
+   return SherpaOnnxOfflineTransducerModelConfig(
+     encoder: toCPointer(encoder),
+     decoder: toCPointer(decoder),
+-    joiner: toCPointer(joiner)
++    joiner: toCPointer(joiner),
++    qnn_config: qnnConfig
+   )
+ }
+ 
+ public func sherpaOnnxOfflineParaformerModelConfig(
+-  model: String = ""
++  model: String = "",
++  qnnConfig: SherpaOnnxQnnConfig = sherpaOnnxQnnConfig()
+ ) -> SherpaOnnxOfflineParaformerModelConfig {
+   return SherpaOnnxOfflineParaformerModelConfig(
+-    model: toCPointer(model)
++    model: toCPointer(model),
++    qnn_config: qnnConfig
+   )
+ }
+ 
+ public func sherpaOnnxOfflineZipformerCtcModelConfig(
+-  model: String = ""
++  model: String = "",
++  qnnConfig: SherpaOnnxQnnConfig = sherpaOnnxQnnConfig()
+ ) -> SherpaOnnxOfflineZipformerCtcModelConfig {
+   return SherpaOnnxOfflineZipformerCtcModelConfig(
+-    model: toCPointer(model)
++    model: toCPointer(model),
++    qnn_config: qnnConfig
+   )
+ }
+ 
+@@ -423,10 +457,12 @@ public func sherpaOnnxOfflineW2vBertCtcModelConfig(
+ }
+ 
+ public func sherpaOnnxOfflineNemoEncDecCtcModelConfig(
+-  model: String = ""
++  model: String = "",
++  qnnConfig: SherpaOnnxQnnConfig = sherpaOnnxQnnConfig()
+ ) -> SherpaOnnxOfflineNemoEncDecCtcModelConfig {
+   return SherpaOnnxOfflineNemoEncDecCtcModelConfig(
+-    model: toCPointer(model)
++    model: toCPointer(model),
++    qnn_config: qnnConfig
+   )
+ }
+ 
+@@ -445,7 +481,8 @@ public func sherpaOnnxOfflineWhisperModelConfig(
+   task: String = "transcribe",
+   tailPaddings: Int = -1,
+   enableTokenTimestamps: Bool = false,
+-  enableSegmentTimestamps: Bool = false
++  enableSegmentTimestamps: Bool = false,
++  qnnConfig: SherpaOnnxQnnConfig = sherpaOnnxQnnConfig()
+ ) -> SherpaOnnxOfflineWhisperModelConfig {
+   return SherpaOnnxOfflineWhisperModelConfig(
+     encoder: toCPointer(encoder),
+@@ -454,7 +491,8 @@ public func sherpaOnnxOfflineWhisperModelConfig(
+     task: toCPointer(task),
+     tail_paddings: Int32(tailPaddings),
+     enable_token_timestamps: enableTokenTimestamps ? 1 : 0,
+-    enable_segment_timestamps: enableSegmentTimestamps ? 1 : 0
++    enable_segment_timestamps: enableSegmentTimestamps ? 1 : 0,
++    qnn_config: qnnConfig
+   )
+ }
+ 
+@@ -508,14 +546,18 @@ public func sherpaOnnxOfflineMoonshineModelConfig(
+   encoder: String = "",
+   uncachedDecoder: String = "",
+   cachedDecoder: String = "",
+-  mergedDecoder: String = ""
++  mergedDecoder: String = "",
++  decoder: String = "",
++  qnnConfig: SherpaOnnxQnnConfig = sherpaOnnxQnnConfig()
+ ) -> SherpaOnnxOfflineMoonshineModelConfig {
+   return SherpaOnnxOfflineMoonshineModelConfig(
+     preprocessor: toCPointer(preprocessor),
+     encoder: toCPointer(encoder),
+     uncached_decoder: toCPointer(uncachedDecoder),
+     cached_decoder: toCPointer(cachedDecoder),
+-    merged_decoder: toCPointer(mergedDecoder)
++    merged_decoder: toCPointer(mergedDecoder),
++    decoder: toCPointer(decoder),
++    qnn_config: qnnConfig
+   )
+ }
+ 
+@@ -556,12 +598,14 @@ public func sherpaOnnxOfflineTdnnModelConfig(
+ public func sherpaOnnxOfflineSenseVoiceModelConfig(
+   model: String = "",
+   language: String = "",
+-  useInverseTextNormalization: Bool = false
++  useInverseTextNormalization: Bool = false,
++  qnnConfig: SherpaOnnxQnnConfig = sherpaOnnxQnnConfig()
+ ) -> SherpaOnnxOfflineSenseVoiceModelConfig {
+   return SherpaOnnxOfflineSenseVoiceModelConfig(
+     model: toCPointer(model),
+     language: toCPointer(language),
+-    use_itn: useInverseTextNormalization ? 1 : 0
++    use_itn: useInverseTextNormalization ? 1 : 0,
++    qnn_config: qnnConfig
+   )
+ }
+ 
+diff --git a/wasm/asr/sherpa-onnx-asr.js b/wasm/asr/sherpa-onnx-asr.js
+index db13ec9..80c6ee9 100644
+--- a/wasm/asr/sherpa-onnx-asr.js
++++ b/wasm/asr/sherpa-onnx-asr.js
+@@ -128,8 +128,10 @@ function initSherpaOnnxOnlineTransducerModelConfig(config, Module) {
+ 
+   const buffer = Module._malloc(n);
+ 
+-  const len = 3 * 4;  // 3 pointers
++  // QnnConfig: 3 pointers + 1 int32, left zero
++  const len = 7 * 4;  // 3 pointers + qnn_config
+   const ptr = Module._malloc(len);
++  Module.HEAPU8.fill(0, ptr, ptr + len);
+ 
+   let offset = 0;
+   Module.stringToUTF8(config.encoder || '', buffer + offset, encoderLen);
+@@ -731,8 +733,10 @@ function initSherpaOnnxOfflineTransducerModelConfig(config, Module) {
+ 
+   const buffer = Module._malloc(n);
+ 
+-  const len = 3 * 4;  // 3 pointers
++  // QnnConfig: 3 pointers + 1 int32, left zero
++  const len = 7 * 4;  // 3 pointers + qnn_config
+   const ptr = Module._malloc(len);
++  Module.HEAPU8.fill(0, ptr, ptr + len);
+ 
+   let offset = 0;
+   Module.stringToUTF8(config.encoder || '', buffer + offset, encoderLen);
+@@ -764,8 +768,10 @@ function initSherpaOnnxOfflineParaformerModelConfig(config, Module) {
+ 
+   const buffer = Module._malloc(n);
+ 
+-  const len = 1 * 4;  // 1 pointer
++  // QnnConfig: 3 pointers + 1 int32, left zero
++  const len = 5 * 4;  // 1 pointer + qnn_config
+   const ptr = Module._malloc(len);
++  Module.HEAPU8.fill(0, ptr, ptr + len);
+ 
+   Module.stringToUTF8(config.model || '', buffer, n);
+ 
+@@ -783,8 +789,10 @@ function initSherpaOnnxOfflineNemoEncDecCtcModelConfig(config, Module) {
+ 
+   const buffer = Module._malloc(n);
+ 
+-  const len = 1 * 4;  // 1 pointer
++  // QnnConfig: 3 pointers + 1 int32, left zero
++  const len = 5 * 4;  // 1 pointer + qnn_config
+   const ptr = Module._malloc(len);
++  Module.HEAPU8.fill(0, ptr, ptr + len);
+ 
+   Module.stringToUTF8(config.model || '', buffer, n);
+ 
+@@ -821,8 +829,10 @@ function initSherpaOnnxOfflineZipformerCtcModelConfig(config, Module) {
+ 
+   const buffer = Module._malloc(n);
+ 
+-  const len = 1 * 4;  // 1 pointer
++  // QnnConfig: 3 pointers + 1 int32, left zero
++  const len = 5 * 4;  // 1 pointer + qnn_config
+   const ptr = Module._malloc(len);
++  Module.HEAPU8.fill(0, ptr, ptr + len);
+ 
+   Module.stringToUTF8(config.model || '', buffer, n);
+ 
+@@ -1086,8 +1096,10 @@ function initSherpaOnnxOfflineWhisperModelConfig(config, Module) {
+   const n = encoderLen + decoderLen + languageLen + taskLen;
+   const buffer = Module._malloc(n);
+ 
+-  const len = 7 * 4;  // 4 pointers + 3 int32
++  // QnnConfig: 3 pointers + 1 int32, left zero
++  const len = 11 * 4;  // 4 pointers + 3 int32 + qnn_config
+   const ptr = Module._malloc(len);
++  Module.HEAPU8.fill(0, ptr, ptr + len);
+ 
+   let offset = 0;
+   Module.stringToUTF8(config.encoder || '', buffer + offset, encoderLen);
+@@ -1186,8 +1198,10 @@ function initSherpaOnnxOfflineMoonshineModelConfig(config, Module) {
+       cachedDecoderLen + mergedDecoderLen;
+   const buffer = Module._malloc(n);
+ 
+-  const len = 5 * 4;  // 5 pointers
++  // decoder (QNN only) and QnnConfig (3 pointers + 1 int32) are left zero
++  const len = 10 * 4;  // 6 pointers + qnn_config
+   const ptr = Module._malloc(len);
++  Module.HEAPU8.fill(0, ptr, ptr + len);
+ 
+   let offset = 0;
+   Module.stringToUTF8(
+@@ -1330,8 +1344,10 @@ function initSherpaOnnxOfflineSenseVoiceModelConfig(config, Module) {
+   const n = modelLen + languageLen;
+   const buffer = Module._malloc(n);
+ 
+-  const len = 3 * 4;  // 2 pointers + 1 int
++  // QnnConfig: 3 pointers + 1 int32, left zero
++  const len = 7 * 4;  // 2 pointers + 1 int + qnn_config
+   const ptr = Module._malloc(len);
++  Module.HEAPU8.fill(0, ptr, ptr + len);
+ 
+   let offset = 0;
+   Module.stringToUTF8(config.model || '', buffer + offset, modelLen);
+diff --git a/wasm/asr/sherpa-onnx-wasm-main-asr.cc b/wasm/asr/sherpa-onnx-wasm-main-asr.cc
+index 94833e9..b96a25d 100644
+--- a/wasm/asr/sherpa-onnx-wasm-main-asr.cc
++++ b/wasm/asr/sherpa-onnx-wasm-main-asr.cc
+@@ -13,7 +13,7 @@
+ 
+ extern "C" {
+ 
+-static_assert(sizeof(SherpaOnnxOnlineTransducerModelConfig) == 3 * 4, "");
++static_assert(sizeof(SherpaOnnxOnlineTransducerModelConfig) == 7 * 4, "");
+ static_assert(sizeof(SherpaOnnxOnlineParaformerModelConfig) == 2 * 4, "");
+ static_assert(sizeof(SherpaOnnxOnlineZipformer2CtcModelConfig) == 1 * 4, "");
+ static_assert(sizeof(SherpaOnnxOnlineNemoCtcModelConfig) == 1 * 4, "");
+diff --git a/wasm/kws/sherpa-onnx-kws.js b/wasm/kws/sherpa-onnx-kws.js
+index 7eb63a7..6cb78d2 100644
+--- a/wasm/kws/sherpa-onnx-kws.js
++++ b/wasm/kws/sherpa-onnx-kws.js
+@@ -34,8 +34,10 @@ function initSherpaOnnxOnlineTransducerModelConfig(config, Module) {
+ 
+   const buffer = Module._malloc(n);
+ 
+-  const len = 3 * 4;  // 3 pointers
++  // 3 pointers + QnnConfig (3 pointers + 1 int32, left zero)
++  const len = 7 * 4;
+   const ptr = Module._malloc(len);
++  Module.HEAPU8.fill(0, ptr, ptr + len);
+ 
+   let offset = 0;
+   Module.stringToUTF8(config.encoder, buffer + offset, encoderLen);
+diff --git a/wasm/kws/sherpa-onnx-wasm-main-kws.cc b/wasm/kws/sherpa-onnx-wasm-main-kws.cc
+index abf3043..c4b1031 100644
+--- a/wasm/kws/sherpa-onnx-wasm-main-kws.cc
++++ b/wasm/kws/sherpa-onnx-wasm-main-kws.cc
+@@ -13,7 +13,7 @@
+ 
+ extern "C" {
+ 
+-static_assert(sizeof(SherpaOnnxOnlineTransducerModelConfig) == 3 * 4, "");
++static_assert(sizeof(SherpaOnnxOnlineTransducerModelConfig) == 7 * 4, "");
+ static_assert(sizeof(SherpaOnnxOnlineParaformerModelConfig) == 2 * 4, "");
+ static_assert(sizeof(SherpaOnnxOnlineZipformer2CtcModelConfig) == 1 * 4, "");
+ static_assert(sizeof(SherpaOnnxOnlineModelConfig) ==
+diff --git a/wasm/nodejs/sherpa-onnx-wasm-nodejs.cc b/wasm/nodejs/sherpa-onnx-wasm-nodejs.cc
+index 6c9a219..4dd1435 100644
+--- a/wasm/nodejs/sherpa-onnx-wasm-nodejs.cc
++++ b/wasm/nodejs/sherpa-onnx-wasm-nodejs.cc
+@@ -10,10 +10,10 @@
+ 
+ extern "C" {
+ 
+-static_assert(sizeof(SherpaOnnxOfflineTransducerModelConfig) == 3 * 4, "");
+-static_assert(sizeof(SherpaOnnxOfflineParaformerModelConfig) == 4, "");
++static_assert(sizeof(SherpaOnnxOfflineTransducerModelConfig) == 7 * 4, "");
++static_assert(sizeof(SherpaOnnxOfflineParaformerModelConfig) == 5 * 4, "");
+ 
+-static_assert(sizeof(SherpaOnnxOfflineZipformerCtcModelConfig) == 4, "");
++static_assert(sizeof(SherpaOnnxOfflineZipformerCtcModelConfig) == 5 * 4, "");
+ static_assert(sizeof(SherpaOnnxOfflineWenetCtcModelConfig) == 4, "");
+ static_assert(sizeof(SherpaOnnxOfflineOmnilingualAsrCtcModelConfig) == 4, "");
+ static_assert(sizeof(SherpaOnnxOfflineMedAsrCtcModelConfig) == 4, "");
+@@ -25,12 +25,12 @@ static_assert(sizeof(SherpaOnnxOfflineCohereTranscribeModelConfig) == 5 * 4,
+ static_assert(sizeof(SherpaOnnxOfflineW2vBertCtcModelConfig) == 4, "");
+ static_assert(sizeof(SherpaOnnxKaldiModelConfig) == 4, "");
+ static_assert(sizeof(SherpaOnnxOfflineDolphinModelConfig) == 4, "");
+-static_assert(sizeof(SherpaOnnxOfflineNemoEncDecCtcModelConfig) == 4, "");
+-static_assert(sizeof(SherpaOnnxOfflineWhisperModelConfig) == 7 * 4, "");
++static_assert(sizeof(SherpaOnnxOfflineNemoEncDecCtcModelConfig) == 5 * 4, "");
++static_assert(sizeof(SherpaOnnxOfflineWhisperModelConfig) == 11 * 4, "");
+ static_assert(sizeof(SherpaOnnxOfflineFireRedAsrModelConfig) == 2 * 4, "");
+-static_assert(sizeof(SherpaOnnxOfflineMoonshineModelConfig) == 5 * 4, "");
++static_assert(sizeof(SherpaOnnxOfflineMoonshineModelConfig) == 10 * 4, "");
+ static_assert(sizeof(SherpaOnnxOfflineTdnnModelConfig) == 4, "");
+-static_assert(sizeof(SherpaOnnxOfflineSenseVoiceModelConfig) == 3 * 4, "");
++static_assert(sizeof(SherpaOnnxOfflineSenseVoiceModelConfig) == 7 * 4, "");
+ static_assert(sizeof(SherpaOnnxOfflineCanaryModelConfig) == 5 * 4, "");
+ static_assert(sizeof(SherpaOnnxOfflineLMConfig) == 2 * 4, "");
+ static_assert(sizeof(SherpaOnnxForcedAlignmentOptions) == 5 * 4, "");

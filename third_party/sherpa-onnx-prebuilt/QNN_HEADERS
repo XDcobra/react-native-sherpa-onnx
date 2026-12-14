@@ -1,0 +1,11 @@
+# QNN (QAIRT) headers the sherpa-onnx prebuilt is compiled against. This is separate from
+# QNN_SDK_VERSION of third_party/onnxruntime_prebuilt/VERSIONS, which pins the ONNX Runtime QNN
+# execution provider. build_sherpa_onnx.sh --qnn downloads this header-only archive when
+# QNN_SDK_ROOT is not set (CMake needs only include/QNN/QnnInterface.h) and records
+# qairt=<QNN_HEADERS_VERSION> in BUILD_INFO.txt.
+# Source: release asset of k2-fsa/sherpa-onnx (the QAIRT version upstream builds and tests with).
+QNN_HEADERS_VERSION=2.40.0.251030
+QNN_HEADERS_REPO=k2-fsa/sherpa-onnx
+QNN_HEADERS_TAG=asr-models-qnn
+QNN_HEADERS_ASSET=qnn-include-2.40.0.251030.tar.bz2
+QNN_HEADERS_SHA256=fafe1c9dc3f60393134f22f2c708a9ede287492fa20dedc22c9fabdcf5ebe70d

@@ -1,0 +1,45 @@
+From 3b63d2cce314b227791f57823faa79acbc74f129 Mon Sep 17 00:00:00 2001
+From: XDcobra <xdcobra11@gmail.com>
+Date: Wed, 2 Dec 2026 08:46:43 +0700
+Subject: [PATCH 3/3] Add SHERPA_ONNX_THROW_ON_FATAL to throw instead of
+ exiting on fatal model errors
+
+---
+ sherpa-onnx/csrc/macros.h | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/sherpa-onnx/csrc/macros.h b/sherpa-onnx/csrc/macros.h
+index bd55535..a4e7826 100644
+--- a/sherpa-onnx/csrc/macros.h
++++ b/sherpa-onnx/csrc/macros.h
+@@ -51,12 +51,30 @@
+   } while (0)
+ #endif
+ 
++// By default a fatal error (e.g., a missing key in the model metadata) ends
++// the process. A host application that loads models chosen by its users can
++// define SHERPA_ONNX_THROW_ON_FATAL to get a std::runtime_error instead, which
++// the caller of the recognizer/synthesizer factory can catch and report.
++#if defined(SHERPA_ONNX_THROW_ON_FATAL)
++#include <stdexcept>
++#include <string>
++
++#define SHERPA_ONNX_EXIT(code)                                   \
++  do {                                                           \
++    fflush(stdout);                                              \
++    fflush(stderr);                                              \
++    throw std::runtime_error(                                    \
++        std::string("sherpa-onnx: fatal error (code ") +         \
++        std::to_string(code) + "), see the log for details");    \
++  } while (0)
++#else
+ #define SHERPA_ONNX_EXIT(code) \
+   do {                         \
+     fflush(stdout);            \
+     fflush(stderr);            \
+     _Exit(code);               \
+   } while (0)
++#endif
+ 
+ // Read an integer
+ #define SHERPA_ONNX_READ_META_DATA(dst, src_key)                           \
