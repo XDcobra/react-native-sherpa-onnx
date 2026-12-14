@@ -5,7 +5,7 @@
  * The QNN context-binary roles of the speech recognizers: which binaries each model kind takes and
  * in which order. One table, used by the path validation, the provider pre-check (the SoC of
  * exactly these files) and the config builder (qnn_config.context_binary). The order is the order
- * in which sherpa-onnx v2.0.4 splits `context_binary` (qnn/*-model-qnn.cc):
+ * in which sherpa-onnx v2.0.4 splits `context_binary` (the qnn/<family>-model-qnn.cc files):
  *
  * | Kind                                                | Context binaries, in order       |
  * | --------------------------------------------------- | -------------------------------- |
