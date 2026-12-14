@@ -76,12 +76,12 @@ TtsGenerationError ResolveTtsGenerationOptions(const OptionMap& options, const O
   TtsGenerationOptions g;
   OptionReader r(options);
   g.sid = r.int32("sid").value_or(TtsInitDefaults::kSid);
-  g.speed = r.float32("speed", /*nonNegative=*/true).value_or(TtsInitDefaults::kSpeed);
-  if (const std::optional<float> silence = r.float32("silenceScale", /*nonNegative=*/true); silence.has_value()) {
+  g.speed = r.float32("speed").value_or(TtsInitDefaults::kSpeed);
+  if (const std::optional<float> silence = r.float32("silenceScale"); silence.has_value()) {
     g.silenceScale = *silence;
     g.silenceScaleSet = true;
   }
-  if (const std::optional<int32_t> steps = r.int32("numSteps", /*nonNegative=*/true); steps.has_value()) {
+  if (const std::optional<int32_t> steps = r.int32("numSteps"); steps.has_value()) {
     g.numSteps = *steps;
     g.applyNumSteps = true;
   }
@@ -89,6 +89,13 @@ TtsGenerationError ResolveTtsGenerationOptions(const OptionMap& options, const O
   g.referenceAudioBufferId = so_init::TrimmedOrUnset(r.str("referenceAudioBufferId")).value_or("");
   g.referenceText = r.str("referenceText").value_or("");
   if (!r.ok()) return Invalid(r.error());
+  // The ranges (the same silenceScale range as the init): speed > 0, numSteps >= 1.
+  if (!(g.speed > 0.0f)) return Invalid(option_rule::OutOfRange("speed"));
+  if (g.silenceScaleSet &&
+      (g.silenceScale < TtsInitDefaults::kSilenceScaleMin || g.silenceScale > TtsInitDefaults::kSilenceScaleMax)) {
+    return Invalid(option_rule::OutOfRange("silenceScale"));
+  }
+  if (g.applyNumSteps && g.numSteps < 1) return Invalid(option_rule::OutOfRange("numSteps"));
 
   for (const auto& entry : extra) {
     const OptionValue& v = entry.second;

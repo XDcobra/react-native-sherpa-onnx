@@ -13,6 +13,8 @@
  * - kCount (a count, rate or size): a whole value below the row minimum takes the default
  *   (`numThreads: 0` is "the default", as in the inits not migrated yet);
  * - kFloat: any finite value the float can hold, negative ones included (a score);
+ * - kRangedFloat: a finite value inside the row range (the lower bound may be exclusive); a value
+ *   outside is kInvalidOption naming the key ("option 'x' is out of range"), never clamped;
  * - kSecondsFromMs: a time that crosses in milliseconds and is stored in seconds (converted
  *   once, here); a negative value, and 0 when the row has no "off" (`zeroIsUnset`), takes the default;
  * - kText: trimmed; blank takes the default.
@@ -42,6 +44,7 @@ enum class SoInitRowKind {
   kNonNegativeWhole,  // whole int32 >= 0 (durations in ms)
   kNonNegativeFloat,  // finite float >= 0 (thresholds)
   kFloat,             // finite float, negative values kept (scores)
+  kRangedFloat,       // finite float inside [min, max] (min exclusive on request); outside is out of range
   kSecondsFromMs,     // ms in, seconds out; negative (and 0 with zeroIsUnset) -> default
   kBool,
   kText,              // trimmed; blank -> default
@@ -64,6 +67,10 @@ struct SoInitRow {
   bool zeroIsUnset;
   /** Set: the default depends on the context (ApplyDeferredDefaults); kCount rows only. */
   int32_t (*defaultIntOf)(const Ctx&);
+  /** kRangedFloat: the accepted range; `minExclusive` makes the lower bound itself invalid. */
+  float rangeMin;
+  float rangeMax;
+  bool minExclusive;
 };
 
 /** The row factories of a feature (Config = its engine config, Ctx = what a deferred default reads). */
@@ -108,6 +115,19 @@ struct SoInitRows {
     r.key = key;
     r.f32 = field;
     r.defaultFloat = dflt;
+    return r;
+  }
+  /** A float inside [min, max] (or (min, max] with `minExclusive`); the default is used when unset. */
+  static constexpr Row RangedFloat(const char* key, float Config::* field, float dflt, float min, float max,
+                                   bool minExclusive = false) {
+    Row r{};
+    r.kind = SoInitRowKind::kRangedFloat;
+    r.key = key;
+    r.f32 = field;
+    r.defaultFloat = dflt;
+    r.rangeMin = min;
+    r.rangeMax = max;
+    r.minExclusive = minExclusive;
     return r;
   }
   static constexpr Row SecondsFromMs(const char* key, float Config::* field, float defaultSeconds,
@@ -184,6 +204,18 @@ SoInitError ReadInitRows(const SoInitRow<Config, Ctx> (&rows)[N], const OptionMa
       case SoInitRowKind::kFloat:
         config->*row.f32 = r.float32(row.key).value_or(row.defaultFloat);
         break;
+      case SoInitRowKind::kRangedFloat: {
+        const std::optional<float> v = r.float32(row.key);
+        if (v.has_value()) {
+          if (*v < row.rangeMin || *v > row.rangeMax || (row.minExclusive && *v == row.rangeMin)) {
+            return SoInitError::Invalid(row.key, option_rule::OutOfRange(row.key));
+          }
+          config->*row.f32 = *v;
+        } else {
+          config->*row.f32 = row.defaultFloat;
+        }
+        break;
+      }
       case SoInitRowKind::kSecondsFromMs: {
         std::string message;
         if (!so_init::SecondsOr(row.key, r.num(row.key), row.defaultFloat, row.zeroIsUnset, &(config->*row.f32),

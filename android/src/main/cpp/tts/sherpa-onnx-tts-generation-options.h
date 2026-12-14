@@ -6,8 +6,8 @@
  * sent (an OptionMap, an `extra` OptionMap) into TtsGenerationOptions with the shared rules:
  *
  * - sid, speed, silenceScale, numSteps: unset takes the default (sherpa-onnx-tts-init-defaults.h);
- *   a value of the wrong type, not finite, not whole (sid, numSteps) or negative is
- *   TTS_INVALID_ARGUMENT naming the key.
+ *   a value of the wrong type, not finite, not whole (sid, numSteps) or outside its range
+ *   (speed > 0, silenceScale in [0.01, 10], numSteps >= 1) is TTS_INVALID_ARGUMENT naming the key.
  * - lang: the top-level `lang` wins over `extra.lang`, on every path (clone or not).
  * - extra: strings stay, numbers and booleans become their text ("5", "0.5", "true"), any
  *   other type is TTS_INVALID_ARGUMENT naming `extra.<key>`.

@@ -23,6 +23,9 @@ struct TtsInitDefaults {
   static constexpr int32_t kMaxNumSentences = 1;
   /** Silence between sentences, init level and the default of a generation call. */
   static constexpr float kSilenceScale = 0.2f;
+  /** The accepted silenceScale range (init and generation); outside is an invalid argument. */
+  static constexpr float kSilenceScaleMin = 0.01f;
+  static constexpr float kSilenceScaleMax = 10.0f;
   static constexpr float kNoiseScale = 0.667f;
   static constexpr float kNoiseScaleW = 0.8f;
   static constexpr float kLengthScale = 1.0f;

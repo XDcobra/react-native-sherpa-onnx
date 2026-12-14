@@ -141,10 +141,11 @@ bool TtsEngineConfigInvariants(const TtsEngineConfig& config, std::string* error
     const char* broken = nullptr;
     if (config.numThreads < 1) broken = "numThreads >= 1";
     else if (config.maxNumSentences < 1) broken = "maxNumSentences >= 1";
-    else if (!std::isfinite(config.silenceScale) || config.silenceScale < 0.f) broken = "silenceScale >= 0";
+    else if (!std::isfinite(config.silenceScale) || config.silenceScale < TtsInitDefaults::kSilenceScaleMin ||
+             config.silenceScale > TtsInitDefaults::kSilenceScaleMax) broken = "silenceScale in [0.01, 10]";
     else if (!std::isfinite(config.noiseScale) || config.noiseScale < 0.f) broken = "noiseScale >= 0";
     else if (!std::isfinite(config.noiseScaleW) || config.noiseScaleW < 0.f) broken = "noiseScaleW >= 0";
-    else if (!std::isfinite(config.lengthScale) || config.lengthScale < 0.f) broken = "lengthScale >= 0";
+    else if (!std::isfinite(config.lengthScale) || config.lengthScale <= 0.f) broken = "lengthScale > 0";
     else if (config.provider.empty()) broken = "a provider";
     if (broken != nullptr) {
         *error = std::string("TTS engine config: needs ") + broken;
@@ -498,9 +499,8 @@ TtsWrapper::AudioResult TtsWrapper::generate(
             sherpa_onnx::cxx::GenerationConfig gc;
             gc.speed = speed;
             gc.sid = sid;
-            if (cloning->apply_silence_scale) {
-                gc.silence_scale = cloning->silence_scale;
-            }
+            // Always set: cloning->silence_scale is the caller's value or the engine's init level.
+            gc.silence_scale = cloning->silence_scale;
             if (cloning->apply_num_steps) {
                 gc.num_steps = cloning->num_steps;
             }
@@ -764,9 +764,8 @@ bool TtsWrapper::generateStream(
             sherpa_onnx::cxx::GenerationConfig gc;
             gc.speed = speed;
             gc.sid = sid;
-            if (cloning->apply_silence_scale) {
-                gc.silence_scale = cloning->silence_scale;
-            }
+            // Always set: cloning->silence_scale is the caller's value or the engine's init level.
+            gc.silence_scale = cloning->silence_scale;
             if (cloning->apply_num_steps) {
                 gc.num_steps = cloning->num_steps;
             }

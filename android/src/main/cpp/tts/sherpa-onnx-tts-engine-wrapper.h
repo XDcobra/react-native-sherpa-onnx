@@ -36,8 +36,9 @@ struct VoiceCloneOptions {
     bool apply_num_steps = false;
     float silence_scale = TtsInitDefaults::kSilenceScale;
     /**
-     * When true, the non-clone GenerationConfig path sets `silence_scale` (a caller that sets
-     * it gets it applied on every path; a clone path always applies it).
+     * When true, the caller set silenceScale (it takes the GenerationConfig path even without
+     * extra / numSteps). The GenerationConfig path always applies `silence_scale`: the caller's
+     * value, or the init level of the engine when the caller did not set it.
      */
     bool apply_silence_scale = false;
     std::unordered_map<std::string, std::string> extra;

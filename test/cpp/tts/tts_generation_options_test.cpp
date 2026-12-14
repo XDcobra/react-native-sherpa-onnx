@@ -86,6 +86,11 @@ TEST(TtsGenerationOptions, SetValuesAndScalarRules) {
       {"silenceScale as bool", Opts({{"silenceScale", B(true)}}), "silenceScale"},
       {"numSteps 2.5", Opts({{"numSteps", N(2.5)}}), "numSteps"},
       {"numSteps negative", Opts({{"numSteps", N(-1)}}), "numSteps"},
+      {"numSteps zero", Opts({{"numSteps", N(0)}}), "numSteps"},
+      {"speed zero", Opts({{"speed", N(0)}}), "speed"},
+      {"silenceScale zero", Opts({{"silenceScale", N(0)}}), "silenceScale"},
+      {"silenceScale too small", Opts({{"silenceScale", N(0.005)}}), "silenceScale"},
+      {"silenceScale too large", Opts({{"silenceScale", N(10.5)}}), "silenceScale"},
       {"lang as number", Opts({{"lang", N(1)}}), "lang"},
       {"referenceAudioBufferId as number", Opts({{"referenceAudioBufferId", N(1)}}), "referenceAudioBufferId"},
   };

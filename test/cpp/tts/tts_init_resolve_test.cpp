@@ -194,13 +194,20 @@ TEST(TtsInitResolve, OptionRows) {
          EXPECT_EQ(c.maxNumSentences, 1);
        },
        ""},
-      {"zero scales are kept",
-       Custom("vits", {{"silenceScale", N(0)}, {"noiseScale", N(0)}}),
+      {"range edges are kept",
+       Custom("vits", {{"silenceScale", N(0.01)}, {"noiseScale", N(0)}, {"lengthScale", N(0.001)}}),
        [](const TtsEngineConfig& c) {
-         EXPECT_FLOAT_EQ(c.silenceScale, 0.f);
+         EXPECT_FLOAT_EQ(c.silenceScale, 0.01f);
          EXPECT_FLOAT_EQ(c.noiseScale, 0.f);
+         EXPECT_FLOAT_EQ(c.lengthScale, 0.001f);
        },
        ""},
+      {"silenceScale 10 is kept", Custom("vits", {{"silenceScale", N(10)}}),
+       [](const TtsEngineConfig& c) { EXPECT_FLOAT_EQ(c.silenceScale, 10.f); }, ""},
+      {"silenceScale 0", Custom("vits", {{"silenceScale", N(0)}}), nullptr, "silenceScale"},
+      {"silenceScale 0.009", Custom("vits", {{"silenceScale", N(0.009)}}), nullptr, "silenceScale"},
+      {"silenceScale 10.5", Custom("vits", {{"silenceScale", N(10.5)}}), nullptr, "silenceScale"},
+      {"lengthScale 0", Custom("vits", {{"lengthScale", N(0)}}), nullptr, "lengthScale"},
       {"blank provider and rule files take the default",
        Custom("vits", {{"provider", S("   ")}, {"ruleFsts", S(" ")}}),
        [](const TtsEngineConfig& c) {

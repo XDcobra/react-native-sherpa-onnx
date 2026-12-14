@@ -24,6 +24,7 @@
 #include "sherpa-onnx-tts-init-defaults.h"
 
 #include <cstdint>
+#include <limits>
 
 namespace sherpaonnx {
 
@@ -32,17 +33,20 @@ using TtsInitRows = SoInitRows<TtsEngineConfig, TtsModelKind>;
 /**
  * The TTS options (public TS names = bridge keys): a new TTS option is one row here. Rules per
  * kind in common/init/SoInitOptionTable.h: numThreads and maxNumSentences below 1 take the
- * default; a negative scale is an invalid option; blank text takes the default.
+ * default; silenceScale outside [0.01, 10], lengthScale <= 0 and a negative noise scale are invalid
+ * options; blank text takes the default.
  */
 inline constexpr TtsInitRows::Row kTtsInitRows[] = {
     TtsInitRows::NumThreads(&TtsEngineConfig::numThreads, TtsInitDefaults::kNumThreads),
     TtsInitRows::Provider(&TtsEngineConfig::provider, TtsInitDefaults::kProvider),
     TtsInitRows::Debug(&TtsEngineConfig::debug, TtsInitDefaults::kDebug),
     TtsInitRows::Count("maxNumSentences", &TtsEngineConfig::maxNumSentences, 1, TtsInitDefaults::kMaxNumSentences),
-    TtsInitRows::NonNegativeFloat("silenceScale", &TtsEngineConfig::silenceScale, TtsInitDefaults::kSilenceScale),
+    TtsInitRows::RangedFloat("silenceScale", &TtsEngineConfig::silenceScale, TtsInitDefaults::kSilenceScale,
+                             TtsInitDefaults::kSilenceScaleMin, TtsInitDefaults::kSilenceScaleMax),
     TtsInitRows::NonNegativeFloat("noiseScale", &TtsEngineConfig::noiseScale, TtsInitDefaults::kNoiseScale),
     TtsInitRows::NonNegativeFloat("noiseScaleW", &TtsEngineConfig::noiseScaleW, TtsInitDefaults::kNoiseScaleW),
-    TtsInitRows::NonNegativeFloat("lengthScale", &TtsEngineConfig::lengthScale, TtsInitDefaults::kLengthScale),
+    TtsInitRows::RangedFloat("lengthScale", &TtsEngineConfig::lengthScale, TtsInitDefaults::kLengthScale, 0.0f,
+                             std::numeric_limits<float>::max(), /*minExclusive=*/true),
     TtsInitRows::Text("ruleFsts", &TtsEngineConfig::ruleFsts, ""),
     TtsInitRows::Text("ruleFars", &TtsEngineConfig::ruleFars, ""),
     TtsInitRows::Text("lexicon", &TtsEngineConfig::lexicon, ""),
