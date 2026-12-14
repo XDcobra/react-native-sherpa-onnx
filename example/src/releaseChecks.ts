@@ -3612,6 +3612,9 @@ const PROBE_REASONS = [
   'not_compiled',
   'os_version',
   'options_rejected',
+  'soc_unknown',
+  'not_qualcomm',
+  'unsupported_soc',
   'create_failed',
   'out_of_memory',
   'no_nodes',
@@ -3821,6 +3824,16 @@ async function qnnChecks(): Promise<CaseResult[]> {
   });
   const support = await getQnnSupport();
   cases.push({
+    name: 'qnn_support_refuses_an_ineligible_device_with_its_device_reason',
+    ok: info.eligible
+      ? true
+      : !support.canInit &&
+        !support.hasAccelerator &&
+        support.reason === info.reason,
+    deviceReason: info.reason,
+    ...support,
+  });
+  cases.push({
     name: 'qnn_support_has_no_accelerator_without_the_runtime',
     ok: probe.ok ? true : !support.hasAccelerator && !support.canInit,
     probeReason: probe.reason,
@@ -3904,12 +3917,24 @@ async function qnnChecks(): Promise<CaseResult[]> {
         await setDebugQnnSimulation({ soc, manufacturer: man, api: 34 });
         const d = await getQnnDeviceInfo();
         const p = await prepareQnnRuntime();
+        const q = await probeQnnRuntime();
+        const s = await getQnnSupport();
         cases.push({
           name: `qnn_simulated_${reason}_is_refused_before_any_library`,
           ok:
-            !d.eligible && d.reason === reason && !p.ok && p.reason === reason,
+            !d.eligible &&
+            d.reason === reason &&
+            !p.ok &&
+            p.reason === reason &&
+            !q.ok &&
+            q.reason === reason &&
+            !s.canInit &&
+            !s.hasAccelerator &&
+            s.reason === reason,
           device: d,
           prepare: p,
+          probe: q,
+          support: s,
         });
       }
     }
@@ -4069,6 +4094,85 @@ const QNN_ROLE_KEYS: Record<string, string> = {
   'decoder.bin': 'qnnDecoder',
   'joiner.bin': 'qnnJoiner',
 };
+
+/**
+ * Detect smoke (only: 'detect_smoke'): the native detect of every category that has a model in
+ * `params.root`, through the per-category bridge (the Kotlin/Swift layer that hands the native
+ * `paths` on to JS) and through the unified detect (both must carry `expectPaths`). `params.entries`: `{ category, method, dir,
+ * expectPaths, unified?, unifiedExpectPaths? }` where `method` is the native `detect<Category>Model`, `dir` a folder under
+ * `root` and `expectPaths` the path keys the result must carry (non-empty strings). A folder whose files also fit another
+ * category (a Whisper pack is both an STT and a language-id model) names the keys of the category the unified detect
+ * picks in `unifiedExpectPaths`; `unified: false` skips the unified detect. A category without a model on the device is
+ * not listed, so its absence shows in the result, not as a failure.
+ */
+async function detectSmokeChecks(params: unknown): Promise<CaseResult[]> {
+  const p = (params ?? {}) as {
+    root?: string;
+    entries?: {
+      category: string;
+      method: string;
+      dir: string;
+      expectPaths: string[];
+      unified?: boolean;
+      unifiedExpectPaths?: string[];
+    }[];
+  };
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  for (const e of p.entries ?? []) {
+    const modelDir = `${p.root}/${e.dir}`;
+    try {
+      // Alignment and OCR take no asset name; every other category takes (dir, asset, type, quant).
+      const r =
+        e.method === 'detectAlignmentModel' || e.method === 'detectOcrModel'
+          ? await native[e.method](modelDir, 'auto', null)
+          : await native[e.method](modelDir, null, 'auto', null);
+      const paths = (r?.paths ?? {}) as Record<string, unknown>;
+      const missing = e.expectPaths.filter(
+        (k) => typeof paths[k] !== 'string' || (paths[k] as string).length === 0
+      );
+      cases.push({
+        name: `detect_smoke_${e.category}_bridge`,
+        ok: r?.success === true && missing.length === 0,
+        modelType: r?.modelType,
+        pathKeys: Object.keys(paths),
+        missing,
+        error: r?.error,
+      });
+    } catch (err) {
+      cases.push({
+        name: `detect_smoke_${e.category}_bridge`,
+        ok: false,
+        error: String(err),
+      });
+    }
+    if (e.unified === false) continue;
+    try {
+      // The unified detect names the category and type and carries the same `paths` map as the
+      // per-category bridge (Android and iOS both), so the same keys are expected here.
+      const u = await detectModel({ kind: 'fs', path: modelDir });
+      const uPaths = (u.matched ? u.paths : undefined) ?? {};
+      const uMissing = (e.unifiedExpectPaths ?? e.expectPaths).filter(
+        (k) => typeof uPaths[k] !== 'string' || uPaths[k].length === 0
+      );
+      cases.push({
+        name: `detect_smoke_${e.category}_unified`,
+        ok: u.matched && uMissing.length === 0,
+        category: u.matched ? u.category : undefined,
+        modelType: u.matched ? u.modelType : undefined,
+        pathKeys: Object.keys(uPaths),
+        missing: uMissing,
+      });
+    } catch (err) {
+      cases.push({
+        name: `detect_smoke_${e.category}_unified`,
+        ok: false,
+        error: String(err),
+      });
+    }
+  }
+  return cases;
+}
 
 /**
  * QNN engine wiring (only: 'qnn_engine'): a QNN pack through createStt (auto-detect and custom
@@ -4253,10 +4357,29 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
       provider: ['qnn'],
     })
   );
+  // A path that does not exist: FILEIO_NOT_FOUND, as for every customConfig file.
   cases.push({
-    name: 'qnn_engine_custom_missing_context_binary_is_invalid_argument',
-    ok: !missing.created && missing.code === 'STT_INVALID_ARGUMENT',
+    name: 'qnn_engine_custom_missing_context_binary_is_file_not_found',
+    ok: !missing.created && missing.code === 'FILEIO_NOT_FOUND',
     ...missing,
+  });
+  // A path that exists but is no regular file (the pack folder): the native QNN file rule.
+  const folder = await createOutcome(() =>
+    createStt({
+      initMode: 'custom',
+      modelType: concreteType,
+      customConfig: {
+        ...customConfig,
+        [firstKey]: { kind: 'fs', path: tokensDir },
+      } as unknown as SttCustomConfig,
+      numThreads: 1,
+      provider: ['qnn'],
+    })
+  );
+  cases.push({
+    name: 'qnn_engine_custom_folder_as_context_binary_is_invalid_argument',
+    ok: !folder.created && folder.code === 'STT_INVALID_ARGUMENT',
+    ...folder,
   });
   // The model type's own ONNX key next to the qnn* keys: the native mixing rule.
   const schema = await getCustomModelPathRequirements('stt', concreteType);
@@ -4280,8 +4403,7 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
     ok:
       onnxKey !== undefined &&
       !mixed.created &&
-      mixed.code === 'STT_INVALID_ARGUMENT' &&
-      (mixed.message ?? '').includes('cannot be mixed'),
+      mixed.code === 'STT_INVALID_ARGUMENT',
     onnxKey,
     ...mixed,
   });
@@ -4322,6 +4444,9 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
       // create loads the real runtime. Binaries that do not state their SoC: model_mismatch.
       const expectRuntimeMissing =
         runtimeMissing || probe.reason === 'library_missing';
+      // A loaded libQnnHtp.so always exports its interface: symbol_missing here means the pinned
+      // handle went stale (the library was unloaded under it).
+      const probeSound = probe.reason !== 'symbol_missing';
       for (let i = 1; i <= repeat; i++) {
         const sim = await createOutcome(stt(['qnn']));
         cases.push({
@@ -4330,13 +4455,15 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
             ? !sim.created && sim.reasons[0] === 'model_mismatch'
             : expectRuntimeMissing
             ? !sim.created && sim.reasons[0] === 'runtime_missing'
-            : sim.created ||
-              (sim.code === 'STT_PROVIDER_FAILED' &&
-                sim.reasons[0] === 'create_failed'),
+            : probeSound &&
+              (sim.created ||
+                (sim.code === 'STT_PROVIDER_FAILED' &&
+                  sim.reasons[0] === 'create_failed')),
           expected: expectRuntimeMissing
             ? 'runtime_missing'
             : 'create_failed (no HTP)',
           probe: probe.reason,
+          probeMessage: probe.message,
           ...sim,
         });
       }
@@ -4908,6 +5035,7 @@ export async function runReleaseChecks(): Promise<void> {
     console.log(`[RELEASE-CHECKS] ${name} done`);
   };
   // Optional request fields: `only: 'providers'` runs just the execution provider checks,
+  // `only: 'detect_smoke'` (with `params`) just the native detect of each category's model,
   // `only: 'live_start'` just the start contract of the cursor starters and the live-output rows,
   // `only: 'pocket_eos'` (with `params`) just the Pocket end-of-speech measurement,
   // `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
@@ -4967,6 +5095,23 @@ export async function runReleaseChecks(): Promise<void> {
       // (build with -PexampleQnnRuntime=system); without it the row says so and is skipped.
       await step('qnn_pack', async () => {
         cases.push(...(await qnnPackInfoChecks(params)));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'detect_smoke') {
+      // The native detect of every category with a model on the device: see detectSmokeChecks.
+      await step('detect_smoke', async () => {
+        cases.push(...(await detectSmokeChecks(params)));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(

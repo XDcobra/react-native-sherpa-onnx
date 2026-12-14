@@ -7,6 +7,7 @@
 #include "sherpa-onnx-tts-wrapper.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 namespace sherpaonnx {
 
@@ -99,36 +100,7 @@ jobject TtsDetectResultToJava(JNIEnv* env, const TtsDetectResult& result) {
     if (env->ExceptionCheck()) env->ExceptionClear();
   }
 
-  jclass hashMapClass = env->FindClass("java/util/HashMap");
-  if (hashMapClass) {
-    jobject pathsMap = env->NewObject(hashMapClass, mapInit);
-    env->DeleteLocalRef(hashMapClass);
-    if (pathsMap) {
-      PutString(env, pathsMap, mapPut, "ttsModel", result.paths.ttsModel);
-      PutString(env, pathsMap, mapPut, "tokens", result.paths.tokens);
-      PutString(env, pathsMap, mapPut, "lexicon", result.paths.lexicon);
-      PutString(env, pathsMap, mapPut, "voices", result.paths.voices);
-      PutString(env, pathsMap, mapPut, "acousticModel", result.paths.acousticModel);
-      PutString(env, pathsMap, mapPut, "vocoder", result.paths.vocoder);
-      PutString(env, pathsMap, mapPut, "encoder", result.paths.encoder);
-      PutString(env, pathsMap, mapPut, "decoder", result.paths.decoder);
-      PutString(env, pathsMap, mapPut, "lmFlow", result.paths.lmFlow);
-      PutString(env, pathsMap, mapPut, "lmMain", result.paths.lmMain);
-      PutString(env, pathsMap, mapPut, "textConditioner", result.paths.textConditioner);
-      PutString(env, pathsMap, mapPut, "vocabJson", result.paths.vocabJson);
-      PutString(env, pathsMap, mapPut, "tokenScoresJson", result.paths.tokenScoresJson);
-      PutString(env, pathsMap, mapPut, "durationPredictor", result.paths.durationPredictor);
-      PutString(env, pathsMap, mapPut, "textEncoder", result.paths.textEncoder);
-      PutString(env, pathsMap, mapPut, "vectorEstimator", result.paths.vectorEstimator);
-      PutString(env, pathsMap, mapPut, "ttsJson", result.paths.ttsJson);
-      PutString(env, pathsMap, mapPut, "unicodeIndexer", result.paths.unicodeIndexer);
-      PutString(env, pathsMap, mapPut, "voiceStyle", result.paths.voiceStyle);
-      jstring keyPaths = env->NewStringUTF("paths");
-      env->CallObjectMethod(map, mapPut, keyPaths, pathsMap);
-      env->DeleteLocalRef(keyPaths);
-      env->DeleteLocalRef(pathsMap);
-    }
-  }
+  PutPathsMap(env, map, mapPut, TtsModelPathsToStringMap(result.paths));
   return map;
 }
 

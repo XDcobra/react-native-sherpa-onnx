@@ -75,13 +75,7 @@ jobject UnifiedDetectResultToJava(JNIEnv* env, const UnifiedModelDetectResult& r
         env->DeleteLocalRef(detectionSourcesList);
     }
 
-    jobject pathsMap = BuildStringStringMap(env, result.paths);
-    if (pathsMap) {
-        jstring keyPaths = env->NewStringUTF("paths");
-        env->CallObjectMethod(map, mapPut, keyPaths, pathsMap);
-        env->DeleteLocalRef(keyPaths);
-        env->DeleteLocalRef(pathsMap);
-    }
+    PutPathsMap(env, map, mapPut, result.paths);
 
     if (!result.qnn.empty()) {
         jobject qnnMap = BuildStringStringMap(env, result.qnn);

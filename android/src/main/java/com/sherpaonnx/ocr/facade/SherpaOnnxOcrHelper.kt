@@ -1,5 +1,6 @@
 package com.sherpaonnx.ocr.facade
 
+import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -81,7 +82,8 @@ class SherpaOnnxOcrHelper(
       }
 
       val modelType = core.modelType?.trim().orEmpty().ifEmpty { "auto" }
-      var modelDir = core.modelDir.orEmpty()
+      // A custom init without a modelDir works from the folder of its paths (decided natively).
+      val modelDir = core.modelDir.orEmpty()
       var pathOverrides: HashMap<String, String>? = null
 
       if (core.initMode == "custom") {
@@ -102,9 +104,6 @@ class SherpaOnnxOcrHelper(
           return
         }
         pathOverrides = HashMap(pathStrings)
-        if (modelDir.isEmpty()) {
-          modelDir = parentDirOfFirstPath(pathStrings).orEmpty()
-        }
       }
 
       val numThreads =
@@ -163,7 +162,7 @@ class SherpaOnnxOcrHelper(
       val family = (caps?.get("family") as? String)?.ifBlank { null } ?: modelType
       Log.i(
         TAG,
-        "initialized instance=$instanceId mode=${core.initMode} type=$family dir=$modelDir",
+        "initialized instance=$instanceId mode=${core.initMode} type=$family dir=${modelDir.ifBlank { "(from paths)" }}",
       )
       val out = Arguments.createMap()
       out.putString("instanceId", instanceId)
@@ -201,22 +200,6 @@ class SherpaOnnxOcrHelper(
         e,
       )
     }
-  }
-
-  private fun parentDirOfFirstPath(paths: Map<String, String>): String? {
-    for (key in listOf(
-      "det",
-      "vision_encoder",
-      "manifest",
-      "rec",
-      "tokenizer",
-    )) {
-      val p = paths[key] ?: continue
-      val parent = File(p).parent
-      if (!parent.isNullOrBlank()) return parent
-    }
-    val first = paths.values.firstOrNull() ?: return null
-    return File(first).parent
   }
 
   fun destroyOcr(instanceId: String, promise: Promise) {
@@ -463,31 +446,7 @@ class SherpaOnnxOcrHelper(
       map.putString("error", errMsg)
     }
 
-    @Suppress("UNCHECKED_CAST")
-    val pathsRaw = raw["paths"] as? HashMap<String, Any>
-    val docVlmKeys = arrayOf(
-      "vision_encoder",
-      "vision_encoder_data",
-      "embed_tokens",
-      "embed_tokens_data",
-      "embedding",
-      "embedding_data",
-      "decoder",
-      "decoder_data",
-      "tokenizer",
-      "manifest",
-    )
-    val paths = Arguments.createMap()
-    fun putPath(key: String, value: Any?) {
-      val s = value as? String
-      if (!s.isNullOrBlank()) paths.putString(key, s)
-    }
-    for (key in arrayOf("det", "rec", "cls", "rec_dict") + docVlmKeys) {
-      putPath(key, pathsRaw?.get(key))
-    }
-    if (paths.toHashMap().isNotEmpty()) {
-      map.putMap("paths", paths)
-    }
+    DetectPaths.putInto(map, raw)
 
     val sourcesArr = Arguments.createArray()
     @Suppress("UNCHECKED_CAST")

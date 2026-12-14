@@ -1,5 +1,7 @@
 #import "PunctuationBridgeUtils.h"
 #import "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
+#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 namespace sherpaonnx {
 namespace punctuation {
@@ -50,17 +52,8 @@ NSDictionary *PunctuationDetectResultToDict(const sherpaonnx::PunctuationDetectR
     dict[@"quantization"] = [NSString stringWithUTF8String:result.quantization.c_str()] ?: @"";
   }
 
-  NSMutableDictionary *paths = [NSMutableDictionary dictionary];
-  if (!result.paths.ct_transformer.empty()) {
-    paths[@"ct_transformer"] = [NSString stringWithUTF8String:result.paths.ct_transformer.c_str()];
-  }
-  if (!result.paths.cnn_bilstm.empty()) {
-    paths[@"cnn_bilstm"] = [NSString stringWithUTF8String:result.paths.cnn_bilstm.c_str()];
-  }
-  if (!result.paths.bpe_vocab.empty()) {
-    paths[@"bpe_vocab"] = [NSString stringWithUTF8String:result.paths.bpe_vocab.c_str()];
-  }
-  if (paths.count > 0) {
+  if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+          sherpaonnx::PunctuationModelPathsToStringMap(result.paths))) {
     dict[@"paths"] = paths;
   }
 

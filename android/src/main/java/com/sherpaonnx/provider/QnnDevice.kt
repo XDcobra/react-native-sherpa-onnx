@@ -15,6 +15,7 @@ object QnnDevice {
     val soc: String?,
     val htpArch: String?,
     val isQualcomm: Boolean,
+    val reason: String,
     val simulated: Boolean,
   )
 
@@ -30,6 +31,7 @@ object QnnDevice {
       soc = str("soc"),
       htpArch = str("htpArch"),
       isQualcomm = o.optBoolean("isQualcomm", false),
+      reason = o.optString("reason", ""),
       simulated = o.optBoolean("simulated", false),
     )
   }
@@ -44,6 +46,7 @@ object QnnDevice {
     put("soc", f.soc)
     put("htpArch", f.htpArch)
     map.putBoolean("isQualcomm", f.isQualcomm)
+    map.putString("reason", f.reason)
     map.putBoolean("simulated", f.simulated)
     return map
   }

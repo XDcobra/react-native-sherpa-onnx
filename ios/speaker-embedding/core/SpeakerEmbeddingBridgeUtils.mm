@@ -1,5 +1,7 @@
 #import "SpeakerEmbeddingBridgeUtils.h"
 #import "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
+#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 namespace sherpaonnx {
 namespace speaker_embedding {
@@ -54,10 +56,9 @@ NSDictionary *SpeakerEmbeddingDetectResultToDict(
     dict[@"quantization"] = [NSString stringWithUTF8String:result.quantization.c_str()] ?: @"";
   }
 
-  if (!result.paths.model.empty()) {
-    dict[@"paths"] = @{
-      @"model": [NSString stringWithUTF8String:result.paths.model.c_str()] ?: @""
-    };
+  if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+          sherpaonnx::SpeakerEmbeddingModelPathsToStringMap(result.paths))) {
+    dict[@"paths"] = paths;
   }
 
   if (!result.ok && !result.error.empty()) {

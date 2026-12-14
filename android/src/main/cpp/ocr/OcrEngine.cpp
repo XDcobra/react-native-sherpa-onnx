@@ -8,6 +8,7 @@
 #include "OcrCapabilities.h"
 #include "OcrCrop.h"
 #include "OcrDetect.h"
+#include "sherpa-onnx-model-path-fill.h"
 #include "OcrFactory.h"
 #include "OcrRecognizeSpec.h"
 #include "OcrTextUtils.h"
@@ -68,51 +69,25 @@ void FilterSpansByGranularity(OcrResult& result, OcrGranularity granularity) {
 }
 
 bool HasCustomOcrPaths(const OcrLoadOptions& options) {
-  return !options.path_det.empty() || !options.path_rec.empty() ||
-         !options.path_cls.empty() || !options.path_rec_dict.empty() ||
-         !options.path_manifest.empty() ||
-         !options.path_vision_encoder.empty() ||
-         !options.path_vision_encoder_data.empty() ||
-         !options.path_embed_tokens.empty() ||
-         !options.path_embed_tokens_data.empty() ||
-         !options.path_decoder.empty() || !options.path_decoder_data.empty() ||
-         !options.path_tokenizer.empty() || !options.path_patch_embed.empty() ||
-         !options.path_patch_embed_data.empty() ||
-         !options.path_pos_embed.empty() || !options.path_embedding.empty() ||
-         !options.path_embedding_data.empty();
-}
-
-void CopyDetectPaths(OcrLoadOptions& options, const OcrDetectResult& detect) {
-  options.path_det = detect.detPath;
-  options.path_rec = detect.recPath;
-  options.path_cls = detect.clsPath;
-  options.path_rec_dict = detect.recDictPath;
-  options.path_manifest = detect.manifestPath;
-  options.path_vision_encoder = detect.visionEncoderPath;
-  options.path_vision_encoder_data = detect.visionEncoderDataPath;
-  options.path_embed_tokens = detect.embedTokensPath;
-  options.path_embed_tokens_data = detect.embedTokensDataPath;
-  options.path_decoder = detect.decoderPath;
-  options.path_decoder_data = detect.decoderDataPath;
-  options.path_tokenizer = detect.tokenizerPath;
-  options.path_embedding = detect.embeddingPath;
-  options.path_embedding_data = detect.embeddingDataPath;
-  options.path_patch_embed = detect.patchEmbedPath;
-  options.path_patch_embed_data = detect.patchEmbedDataPath;
-  options.path_pos_embed = detect.posEmbedPath;
+  return !sherpaonnx::OcrModelPathsToStringMap(options.paths).empty();
 }
 
 }  // namespace
 
-void OcrEngine::Load(const std::string& model_type, const std::string& model_dir,
+void OcrEngine::Load(const std::string& model_type, const std::string& requested_dir,
                      const OcrLoadOptions& options) {
   std::lock_guard<std::mutex> lock(mutex_);
   Release();
   provider_report_.clear();
   options_ = options;
 
+  // A custom init without a modelDir works from the folder of its paths.
+  const bool custom = HasCustomOcrPaths(options_);
+  const std::string model_dir =
+      custom && requested_dir.empty() ? sherpaonnx::OcrModelDirFromPaths(options_.paths) : requested_dir;
+
   std::string resolved = model_type.empty() ? "auto" : model_type;
-  if (!HasCustomOcrPaths(options_)) {
+  if (!custom) {
     auto detect = DetectOcrModel(model_dir, resolved, options_.quantization);
     if (!detect.ok) {
       throw std::runtime_error(detect.errorMessage.empty()
@@ -120,7 +95,7 @@ void OcrEngine::Load(const std::string& model_type, const std::string& model_dir
                                    : detect.errorMessage);
     }
     resolved = detect.modelType;
-    CopyDetectPaths(options_, detect);
+    options_.paths = detect.paths;
     OCR_LOGI("detect → family=%s modelType=%s quant=%s dir=%s",
              detect.family.c_str(), resolved.c_str(),
              options_.quantization.c_str(), model_dir.c_str());

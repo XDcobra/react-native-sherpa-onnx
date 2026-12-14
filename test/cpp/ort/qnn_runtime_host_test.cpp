@@ -2,11 +2,14 @@
 // stage, the ADSP_LIBRARY_PATH composition and the prepare call. No Qualcomm library is involved.
 #include "ort/QnnRuntime.h"
 #include "ort/CoreMlConfig.h"
+#include "image_mapped.h"
 
 #include <dlfcn.h>
 #include <gtest/gtest.h>
 #include <stdlib.h>
+#include <unistd.h>
 
+#include <filesystem>
 #include <string>
 
 #ifndef QNN_STUB_LIB
@@ -55,7 +58,10 @@ TEST_F(QnnRuntimeProbeTest, LibraryWithoutTheEntryPointIsSymbolMissing) {
 #else
   o.backend_library = "libm.so.6";
 #endif
-  EXPECT_EQ(ProbeQnnRuntime(o).reason, "symbol_missing");
+  const QnnRuntimeProbe p = ProbeQnnRuntime(o);
+  EXPECT_EQ(p.reason, "symbol_missing");
+  // The loader's own words follow the library name.
+  EXPECT_NE(p.message.find("QnnInterface_getProviders ("), std::string::npos) << p.message;
 }
 
 TEST_F(QnnRuntimeProbeTest, WorkingBackendIsOkAndFreedAgain) {
@@ -118,6 +124,30 @@ TEST_F(QnnRuntimeProbeTest, SimulationAnswersWithoutTouchingALibrary) {
   EXPECT_TRUE(p.simulated);
   SetQnnRuntimeSimulation("");
   EXPECT_EQ(ProbeQnnRuntime(o).reason, "library_missing");
+}
+
+// ONNX Runtime's QNN EP dlcloses libQnnHtp.so once more than it opened it when its interface check
+// fails. A library the SDK loaded first is pinned (RTLD_NODELETE), so it stays mapped through that:
+// the one dlopen of the pin plus one dlclose is exactly "the EP closes once more", and without the
+// flag that close unloads the image.
+TEST_F(QnnRuntimeProbeTest, PinnedLibrarySurvivesAnExtraDlclose) {
+#ifdef __APPLE__
+  // dyld does not honour RTLD_NODELETE (a plain dlopen with the flag, then one dlclose, unloads the
+  // image: checked), so this cannot tell a pinned library from an unpinned one here. The device
+  // loaders (bionic, glibc) honour it, and only they matter for the QNN libraries.
+  GTEST_SKIP() << "dyld unloads RTLD_NODELETE images on dlclose";
+#endif
+  // A copy of the stub no other test in this process has opened.
+  const std::filesystem::path copy =
+      std::filesystem::temp_directory_path() / ("qnn_pin_survives_" + std::to_string(getpid()) + ".stub");
+  std::filesystem::copy_file(QNN_STUB_LIB, copy, std::filesystem::copy_options::overwrite_existing);
+  std::string error;
+  void* pinned = PinQnnLibrary(copy.string(), &error);
+  ASSERT_NE(pinned, nullptr) << error;
+  ASSERT_TRUE(sherpa_onnx_test::IsImageMapped(copy));
+  dlclose(pinned);  // the extra close of the EP
+  EXPECT_TRUE(sherpa_onnx_test::IsImageMapped(copy)) << "the pinned library was unloaded";
+  std::filesystem::remove(copy);
 }
 
 TEST(QnnAdspPath, PrependsAndKeepsTheSystemEntries) {
@@ -246,7 +276,7 @@ TEST(QnnDeviceFacts, SocIsDerivedFromTheRawValues) {
   EXPECT_EQ(CurrentHostFacts().soc, "SM8650");
   EXPECT_EQ(QnnDeviceFactsJson(),
             "{\"platform\":\"android\",\"androidApi\":34,\"socManufacturer\":\"QTI\",\"socModel\":\"SM8650\","
-            "\"soc\":\"SM8650\",\"htpArch\":\"V75\",\"isQualcomm\":true,\"simulated\":false}");
+            "\"soc\":\"SM8650\",\"htpArch\":\"V75\",\"isQualcomm\":true,\"reason\":\"ok\",\"simulated\":false}");
 }
 
 TEST(QnnDeviceFacts, AnotherMakerHasNoSoc) {
@@ -254,7 +284,7 @@ TEST(QnnDeviceFacts, AnotherMakerHasNoSoc) {
   EXPECT_EQ(CurrentHostFacts().soc, "");
   EXPECT_EQ(QnnDeviceFactsJson(),
             "{\"platform\":\"android\",\"androidApi\":33,\"socManufacturer\":\"Spreadtrum\",\"socModel\":\"SC9863A\","
-            "\"soc\":null,\"htpArch\":null,\"isQualcomm\":false,\"simulated\":false}");
+            "\"soc\":null,\"htpArch\":null,\"isQualcomm\":false,\"reason\":\"not_qualcomm\",\"simulated\":false}");
 }
 
 TEST(QnnDeviceFacts, SimulationLaysOverTheRealValues) {

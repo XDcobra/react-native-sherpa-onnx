@@ -54,7 +54,15 @@ std::string JsonString(const std::string& s) {
   return out + "\"";
 }
 
-// Libraries loaded for the rest of the process, by the name they were asked for. Never dlclosed.
+// Libraries loaded for the rest of the process, by the name they were asked for. Never dlclosed
+// here, and loaded with RTLD_NODELETE: ONNX Runtime's QNN EP dlcloses libQnnHtp.so once more than
+// it opened it when its interface check fails, which would otherwise unload the library under
+// this handle (dlsym then fails with "invalid handle"). The flag is set by the dlopen that loads
+// the image: it holds when the SDK is the first to load the library (every SDK path goes through
+// PinQnnLibrary before an engine is created), not when another party mapped it earlier without
+// the flag. The simulation (debug builds) answers without loading or pinning any library.
+// The cached handle is the one reference the SDK holds; PinQnnLibrary hands it out again for every
+// later request of the same name instead of opening the library a second time.
 std::mutex g_lib_mutex;
 std::map<std::string, void*> g_libs;
 
@@ -213,7 +221,7 @@ void* PinQnnLibrary(const std::string& name, std::string* error) {
   std::lock_guard<std::mutex> lock(g_lib_mutex);
   auto it = g_libs.find(name);
   if (it != g_libs.end()) return it->second;
-  void* handle = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL);
+  void* handle = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
   if (!handle) {
     if (error) {
       const char* e = dlerror();
@@ -319,6 +327,14 @@ std::string QnnSocOfDevice(std::string_view manufacturer, std::string_view model
   return soc ? soc->name : "";
 }
 
+std::string QnnDeviceReason(const HostFacts& f) {
+  if (f.platform != HostPlatform::kAndroid) return "platform";
+  if (f.soc_model.empty() || f.soc_manufacturer.empty()) return "soc_unknown";
+  if (!IsQualcommSocManufacturer(f.soc_manufacturer)) return "not_qualcomm";
+  if (f.soc.empty() || !FindQnnSocByName(f.soc)) return "unsupported_soc";
+  return "ok";
+}
+
 std::string QnnDeviceFactsJson() {
   const HostFacts f = CurrentHostFacts();
   const QnnSoc* soc = f.soc.empty() ? nullptr : FindQnnSocByName(f.soc);
@@ -330,6 +346,7 @@ std::string QnnDeviceFactsJson() {
   out += ",\"soc\":" + JsonStringOrNull(f.soc);
   out += ",\"htpArch\":" + (soc ? JsonString(soc->htp_arch) : std::string("null"));
   out += std::string(",\"isQualcomm\":") + (IsQualcommSocManufacturer(f.soc_manufacturer) ? "true" : "false");
+  out += ",\"reason\":" + JsonString(QnnDeviceReason(f));
   out += std::string(",\"simulated\":") + (f.simulated ? "true" : "false");
   return out + "}";
 }
@@ -374,9 +391,12 @@ QnnRuntimeProbe ProbeQnnRuntime(const QnnRuntimeOptions& options) {
   void* lib = PinQnnLibrary(options.backend_library, &error);
   if (!lib) return Fail("library_missing", options.backend_library + " cannot be loaded: " + error);
 
+  dlerror();  // clear a stale error: the one read below belongs to this lookup
   auto get_providers = reinterpret_cast<GetProvidersFn>(dlsym(lib, "QnnInterface_getProviders"));
   if (!get_providers) {
-    return Fail("symbol_missing", options.backend_library + " has no QnnInterface_getProviders");
+    const char* e = dlerror();
+    return Fail("symbol_missing", options.backend_library + " has no QnnInterface_getProviders" +
+                                      (e ? std::string(" (") + e + ")" : std::string()));
   }
 
   const InterfaceProvider** providers = nullptr;

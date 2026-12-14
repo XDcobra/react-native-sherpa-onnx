@@ -4,6 +4,7 @@
 #pragma once
 
 #include "markup/OcrElementKind.h"
+#include "sherpa-onnx-model-detect.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -177,26 +178,11 @@ struct OcrLoadOptions {
   std::string quantization;
 
   /**
-   * Absolute path overrides for custom init. Empty string → use
+   * Absolute path overrides for custom init (the one OcrModelPaths type of the detect result and
+   * its string-map conversions in sherpa-onnx-model-path-fill.h). Empty string → use
    * `JoinPath(model_dir, canonical_name)` in the backend.
    */
-  std::string path_det;
-  std::string path_rec;
-  std::string path_cls;
-  std::string path_rec_dict;
-  std::string path_manifest;
-  std::string path_vision_encoder;
-  std::string path_vision_encoder_data;
-  std::string path_embed_tokens;
-  std::string path_embed_tokens_data;
-  std::string path_embedding;
-  std::string path_embedding_data;
-  std::string path_decoder;
-  std::string path_decoder_data;
-  std::string path_tokenizer;
-  std::string path_patch_embed;
-  std::string path_patch_embed_data;
-  std::string path_pos_embed;
+  sherpaonnx::OcrModelPaths paths;
 };
 
 enum class OcrGranularity : uint8_t {

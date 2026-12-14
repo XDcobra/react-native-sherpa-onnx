@@ -2,6 +2,8 @@
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
+#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
@@ -311,11 +313,10 @@ void RejectFinishedVadControl(
       resultDict[@"quantization"] = [NSString stringWithUTF8String:result.quantization.c_str()];
     }
 
-    NSMutableDictionary *paths = [NSMutableDictionary dictionary];
-    if (!result.paths.model.empty()) {
-      paths[@"model"] = [NSString stringWithUTF8String:result.paths.model.c_str()];
+    if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+            sherpaonnx::VadModelPathsToStringMap(result.paths))) {
+      resultDict[@"paths"] = paths;
     }
-    resultDict[@"paths"] = paths;
 
     resolve(resultDict);
   } @catch (NSException *exception) {

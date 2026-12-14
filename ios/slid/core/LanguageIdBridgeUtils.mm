@@ -1,5 +1,7 @@
 #import "LanguageIdBridgeUtils.h"
 #import "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
+#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 namespace sherpaonnx {
 namespace language_id {
@@ -50,15 +52,9 @@ NSDictionary *LanguageIdDetectResultToDict(
     dict[@"quantization"] = [NSString stringWithUTF8String:result.quantization.c_str()] ?: @"";
   }
 
-  NSMutableDictionary *pathsDict = [NSMutableDictionary dictionary];
-  if (!result.paths.encoder.empty()) {
-    pathsDict[@"encoder"] = [NSString stringWithUTF8String:result.paths.encoder.c_str()] ?: @"";
-  }
-  if (!result.paths.decoder.empty()) {
-    pathsDict[@"decoder"] = [NSString stringWithUTF8String:result.paths.decoder.c_str()] ?: @"";
-  }
-  if ([pathsDict count] > 0) {
-    dict[@"paths"] = pathsDict;
+  if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+          sherpaonnx::LanguageIdModelPathsToStringMap(result.paths))) {
+    dict[@"paths"] = paths;
   }
 
   if (!result.ok && !result.error.empty()) {

@@ -515,12 +515,15 @@ ProviderProbeResult ProbeProvider(const ProviderProbeRequest& request) {
     // What the device has. NNAPI and QNN load their system library here, first, and keep it
     // loaded (ort/AcceleratorProbe.h): the session below must never be the first to load it.
     const int api_level = request.android_api > 0 ? request.android_api : host.android_api;
+    // QNN: the device is judged from the native facts first (the one judgement of
+    // ort/QnnRuntime.h); a device that is no eligible Qualcomm phone never loads a QNN library.
+    const std::string qnn_device = name == "qnn" ? QnnDeviceReason(host) : std::string();
     if (name == "xnnpack") {
       r.has_accelerator = r.provider_compiled;
     } else if (name == "nnapi" && host.platform == HostPlatform::kAndroid) {
       PinNnapiLibrary();
       r.has_accelerator = HasNnapiAccelerator(api_level);
-    } else if (name == "qnn" && host.platform == HostPlatform::kAndroid) {
+    } else if (name == "qnn" && qnn_device == "ok") {
       // The QNN interface table, backend and device (and so the Skel through FastRPC); the same
       // library stays loaded for the session below. Never exits (ort/QnnRuntime.h).
       r.has_accelerator = ProbeQnnRuntime().ok;
@@ -536,6 +539,10 @@ ProviderProbeResult ProbeProvider(const ProviderProbeRequest& request) {
         Fail(&r, "platform", "QNN is for Android only");
       } else if (!spec.error.empty()) {
         Fail(&r, "options_rejected", spec.error);
+      } else if (qnn_device != "ok") {
+        // The reasons of getQnnDeviceInfo and probeQnnRuntime: soc_unknown, not_qualcomm,
+        // unsupported_soc.
+        Fail(&r, qnn_device.c_str(), "QNN is not available on this device (" + qnn_device + ")");
       } else if (!r.provider_compiled) {
         Fail(&r, "not_compiled", "QNNExecutionProvider is not in this ONNX Runtime");
       }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "sherpa-onnx-model-detect.h"
+
 #include <string>
 #include <vector>
 
@@ -25,28 +27,8 @@ struct OcrDetectResult {
   bool hasRec = false;
   bool hasCls = false;
   bool hasRecYml = false;
-  /** Resolved relative/absolute paths when detection finds files. */
-  std::string detPath;
-  std::string recPath;
-  std::string clsPath;
-  std::string recDictPath;
-  /** `ocr_manifest.json` — doctr and doc_vlm. */
-  std::string manifestPath;
-  /** doc_vlm octet. Empty for ppocr and doctr. */
-  std::string visionEncoderPath;
-  std::string visionEncoderDataPath;
-  std::string embedTokensPath;
-  std::string embedTokensDataPath;
-  /** paddleocr_vl: `embedding.onnx`. */
-  std::string embeddingPath;
-  std::string embeddingDataPath;
-  std::string decoderPath;
-  std::string decoderDataPath;
-  std::string tokenizerPath;
-  /** nemotron_parse extras. Empty for other families. */
-  std::string patchEmbedPath;
-  std::string patchEmbedDataPath;
-  std::string posEmbedPath;
+  /** Resolved paths when detection finds files (one key list: model-path-fill.h). */
+  sherpaonnx::OcrModelPaths paths;
   /** DetectionSource literals (fileListing, fallbackOrder, …). */
   std::vector<std::string> detectionSources;
   std::vector<OcrDetectedModelEntry> detectedModels;

@@ -1,5 +1,6 @@
 package com.sherpaonnx.separation.facade
 
+import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -707,22 +708,7 @@ internal class SherpaOnnxSeparationHelper(
       if (arr.size() > 0) map.putArray("detectionSources", arr)
     }
 
-    @Suppress("UNCHECKED_CAST")
-    val paths = result["paths"] as? HashMap<String, Any?>
-    if (paths != null) {
-      val writablePaths = Arguments.createMap()
-      val vocals = paths["vocals"] as? String
-      if (!vocals.isNullOrBlank()) writablePaths.putString("vocals", vocals)
-      val accompaniment = paths["accompaniment"] as? String
-      if (!accompaniment.isNullOrBlank()) {
-        writablePaths.putString("accompaniment", accompaniment)
-      }
-      val modelPath = paths["model"] as? String
-      if (!modelPath.isNullOrBlank()) writablePaths.putString("model", modelPath)
-      if (writablePaths.toHashMap().isNotEmpty()) {
-        map.putMap("paths", writablePaths)
-      }
-    }
+    DetectPaths.putInto(map, result)
 
     return map
   }

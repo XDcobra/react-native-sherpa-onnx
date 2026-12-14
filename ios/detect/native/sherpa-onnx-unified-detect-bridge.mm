@@ -1,5 +1,6 @@
 #import "sherpa-onnx-unified-detect-bridge.h"
 #import "sherpa-onnx-public-language-row-bridge.h"
+#import "sherpa-onnx-paths-dict-bridge.h"
 
 #include "sherpa-onnx-model-detect.h"
 
@@ -54,18 +55,8 @@ NSDictionary *UnifiedDetectResultToDict(const UnifiedModelDetectResult &result) 
         dict[@"detectionSources"] = sources;
     }
 
-    if (!result.paths.empty()) {
-        NSMutableDictionary *paths = [NSMutableDictionary dictionary];
-        for (const auto &entry : result.paths) {
-            if (entry.second.empty()) {
-                continue;
-            }
-            paths[[NSString stringWithUTF8String:entry.first.c_str()] ?: @""] =
-                [NSString stringWithUTF8String:entry.second.c_str()] ?: @"";
-        }
-        if (paths.count > 0) {
-            dict[@"paths"] = paths;
-        }
+    if (NSDictionary *paths = PathsMapToNSDictionary(result.paths)) {
+        dict[@"paths"] = paths;
     }
 
     if (!result.qnn.empty()) {

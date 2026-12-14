@@ -8,11 +8,14 @@
 #include "OcrTypes.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 #include <android/log.h>
 #include <jni.h>
 
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define TAG "SherpaOnnx:ocr"
@@ -149,23 +152,13 @@ void ApplyPathOverrides(JNIEnv* env, jobject pathOverrides,
     env->DeleteLocalRef(val);
     return out;
   };
-  opts.path_det = readKey("det");
-  opts.path_rec = readKey("rec");
-  opts.path_cls = readKey("cls");
-  opts.path_rec_dict = readKey("rec_dict");
-  opts.path_manifest = readKey("manifest");
-  opts.path_vision_encoder = readKey("vision_encoder");
-  opts.path_vision_encoder_data = readKey("vision_encoder_data");
-  opts.path_embed_tokens = readKey("embed_tokens");
-  opts.path_embed_tokens_data = readKey("embed_tokens_data");
-  opts.path_embedding = readKey("embedding");
-  opts.path_embedding_data = readKey("embedding_data");
-  opts.path_decoder = readKey("decoder");
-  opts.path_decoder_data = readKey("decoder_data");
-  opts.path_tokenizer = readKey("tokenizer");
-  opts.path_patch_embed = readKey("patch_embed");
-  opts.path_patch_embed_data = readKey("patch_embed_data");
-  opts.path_pos_embed = readKey("pos_embed");
+  // The keys come from the one OcrModelPaths key list, the same one detect and custom validation use.
+  std::map<std::string, std::string> pathMap;
+  for (const auto& field : sherpaonnx::ModelPathFields<sherpaonnx::OcrModelPaths>()) {
+    std::string value = readKey(field.key);
+    if (!value.empty()) pathMap[field.key] = std::move(value);
+  }
+  sherpaonnx::FillOcrModelPathsFromStringMap(pathMap, opts.paths);
   env->DeleteLocalRef(mapClass);
 }
 
@@ -266,71 +259,8 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeDetect(JNIEnv* env, jclass /*clazz*/,
     PutString(env, map, put, "error", detect.errorMessage);
   }
 
-  jmethodID pathsPut = nullptr;
-  jobject pathsMap = NewHashMap(env, &pathsPut);
-  if (pathsMap) {
-    if (!detect.detPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "det", detect.detPath);
-    }
-    if (!detect.recPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "rec", detect.recPath);
-    }
-    if (!detect.clsPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "cls", detect.clsPath);
-    }
-    if (!detect.recDictPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "rec_dict", detect.recDictPath);
-    }
-    if (!detect.manifestPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "manifest", detect.manifestPath);
-    }
-    if (!detect.visionEncoderPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "vision_encoder",
-                detect.visionEncoderPath);
-    }
-    if (!detect.visionEncoderDataPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "vision_encoder_data",
-                detect.visionEncoderDataPath);
-    }
-    if (!detect.embedTokensPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "embed_tokens", detect.embedTokensPath);
-    }
-    if (!detect.embedTokensDataPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "embed_tokens_data",
-                detect.embedTokensDataPath);
-    }
-    if (!detect.embeddingPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "embedding", detect.embeddingPath);
-    }
-    if (!detect.embeddingDataPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "embedding_data",
-                detect.embeddingDataPath);
-    }
-    if (!detect.decoderPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "decoder", detect.decoderPath);
-    }
-    if (!detect.decoderDataPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "decoder_data", detect.decoderDataPath);
-    }
-    if (!detect.tokenizerPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "tokenizer", detect.tokenizerPath);
-    }
-    if (!detect.patchEmbedPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "patch_embed", detect.patchEmbedPath);
-    }
-    if (!detect.patchEmbedDataPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "patch_embed_data",
-                detect.patchEmbedDataPath);
-    }
-    if (!detect.posEmbedPath.empty()) {
-      PutString(env, pathsMap, pathsPut, "pos_embed", detect.posEmbedPath);
-    }
-    jstring key = env->NewStringUTF("paths");
-    if (key) {
-      env->CallObjectMethod(map, put, key, pathsMap);
-      env->DeleteLocalRef(key);
-    }
-  }
+  sherpaonnx::PutPathsMap(env, map, put,
+                          sherpaonnx::OcrModelPathsToStringMap(detect.paths));
 
   jclass arrayListClass = env->FindClass("java/util/ArrayList");
   jmethodID arrayListCtor =

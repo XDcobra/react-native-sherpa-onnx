@@ -1,5 +1,6 @@
 package com.sherpaonnx.vad.facade
 
+import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -320,14 +321,7 @@ class SherpaOnnxVadHelper(
         }
         map.putArray("detectionSources", arr)
       }
-      @Suppress("UNCHECKED_CAST")
-      val paths = result["paths"] as? HashMap<String, Any?>
-      if (paths != null) {
-        val writablePaths = Arguments.createMap()
-        val modelPath = paths["model"] as? String
-        if (!modelPath.isNullOrBlank()) writablePaths.putString("model", modelPath)
-        map.putMap("paths", writablePaths)
-      }
+      DetectPaths.putInto(map, result)
       promise.resolve(map)
     } catch (e: Exception) {
       promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD model detection failed: ${e.message}", e)

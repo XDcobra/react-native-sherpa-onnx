@@ -1,5 +1,6 @@
 package com.sherpaonnx.tts.service
 
+import com.sherpaonnx.detect.DetectPaths
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -102,8 +103,6 @@ internal class TtsLifecycleService(
       val detectedModels = result["detectedModels"] as? ArrayList<*>
         ?: arrayListOf<HashMap<String, String>>()
       val modelTypeStr = result["modelType"] as? String
-      val paths = result["paths"] as? HashMap<*, *>
-
       val resultMap = Arguments.createMap()
       resultMap.putBoolean("success", success)
       val modelsArray = Arguments.createArray()
@@ -120,12 +119,7 @@ internal class TtsLifecycleService(
       if (modelTypeStr != null) {
         resultMap.putString("modelType", modelTypeStr)
       }
-      val modelPath = (paths?.get("ttsModel") ?: paths?.get("model")) as? String
-      if (!modelPath.isNullOrBlank()) {
-        val pathsMap = Arguments.createMap()
-        pathsMap.putString("model", modelPath)
-        resultMap.putMap("paths", pathsMap)
-      }
+      DetectPaths.putInto(resultMap, result)
       if (!success) {
         val error = result["error"] as? String
         if (!error.isNullOrBlank()) {

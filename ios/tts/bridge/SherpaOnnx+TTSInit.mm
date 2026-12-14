@@ -10,6 +10,7 @@
 #include "engine/TtsEngineStore.h"
 #include "options/TtsGenerationOptionsHelpers.h"
 #include "sherpa-onnx-model-detect.h"
+#include "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
@@ -365,6 +366,10 @@ static NSString *TtsTrimmedString(NSString *value) {
                 [sources addObject:[NSString stringWithUTF8String:sherpaonnx::DetectionSourceToLiteral(s)]];
             }
             resultDict[@"detectionSources"] = sources;
+        }
+        if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+                sherpaonnx::TtsModelPathsToStringMap(result.paths))) {
+            resultDict[@"paths"] = paths;
         }
         resolve(resultDict);
     } @catch (NSException *exception) {

@@ -1,6 +1,7 @@
 #include "sherpa-onnx-kws-detect-wrapper.h"
 
 #include "sherpa-onnx-detect-jni-common.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 namespace sherpaonnx {
 
@@ -55,20 +56,7 @@ jobject KwsDetectResultToJava(JNIEnv* env, const KwsDetectResult& result) {
   }
   PutString(env, map, mapPut, "quantization", result.quantization);
 
-  jclass pathsClass = env->FindClass("java/util/HashMap");
-  jobject paths = pathsClass ? env->NewObject(pathsClass, mapInit) : nullptr;
-  if (pathsClass) env->DeleteLocalRef(pathsClass);
-  if (paths) {
-    PutString(env, paths, mapPut, "encoder", result.paths.encoder);
-    PutString(env, paths, mapPut, "decoder", result.paths.decoder);
-    PutString(env, paths, mapPut, "joiner", result.paths.joiner);
-    PutString(env, paths, mapPut, "tokens", result.paths.tokens);
-    PutString(env, paths, mapPut, "keywords", result.paths.keywords);
-    jstring key = env->NewStringUTF("paths");
-    env->CallObjectMethod(map, mapPut, key, paths);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(paths);
-  }
+  PutPathsMap(env, map, mapPut, KwsModelPathsToStringMap(result.paths));
   return map;
 }
 

@@ -156,7 +156,7 @@ const engine = await createStreamingStt({
 | `zipformer2_ctc`, `nemo_ctc`, `tone_ctc` | `model*.onnx`, `tokens.txt` | `model`, `tokens` |
 | QNN streaming pack of `transducer`, `nemo_transducer` | `encoder.bin`, `decoder.bin`, `joiner.bin`, `tokens.txt` (its `info.txt` states a chunk size) | `qnnEncoder`, `qnnDecoder`, `qnnJoiner`, `tokens` |
 
-A streaming QNN pack runs only with `provider: ['qnn']` on a Snapdragon of the pack's SoC ([Running a QNN pack](execution-providers.md#running-a-qnn-pack)); `modelType: 'auto'` finds its context binaries in the folder, and the `qnn*` keys of a custom init give the same configuration. Mixing them with the ONNX keys, or a file that does not exist, rejects with `STT_INVALID_ARGUMENT`.
+A streaming QNN pack runs only with `provider: ['qnn']` on a Snapdragon of the pack's SoC ([Running a QNN pack](execution-providers.md#running-a-qnn-pack)); `modelType: 'auto'` finds its context binaries in the folder, and the `qnn*` keys of a custom init give the same configuration. Mixing them with the ONNX keys, or a context binary path that is not a regular file (a folder), rejects with `STT_INVALID_ARGUMENT`; a path that does not exist rejects with `FILEIO_NOT_FOUND`, as for every `customConfig` file.
 
 Validate category: **`stt_streaming`**. Overview: [README — Speech-to-Text](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
 

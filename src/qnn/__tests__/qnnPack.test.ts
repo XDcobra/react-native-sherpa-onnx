@@ -92,6 +92,7 @@ describe('qnnPackMatchesDevice', () => {
       soc: socModel === 'SM8650' ? 'SM8650' : null,
       htpArch: socModel === 'SM8650' ? 'V75' : null,
       isQualcomm: true,
+      reason: socModel === 'SM8650' ? 'ok' : 'unsupported_soc',
       simulated: false,
     });
 
@@ -114,6 +115,7 @@ describe('qnnPackMatchesDevice', () => {
       soc: null,
       htpArch: null,
       isQualcomm: false,
+      reason: 'soc_unknown',
       simulated: false,
     });
     expect(qnnPackMatchesDevice({ socModel: 'SM8650' }, unreadable)).toBeNull();
@@ -131,6 +133,7 @@ describe('qnnPackMatchesDevice', () => {
       soc: null,
       htpArch: null,
       isQualcomm: false,
+      reason: 'not_qualcomm',
       simulated: false,
     });
     expect(qnnPackMatchesDevice({ socModel: 'SM8650' }, unisoc)).toBe(false);

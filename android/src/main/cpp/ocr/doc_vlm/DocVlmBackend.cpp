@@ -169,21 +169,21 @@ void DocVlmBackend::Load(const std::string& model_dir, const OcrLoadOptions& opt
   options_ = options;
 
   const std::string vision_path = OcrResolvePath(
-      options.path_vision_encoder, model_dir, "vision_encoder.onnx");
+      options.paths.vision_encoder, model_dir, "vision_encoder.onnx");
   const std::string vision_data_path = OcrResolvePath(
-      options.path_vision_encoder_data, model_dir, "vision_encoder.onnx_data");
+      options.paths.vision_encoder_data, model_dir, "vision_encoder.onnx_data");
   const std::string embed_path =
-      OcrResolvePath(options.path_embed_tokens, model_dir, "embed_tokens.onnx");
+      OcrResolvePath(options.paths.embed_tokens, model_dir, "embed_tokens.onnx");
   const std::string embed_data_path = OcrResolvePath(
-      options.path_embed_tokens_data, model_dir, "embed_tokens.onnx_data");
+      options.paths.embed_tokens_data, model_dir, "embed_tokens.onnx_data");
   const std::string decoder_path = OcrResolvePath(
-      options.path_decoder, model_dir, "decoder_model_merged.onnx");
+      options.paths.decoder, model_dir, "decoder_model_merged.onnx");
   const std::string decoder_data_path = OcrResolvePath(
-      options.path_decoder_data, model_dir, "decoder_model_merged.onnx_data");
+      options.paths.decoder_data, model_dir, "decoder_model_merged.onnx_data");
   const std::string tokenizer_path =
-      OcrResolvePath(options.path_tokenizer, model_dir, "tokenizer.json");
+      OcrResolvePath(options.paths.tokenizer, model_dir, "tokenizer.json");
   const std::string manifest_path =
-      OcrResolvePath(options.path_manifest, model_dir, "ocr_manifest.json");
+      OcrResolvePath(options.paths.manifest, model_dir, "ocr_manifest.json");
 
   for (const auto& path :
        {vision_path, vision_data_path, embed_path, embed_data_path, decoder_path,

@@ -1,5 +1,6 @@
 package com.sherpaonnx.speakerembedding.facade
 
+import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -1055,16 +1056,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       if (arr.size() > 0) map.putArray("detectionSources", arr)
     }
 
-    @Suppress("UNCHECKED_CAST")
-    val paths = result["paths"] as? HashMap<String, Any?>
-    if (paths != null) {
-      val writablePaths = Arguments.createMap()
-      val modelPath = paths["model"] as? String
-      if (!modelPath.isNullOrBlank()) writablePaths.putString("model", modelPath)
-      if (writablePaths.toHashMap().isNotEmpty()) {
-        map.putMap("paths", writablePaths)
-      }
-    }
+    DetectPaths.putInto(map, result)
 
     return map
   }

@@ -6,7 +6,8 @@
  * A result has three answers:
  * - `provider_compiled`: ONNX Runtime lists the provider's EP in this binary.
  * - `has_accelerator`: the device has what the provider is for. NNAPI: a GPU or
- *   accelerator in the NNAPI device list (API 29+). QNN: the HTP backend can be created.
+ *   accelerator in the NNAPI device list (API 29+). QNN: the device is an eligible Qualcomm phone (QnnDeviceReason, ort/QnnRuntime.h;
+ *   otherwise its reason is the result and no library is loaded) and the HTP backend can be created.
  *   XNNPACK: it is compiled (it is a CPU library). Core ML: the caller's answer
  *   (the Apple Neural Engine; ONNX Runtime cannot tell, `accelerator_hint`).
  * - `can_init`: all three of
@@ -22,8 +23,8 @@
  * The request entry is `<name>` or `<name>:<file>`, parsed by the same parser as an
  * engine's provider string (ort/CoreMlConfig.h), so a probe can test `coreml:<file>`.
  *
- * NNAPI and QNN: the probe pins libneuralnetworks.so / libQnnHtp.so before any session
- * and never unloads them (ort/AcceleratorProbe.h).
+ * NNAPI and QNN: the probe pins libneuralnetworks.so / libQnnHtp.so (QNN: on an eligible device
+ * only) before any session and never unloads them (ort/AcceleratorProbe.h).
  */
 #pragma once
 

@@ -2,6 +2,7 @@
 
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 namespace sherpaonnx {
 namespace {
@@ -75,19 +76,7 @@ jobject SpeakerEmbeddingDetectResultToJava(
   }
   PutString(env, map, mapPut, "quantization", result.quantization);
 
-  jclass hashMapClass = env->FindClass("java/util/HashMap");
-  if (hashMapClass) {
-    jobject pathsMap = env->NewObject(hashMapClass, mapInit);
-    env->DeleteLocalRef(hashMapClass);
-    if (pathsMap) {
-      PutString(env, pathsMap, mapPut, "model", result.paths.model);
-      jstring keyPaths = env->NewStringUTF("paths");
-      env->CallObjectMethod(map, mapPut, keyPaths, pathsMap);
-      env->DeleteLocalRef(keyPaths);
-      env->DeleteLocalRef(pathsMap);
-    }
-  }
-
+  PutPathsMap(env, map, mapPut, SpeakerEmbeddingModelPathsToStringMap(result.paths));
   return map;
 }
 

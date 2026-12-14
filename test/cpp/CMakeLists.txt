@@ -75,6 +75,7 @@ add_executable(model_detect_test
   "${MODEL_DETECT_TEST_DIR}/custom_path_requirements_catalog_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/onnx_model_metadata_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/qnn_pack_info_test.cpp"
+  "${MODEL_DETECT_TEST_DIR}/model_path_map_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/tts_catalog_hints_fixture_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/stt_catalog_hints_fixture_test.cpp"
 )
@@ -2933,3 +2934,13 @@ sherpa_add_ort_provider(native_run_exception_test LINK_ORT)
 target_compile_definitions(native_run_exception_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
 target_compile_options(native_run_exception_test PRIVATE -UNDEBUG)
 add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)
+
+# OcrTypes.h (OcrLoadOptions.paths) names the OcrModelPaths of sherpa-onnx-model-detect.h, the one
+# type of the OCR detect result and custom init; every OCR host test sees its folder.
+foreach(_ocr_target ocr_instruction_host_test ppocr_host_test ocr_backend_load_host_test
+                    doctr_host_test doc_vlm_host_test nemotron_parse_host_test paddleocr_vl_host_test)
+  if(TARGET ${_ocr_target})
+    target_include_directories(${_ocr_target} PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common")
+  endif()
+endforeach()

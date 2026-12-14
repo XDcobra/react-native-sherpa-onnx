@@ -12,11 +12,13 @@
 #include <string>
 #include <vector>
 
+#include "image_mapped.h"
 #include "onnx_test_models.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/ProviderLadder.h"
 #include "ort/ProviderProbe.h"
+#include "ort/QnnRuntime.h"
 #include "probe_test_models.h"
 
 namespace fs = std::filesystem;
@@ -58,6 +60,13 @@ HostFacts Android(int api) {
   HostFacts f;
   f.platform = HostPlatform::kAndroid;
   f.android_api = api;
+  return f;
+}
+
+HostFacts AndroidSoc(int api, const char* manufacturer, const char* model) {
+  HostFacts f = Android(api);
+  f.soc_manufacturer = manufacturer;
+  f.soc_model = model;
   return f;
 }
 
@@ -634,7 +643,7 @@ TEST_F(ProviderProbeTest, QnnPreChecksKeepTheirOwnRules) {
   SetHostFactsForTesting(Ios(17));
   EXPECT_EQ(ProbeProvider(Request("qnn")).reason, "platform");
   SetOrtAvailableProvidersForTesting({"CPUExecutionProvider"});
-  SetHostFactsForTesting(Android(33));
+  SetHostFactsForTesting(AndroidSoc(33, "QTI", "SM8650"));
   ProviderProbeResult r = ProbeProvider(Request("qnn"));
   EXPECT_FALSE(r.provider_compiled);
   EXPECT_EQ(r.reason, "not_compiled");
@@ -644,6 +653,51 @@ TEST_F(ProviderProbeTest, QnnPreChecksKeepTheirOwnRules) {
   EXPECT_TRUE(r.provider_compiled);
   EXPECT_FALSE(r.can_init);
   EXPECT_EQ(r.reason, "create_failed");
+}
+
+// The device is judged from the native facts before any QNN library is loaded: the reasons are
+// the ones of getQnnDeviceInfo and probeQnnRuntime, and no runtime probe runs (hasAccelerator
+// stays false without touching libQnnHtp.so).
+TEST_F(ProviderProbeTest, QnnRefusesADeviceThatIsNoEligibleQualcommPhoneBeforeAnyLibrary) {
+  ListAll();
+  // A copy of the stub under a name nothing else in this process uses: it is loaded only if the
+  // probe touches the QNN libraries.
+  const std::filesystem::path stub = std::filesystem::temp_directory_path() /
+                                     ("qnn_probe_refusal_" + std::to_string(getpid()) + ".stub");
+  std::filesystem::copy_file(QNN_STUB_LIB, stub, std::filesystem::copy_options::overwrite_existing);
+  SetQnnLibrariesForTesting(stub.string(), stub.string());
+  const struct {
+    HostFacts facts;
+    const char* reason;
+  } cases[] = {
+      {Android(33), "soc_unknown"},
+      {AndroidSoc(34, "Mediatek", "MT6789"), "not_qualcomm"},
+      {AndroidSoc(34, "Spreadtrum", "SC9863A"), "not_qualcomm"},
+      {AndroidSoc(34, "QTI", "SM8150"), "unsupported_soc"},
+  };
+  for (const auto& c : cases) {
+    SetHostFactsForTesting(c.facts);
+    EXPECT_EQ(QnnDeviceReason(CurrentHostFacts()), c.reason);
+    const ProviderProbeResult r = ProbeProvider(Request("qnn"));
+    EXPECT_TRUE(r.provider_compiled) << c.reason;
+    EXPECT_FALSE(r.has_accelerator) << c.reason;
+    EXPECT_FALSE(r.can_init) << c.reason;
+    EXPECT_EQ(r.reason, c.reason);
+    EXPECT_FALSE(r.session_created) << c.reason;
+  }
+  SetHostFactsForTesting(Ios(17));
+  EXPECT_EQ(QnnDeviceReason(CurrentHostFacts()), "platform");
+  SetHostFactsForTesting(AndroidSoc(34, "QTI", "SM8650"));
+  EXPECT_EQ(QnnDeviceReason(CurrentHostFacts()), "ok");
+  // None of the refusals loaded or pinned a QNN library. The positive control: the same check
+  // sees the stub when it is loaded, so the negative answer cannot pass for lack of a way to look.
+  void* control = dlopen(stub.c_str(), RTLD_NOW | RTLD_LOCAL);
+  ASSERT_NE(control, nullptr) << dlerror();
+  EXPECT_TRUE(sherpa_onnx_test::IsImageMapped(stub));
+  dlclose(control);
+  EXPECT_FALSE(sherpa_onnx_test::IsImageMapped(stub));
+  SetQnnLibrariesForTesting("", "");
+  std::filesystem::remove(stub);
 }
 
 // ---- result JSON --------------------------------------------------------------------------

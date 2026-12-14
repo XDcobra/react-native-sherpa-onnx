@@ -338,7 +338,7 @@ function getQnnSupport(modelBase64?: string, provider?: string): Promise<Acceler
 const qnn = await getQnnSupport(); // probes with the QNN context-binary test model
 ```
 
-Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. It needs a Qualcomm Snapdragon device with a Hexagon HTP, the QNN runtime libraries your app ships ([status](#qnn-status-and-runtime-libraries)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. `hasAccelerator` is the answer of [`probeQnnRuntime`](#probeqnnruntime) (a backend and device can be created), not a symbol lookup. The SDK's own sessions do not select QNN; sherpa-onnx engines that have a QNN implementation use their own QNN path; this probe tests ONNX Runtime's QNN EP only.
+Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. The device is judged first, from the same native facts as [`getQnnDeviceInfo`](#getqnndeviceinfo): a device that is no eligible Qualcomm phone answers `canInit: false`, `hasAccelerator: false` and its device reason (`soc_unknown`, `not_qualcomm` or `unsupported_soc`, the reasons of [`probeQnnRuntime`](#probeqnnruntime)), and no QNN library is loaded. It needs a Qualcomm Snapdragon device with a Hexagon HTP, the QNN runtime libraries your app ships ([status](#qnn-status-and-runtime-libraries)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. `hasAccelerator` is the answer of [`probeQnnRuntime`](#probeqnnruntime) (a backend and device can be created), not a symbol lookup. The SDK's own sessions do not select QNN; sherpa-onnx engines that have a QNN implementation use their own QNN path; this probe tests ONNX Runtime's QNN EP only.
 
 ---
 
@@ -364,7 +364,7 @@ Reads what the device reports (Android 12+: `ro.soc.manufacturer` and `ro.soc.mo
 | `androidApi` | Android API level, `null` on iOS |
 | `simulated` | `true` when a [test simulation](#qnn-test-simulation) replaced the values |
 
-Errors: `PROVIDER_QNN_DEVICE_INFO_FAILED` when the native read fails.
+Errors: `PROVIDER_QNN_DEVICE_INFO_FAILED` when the native read fails or the native side answers a reason this SDK does not know.
 
 The SoC table is native and the only one in the SDK: the device facts, a pack's `qnn.socModel` / `htpArch` and the pre-check all use it. It follows the SoCs upstream sherpa-onnx publishes QNN model packs for; the ids are those of `Qnn_SocModel_t` in the QAIRT headers. The SDK has no manufacturer allow-list beyond Qualcomm (`QTI`, `Qualcomm`).
 
@@ -391,7 +391,7 @@ const prep = await prepareQnnRuntime({ skelDir: '/data/user/0/<app>/files/qnn' }
 Prepares the process for the QNN runtime, once per process. It sets `ADSP_LIBRARY_PATH` (your `skelDir`, then the app's native library directory, then the system entries; an entry already in it is not added again) and loads `libQnnHtp.so` and `libQnnSystem.so`, which then stay loaded (sherpa-onnx's own QNN code unloads its handle; the libraries register thread-exit code that crashes when the image goes away). Call it before `probeQnnRuntime` and before any QNN engine is created; it changes the process environment, so do not call it while engines are being created on other threads.
 
 - On a device that is not an eligible Qualcomm phone ([`getQnnDeviceInfo`](#getqnndeviceinfo)) it does nothing and answers the device reason (`ok: false`, `reason: 'not_qualcomm'`, `adspLibraryPath: null`).
-- A missing library is `ok: false`, `reason: 'library_missing'` (`'system_library_missing'` when only `libQnnSystem.so` is missing); `adspLibraryPath` is still set. `PROVIDER_QNN_RUNTIME_FAILED` rejects when the native call itself fails.
+- A missing library is `ok: false`, `reason: 'library_missing'` (`'system_library_missing'` when only `libQnnSystem.so` is missing); `adspLibraryPath` is still set. `PROVIDER_QNN_RUNTIME_FAILED` rejects when the native call itself fails, and `PROVIDER_QNN_DEVICE_INFO_FAILED` when the device check fails or answers a reason this SDK does not know (see [`getQnnDeviceInfo`](#getqnndeviceinfo)).
 - `skelDir` must be an absolute path without `;` or a line break, otherwise `PROVIDER_INVALID_REQUEST`. The DSP library `libQnnHtpV<nn>Skel.so` of this device's HTP generation must be in `skelDir`; FastRPC finds it only through this path. The app's native library directory only helps when the Skel is stored there as a file, which needs `useLegacyPackaging = true` (extracted native libraries); with the default compressed-in-APK packaging, extract the Skel to a directory of your own and pass it as `skelDir`.
 
 ---
@@ -406,7 +406,7 @@ function probeQnnRuntime(): Promise<QnnRuntimeStatus>;
 const rt = await probeQnnRuntime(); // { ok: false, reason: 'library_missing', ... } without the libraries
 ```
 
-Asks the QNN runtime itself whether a Hexagon HTP backend and device can be created: the device check, then `libQnnHtp.so`, its `QnnInterface_getProviders` entry (the only symbol the library exports), the backend, and the device (this one reaches the DSP through FastRPC and needs the Skel). It frees what it creates; the library stays loaded. The SDK's own code never ends the process on a failure here: every failure is a `reason` (`library_missing`, `symbol_missing`, `no_provider`, `backend_create_failed`, `device_create_failed`, or a device reason). This says nothing about sherpa-onnx's own QNN code, which can still end the process on an error. Call [`prepareQnnRuntime`](#prepareqnnruntimeoptions) first; a native call can also reject with `PROVIDER_QNN_RUNTIME_FAILED`. `buildId` is the QNN build id of the loaded runtime (record it with the pack versions you test). `getQnnSupport().hasAccelerator` is this same check.
+Asks the QNN runtime itself whether a Hexagon HTP backend and device can be created: the device check, then `libQnnHtp.so`, its `QnnInterface_getProviders` entry (the only symbol the library exports), the backend, and the device (this one reaches the DSP through FastRPC and needs the Skel). It frees what it creates; the library stays loaded. The SDK's own code never ends the process on a failure here: every failure is a `reason` (`library_missing`, `symbol_missing`, `no_provider`, `backend_create_failed`, `device_create_failed`, or a device reason). This says nothing about sherpa-onnx's own QNN code, which can still end the process on an error. Call [`prepareQnnRuntime`](#prepareqnnruntimeoptions) first; a native call can also reject with `PROVIDER_QNN_RUNTIME_FAILED`, and the device check with `PROVIDER_QNN_DEVICE_INFO_FAILED` (see [`getQnnDeviceInfo`](#getqnndeviceinfo)). `buildId` is the QNN build id of the loaded runtime (record it with the pack versions you test). `getQnnSupport().hasAccelerator` is this same check.
 
 It tests that a device can be created, not that a model pack runs: a pack for another SoC or an older QNN version still fails.
 
@@ -454,11 +454,11 @@ All `get*Support()` functions return this shape, answered by one native probe on
 - `modelBase64`: the model whose session is probed (base64 ONNX file). Without it the SDK uses a built-in model.
 - `provider`: `'<name>'` or `'<name>:<file>'`, read by the same parser as the engines. It must name the probed provider, otherwise the call rejects with `PROVIDER_INVALID_REQUEST`. An undecodable `modelBase64` rejects with `PROVIDER_<COREML|NNAPI|XNNPACK|QNN>_PROBE_FAILED`.
 
-`reason` is set exactly when `canInit` is false: one of the pre-check reasons (`unknown_provider`, `platform`, `not_compiled`, `os_version`, `options_rejected`), then `create_failed`, `out_of_memory`, `no_nodes` (the provider took no node: every node runs on cpu), `placement_unknown` (ONNX Runtime cannot report the placement, so the probe never passes silently), `run_failed` and `output_mismatch`.
+`reason` is set exactly when `canInit` is false: one of the pre-check reasons (`unknown_provider`, `platform`, `not_compiled`, `os_version`, `options_rejected`; QNN also `soc_unknown`, `not_qualcomm`, `unsupported_soc`, the reasons of `getQnnDeviceInfo`), then `create_failed`, `out_of_memory`, `no_nodes` (the provider took no node: every node runs on cpu), `placement_unknown` (ONNX Runtime cannot report the placement, so the probe never passes silently), `run_failed` and `output_mismatch`.
 
 ```mermaid
 flowchart TD
-  A[get*Support] --> B{pre-check: platform, OS version,<br/>ONNX Runtime list, options file<br/>QNN: its own shorter pre-check}
+  A[get*Support] --> B{pre-check: platform, OS version,<br/>ONNX Runtime list, options file<br/>QNN: its own shorter pre-check,<br/>the device judged before any QNN library}
   B -- fails --> X[canInit false, reason from the pre-check]
   B -- passes --> BL[cpu baseline: build, run, keep outputs, destroy]
   BL --> C{provider session builds}
@@ -539,7 +539,7 @@ Pass `['qnn']`, not `['qnn', 'cpu']`: the files of a QNN pack cannot run on cpu,
 | `transducer`, `nemo_transducer` (offline and streaming) | `qnnEncoder`, `qnnDecoder`, `qnnJoiner` |
 | `whisper`, `moonshine` | `qnnEncoder`, `qnnDecoder` |
 
-Auto-detection and a custom init end in the same configuration: detection fills these keys from the pack's files, and a custom init takes them with `tokens` instead of the model type's ONNX keys ([STT customConfig](stt-offline.md)). Mixing them with ONNX keys rejects with `STT_INVALID_ARGUMENT`, and so does a context binary that is not an existing file (sherpa-onnx would otherwise try to build one there). A streaming pack is one whose `info.txt` states a chunk size; `createStreamingStt` with `modelType: 'auto'` finds its `encoder.bin`, `decoder.bin` and `joiner.bin`, and `createStt` refuses it before anything is created (`STT_MODEL_NOT_OFFLINE`, as for an ONNX streaming transducer). Its chunk size in milliseconds (from the `info.txt` next to `encoder.bin`, for auto-detected and custom paths alike) sets the session's tail padding: max(0.8 s, chunk + 20 ms).
+Auto-detection and a custom init end in the same configuration: detection fills these keys from the pack's files, and a custom init takes them with `tokens` instead of the model type's ONNX keys ([STT customConfig](stt-offline.md)). Mixing them with ONNX keys rejects with `STT_INVALID_ARGUMENT`, and so does a context binary path that is not a regular file, such as a folder (sherpa-onnx would otherwise try to build one there); a path that does not exist rejects with `FILEIO_NOT_FOUND`, as for every `customConfig` file. A streaming pack is one whose `info.txt` states a chunk size; `createStreamingStt` with `modelType: 'auto'` finds its `encoder.bin`, `decoder.bin` and `joiner.bin`, and `createStt` refuses it before anything is created (`STT_MODEL_NOT_OFFLINE`, as for an ONNX streaming transducer). Its chunk size in milliseconds (from the `info.txt` next to `encoder.bin`, for auto-detected and custom paths alike) sets the session's tail padding: max(0.8 s, chunk + 20 ms).
 
 Before anything is built, the pre-check decides from the files and the device, in this order:
 

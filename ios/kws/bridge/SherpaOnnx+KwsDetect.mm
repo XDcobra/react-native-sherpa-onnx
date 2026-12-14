@@ -1,6 +1,8 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
+#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 #include "sherpa-onnx-model-detect.h"
 
@@ -62,13 +64,10 @@ NSString *String(const std::string &value) {
       }
       dict[@"detectionSources"] = sources;
     }
-    NSMutableDictionary *paths = [NSMutableDictionary dictionary];
-    if (!result.paths.encoder.empty()) paths[@"encoder"] = String(result.paths.encoder);
-    if (!result.paths.decoder.empty()) paths[@"decoder"] = String(result.paths.decoder);
-    if (!result.paths.joiner.empty()) paths[@"joiner"] = String(result.paths.joiner);
-    if (!result.paths.tokens.empty()) paths[@"tokens"] = String(result.paths.tokens);
-    if (!result.paths.keywords.empty()) paths[@"keywords"] = String(result.paths.keywords);
-    if ([paths count] > 0) dict[@"paths"] = paths;
+    if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+            sherpaonnx::KwsModelPathsToStringMap(result.paths))) {
+      dict[@"paths"] = paths;
+    }
     resolve(dict);
   } @catch (NSException *exception) {
     reject(@"KWS_DETECT_FAILED",

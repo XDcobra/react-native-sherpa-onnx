@@ -12,6 +12,8 @@
 #include "../../../android/src/main/cpp/alignment/sherpa_onnx_ctc_alignment.hpp"
 #include "../../../android/src/main/cpp/jni/model_detect/common/sherpa-onnx-model-detect.h"
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
+#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 #include <atomic>
 #include <unordered_set>
@@ -88,14 +90,8 @@ static NSDictionary *alignmentDetectResultToDict(
     @"detectedModels": detectedModelsArray,
     @"modelType": alignmentKindToNSString(result.selectedKind),
   } mutableCopy];
-  if (!result.paths.model.empty() || !result.paths.vocab.empty()) {
-    NSMutableDictionary *paths = [NSMutableDictionary dictionary];
-    if (!result.paths.model.empty()) {
-      paths[@"model"] = [NSString stringWithUTF8String:result.paths.model.c_str()] ?: @"";
-    }
-    if (!result.paths.vocab.empty()) {
-      paths[@"vocab"] = [NSString stringWithUTF8String:result.paths.vocab.c_str()] ?: @"";
-    }
+  if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+          sherpaonnx::AlignmentModelPathsToStringMap(result.paths))) {
     dict[@"paths"] = paths;
   }
   if (!result.ok && !result.error.empty()) {

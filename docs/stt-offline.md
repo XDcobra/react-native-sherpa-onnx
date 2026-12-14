@@ -190,7 +190,7 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory 
 | QNN pack of `transducer`, `nemo_transducer` | `encoder.bin`, `decoder.bin`, `joiner.bin`, `tokens.txt` | `qnnEncoder`, `qnnDecoder`, `qnnJoiner`, `tokens` |
 | QNN pack of `whisper`, `moonshine` | `encoder.bin`, `decoder.bin`, `tokens.txt` | `qnnEncoder`, `qnnDecoder`, `tokens` |
 
-The `qnn*` keys take the QNN context binaries of a QNN pack instead of the model type's ONNX keys (they are optional in `getCustomModelPathRequirements`; when one is given, the QNN set replaces the ONNX set). Mixing them with ONNX keys, a key the model type does not take, or a file that does not exist rejects with `STT_INVALID_ARGUMENT` before anything is created. Such an engine runs only with `provider: ['qnn']`: see [Running a QNN pack](execution-providers.md#running-a-qnn-pack).
+The `qnn*` keys take the QNN context binaries of a QNN pack instead of the model type's ONNX keys (they are optional in `getCustomModelPathRequirements`; when one is given, the QNN set replaces the ONNX set). Mixing them with ONNX keys, a key the model type does not take, or a context binary path that is not a regular file (a folder) rejects with `STT_INVALID_ARGUMENT` before anything is created; a path that does not exist rejects with `FILEIO_NOT_FOUND`, as for every `customConfig` file. Such an engine runs only with `provider: ['qnn']`: see [Running a QNN pack](execution-providers.md#running-a-qnn-pack).
 
 Validate category: **`stt`**. Overview: [README — Speech-to-Text](../README.md#supported-model-types) · detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Stt`).
 

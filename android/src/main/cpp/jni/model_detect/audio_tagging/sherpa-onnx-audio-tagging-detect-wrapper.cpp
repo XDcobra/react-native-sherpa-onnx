@@ -1,6 +1,7 @@
 #include "sherpa-onnx-audio-tagging-detect-wrapper.h"
 
 #include "sherpa-onnx-detect-jni-common.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 namespace sherpaonnx {
 namespace {
@@ -69,17 +70,7 @@ jobject AudioTaggingDetectResultToJava(
   }
   PutString(env, map, mapPut, "quantization", result.quantization);
 
-  jclass pathsClass = env->FindClass("java/util/HashMap");
-  jobject paths = pathsClass ? env->NewObject(pathsClass, mapInit) : nullptr;
-  if (pathsClass) env->DeleteLocalRef(pathsClass);
-  if (paths) {
-    PutString(env, paths, mapPut, "model", result.paths.model);
-    PutString(env, paths, mapPut, "labels", result.paths.labels);
-    jstring key = env->NewStringUTF("paths");
-    env->CallObjectMethod(map, mapPut, key, paths);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(paths);
-  }
+  PutPathsMap(env, map, mapPut, AudioTaggingModelPathsToStringMap(result.paths));
   return map;
 }
 

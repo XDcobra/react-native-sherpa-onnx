@@ -2,6 +2,7 @@ package com.sherpaonnx.tts.system
 
 import com.sherpaonnx.SherpaOnnxModule
 import com.sherpaonnx.SherpaOnnxNativeLoader
+import com.sherpaonnx.detect.DetectPaths
 
 /**
  * Typed, blocking TTS model detect for Android system TTS ([SherpaOnnxTextToSpeechService]).
@@ -58,17 +59,7 @@ object TtsModelDetect {
     }
     val success = raw["success"] as? Boolean ?: false
     val modelTypeStr = raw["modelType"] as? String
-    @Suppress("UNCHECKED_CAST")
-    val pathsRaw = raw["paths"] as? HashMap<*, *>
-    val paths =
-      pathsRaw
-        ?.mapNotNull { (k, v) ->
-          val key = k as? String ?: return@mapNotNull null
-          val value = v as? String ?: return@mapNotNull null
-          key to value
-        }
-        ?.toMap()
-        ?: emptyMap()
+    val paths = DetectPaths.fromNative(raw["paths"])
     val languageRows = readLanguageRows(raw["languages"])
     val error = raw["error"] as? String
     return TtsModelDetectResult(

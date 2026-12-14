@@ -1,6 +1,8 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
+#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 #include "sherpa-onnx-model-detect.h"
 
@@ -72,10 +74,10 @@ NSString *AudioTaggingKindToNSString(sherpaonnx::AudioTaggingModelKind kind) {
       }
       dict[@"detectionSources"] = sources;
     }
-    NSMutableDictionary *paths = [NSMutableDictionary dictionary];
-    if (!result.paths.model.empty()) paths[@"model"] = String(result.paths.model);
-    if (!result.paths.labels.empty()) paths[@"labels"] = String(result.paths.labels);
-    if ([paths count] > 0) dict[@"paths"] = paths;
+    if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+            sherpaonnx::AudioTaggingModelPathsToStringMap(result.paths))) {
+      dict[@"paths"] = paths;
+    }
     resolve(dict);
   } @catch (NSException *exception) {
     reject(@"AUDIO_TAGGING_DETECT_FAILED",
