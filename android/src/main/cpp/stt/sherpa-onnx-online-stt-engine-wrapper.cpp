@@ -20,6 +20,9 @@
 #include "sherpa-onnx-stt-online-guard.h"
 #include "sherpa-onnx-qnn-pack-info.h"
 #include "sherpa-onnx-stt-qnn.h"
+#include "sherpa-onnx-stt-qnn-config.h"
+#include "sherpa-onnx-stt-config-capture.h"
+#include "ort/QnnRuntime.h"
 
 #include "sherpa-onnx/c-api/cxx-api.h"
 
@@ -238,6 +241,7 @@ static bool applyOnlineModelPathsToConfig(
       return false;
     }
     // The ONNX slots stay empty: sherpa-onnx selects its QNN implementation by the context binaries.
+    ApplyQnnModelConfig(kind, qnn, &config.model_config);
     return true;
   }
   if (modelType == "transducer") {
@@ -345,24 +349,39 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     encoderChunkFrames = OnlineSttCtcEncoderChunkFrames(modelType, paths.at("model"));
   }
 
+  const OnlineSttModelKind onlineKind = ParseOnlineSttModelType(modelType);
+  const bool qnnSet = !qnn.Empty();
   const auto ladder = sherpa_onnx::RunProviderLadder(
       provider.empty() ? "cpu" : provider, "streaming stt",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.model_config.provider = step.engine_provider;
+        const bool qnnAttempt = qnnSet && step.engine_provider == "qnn";
+        if (qnnSet) {
+          // Per attempt: the config object is reused across attempts.
+          SetQnnHtpPerfMode(onlineKind,
+                            qnnAttempt && sherpa_onnx::QnnEngineOptionsOf(step).htp_perf_mode,
+                            &config.model_config);
+        }
+        if (qnnAttempt && !sherpa_onnx::PinQnnEngineLibraries(error)) {
+          return false;
+        }
+        SHERPAONNX_STT_CAPTURE_ONLINE_CONFIG(config);
         SHERPAONNX_INJECT_OOM("stt", kInit);
         sherpa_onnx::cxx::OnlineRecognizer rec =
             sherpa_onnx::cxx::OnlineRecognizer::Create(config);
         if (rec.Get() == nullptr) {
           *error = sherpaonnx::NativeCreateNullMessage("OnlineRecognizer::Create");
+          if (qnnAttempt && !sherpa_onnx::QnnRuntimePrepared()) {
+            *error += " (prepareQnnRuntime was not called)";
+          }
           return false;
         }
         recognizerOut =
             std::make_unique<sherpa_onnx::cxx::OnlineRecognizer>(std::move(rec));
         return true;
       },
-          // sherpa-onnx's online recognizer builds only transducers with qnn; it exits otherwise.
-          sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa,
-                                    modelType == "transducer" || modelType == "nemo_transducer"));
+      // sherpa-onnx's online recognizer builds only transducers with qnn; it exits otherwise.
+      sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa, OnlineSttHasQnnPath(onlineKind)));
   result.providerReport = ladder.ReportJson();
   if (!ladder.ok) {
     if (ladder.out_of_memory) {

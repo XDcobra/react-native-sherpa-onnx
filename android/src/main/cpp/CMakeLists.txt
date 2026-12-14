@@ -246,6 +246,7 @@ set(SOURCES
     jni/kws/sherpa-onnx-kws-jni.cpp
     stt/sherpa-onnx-stt-engine-wrapper.cpp
     stt/sherpa-onnx-stt-offline-config.cpp
+    stt/sherpa-onnx-stt-qnn-config.cpp
     jni/stt/sherpa-onnx-stt-jni.cpp
     stt/sherpa-onnx-online-stt-engine-wrapper.cpp
     jni/stt/sherpa-onnx-online-stt-jni.cpp

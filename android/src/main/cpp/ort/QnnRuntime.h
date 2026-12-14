@@ -44,6 +44,20 @@ inline constexpr const char* kQnnSystemLibrary = "libQnnSystem.so";
 // and `error` gets dlerror(). Thread safe.
 void* PinQnnLibrary(const std::string& name, std::string* error);
 
+// The names the engines and the binary-info reader load: kQnnBackendLibrary / kQnnSystemLibrary,
+// or what a host test set (stubs). The engines' qnn_config takes exactly these.
+std::string QnnBackendLibrary();
+std::string QnnSystemLibrary();
+// Test hook: "" restores a default.
+void SetQnnLibrariesForTesting(const std::string& backend, const std::string& system);
+
+// Pins both QNN libraries for an engine about to be created with them (sherpa-onnx dlcloses its
+// own handles; the pin keeps the images mapped). False with `error` naming the missing library.
+bool PinQnnEngineLibraries(std::string* error);
+
+// PrepareQnnRuntime succeeded once in this process (ADSP_LIBRARY_PATH set, libraries loaded).
+bool QnnRuntimePrepared();
+
 // The SDK's one SoC table: the SoCs upstream sherpa-onnx publishes QNN model packs for, with their
 // Qnn_SocModel_t id (QnnTypes.h of QAIRT; checked with static_asserts against the headers when
 // QNN_QAIRT_HEADERS is defined) and their HTP generation (upstream scripts/qnn/device_info.py).

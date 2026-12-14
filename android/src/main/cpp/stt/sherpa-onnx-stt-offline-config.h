@@ -7,13 +7,13 @@
  */
 
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <string>
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx/c-api/cxx-api.h"
+#include "sherpa-onnx-stt-config-capture.h"
 
 namespace sherpaonnx {
 
@@ -50,19 +50,6 @@ std::optional<std::string> FillOfflineModelConfig(SttModelKind kind, const SttMo
                                                   const SttOfflineConfigOptions& opts,
                                                   sherpa_onnx::cxx::OfflineRecognizerConfig* config);
 
-#ifdef SHERPAONNX_STT_CONFIG_CAPTURE_HOST_TEST
-/** Host tests only: sees the config each attempt hands to OfflineRecognizer::Create. */
-inline std::function<void(const sherpa_onnx::cxx::OfflineRecognizerConfig&)>& SttOfflineConfigCaptureForTesting() {
-    static std::function<void(const sherpa_onnx::cxx::OfflineRecognizerConfig&)> fn;
-    return fn;
-}
-#define SHERPAONNX_STT_CAPTURE_CONFIG(c) \
-    do { \
-        if (::sherpaonnx::SttOfflineConfigCaptureForTesting()) ::sherpaonnx::SttOfflineConfigCaptureForTesting()(c); \
-    } while (0)
-#else
-#define SHERPAONNX_STT_CAPTURE_CONFIG(c) ((void)0)
-#endif
 
 /** Hotwords are supported for transducer and NeMo transducer (sherpa-onnx; NeMo: #3077). */
 bool SttKindSupportsHotwords(SttModelKind kind);

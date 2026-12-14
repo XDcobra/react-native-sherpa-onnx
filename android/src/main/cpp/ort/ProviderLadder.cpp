@@ -5,7 +5,6 @@
 #include <cstdio>
 #include <mutex>
 #include <new>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -73,17 +72,6 @@ bool HasOrtProvider(const char* ep, bool* list_known) {
     if (n == ep) return true;
   }
   return false;
-}
-
-// Logs `message` once per process (each distinct message, up to a few dozen).
-void LogOnce(const std::string& message) {
-  static std::mutex m;
-  static std::set<std::string> logged;
-  {
-    std::lock_guard<std::mutex> lock(m);
-    if (logged.size() >= 64 || !logged.insert(message).second) return;
-  }
-  OrtProviderLog("%s", message.c_str());
 }
 
 void AppendJsonString(std::string* out, const std::string& raw) {
@@ -318,13 +306,55 @@ ProviderStep MakeProviderStep(const ProviderSpec& spec, const EngineTraits& engi
   // provider; the pre-check has read the file, so its exit on an unreadable file
   // cannot trigger.
   if (spec.name == "qnn") {
-    // sherpa-onnx's speech recognizers take the QNN path only for exactly `qnn`.
+    // sherpa-onnx's speech recognizers take the QNN path only for exactly `qnn`; the file's
+    // keys reach the engine's qnn_config (QnnEngineOptionsOf), not the provider string.
     step.engine_provider = "qnn";
-    LogOnce("sherpa-onnx engines ignore the file of `qnn:<file>` (their QNN path reads no "
-            "provider file); qnn runs with its defaults there.");
     return step;
   }
   return step;
+}
+
+bool ParseQnnEngineOptions(const OrtOptionMap& ep_options, const OrtOptionMap& session_keys,
+                           QnnEngineOptions* out, std::string* error) {
+  QnnEngineOptions o;
+  if (!session_keys.empty()) {
+    if (error) {
+      *error = "Unknown QNN option: " + session_keys.begin()->first +
+               " (sherpa-onnx's QNN path reads no session keys)";
+    }
+    return false;
+  }
+  for (const auto& kv : ep_options) {
+    if (kv.first != kQnnHtpPerfModeKey) {
+      if (error) *error = "Unknown QNN option: " + kv.first;
+      return false;
+    }
+    std::string v = kv.second;
+    for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (v == "1" || v == "true") {
+      o.htp_perf_mode = true;
+    } else if (v == "0" || v == "false") {
+      o.htp_perf_mode = false;
+    } else {
+      if (error) {
+        *error = std::string("Invalid value for QNN option ") + kQnnHtpPerfModeKey + ": '" +
+                 kv.second + "' (expected 0, 1, true or false)";
+      }
+      return false;
+    }
+  }
+  if (out) *out = o;
+  return true;
+}
+
+QnnEngineOptions QnnEngineOptionsOf(const ProviderStep& step) {
+  QnnEngineOptions o;
+  if (step.attempt.provider != "qnn") return o;
+  std::string error;
+  if (!ParseQnnEngineOptions(step.attempt.ep_options, step.attempt.session_keys, &o, &error)) {
+    return QnnEngineOptions{};
+  }
+  return o;
 }
 
 void LogProviderStepWon(const ProviderStep& step, const char* what) {

@@ -1,6 +1,7 @@
 #include "ort/QnnRuntime.h"
 
 #include <dlfcn.h>
+#include <atomic>
 #include <cctype>
 #include <optional>
 #include <stdint.h>
@@ -223,6 +224,42 @@ void* PinQnnLibrary(const std::string& name, std::string* error) {
   g_libs[name] = handle;
   return handle;
 }
+
+namespace {
+std::mutex g_names_mutex;
+std::string g_backend_name;
+std::string g_system_name;
+std::atomic<bool> g_prepared{false};
+}  // namespace
+
+std::string QnnBackendLibrary() {
+  std::lock_guard<std::mutex> lock(g_names_mutex);
+  return g_backend_name.empty() ? kQnnBackendLibrary : g_backend_name;
+}
+
+std::string QnnSystemLibrary() {
+  std::lock_guard<std::mutex> lock(g_names_mutex);
+  return g_system_name.empty() ? kQnnSystemLibrary : g_system_name;
+}
+
+void SetQnnLibrariesForTesting(const std::string& backend, const std::string& system) {
+  std::lock_guard<std::mutex> lock(g_names_mutex);
+  g_backend_name = backend;
+  g_system_name = system;
+}
+
+bool PinQnnEngineLibraries(std::string* error) {
+  for (const std::string& name : {QnnBackendLibrary(), QnnSystemLibrary()}) {
+    std::string e;
+    if (!PinQnnLibrary(name, &e)) {
+      if (error) *error = name + " cannot be loaded: " + e;
+      return false;
+    }
+  }
+  return true;
+}
+
+bool QnnRuntimePrepared() { return g_prepared.load(); }
 
 const QnnSoc* QnnSocTable(std::size_t* count) {
   if (count) *count = sizeof(kQnnSocs) / sizeof(kQnnSocs[0]);
@@ -474,6 +511,7 @@ QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options) {
   }
   r.ok = true;
   r.reason = "ok";
+  g_prepared.store(true);
   return r;
 }
 

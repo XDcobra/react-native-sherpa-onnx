@@ -916,3 +916,40 @@ TEST_F(ProviderLadderTest, AvailableProvidersComeFromOrt) {
   EXPECT_NE(std::find(names.begin(), names.end(), "CoreMLExecutionProvider"), names.end());
 }
 #endif
+
+// ---- qnn:<file> of the sherpa-onnx engines: htp_perf_mode (one parser) ------------------------
+
+TEST(QnnEngineOptions, OnlyHtpPerfModeWithABooleanValue) {
+  QnnEngineOptions o;
+  std::string error;
+  EXPECT_TRUE(ParseQnnEngineOptions({}, {}, &o, &error));
+  EXPECT_FALSE(o.htp_perf_mode);
+  for (const char* v : {"1", "true", "TRUE"}) {
+    EXPECT_TRUE(ParseQnnEngineOptions({{"htp_perf_mode", v}}, {}, &o, &error)) << v;
+    EXPECT_TRUE(o.htp_perf_mode) << v;
+  }
+  for (const char* v : {"0", "false"}) {
+    EXPECT_TRUE(ParseQnnEngineOptions({{"htp_perf_mode", v}}, {}, &o, &error)) << v;
+    EXPECT_FALSE(o.htp_perf_mode) << v;
+  }
+  EXPECT_FALSE(ParseQnnEngineOptions({{"htp_perf_mode", "yes"}}, {}, &o, &error));
+  EXPECT_NE(error.find("htp_perf_mode"), std::string::npos) << error;
+  // ONNX Runtime's QNN EP options are not sherpa-onnx's.
+  EXPECT_FALSE(ParseQnnEngineOptions({{"htp_performance_mode", "burst"}}, {}, &o, &error));
+  EXPECT_EQ(error, "Unknown QNN option: htp_performance_mode");
+  EXPECT_FALSE(ParseQnnEngineOptions({{"backend_path", "libQnnHtp.so"}}, {}, &o, &error));
+  EXPECT_FALSE(ParseQnnEngineOptions({}, {{"SessionConfig.a.b", "1"}}, &o, &error));
+}
+
+TEST(QnnEngineOptions, TheStepCarriesTheFileValue) {
+  ProviderSpec spec;
+  spec.name = "qnn";
+  spec.raw = "qnn:/x";
+  spec.file = "/x";
+  spec.ep_options = {{"htp_perf_mode", "1"}};
+  const ProviderStep step = MakeProviderStep(spec, EngineTraits(EngineKind::kSherpa, true));
+  EXPECT_EQ(step.engine_provider, "qnn");
+  EXPECT_TRUE(QnnEngineOptionsOf(step).htp_perf_mode);
+  spec.ep_options.clear();
+  EXPECT_FALSE(QnnEngineOptionsOf(MakeProviderStep(spec, EngineTraits(EngineKind::kSherpa, true))).htp_perf_mode);
+}

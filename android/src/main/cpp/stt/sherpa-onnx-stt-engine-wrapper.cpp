@@ -16,6 +16,8 @@
 #include "sherpa-onnx-validate-stt.h"
 #include "sherpa-onnx-stt-online-guard.h"
 #include "sherpa-onnx-stt-qnn.h"
+#include "sherpa-onnx-stt-qnn-config.h"
+#include "ort/QnnRuntime.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -130,27 +132,6 @@ SttWrapper::~SttWrapper() {
     LOGI("SttWrapper destroyed");
 }
 
-namespace {
-/**
- * The model kinds sherpa-onnx's offline recognizer builds with `provider == "qnn"`
- * (offline-recognizer-impl.cc). For any other kind it exits the process.
- */
-bool SherpaHasQnnPath(SttModelKind kind) {
-    switch (kind) {
-        case SttModelKind::kSenseVoice:
-        case SttModelKind::kTransducer:
-        case SttModelKind::kNemoTransducer:
-        case SttModelKind::kZipformerCtc:
-        case SttModelKind::kParaformer:
-        case SttModelKind::kNemoCtc:
-        case SttModelKind::kWhisper:
-        case SttModelKind::kMoonshine:
-            return true;
-        default:
-            return false;
-    }
-}
-}  // namespace
 
 namespace {
 
@@ -159,7 +140,7 @@ namespace {
  * Sets the result's report, error, error code and provider; returns whether one was created.
  */
 bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, SttModelKind kind,
-                             const std::optional<std::string>& provider,
+                             bool qnnSet, const std::optional<std::string>& provider,
                              std::optional<sherpa_onnx::cxx::OfflineRecognizer>& recognizerOut,
                              SttInitializeResult& result, const char* logWhat) {
     const std::string requestedProvider = provider.value_or("cpu");
@@ -168,17 +149,29 @@ bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, 
             requestedProvider, "stt",
             [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                 config.model_config.provider = step.engine_provider;
+                const bool qnnAttempt = qnnSet && step.engine_provider == "qnn";
+                if (qnnSet) {
+                    // Per attempt: the config object is reused across attempts.
+                    SetQnnHtpPerfMode(kind, qnnAttempt && sherpa_onnx::QnnEngineOptionsOf(step).htp_perf_mode,
+                                      &config.model_config);
+                }
+                if (qnnAttempt && !sherpa_onnx::PinQnnEngineLibraries(error)) {
+                    return false;
+                }
                 SHERPAONNX_STT_CAPTURE_CONFIG(config);
                 SHERPAONNX_INJECT_OOM("stt", kInit);
                 auto created = sherpa_onnx::cxx::OfflineRecognizer::Create(config);
                 if (created.Get() == nullptr) {
                     *error = sherpaonnx::NativeCreateNullMessage("OfflineRecognizer::Create");
+                    if (qnnAttempt && !sherpa_onnx::QnnRuntimePrepared()) {
+                        *error += " (prepareQnnRuntime was not called)";
+                    }
                     return false;
                 }
                 recognizerOut = std::move(created);
                 return true;
             },
-            sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa, SherpaHasQnnPath(kind)));
+            sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa, SttHasQnnPath(kind)));
         result.providerReport = ladder.ReportJson();
         if (!ladder.ok) {
             // Out of memory ends the attempt list and keeps its code.
@@ -259,6 +252,8 @@ SttInitializeResult SttWrapper::createFromPaths(SttModelKind kind, const SttMode
         LOGE("%s", result.error.c_str());
         return result;
     }
+    // QNN context binaries: the family's qnn_config; the ONNX slots stay empty.
+    ApplyQnnModelConfig(kind, paths.qnn, &config.model_config);
 
     pImpl->qwen3_hotwords_csv.clear();
     if (kind == SttModelKind::kQwen3Asr && opts.qwen3Asr &&
@@ -283,7 +278,8 @@ SttInitializeResult SttWrapper::createFromPaths(SttModelKind kind, const SttMode
              config.model_config.cohere_transcribe.language.c_str());
     }
 
-    if (!CreateOfflineRecognizer(config, kind, provider, pImpl->recognizer, result, logWhat)) {
+    if (!CreateOfflineRecognizer(config, kind, !paths.qnn.Empty(), provider, pImpl->recognizer, result,
+                                 logWhat)) {
         return result;
     }
     pImpl->executionProvider = result.executionProvider;

@@ -129,6 +129,28 @@ struct PrecheckResult {
 /** The pre-check of one entry (see the file comment). Reads CurrentHostFacts(). */
 PrecheckResult PrecheckProvider(const ProviderSpec& spec, const EngineTraits& engine);
 
+/** The provider-file key of `qnn:<file>` for sherpa-onnx's QNN path (QnnConfig::htp_perf_mode). */
+inline constexpr const char* kQnnHtpPerfModeKey = "htp_perf_mode";
+
+/** What a `qnn:<file>` sets on sherpa-onnx's QNN path. Plain `qnn`: the defaults. */
+struct QnnEngineOptions {
+  /** Pin the HTP to its maximum clocks while the engine lives (QnnConfig::htp_perf_mode). */
+  bool htp_perf_mode = false;
+};
+
+/**
+ * The one parser of the keys of a `qnn:<file>` for the sherpa-onnx engines: `htp_perf_mode` with
+ * `0`, `1`, `true` or `false`. Any other key, and every session key, is an error: sherpa-onnx's
+ * QNN path reads no other key (ONNX Runtime's QNN execution provider option
+ * `htp_performance_mode` is another thing, for the SDK's ORT probe). The pre-check rejects such a
+ * file (`options_rejected`); the build takes the value per attempt.
+ */
+bool ParseQnnEngineOptions(const OrtOptionMap& ep_options, const OrtOptionMap& session_keys,
+                           QnnEngineOptions* out, std::string* error);
+
+/** The QNN options of a step (its `qnn:<file>`); the defaults when it has none or they do not parse. */
+QnnEngineOptions QnnEngineOptionsOf(const ProviderStep& step);
+
 /** The step for an entry that passed the pre-check. */
 ProviderStep MakeProviderStep(const ProviderSpec& spec, const EngineTraits& engine);
 

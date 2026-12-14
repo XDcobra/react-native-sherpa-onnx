@@ -72,7 +72,6 @@ struct BinaryInfo {  // QnnSystemContext_BinaryInfo_t (the union is V1, V2 or V3
 constexpr uint32_t kBinaryInfoVersion3 = 3;
 
 std::mutex g_mutex;
-std::string g_library = sherpa_onnx::kQnnSystemLibrary;
 
 struct Mapping {
     void* addr = MAP_FAILED;
@@ -85,8 +84,7 @@ struct Mapping {
 }  // namespace
 
 void SetQnnSystemLibraryForTesting(const std::string& name) {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    g_library = name.empty() ? sherpa_onnx::kQnnSystemLibrary : name;
+    sherpa_onnx::SetQnnLibrariesForTesting(sherpa_onnx::QnnBackendLibrary(), name);
 }
 
 namespace {
@@ -100,7 +98,8 @@ const SystemProvider* ResolveProvider(QnnBinaryInfo* why) {
 #else
     // The SDK's one QNN library loader (kept loaded for the process, shared with the prepare call).
     std::string load_error;
-    void* lib = sherpa_onnx::PinQnnLibrary(g_library, &load_error);
+    const std::string library = sherpa_onnx::QnnSystemLibrary();
+    void* lib = sherpa_onnx::PinQnnLibrary(library, &load_error);
     if (!lib) {
         why->status = "library_missing";
         why->detail = load_error;
@@ -109,7 +108,7 @@ const SystemProvider* ResolveProvider(QnnBinaryInfo* why) {
     auto get_providers = reinterpret_cast<GetProvidersFn>(dlsym(lib, "QnnSystemInterface_getProviders"));
     if (!get_providers) {
         why->status = "symbol_missing";
-        why->detail = "no QnnSystemInterface_getProviders in " + g_library;
+        why->detail = "no QnnSystemInterface_getProviders in " + library;
         return nullptr;
     }
     const SystemProvider** providers = nullptr;

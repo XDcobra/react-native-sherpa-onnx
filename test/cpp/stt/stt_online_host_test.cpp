@@ -4,6 +4,7 @@
 #include "ort/OomInjection.h"
 #include "ort/ProviderLadder.h"
 #include <cstdlib>
+#include <functional>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -642,4 +643,105 @@ TEST(SttOnlineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
   // The list ended at the first attempt.
   EXPECT_EQ(report.find("\"outcome\"", report.find("\"outcome\"") + 1), std::string::npos)
       << report;
+}
+
+// ---- QNN streaming transducers (Q6) -------------------------------------------------------------
+#include "sherpa-onnx-stt-config-capture.h"
+#include "ort/CoreMlConfig.h"
+#include "ort/QnnRuntime.h"
+
+namespace {
+struct OnlineQnnPack {
+  std::filesystem::path dir;
+  OnlineQnnPack(const char* name, const std::string& info) {
+    dir = std::filesystem::temp_directory_path() / name;
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    for (const char* b : {"encoder.bin", "decoder.bin", "joiner.bin"}) {
+      std::ofstream(dir / b, std::ios::binary) << "x";
+    }
+    std::ofstream(dir / "tokens.txt") << "<blk> 0\na 1\n";
+    if (!info.empty()) std::ofstream(dir / "info.txt") << info;
+    sherpa_onnx::SetQnnLibrariesForTesting(QNN_STUB_LIB, QNN_STUB_LIB);
+    sherpa_onnx::HostFacts f;
+    f.platform = sherpa_onnx::HostPlatform::kAndroid;
+    f.android_api = 34;
+    f.soc_manufacturer = "QTI";
+    f.soc_model = "SM8650";
+    sherpa_onnx::SetHostFactsForTesting(f);
+  }
+  ~OnlineQnnPack() {
+    sherpa_onnx::SetQnnLibrariesForTesting("", "");
+    sherpa_onnx::ClearHostFactsForTesting();
+    std::filesystem::remove_all(dir);
+  }
+  std::string P(const char* n) const { return (dir / n).string(); }
+};
+
+std::vector<sherpa_onnx::cxx::OnlineRecognizerConfig> CaptureOnline(
+    const std::function<sherpaonnx::OnlineSttInitResult()>& init, sherpaonnx::OnlineSttInitResult* out) {
+  std::vector<sherpa_onnx::cxx::OnlineRecognizerConfig> seen;
+  sherpaonnx::SttOnlineConfigCaptureForTesting() = [&](const sherpa_onnx::cxx::OnlineRecognizerConfig& c) {
+    seen.push_back(c);
+  };
+  *out = init();
+  sherpaonnx::SttOnlineConfigCaptureForTesting() = nullptr;
+  return seen;
+}
+}  // namespace
+
+TEST(SttOnlineHost, QnnStreamingTransducerAutoAndCustomBuildTheSameConfig) {
+  for (const char* type : {"transducer", "nemo_transducer"}) {
+    OnlineQnnPack pack("rnso_online_qnn_pack", "chunk_size=160ms\n");
+    sherpaonnx::OnlineSttInitResult autoResult, customResult;
+    const auto a = CaptureOnline([&] {
+      sherpaonnx::OnlineSttWrapper stt;
+      return stt.initialize(pack.dir.string(), type, true, "greedy_search", 4, "", 1.5f, 1, "qnn", "",
+                            "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f,
+                            20.f, "", "");
+    }, &autoResult);
+    sherpaonnx::OnlineSttModelPaths paths;
+    paths.qnn.encoder = pack.P("encoder.bin");
+    paths.qnn.decoder = pack.P("decoder.bin");
+    paths.qnn.joiner = pack.P("joiner.bin");
+    paths.tokens = pack.P("tokens.txt");
+    const auto c = CaptureOnline([&] {
+      sherpaonnx::OnlineSttWrapper stt;
+      return stt.initializeCustom(type, paths, true, "greedy_search", 4, "", 1.5f, 1, "qnn", "", "",
+                                  0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f,
+                                  20.f, "", "");
+    }, &customResult);
+    ASSERT_EQ(a.size(), 1u) << type << ": " << autoResult.error;
+    ASSERT_EQ(c.size(), 1u) << type << ": " << customResult.error;
+    for (const auto* cfg : {&a[0], &c[0]}) {
+      const auto& q = cfg->model_config.transducer.qnn_config;
+      EXPECT_EQ(q.context_binary,
+                pack.P("encoder.bin") + "," + pack.P("decoder.bin") + "," + pack.P("joiner.bin"));
+      EXPECT_EQ(q.backend_lib, QNN_STUB_LIB);
+      EXPECT_EQ(q.system_lib, QNN_STUB_LIB);
+      EXPECT_TRUE(cfg->model_config.transducer.encoder.empty());
+      EXPECT_EQ(cfg->model_config.provider, "qnn");
+      EXPECT_EQ(cfg->model_config.model_type, std::string(type) == "nemo_transducer" ? "nemo_transducer" : "");
+      EXPECT_EQ(cfg->model_config.tokens, pack.P("tokens.txt"));
+    }
+    // The host sherpa-onnx has no QNN: create_failed, the process lives on.
+    EXPECT_FALSE(autoResult.success);
+    EXPECT_NE(autoResult.providerReport.find("create_failed"), std::string::npos) << autoResult.providerReport;
+  }
+}
+
+TEST(SttOnlineHost, QnnCustomSetNeedsExistingContextBinaries) {
+  OnlineQnnPack pack("rnso_online_qnn_missing", "");
+  sherpaonnx::OnlineSttModelPaths paths;
+  paths.qnn.encoder = pack.P("encoder.bin");
+  paths.qnn.decoder = pack.P("missing.bin");
+  paths.qnn.joiner = pack.P("joiner.bin");
+  paths.tokens = pack.P("tokens.txt");
+  sherpaonnx::OnlineSttWrapper stt;
+  const auto r = stt.initializeCustom("transducer", paths, true, "greedy_search", 4, "", 1.5f, 1, "qnn",
+                                      "", "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f,
+                                      false, 0.f, 20.f, "", "");
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("STT_INVALID_ARGUMENT"), std::string::npos) << r.error;
+  EXPECT_TRUE(r.providerReport.empty());
 }

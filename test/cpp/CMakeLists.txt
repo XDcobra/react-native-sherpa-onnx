@@ -2642,6 +2642,8 @@ if(_SLID_HAS_C_API)
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_offline_config_capture_test.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-engine-wrapper.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-offline-config.cpp"
+    "${STT_CPP_ROOT}/sherpa-onnx-stt-qnn-config.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_qnn_engine_host_test.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-validate-stt.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-stt-qnn.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
@@ -2681,7 +2683,9 @@ if(_SLID_HAS_C_API)
   target_compile_definitions(stt_offline_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
   # The config each attempt hands to OfflineRecognizer::Create (stt/sherpa-onnx-stt-offline-config.h).
   target_compile_definitions(stt_offline_host_test PRIVATE SHERPAONNX_STT_CONFIG_CAPTURE_HOST_TEST=1
-    STT_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/stt")
+    STT_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/stt"
+    QNN_STUB_LIB="$<TARGET_FILE:qnn_runtime_stub>")
+  add_dependencies(stt_offline_host_test qnn_runtime_stub)
   target_compile_options(stt_offline_host_test PRIVATE -UNDEBUG)
   add_test(NAME stt_offline_host_test
     COMMAND $<TARGET_FILE:stt_offline_host_test>)
@@ -2708,6 +2712,7 @@ if(_SLID_HAS_C_API)
     "${STT_ONLINE_CPP_ROOT}/sherpa-onnx-online-stt-engine-wrapper.cpp"
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-validate-online-stt.cpp"
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-stt-qnn.cpp"
+    "${STT_ONLINE_CPP_ROOT}/sherpa-onnx-stt-qnn-config.cpp"
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-qnn-pack-info.cpp"
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-qnn-binary-info.cpp"
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
@@ -2745,7 +2750,9 @@ if(_SLID_HAS_C_API)
   sherpa_add_ort_provider(stt_online_host_test NO_LINK)
   sherpa_host_add_lib_guard(stt_online_host_test)
   # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init tests.
-  target_compile_definitions(stt_online_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+  target_compile_definitions(stt_online_host_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1
+    SHERPAONNX_STT_CONFIG_CAPTURE_HOST_TEST=1 QNN_STUB_LIB="$<TARGET_FILE:qnn_runtime_stub>")
+  add_dependencies(stt_online_host_test qnn_runtime_stub)
   target_compile_options(stt_online_host_test PRIVATE -UNDEBUG)
   add_test(NAME stt_online_host_test
     COMMAND $<TARGET_FILE:stt_online_host_test>)
