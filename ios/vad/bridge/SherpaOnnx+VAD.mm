@@ -32,31 +32,32 @@
 #include <map>
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoObjC.h"
+#include "SoOptionMap.h"
+#include "init/SoReinit.h"
+#include "sherpa-onnx-vad-init.h"
 
 namespace {
-void FillVadModelPathsFromDict(NSDictionary *dict, sherpaonnx::VadModelPaths &paths) {
-  if (![dict isKindOfClass:[NSDictionary class]]) {
-    return;
-  }
-  const auto pathMap = StringMapFromDictionary(dict);
-  sherpaonnx::FillVadModelPathsFromStringMap(pathMap, paths);
-}
+// Instance id -> engine. An id whose (re-)init failed stays registered with no engine
+// (common/init/SoReinit.h); every use then answers like an id that was never initialized.
+sherpaonnx::SoEngineRegistry<sherpaonnx::VadEngineWrapper> g_vad_engines;
 
-struct VadInstanceState {
-  std::string modelType;
-  std::string modelPath;
-  int sampleRate = 16000;
-  int numThreads = 1;
-  std::string provider = "cpu";
-  bool debug = false;
-  double scoreThreshold = 0.5;
-  int minSpeechDurationMs = 250;
-  int minSilenceDurationMs = 250;
-  int maxSpeechDurationMs = 5000;
-  int windowSize = 512;
-  bool speechDetected = false;
+// What a call needs of an initialized instance; the rate and window are the engine's own
+// (resolved natively at init), the copy holds the engine, so a destroy that follows cannot pull it away.
+struct VadInstanceView {
   std::shared_ptr<sherpaonnx::VadEngineWrapper> runtime;
+  int sampleRate = 0;
+  int windowSize = 0;
 };
+
+VadInstanceView LookupVadInstance(const std::string &instanceId) {
+  VadInstanceView view;
+  view.runtime = g_vad_engines.get(instanceId);
+  if (view.runtime) {
+    view.sampleRate = view.runtime->sampleRate();
+    view.windowSize = view.runtime->windowSize();
+  }
+  return view;
+}
 
 struct VadPipelineState {
   std::string instanceId;
@@ -68,130 +69,8 @@ struct VadPipelineState {
 };
 
 std::mutex g_vad_mutex;
-std::unordered_map<std::string, VadInstanceState> g_vad_instances;
 std::unordered_map<std::string, VadPipelineState> g_vad_pipelines;
 std::unordered_map<std::string, std::string> g_vad_instance_to_pipeline;
-
-// Owned copy of the scalar init options. The codegen struct only lives for the
-// duration of the TurboModule call, so it is read into this before the model
-// lifecycle block runs on another queue.
-struct VadInitScalars {
-  std::optional<double> sampleRate;
-  std::optional<double> numThreads;
-  NSString *provider = nil;
-  std::optional<bool> debug;
-  std::optional<double> threshold;
-  std::optional<double> minSpeechDurationMs;
-  std::optional<double> speechDurationMs;
-  std::optional<double> silenceDurationMs;
-  std::optional<double> windowSize;
-  std::optional<double> maxSpeechDurationS;
-};
-
-VadInitScalars ReadVadInitScalars(const JS::NativeSherpaOnnx::VadInitBridgeOptions &options) {
-  VadInitScalars scalars;
-  scalars.sampleRate = options.sampleRate();
-  scalars.numThreads = options.numThreads();
-  scalars.provider = options.provider();
-  scalars.debug = options.debug();
-  scalars.threshold = options.threshold();
-  scalars.minSpeechDurationMs = options.minSpeechDurationMs();
-  scalars.speechDurationMs = options.speechDurationMs();
-  scalars.silenceDurationMs = options.silenceDurationMs();
-  scalars.windowSize = options.windowSize();
-  scalars.maxSpeechDurationS = options.maxSpeechDurationS();
-  return scalars;
-}
-
-void ApplyVadInitScalars(
-    VadInstanceState &state,
-    const VadInitScalars &options,
-    NSString *resolvedModelType) {
-  auto sampleRate = options.sampleRate;
-  if (sampleRate.has_value()) {
-    state.sampleRate = MAX(1, (int)sampleRate.value());
-  }
-  auto numThreads = options.numThreads;
-  if (numThreads.has_value()) {
-    state.numThreads = MAX(1, (int)numThreads.value());
-  }
-  NSString *provider = options.provider;
-  if (provider != nil && [provider length] > 0) {
-    state.provider = std::string([provider UTF8String]);
-  }
-  auto debug = options.debug;
-  if (debug.has_value()) {
-    state.debug = debug.value();
-  }
-  auto threshold = options.threshold;
-  if (threshold.has_value()) {
-    state.scoreThreshold = MAX(0.0, threshold.value());
-  }
-  auto minSpeechDurationMs = options.minSpeechDurationMs;
-  if (minSpeechDurationMs.has_value()) {
-    state.minSpeechDurationMs = MAX(0, (int)minSpeechDurationMs.value());
-  } else {
-    auto speechDurationMs = options.speechDurationMs;
-    if (speechDurationMs.has_value()) {
-      state.minSpeechDurationMs = MAX(0, (int)speechDurationMs.value());
-    }
-  }
-  auto silenceDurationMs = options.silenceDurationMs;
-  if (silenceDurationMs.has_value()) {
-    state.minSilenceDurationMs = MAX(0, (int)silenceDurationMs.value());
-  }
-  auto windowSize = options.windowSize;
-  if (windowSize.has_value()) {
-    state.windowSize = MAX(1, (int)windowSize.value());
-  } else if ([resolvedModelType isEqualToString:@"ten_vad"]) {
-    state.windowSize = 256;
-  }
-  auto maxSpeechDurationS = options.maxSpeechDurationS;
-  if (maxSpeechDurationS.has_value()) {
-    state.maxSpeechDurationMs =
-        MAX(0, (int)llround(maxSpeechDurationS.value() * 1000.0));
-  }
-}
-
-bool FinishVadInitialize(
-    const std::string &instanceIdStr,
-    VadInstanceState state,
-    RCTPromiseResolveBlock resolve,
-    RCTPromiseRejectBlock reject
-) {
-  sherpaonnx::VadEngineConfig runtimeCfg;
-  runtimeCfg.modelType = state.modelType;
-  runtimeCfg.modelPath = state.modelPath;
-  runtimeCfg.sampleRate = state.sampleRate;
-  runtimeCfg.numThreads = state.numThreads;
-  runtimeCfg.provider = state.provider;
-  runtimeCfg.debug = state.debug;
-  runtimeCfg.scoreThreshold = state.scoreThreshold;
-  runtimeCfg.minSpeechDurationMs = state.minSpeechDurationMs;
-  runtimeCfg.minSilenceDurationMs = state.minSilenceDurationMs;
-  runtimeCfg.maxSpeechDurationMs = state.maxSpeechDurationMs;
-  runtimeCfg.windowSize = state.windowSize;
-  auto engine = std::make_shared<sherpaonnx::VadEngineWrapper>();
-  const auto init = engine->initialize(runtimeCfg);
-  if (!init.success) {
-    NSString *message = [NSString stringWithUTF8String:(init.error.empty()
-                                                           ? "Failed to create iOS VAD runtime"
-                                                           : init.error.c_str())];
-    if (init.outOfMemory) {
-      SherpaRejectOutOfMemory(reject, @"VAD_OUT_OF_MEMORY", message, init.providerReport);
-    } else {
-      SherpaRejectInit(reject, @"VAD_INIT_FAILED", message, init.providerReport);
-    }
-    return false;
-  }
-  const std::string executionProvider = init.executionProvider;
-  state.runtime = std::move(engine);
-  std::lock_guard<std::mutex> lock(g_vad_mutex);
-  g_vad_instances[instanceIdStr] = state;
-  resolve(@{ @"executionProvider": SherpaExecutionProviderString(executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(init.providerReport) });
-  return true;
-}
 
 std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
   const std::string &pipelineId,
@@ -226,6 +105,49 @@ void RejectFinishedVadControl(
   reject([NSString stringWithUTF8String:code.c_str()] ?: (!finished.hasError() ? @"PIPELINE_NOT_RUNNING" : @"PIPELINE_FAILED"),
          [NSString stringWithUTF8String:message.c_str()] ?: @"VAD pipeline already finished",
          so_finished_pipeline_failure_error(finished));
+}
+
+// Stops (joins) and records the live pipelines of an instance, then detaches them: a concurrent
+// pipeline control call still finds the pipeline until its worker is stopped.
+void StopVadPipelinesForInstance(const std::string &iid) {
+  std::vector<std::string> pipelineIdsToStop;
+  std::vector<std::shared_ptr<VadPipelineWorker>> workersToStop;
+  {
+    std::lock_guard<std::mutex> lock(g_vad_mutex);
+    auto addPipeline = [&](const std::string &pipelineId) {
+      auto stateIt = g_vad_pipelines.find(pipelineId);
+      if (stateIt == g_vad_pipelines.end()) {
+        return;
+      }
+      pipelineIdsToStop.push_back(pipelineId);
+      workersToStop.push_back(stateIt->second.worker);
+    };
+    auto mapping = g_vad_instance_to_pipeline.find(iid);
+    if (mapping != g_vad_instance_to_pipeline.end()) {
+      addPipeline(mapping->second);
+    }
+    for (const auto &entry : g_vad_pipelines) {
+      if (entry.second.instanceId == iid &&
+          std::find(pipelineIdsToStop.begin(), pipelineIdsToStop.end(), entry.first) ==
+              pipelineIdsToStop.end()) {
+        pipelineIdsToStop.push_back(entry.first);
+        workersToStop.push_back(entry.second.worker);
+      }
+    }
+  }
+  for (auto &w : workersToStop) {
+    if (w) {
+      so_mark_streaming_pipeline_stop_requested(w->pipelineId, w);
+      w->stop();
+      so_record_stopped_streaming_pipeline(w->pipelineId, w);
+    }
+  }
+  {
+    std::lock_guard<std::mutex> lock(g_vad_mutex);
+    for (const auto &pipelineId : pipelineIdsToStop) {
+      DetachPipelineLocked(pipelineId, nullptr);
+    }
+  }
 }
 } // namespace
 
@@ -308,100 +230,86 @@ void RejectFinishedVadControl(
                reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-    // The codegen options struct only lives for the duration of this call, so
-    // copy every field into an owned local before the block runs on another queue.
-    const auto initModeValue = options.initMode();
-    const auto modelTypeValue = options.modelType();
-    const auto modelPathsValue = options.modelPaths();
-    const auto modelDirValue = options.modelDir();
-    const VadInitScalars scalars = ReadVadInitScalars(options);
+  // The codegen options struct only lives for the duration of this call, so it is converted into
+  // owned typed maps here, before the block runs on another queue. A converter only: the shared
+  // C++ owns the init mode rules, the model detection, the defaults and every range check
+  // (vad/sherpa-onnx-vad-init.h); an option the caller did not set is not in the map.
+  sherpaonnx::OptionMap optionMap;
+  const auto putString = [&](const char *key, NSString *value) {
+    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
+  };
+  const auto putNumber = [&](const char *key, std::optional<double> value) {
+    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
+  };
+  putString("initMode", options.initMode());
+  putString("modelDir", options.modelDir());
+  putString("modelType", options.modelType());
+  putString("quantization", options.quantization());
+  putString("provider", options.provider());
+  putNumber("sampleRate", options.sampleRate());
+  putNumber("numThreads", options.numThreads());
+  putNumber("threshold", options.threshold());
+  putNumber("minSpeechDurationMs", options.minSpeechDurationMs());
+  putNumber("speechDurationMs", options.speechDurationMs());
+  putNumber("silenceDurationMs", options.silenceDurationMs());
+  putNumber("windowSize", options.windowSize());
+  putNumber("maxSpeechDurationS", options.maxSpeechDurationS());
+  if (const auto debug = options.debug(); debug.has_value()) {
+    optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
+  }
+  sherpaonnx::OptionMap pathMap;
+  std::string pathError;
+  id pathsRaw = options.modelPaths();
+  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
+      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &pathError)) {
+    reject(@"VAD_INIT_FAILED", [NSString stringWithUTF8String:pathError.c_str()], nil);
+    return;
+  }
 
-    SherpaOnnxRunModelLifecycle(@"vad", ^{
+  SherpaOnnxRunModelLifecycle(@"vad", ^{
   if (instanceId == nil || [instanceId length] == 0) {
     reject(@"VAD_INVALID_ARGUMENT", @"instanceId is required", nil);
     return;
   }
-
-  NSString *initMode = initModeValue;
-  if (initMode == nil || [initMode length] == 0) {
-    initMode = @"auto";
-  }
-  const bool isCustomInit = [initMode isEqualToString:@"custom"];
   const std::string instanceIdStr = [instanceId UTF8String];
 
-  if (isCustomInit) {
-    NSString *modelType = modelTypeValue;
-    if (SoIsAutoModelType(modelType)) {
-      reject(@"VAD_INIT_FAILED", @"modelType is required for initMode custom", nil);
-      return;
+  // Re-init: the live pipeline of the instance stops first, then the engine is released and the
+  // new one loads (common/init/SoReinit.h); a failed init leaves the id uninitialized.
+  StopVadPipelinesForInstance(instanceIdStr);
+  sherpaonnx::VadEngineInitializeResult init;
+  sherpaonnx::VadEngineConfig config;
+  std::shared_ptr<sherpaonnx::VadEngineWrapper> loaded;
+  const sherpaonnx::SoReinitResult state = g_vad_engines.reinit(
+      instanceIdStr,
+      [&](sherpaonnx::VadEngineWrapper &engine) {
+        sherpaonnx::VadInitResolved resolved;
+        std::string error;
+        if (!sherpaonnx::ResolveVadInit(optionMap, pathMap, &resolved, &error)) {
+          init.error = error;
+          return false;
+        }
+        config = resolved.config;
+        init = engine.initialize(config);
+        return init.success;
+      },
+      &loaded);
+  if (state == sherpaonnx::SoReinitResult::kDestroyed) {
+    init.success = false;
+    init.error = "VAD instance was destroyed during init";
+  }
+  if (!init.success) {
+    NSString *message = [NSString stringWithUTF8String:(init.error.empty()
+                                                           ? "Failed to create iOS VAD runtime"
+                                                           : init.error.c_str())];
+    if (init.outOfMemory) {
+      SherpaRejectOutOfMemory(reject, @"VAD_OUT_OF_MEMORY", message, init.providerReport);
+    } else {
+      SherpaRejectInit(reject, @"VAD_INIT_FAILED", message, init.providerReport);
     }
-    id pathsRaw = modelPathsValue;
-    NSDictionary *pathsDict =
-        [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
-    if (pathsDict == nil || pathsDict.count == 0) {
-      reject(@"VAD_INIT_FAILED", @"modelPaths is required for initMode custom", nil);
-      return;
-    }
-
-    const std::string modelTypeStr = [modelType UTF8String];
-    const sherpaonnx::VadModelKind selectedKind = sherpaonnx::ParseVadModelType(modelTypeStr);
-    if (selectedKind == sherpaonnx::VadModelKind::kUnknown) {
-      reject(@"VAD_INIT_FAILED", @"Unsupported custom VAD model type", nil);
-      return;
-    }
-
-    sherpaonnx::VadModelPaths paths;
-    FillVadModelPathsFromDict(pathsDict, paths);
-    auto validation = sherpaonnx::ValidateVadPaths(selectedKind, paths, "custom");
-    if (!validation.ok) {
-      reject(@"VAD_INIT_FAILED", [NSString stringWithUTF8String:validation.error.c_str()], nil);
-      return;
-    }
-
-    VadInstanceState state;
-    // The canonical literal of the parsed kind (the input may differ in case or spacing).
-    NSString *canonicalModelType = @(sherpaonnx::VadModelKindToString(selectedKind));
-    state.modelType = [canonicalModelType UTF8String];
-    state.modelPath = paths.model;
-    ApplyVadInitScalars(state, scalars, canonicalModelType);
-    FinishVadInitialize(instanceIdStr, state, resolve, reject);
     return;
   }
-
-  NSString *modelDir = modelDirValue;
-  if (modelDir == nil || [modelDir length] == 0) {
-    reject(@"VAD_INIT_FAILED", @"modelDir is required for initMode auto", nil);
-    return;
-  }
-
-  NSString *requestedModelTypeNs = modelTypeValue;
-  const std::string requestedModelType =
-      (requestedModelTypeNs != nil && [requestedModelTypeNs length] > 0)
-          ? std::string([requestedModelTypeNs UTF8String])
-          : "auto";
-
-  sherpaonnx::VadDetectResult detect =
-      sherpaonnx::DetectVadModel(OptionalUtf8String(modelDir), std::nullopt, requestedModelType);
-  if (!detect.ok) {
-    const std::string reason = detect.error.empty() ? "Failed to detect VAD model" : detect.error;
-    reject(@"VAD_INIT_FAILED", [NSString stringWithUTF8String:reason.c_str()], nil);
-    return;
-  }
-  NSString *resolvedModelType = @(sherpaonnx::VadModelKindToString(detect.selectedKind));
-  if (detect.selectedKind == sherpaonnx::VadModelKind::kUnknown) {
-    reject(@"VAD_INIT_FAILED", @"Unsupported VAD model type", nil);
-    return;
-  }
-  if (detect.paths.model.empty()) {
-    reject(@"VAD_INIT_FAILED", @"Detected VAD model path is empty", nil);
-    return;
-  }
-
-  VadInstanceState state;
-  state.modelType = [resolvedModelType UTF8String];
-  state.modelPath = detect.paths.model;
-  ApplyVadInitScalars(state, scalars, resolvedModelType);
-  FinishVadInitialize(instanceIdStr, state, resolve, reject);
+  resolve(@{ @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
+      @"providerAttempts": SherpaProviderAttempts(init.providerReport) });
     });
 }
 
@@ -425,20 +333,10 @@ void RejectFinishedVadControl(
   std::string iid = [instanceId UTF8String];
   std::string aid = [audioInBufferId UTF8String];
   std::string sid = [segmentOutBufferId UTF8String];
-  VadInstanceState cfg;
   std::shared_ptr<VadPipelineWorker> staleWorker;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto it = g_vad_instances.find(iid);
-    if (it == g_vad_instances.end()) {
-      reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
-      return;
-    }
-    cfg = it->second;
-  }
-
+  const VadInstanceView cfg = LookupVadInstance(iid);
   if (!cfg.runtime) {
-    reject(@"VAD_INIT_FAILED", @"VAD runtime is not initialized", nil);
+    reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
     return;
   }
 
@@ -580,20 +478,15 @@ void RejectFinishedVadControl(
   }
 
   std::string iid = [instanceId UTF8String];
-  VadInstanceState cfgLookup;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto it = g_vad_instances.find(iid);
-    if (it == g_vad_instances.end()) {
-      reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
-      return;
-    }
-    cfgLookup = it->second;
+  const VadInstanceView cfgLookup = LookupVadInstance(iid);
+  if (!cfgLookup.runtime) {
+    reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
+    return;
   }
   // Looked up above on the module queue (a destroy that follows cannot pull the instance
   // away); the copy holds the runtime, so the run below is off the module queue and safe.
   SherpaOnnxRunInference(@"vad", instanceId, ^{
-  VadInstanceState cfg = cfgLookup;
+  VadInstanceView cfg = cfgLookup;
 
   // The one order of the offline runs (common/OfflineRunCodes.h): kind, existence, not empty.
   PaOfflineSampleView pcmView;
@@ -605,10 +498,6 @@ void RejectFinishedVadControl(
   }
   if (pcmView.sampleRate > 0) cfg.sampleRate = pcmView.sampleRate;
   const int frameSize = MAX(1, cfg.windowSize);
-  if (!cfg.runtime) {
-    reject(@"VAD_INIT_FAILED", @"VAD runtime is not initialized", nil);
-    return;
-  }
   int segmentCount = 0;
   int64_t speechDurationUs = 0;
   int chunksProcessed = 0;
@@ -937,14 +826,14 @@ void RejectFinishedVadControl(
                      reject:(RCTPromiseRejectBlock)reject
 {
   std::string iid = [instanceId UTF8String];
+  const VadInstanceView instance = LookupVadInstance(iid);
+  if (!instance.runtime) {
+    reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
+    return;
+  }
   std::shared_ptr<VadPipelineWorker> worker;
   {
     std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto it = g_vad_instances.find(iid);
-    if (it == g_vad_instances.end()) {
-      reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
-      return;
-    }
     auto pit = g_vad_instance_to_pipeline.find(iid);
     if (pit != g_vad_instance_to_pipeline.end()) {
       auto p = g_vad_pipelines.find(pit->second);
@@ -957,19 +846,7 @@ void RejectFinishedVadControl(
     resolve(@(worker->isSpeechDetectedNow()));
     return;
   }
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto it = g_vad_instances.find(iid);
-    if (it == g_vad_instances.end()) {
-      reject(@"VAD_INVALID_ARGUMENT", @"VAD instance not initialized", nil);
-      return;
-    }
-    if (it->second.runtime) {
-      resolve(@(it->second.runtime->isSpeechDetected()));
-      return;
-    }
-    resolve(@(false));
-  }
+  resolve(@(instance.runtime->isSpeechDetected()));
 }
 
 - (void)destroyVad:(NSString *)instanceId
@@ -979,52 +856,10 @@ void RejectFinishedVadControl(
     SherpaOnnxRunModelLifecycle(@"vad", ^{
   (void)reject;
   std::string iid = [instanceId UTF8String];
-  std::vector<std::string> pipelineIdsToStop;
-  std::vector<std::shared_ptr<VadPipelineWorker>> workersToStop;
-  std::shared_ptr<sherpaonnx::VadEngineWrapper> runtimeToClose;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto instanceIt = g_vad_instances.find(iid);
-    if (instanceIt != g_vad_instances.end()) {
-      runtimeToClose = instanceIt->second.runtime;
-      g_vad_instances.erase(instanceIt);
-    }
-    auto addPipeline = [&](const std::string &pipelineId) {
-      auto stateIt = g_vad_pipelines.find(pipelineId);
-      if (stateIt == g_vad_pipelines.end()) {
-        return;
-      }
-      pipelineIdsToStop.push_back(pipelineId);
-      workersToStop.push_back(stateIt->second.worker);
-    };
-    auto mapping = g_vad_instance_to_pipeline.find(iid);
-    if (mapping != g_vad_instance_to_pipeline.end()) {
-      addPipeline(mapping->second);
-    }
-    for (const auto &entry : g_vad_pipelines) {
-      if (entry.second.instanceId == iid &&
-          std::find(pipelineIdsToStop.begin(), pipelineIdsToStop.end(), entry.first) ==
-              pipelineIdsToStop.end()) {
-        pipelineIdsToStop.push_back(entry.first);
-        workersToStop.push_back(entry.second.worker);
-      }
-    }
-  }
-  // Stop (join) and record first, then detach: a concurrent pipeline control call still finds
-  // the pipeline until its worker is stopped.
-  for (auto &w : workersToStop) {
-    if (w) {
-      so_mark_streaming_pipeline_stop_requested(w->pipelineId, w);
-      w->stop();
-      so_record_stopped_streaming_pipeline(w->pipelineId, w);
-    }
-  }
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    for (const auto &pipelineId : pipelineIdsToStop) {
-      DetachPipelineLocked(pipelineId, nullptr);
-    }
-  }
+  // Drops the id too, so a destroy also clears an id whose re-init failed; the engine goes first,
+  // so a start that follows finds no instance while the pipelines stop.
+  std::shared_ptr<sherpaonnx::VadEngineWrapper> runtimeToClose = g_vad_engines.remove(iid);
+  StopVadPipelinesForInstance(iid);
   if (runtimeToClose) {
     runtimeToClose->reset();
   }
