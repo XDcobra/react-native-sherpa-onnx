@@ -38,6 +38,10 @@
 #include <vector>
 
 #include "platform/android/SurfaceTextureBridge.h"
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
+using sherpaonnx::JStringToUtf8;
 
 #define TAG "SherpaOnnx:video"
 #if defined(__ANDROID__)
@@ -136,21 +140,6 @@ std::string JstringToStd(JNIEnv* env, jstring value) {
   std::string out(chars);
   env->ReleaseStringUTFChars(value, chars);
   return out;
-}
-
-/** A Java string as standard UTF-8 (see `sherpaonnx::JStringToUtf8`). */
-std::string JstringToUtf8(JNIEnv* env, jstring value) { return sherpaonnx::JStringToUtf8(env, value); }
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID put = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  jobject map = env->NewObject(mapClass, init);
-  if (outPut) *outPut = put;
-  env->DeleteLocalRef(mapClass);
-  return map;
 }
 
 void PutString(JNIEnv* env, jobject map, jmethodID put, const char* k,
@@ -830,8 +819,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     }
   }
 
-  opts.textsJson = JstringToUtf8(env, jTextsJson);
-  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
+  opts.textsJson = JStringToUtf8(env, jTextsJson);
+  opts.compositionJson = JStringToUtf8(env, jCompositionJson);
 
   if (jTextCodecs != nullptr && jTextCueCounts != nullptr &&
       jTextCueTimes != nullptr && jTextCueTexts != nullptr) {
@@ -853,7 +842,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
       auto js = static_cast<jstring>(env->GetObjectArrayElement(arr, i));
       // Cue texts, titles, languages: standard UTF-8 into the samples (an
       // emoji in modified UTF-8 is two 3-byte surrogates, invalid in a file).
-      std::string s = JstringToUtf8(env, js);
+      std::string s = JStringToUtf8(env, js);
       env->DeleteLocalRef(js);
       return s;
     };
@@ -1055,8 +1044,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
       opts.overlays.push_back(std::move(s));
     }
   }
-  opts.textsJson = JstringToUtf8(env, jTextsJson);
-  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
+  opts.textsJson = JStringToUtf8(env, jTextsJson);
+  opts.compositionJson = JStringToUtf8(env, jCompositionJson);
   std::string imageId;
   auto st = sherpa_onnx::video::RenderGpuExportStill(JstringToStd(env, jId), ptsUs, opts, &imageId);
   if (!st.ok) {
@@ -1158,7 +1147,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
   }
   opts.framing.numbers = ReadDoubleArray(env, jFraming);
   opts.framing.canvasColor = JstringToStd(env, jCanvasColor);
-  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
+  opts.compositionJson = JStringToUtf8(env, jCompositionJson);
   std::vector<int64_t> times;
   if (jTimes != nullptr) {
     const jsize n = env->GetArrayLength(jTimes);

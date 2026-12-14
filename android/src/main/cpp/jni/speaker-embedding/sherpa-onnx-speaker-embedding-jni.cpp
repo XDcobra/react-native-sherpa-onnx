@@ -14,6 +14,9 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
 
 #define SE_JNI_TAG "SherpaOnnxSpeakerEmbeddingJNI"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, SE_JNI_TAG, __VA_ARGS__)
@@ -70,24 +73,6 @@ bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
   env->DeleteLocalRef(jkey);
   env->DeleteLocalRef(boxed);
   return true;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) return nullptr;
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!mapInit || !mapPut) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jobject map = env->NewObject(mapClass, mapInit);
-  env->DeleteLocalRef(mapClass);
-  if (!map) return nullptr;
-  *outPut = mapPut;
-  return map;
 }
 
 jobject InitResultToJava(

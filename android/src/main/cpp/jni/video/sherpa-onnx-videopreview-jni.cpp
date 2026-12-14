@@ -35,6 +35,10 @@ using sherpa_onnx::video::preview::PreviewRegistry;
 using sherpa_onnx::video::preview::PreviewStateName;
 using sherpa_onnx::video::SeekMode;
 
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
+
 #define TAG "SherpaOnnx:video.preview"
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -60,18 +64,6 @@ std::string JstringToStd(JNIEnv* env, jstring value) {
   std::string out(chars);
   env->ReleaseStringUTFChars(value, chars);
   return out;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID put = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  jobject map = env->NewObject(mapClass, init);
-  if (outPut) *outPut = put;
-  env->DeleteLocalRef(mapClass);
-  return map;
 }
 
 void PutString(JNIEnv* env, jobject map, jmethodID put, const char* k,

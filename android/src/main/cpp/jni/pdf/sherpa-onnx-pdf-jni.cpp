@@ -14,25 +14,11 @@
 #include "pdf/PdfTextLayerExtractor.h"
 #include "pdf/PdfTextPopulate.h"
 #include "pdf/PdfTypes.h"
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
 
 namespace {
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) return nullptr;
-  jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID put = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!init || !put) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jobject map = env->NewObject(mapClass, init);
-  env->DeleteLocalRef(mapClass);
-  if (outPut) *outPut = put;
-  return map;
-}
 
 void PutString(JNIEnv* env, jobject map, jmethodID put, const char* key,
                const std::string& value) {

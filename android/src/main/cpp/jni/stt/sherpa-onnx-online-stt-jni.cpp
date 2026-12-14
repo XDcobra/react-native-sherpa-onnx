@@ -14,6 +14,12 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
+using sherpaonnx::CopyFloatArray;
+using sherpaonnx::JStringToUtf8;
+using sherpaonnx::JavaHashMapToStringMap;
 
 #define ONLINE_STT_JNI_TAG "SherpaOnnx:online-stt"
 #define LOGI(...) \
@@ -26,33 +32,6 @@ namespace {
 std::mutex g_online_stt_mutex;
 std::unordered_map<std::string, std::shared_ptr<sherpaonnx::OnlineSttWrapper>>
     g_online_stt;
-
-std::string CopyJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) return nullptr;
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!mapInit || !mapPut) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jobject map = env->NewObject(mapClass, mapInit);
-  env->DeleteLocalRef(mapClass);
-  if (!map) return nullptr;
-  *outPut = mapPut;
-  return map;
-}
 
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   jclass listClass = env->FindClass("java/util/ArrayList");
@@ -71,53 +50,11 @@ jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   return list;
 }
 
-std::map<std::string, std::string> HashMapToStringMap(JNIEnv* env,
-                                                      jobject map) {
-  std::map<std::string, std::string> out;
-  if (map == nullptr) return out;
-  jclass mapClass = env->GetObjectClass(map);
-  jmethodID entrySet =
-      env->GetMethodID(mapClass, "entrySet", "()Ljava/util/Set;");
-  jobject set = env->CallObjectMethod(map, entrySet);
-  jclass setClass = env->GetObjectClass(set);
-  jmethodID iterator =
-      env->GetMethodID(setClass, "iterator", "()Ljava/util/Iterator;");
-  jobject iter = env->CallObjectMethod(set, iterator);
-  jclass iterClass = env->GetObjectClass(iter);
-  jmethodID hasNext = env->GetMethodID(iterClass, "hasNext", "()Z");
-  jmethodID next =
-      env->GetMethodID(iterClass, "next", "()Ljava/lang/Object;");
-  jclass entryClass = env->FindClass("java/util/Map$Entry");
-  jmethodID getKey =
-      env->GetMethodID(entryClass, "getKey", "()Ljava/lang/Object;");
-  jmethodID getValue =
-      env->GetMethodID(entryClass, "getValue", "()Ljava/lang/Object;");
-  while (env->CallBooleanMethod(iter, hasNext)) {
-    jobject entry = env->CallObjectMethod(iter, next);
-    auto keyObj = static_cast<jstring>(env->CallObjectMethod(entry, getKey));
-    auto valObj =
-        static_cast<jstring>(env->CallObjectMethod(entry, getValue));
-    out[CopyJstring(env, keyObj)] = CopyJstring(env, valObj);
-    env->DeleteLocalRef(entry);
-  }
-  return out;
-}
-
 std::shared_ptr<sherpaonnx::OnlineSttWrapper> Lookup(const std::string& id) {
   std::lock_guard<std::mutex> lock(g_online_stt_mutex);
   auto it = g_online_stt.find(id);
   if (it == g_online_stt.end()) return nullptr;
   return it->second;
-}
-
-std::vector<float> CopyFloatArray(JNIEnv* env, jfloatArray arr) {
-  std::vector<float> out;
-  if (arr == nullptr) return out;
-  const jsize n = env->GetArrayLength(arr);
-  if (n <= 0) return out;
-  out.resize(static_cast<size_t>(n));
-  env->GetFloatArrayRegion(arr, 0, n, out.data());
-  return out;
 }
 
 jobject InitResultMap(JNIEnv* env, const sherpaonnx::OnlineSttInitResult& result) {
@@ -157,7 +94,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitialize(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelDir,
     jobject options) {
-  const std::string id = CopyJstring(env, instanceId);
+  const std::string id = JStringToUtf8(env, instanceId);
   sherpaonnx::OnlineSttInitRequest request;
   std::string error;
   if (!ReadInitRequest(env, options, &request, &error)) {
@@ -169,7 +106,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitialize(
     std::lock_guard<std::mutex> lock(g_online_stt_mutex);
     g_online_stt.erase(id);
     auto inst = std::make_shared<sherpaonnx::OnlineSttWrapper>();
-    result = inst->initialize(CopyJstring(env, modelDir), request);
+    result = inst->initialize(JStringToUtf8(env, modelDir), request);
     if (result.success) {
       g_online_stt[id] = std::move(inst);
       LOGI("nativeInitialize ok id=%s", id.c_str());
@@ -185,7 +122,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitializeCustom(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject pathsMap,
     jobject options) {
-  const std::string id = CopyJstring(env, instanceId);
+  const std::string id = JStringToUtf8(env, instanceId);
   sherpaonnx::OnlineSttInitRequest request;
   std::string error;
   if (!ReadInitRequest(env, options, &request, &error)) {
@@ -194,7 +131,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitializeCustom(
   }
   sherpaonnx::OnlineSttModelPaths paths;
   sherpaonnx::FillOnlineSttModelPathsFromStringMap(
-      HashMapToStringMap(env, pathsMap), paths);
+      JavaHashMapToStringMap(env, pathsMap), paths);
 
   sherpaonnx::OnlineSttInitResult result;
   {
@@ -233,10 +170,10 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeCreateStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId,
     jstring hotwords) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   if (!inst) return JNI_FALSE;
-  const std::string sid = CopyJstring(env, streamId);
-  const std::string hw = CopyJstring(env, hotwords);
+  const std::string sid = JStringToUtf8(env, streamId);
+  const std::string hw = JStringToUtf8(env, hotwords);
   bool ok = false;
   sherpaonnx::SttNativeFailure failure;
   if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer CreateStream", [&] {
@@ -256,11 +193,11 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeAcceptWaveform(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId,
     jint sampleRate, jfloatArray samples) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   if (!inst) return;
   const auto pcm = CopyFloatArray(env, samples);
   if (!pcm.empty()) {
-    const std::string sid = CopyJstring(env, streamId);
+    const std::string sid = JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "OnlineStream AcceptWaveform", [&] {
       inst->acceptWaveform(sid, sampleRate, pcm.data(), pcm.size());
     });
@@ -270,9 +207,9 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeAcceptWaveform(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInputFinished(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   if (inst) {
-    const std::string sid = CopyJstring(env, streamId);
+    const std::string sid = JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "OnlineStream InputFinished", [&] {
       inst->inputFinished(sid);
     });
@@ -282,9 +219,9 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInputFinished(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsReady(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   if (!inst) return JNI_FALSE;
-  const std::string sid = CopyJstring(env, streamId);
+  const std::string sid = JStringToUtf8(env, streamId);
   bool ready = false;
   if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer IsReady", [&] {
         ready = inst->isReady(sid);
@@ -297,9 +234,9 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsReady(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeDecode(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   if (inst) {
-    const std::string sid = CopyJstring(env, streamId);
+    const std::string sid = JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer Decode", [&] {
       inst->decode(sid);
     });
@@ -309,14 +246,14 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeDecode(
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetResult(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
 
   sherpaonnx::OnlineSttStreamResult result;
   if (inst) {
-    const std::string sid = CopyJstring(env, streamId);
+    const std::string sid = JStringToUtf8(env, streamId);
     if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer GetResult", [&] {
           result = inst->getResult(sid);
         })) {
@@ -372,9 +309,9 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetResult(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsEndpoint(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   if (!inst) return JNI_FALSE;
-  const std::string sid = CopyJstring(env, streamId);
+  const std::string sid = JStringToUtf8(env, streamId);
   bool endpoint = false;
   if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer IsEndpoint", [&] {
         endpoint = inst->isEndpoint(sid);
@@ -387,9 +324,9 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsEndpoint(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeResetStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   if (inst) {
-    const std::string sid = CopyJstring(env, streamId);
+    const std::string sid = JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer Reset", [&] {
       inst->resetStream(sid);
     });
@@ -399,14 +336,14 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeResetStream(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeReleaseStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
-  if (inst) inst->releaseStream(CopyJstring(env, streamId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
+  if (inst) inst->releaseStream(JStringToUtf8(env, streamId));
 }
 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetSampleRate(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   if (!inst) return 16000;
   return inst->getSampleRate();
 }
@@ -414,7 +351,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetSampleRate(
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetTailPadSamples(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   if (!inst) return 0;
   return static_cast<jint>(inst->tailPadSamples());
 }
@@ -423,14 +360,14 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeHasInstance(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-  return g_online_stt.count(CopyJstring(env, instanceId)) > 0 ? JNI_TRUE
+  return g_online_stt.count(JStringToUtf8(env, instanceId)) > 0 ? JNI_TRUE
                                                               : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyJstring(env, instanceId);
+  const std::string id = JStringToUtf8(env, instanceId);
   std::shared_ptr<sherpaonnx::OnlineSttWrapper> removed;
   {
     std::lock_guard<std::mutex> lock(g_online_stt_mutex);

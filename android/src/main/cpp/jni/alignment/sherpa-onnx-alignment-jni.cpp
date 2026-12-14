@@ -21,6 +21,9 @@
 #include "jni/offline_pcm_view.h"
 #include "TextRegistry.h"
 #include "ort/NativeRunGuard.h"
+#include "jni/jni_common.h"
+
+using sherpaonnx::JStringToUtf8;
 
 namespace {
 
@@ -98,19 +101,6 @@ bool PutDouble(JNIEnv* env, jobject map, jmethodID putId, const char* key, doubl
   env->DeleteLocalRef(jkey);
   env->DeleteLocalRef(boxed);
   return true;
-}
-
-std::string JStringToUtf8(JNIEnv* env, jstring value) {
-  if (value == nullptr) {
-    return "";
-  }
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) {
-    throw std::runtime_error("Failed to read UTF-8 string from JNI");
-  }
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
 }
 
 std::vector<int32_t> JIntArrayToVector(JNIEnv* env, jintArray array) {

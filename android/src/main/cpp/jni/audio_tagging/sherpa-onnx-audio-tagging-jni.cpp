@@ -12,6 +12,10 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
+using sherpaonnx::CopyFloatArray;
 
 #define AT_JNI_TAG "SherpaOnnx:audioTagging"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, AT_JNI_TAG, __VA_ARGS__)
@@ -30,24 +34,6 @@ std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
   std::string out(chars);
   env->ReleaseStringUTFChars(value, chars);
   return out;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) return nullptr;
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!mapInit || !mapPut) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jobject map = env->NewObject(mapClass, mapInit);
-  env->DeleteLocalRef(mapClass);
-  if (!map) return nullptr;
-  *outPut = mapPut;
-  return map;
 }
 
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
@@ -113,16 +99,6 @@ bool PutDouble(JNIEnv* env, jobject map, jmethodID putId, const char* key,
   env->DeleteLocalRef(jkey);
   env->DeleteLocalRef(boxed);
   return true;
-}
-
-std::vector<float> CopyFloatArray(JNIEnv* env, jfloatArray samples) {
-  if (samples == nullptr) return {};
-  const jsize n = env->GetArrayLength(samples);
-  std::vector<float> out(static_cast<size_t>(n));
-  if (n > 0) {
-    env->GetFloatArrayRegion(samples, 0, n, out.data());
-  }
-  return out;
 }
 
 std::shared_ptr<sherpaonnx::AudioTaggingWrapper> Lookup(const std::string& id) {

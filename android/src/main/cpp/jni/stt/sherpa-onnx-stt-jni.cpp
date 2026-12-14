@@ -18,6 +18,12 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
+using sherpaonnx::CopyFloatArray;
+using sherpaonnx::JStringToUtf8;
+using sherpaonnx::JavaHashMapToStringMap;
 
 #define STT_JNI_TAG "SherpaOnnx:stt"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, STT_JNI_TAG, __VA_ARGS__)
@@ -28,15 +34,6 @@ namespace {
 
 std::mutex g_stt_mutex;
 std::unordered_map<std::string, std::shared_ptr<sherpaonnx::SttWrapper>> g_stt;
-
-std::string CopyJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
 
 void PutSttFailure(JNIEnv* env, jobject map, jmethodID mapPut,
                    const sherpaonnx::SttNativeFailure& failure) {
@@ -49,27 +46,9 @@ void PutSttFailure(JNIEnv* env, jobject map, jmethodID mapPut,
 
 std::optional<std::string> OptJstring(JNIEnv* env, jstring value) {
   if (value == nullptr) return std::nullopt;
-  auto s = CopyJstring(env, value);
+  auto s = JStringToUtf8(env, value);
   if (s.empty()) return std::nullopt;
   return s;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) return nullptr;
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!mapInit || !mapPut) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jobject map = env->NewObject(mapClass, mapInit);
-  env->DeleteLocalRef(mapClass);
-  if (!map) return nullptr;
-  *outPut = mapPut;
-  return map;
 }
 
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
@@ -89,53 +68,11 @@ jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   return list;
 }
 
-std::map<std::string, std::string> HashMapToStringMap(JNIEnv* env,
-                                                      jobject map) {
-  std::map<std::string, std::string> out;
-  if (map == nullptr) return out;
-  jclass mapClass = env->GetObjectClass(map);
-  jmethodID entrySet =
-      env->GetMethodID(mapClass, "entrySet", "()Ljava/util/Set;");
-  jobject set = env->CallObjectMethod(map, entrySet);
-  jclass setClass = env->GetObjectClass(set);
-  jmethodID iterator =
-      env->GetMethodID(setClass, "iterator", "()Ljava/util/Iterator;");
-  jobject iter = env->CallObjectMethod(set, iterator);
-  jclass iterClass = env->GetObjectClass(iter);
-  jmethodID hasNext = env->GetMethodID(iterClass, "hasNext", "()Z");
-  jmethodID next =
-      env->GetMethodID(iterClass, "next", "()Ljava/lang/Object;");
-  jclass entryClass = env->FindClass("java/util/Map$Entry");
-  jmethodID getKey =
-      env->GetMethodID(entryClass, "getKey", "()Ljava/lang/Object;");
-  jmethodID getValue =
-      env->GetMethodID(entryClass, "getValue", "()Ljava/lang/Object;");
-  while (env->CallBooleanMethod(iter, hasNext)) {
-    jobject entry = env->CallObjectMethod(iter, next);
-    auto keyObj = static_cast<jstring>(env->CallObjectMethod(entry, getKey));
-    auto valObj =
-        static_cast<jstring>(env->CallObjectMethod(entry, getValue));
-    out[CopyJstring(env, keyObj)] = CopyJstring(env, valObj);
-    env->DeleteLocalRef(entry);
-  }
-  return out;
-}
-
 std::shared_ptr<sherpaonnx::SttWrapper> Lookup(const std::string& id) {
   std::lock_guard<std::mutex> lock(g_stt_mutex);
   auto it = g_stt.find(id);
   if (it == g_stt.end()) return nullptr;
   return it->second;
-}
-
-std::vector<float> CopyFloatArray(JNIEnv* env, jfloatArray arr) {
-  std::vector<float> out;
-  if (arr == nullptr) return out;
-  const jsize n = env->GetArrayLength(arr);
-  if (n <= 0) return out;
-  out.resize(static_cast<size_t>(n));
-  env->GetFloatArrayRegion(arr, 0, n, out.data());
-  return out;
 }
 
 // The init result of a call that failed before the engine was built (bad modelOptions).
@@ -164,9 +101,9 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeInitializeCustom(
     jfloat dither, jobject whisperMap, jobject senseVoiceMap,
     jobject canaryMap, jobject funasrMap, jobject qwen3Map,
     jobject cohereMap, jstring modelingUnit, jstring bpeVocab) {
-  const std::string id = CopyJstring(env, instanceId);
-  const std::string type = CopyJstring(env, modelType);
-  auto pathStrings = HashMapToStringMap(env, pathsMap);
+  const std::string id = JStringToUtf8(env, instanceId);
+  const std::string type = JStringToUtf8(env, modelType);
+  auto pathStrings = JavaHashMapToStringMap(env, pathsMap);
   sherpaonnx::SttModelPaths paths;
   sherpaonnx::FillSttModelPathsFromStringMap(pathStrings, paths);
 
@@ -252,7 +189,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeSamples(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
     jint sampleRate) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
@@ -317,7 +254,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
     jint startSample, jint endSampleExclusive) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
@@ -388,7 +325,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeSetConfig(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring decodingMethod,
     jint maxActivePaths, jstring hotwordsFile, jfloat hotwordsScore,
     jfloat blankPenalty, jstring ruleFsts, jstring ruleFars) {
-  auto inst = Lookup(CopyJstring(env, instanceId));
+  auto inst = Lookup(JStringToUtf8(env, instanceId));
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
@@ -419,13 +356,13 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeHasInstance(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   std::lock_guard<std::mutex> lock(g_stt_mutex);
-  return g_stt.count(CopyJstring(env, instanceId)) > 0 ? JNI_TRUE : JNI_FALSE;
+  return g_stt.count(JStringToUtf8(env, instanceId)) > 0 ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyJstring(env, instanceId);
+  const std::string id = JStringToUtf8(env, instanceId);
   std::shared_ptr<sherpaonnx::SttWrapper> removed;
   {
     std::lock_guard<std::mutex> lock(g_stt_mutex);

@@ -2,6 +2,7 @@
 #define SHERPA_ONNX_DETECT_JNI_COMMON_H
 
 #include <jni.h>
+#include "jni/jni_common.h"
 #include <string>
 #include <vector>
 
@@ -42,9 +43,6 @@ jobject BuildPublicLanguageRowList(
 jobject BuildLexiconLanguagesList(
     JNIEnv* env,
     const std::vector<model_detect::LexiconCandidate>& languages);
-
-/** Read a Java HashMap<String,String> into a C++ string map (skips null/empty values). */
-std::map<std::string, std::string> JavaHashMapToStringMap(JNIEnv* env, jobject map);
 
 jobject BuildCustomValidationResultMap(
     JNIEnv* env,

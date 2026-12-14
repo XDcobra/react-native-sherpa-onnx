@@ -11,6 +11,9 @@
 #include "DocumentExtractor.h"
 #include "ImageMmapThreshold.h"
 #include "ImageRegistry.h"
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
 
 namespace {
 
@@ -20,18 +23,6 @@ std::string JstringToStd(JNIEnv* env, jstring js) {
   std::string s = c ? c : "";
   if (c) env->ReleaseStringUTFChars(js, c);
   return s;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID put = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  jobject map = env->NewObject(mapClass, init);
-  env->DeleteLocalRef(mapClass);
-  if (outPut) *outPut = put;
-  return map;
 }
 
 void PutString(JNIEnv* env, jobject map, jmethodID put, const char* key,

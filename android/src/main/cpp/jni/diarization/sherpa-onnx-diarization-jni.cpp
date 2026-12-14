@@ -13,6 +13,9 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
 
 #define DIARIZATION_JNI_TAG "SherpaOnnxDiarizationJNI"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, DIARIZATION_JNI_TAG, __VA_ARGS__)
@@ -108,24 +111,6 @@ bool PutFloat(JNIEnv* env, jobject map, jmethodID putId, const char* key, jfloat
   env->DeleteLocalRef(jkey);
   env->DeleteLocalRef(boxed);
   return true;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) return nullptr;
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut =
-      env->GetMethodID(mapClass, "put",
-                       "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!mapInit || !mapPut) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jobject map = env->NewObject(mapClass, mapInit);
-  env->DeleteLocalRef(mapClass);
-  if (!map) return nullptr;
-  *outPut = mapPut;
-  return map;
 }
 
 jobject DiarizationInitializeResultToJava(
