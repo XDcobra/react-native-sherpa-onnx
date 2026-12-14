@@ -364,27 +364,30 @@ Use `detectModelResultMatchesCategory(ModelCategory.Qnn, result)` for QNN catalo
 
 ### QNN facts from the files
 
-For a folder (not a name), detect opens the pack's `.bin` files and returns `qnn` only when at least one is a QNN context binary. Each field is read from the files and is absent when they do not state it. Nothing is guessed from names.
+For a folder (not a name), detect returns `qnn` when it holds QNN context binaries. What it says comes from the files and from the QNN runtime, never from names:
 
 ```ts
 type QnnPackInfo = {
   contextBinaries: string[]; // model.bin, or encoder/predictor/decoder/joiner .bin, in that order
   socModel?: string;         // 'SM8650'
-  htpArch?: string;          // 'V75'
+  socModelId?: number;       // the raw Qnn_SocModel_t id
+  htpArch?: QnnHtpArch;      // 'V75', looked up from socModel in the SDK's SoC table
+  binaryInfo: string;        // 'ok', or why there is no SoC
   inputWindowSec?: number;   // from info.txt num_seconds
   inputFrames?: number;      // from info.txt num_frames
 };
 ```
 
-| Field | Where it is read | Reliability |
-| --- | --- | --- |
-| `contextBinaries` | `.bin` files directly in the folder whose first 16 bytes are the context-binary magic (`00 00 00 02 00 00 00 03 00 00 00 00 00 00 00 01`) and that are at least 192 bytes long. A `.bin` without the magic (voices, embeddings) is never taken as a model | exact |
-| `socModel`, `htpArch` | the SoC id, a 32-bit little-endian integer at byte offset `0xBC` of the header, looked up in the id table of upstream sherpa-onnx (`scripts/qnn/device_info.py`: 36 SM8450, 43 SM8550, 57 SM8650, 69 SM8750, 87 SM8850, ...). The architecture comes from that table. Returned only when all context binaries of the pack name the same, known id | The layout is not documented by Qualcomm. Verified on 7 context binaries: five SoCs (SM8450, SM8550, SM8650, SM8750, SM8850), three families (Moonshine, Zipformer CTC, Whisper), two export dates. A pack from another export that moves the field reads as "unknown", not as a wrong SoC, because the magic and the id table must both match |
-| `inputWindowSec`, `inputFrames` | `info.txt` in the pack folder: `num_seconds=5s` (Moonshine; the export workflows of Parakeet write it too) or `num_frames=100` (the checked Zipformer CTC pack). The two are reported as the pack states them; frames are not converted to seconds | only for packs that ship `info.txt`. The checked Whisper pack ships none: no window is reported for a pack without it |
+| Field | Where it comes from |
+| --- | --- |
+| `contextBinaries` | the pack structure, which needs no runtime: `.bin` files with the role names the export workflows use (`model.bin`, `encoder.bin`, `predictor.bin`, `decoder.bin`, `joiner.bin`), or any `.bin` next to an `info.txt`. The folder itself, or the one folder directly below it. A path with a comma is left out (the paths cross the bridge comma-joined) |
+| `socModel`, `socModelId` | the QNN System API only: `libQnnSystem.so` (the CPU-only part of the QNN runtime your app ships) maps each binary (a private mapping, the file is never modified) and `QnnSystemContext_getBinaryInfo` reports its `socModel` (binary info version 3), an id of `Qnn_SocModel_t`; the SDK maps the id to a name. The bytes of the file are never interpreted. Without the library (none shipped, iOS) there is no SoC and `binaryInfo` says `library_missing`. Other values: `symbol_missing`, `no_provider`, `unreadable_file`, `info_failed`, `soc_not_in_binary_info` (an older binary info version has no SoC id), `mixed_soc` (the binaries of one pack disagree). An id with no name in the SDK's table keeps `socModelId` and has no `socModel` |
+| `htpArch` | looked up from `socModel` in the SDK's one SoC table (`QNN_SOCS`) |
+| `inputWindowSec`, `inputFrames` | `info.txt` in the pack folder (read up to 64 KiB): `num_seconds=5s` or `num_frames=100`. Frames are not converted to seconds. A pack without `info.txt` reports no window. The tensor shapes in the binary info are not used: the window cannot be derived from them without knowing the model's feature front end |
 
-`qnnPackMatchesDevice(pack, device)` compares `pack.socModel` with `getQnnDeviceInfo().soc` (`true`, `false`, or `null` when either is unknown). The SDK does not filter or switch models for you.
+`qnnPackMatchesDevice(pack, device)` compares `pack.socModel` with `getQnnDeviceInfo().soc`: `true` when equal, `false` when they differ or the device cannot run QNN, `null` when the pack names no SoC or the device SoC cannot be read. The SDK does not filter or switch models for you.
 
-Limits: detection still needs a recognizable model layout, so a folder with only `encoder.bin` and `decoder.bin` (Moonshine, Whisper) is not matched yet and returns no `qnn`. The file set is returned for use by the engine wiring; today no engine runs QNN packs.
+Limits: detection still needs a recognizable model layout, so a folder with only `encoder.bin` and `decoder.bin` (Moonshine, Whisper) is not matched yet and returns no `qnn`. The file set is returned for use by the engine wiring; today no engine runs QNN packs. Reading the SoC loads `libQnnSystem.so` into the process (kept loaded); detect of a QNN pack on a device without it still answers, with `binaryInfo: 'library_missing'`.
 
 ---
 

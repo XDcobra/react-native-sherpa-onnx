@@ -2,18 +2,18 @@
 #define SHERPA_ONNX_QNN_PACK_INFO_H
 
 /**
- * Facts about a QNN context-binary pack that are read from its files, never from names:
+ * What the files of a QNN context-binary pack say about it.
  *
- * - the target SoC: a QNN HTP context binary starts with a fixed 16-byte magic and carries the
- *   SoC id (the same ids Qualcomm and upstream sherpa-onnx use: 57 = SM8650, ...) as a 32-bit
- *   little-endian integer at byte offset 0xBC. The layout is not documented by Qualcomm; it is
- *   verified against packs of five SoCs and three model families (see the host test). A file whose
- *   magic does not match, or whose SoC id is not in the table, yields nothing;
- * - the input window: the `info.txt` that the export workflows ship with a pack
- *   (`num_seconds=5s`, or `num_frames=100`). Packs without it (for example Whisper) have none.
+ * - The pack STRUCTURE needs no runtime: a folder is a context-binary pack when it holds `.bin`
+ *   files with the role names the export workflows use (`model.bin`, or `encoder.bin`,
+ *   `predictor.bin`, `decoder.bin`, `joiner.bin`), or an `info.txt` next to `.bin` files.
+ * - The target SoC comes only from the QNN System API (sherpa-onnx-qnn-binary-info.h), through
+ *   `libQnnSystem.so` of the QNN runtime the app ships. Without it `socModel` is absent and
+ *   `binaryInfo` says why. The file's bytes are never interpreted here.
+ * - The input window comes from the `info.txt` the export workflows ship with a pack
+ *   (`num_seconds=5s`, or `num_frames=100`); packs without it (for example Whisper) have none.
  */
 
-#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -22,24 +22,6 @@
 
 namespace sherpaonnx {
 namespace model_detect {
-
-struct QnnSocEntry {
-    uint32_t id;
-    const char* soc;      // e.g. "SM8650"
-    const char* htpArch;  // e.g. "V75"
-};
-
-/** The SoC with this QNN SoC id, or nullptr. */
-const QnnSocEntry* FindQnnSocById(uint32_t id);
-
-/** True when the bytes start like a QNN context binary (size >= 192 and the magic matches). */
-bool IsQnnContextBinaryHeader(const uint8_t* data, size_t size);
-
-/** The SoC id of a QNN context binary header (>= 192 bytes); false when it is not one. */
-bool ParseQnnContextBinarySocId(const uint8_t* data, size_t size, uint32_t* soc_id);
-
-/** Reads the first bytes of `path` and parses them. false when unreadable or not a context binary. */
-bool ReadQnnContextBinarySocId(const std::string& path, uint32_t* soc_id);
 
 struct QnnInfoTxt {
     std::optional<double> numSeconds;
@@ -52,8 +34,12 @@ QnnInfoTxt ParseQnnInfoTxt(const std::string& text);
 struct QnnPackInfo {
     /** Context binaries in file-role order (model.bin; else encoder, predictor, decoder, joiner, rest). */
     std::vector<std::string> contextBinaries;
+    /** Name of the SoC (e.g. "SM8650") when every binary reports the same id of a SoC the SDK knows. */
     std::optional<std::string> socModel;
-    std::optional<std::string> htpArch;
+    /** The raw Qnn_SocModel_t id the System API reported, when all binaries agree. */
+    std::optional<uint32_t> socModelId;
+    /** "ok", or why the System API gave no SoC (see QnnBinaryInfo::status; "mixed_soc" when binaries disagree). */
+    std::string binaryInfo = "library_missing";
     std::optional<double> inputWindowSec;
     std::optional<int> inputFrames;
 
@@ -61,13 +47,13 @@ struct QnnPackInfo {
 };
 
 /**
- * `binaryCandidates`: `.bin` files of the pack directory. Keeps those with a context-binary
- * header. The SoC is reported only when every context binary names the same known SoC.
- * `infoTxtPath` may be empty or missing.
+ * `binaryCandidates`: `.bin` files of one folder. They are a pack when one has a role name, or
+ * `infoTxtPath` exists. A path with a ',' is skipped (the bridge joins paths with it).
+ * `infoTxtPath` may be empty or missing; at most 64 KiB of it are read.
  */
 QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, const std::string& infoTxtPath);
 
-/** Strings for the bridges: socModel, htpArch, inputWindowSec, inputFrames, contextBinaries (',' joined). */
+/** Strings for the bridges: socModel, socModelId, binaryInfo, inputWindowSec, inputFrames, contextBinaries (',' joined). */
 std::map<std::string, std::string> QnnPackInfoToMap(const QnnPackInfo& info);
 
 }  // namespace model_detect

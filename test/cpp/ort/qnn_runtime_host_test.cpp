@@ -147,7 +147,8 @@ TEST_F(QnnRuntimeProbeTest, PrepareSetsTheEnvironmentOnceAndLoadsTheLibrary) {
   o.backend_library = QNN_STUB_LIB;
   o.system_library = "/nonexistent/libQnnSystem.so";
   QnnPrepareResult r = PrepareQnnRuntime(o);
-  EXPECT_TRUE(r.ok) << r.message;
+  EXPECT_FALSE(r.ok);  // libQnnSystem.so is missing: a distinct reason, not ok
+  EXPECT_EQ(r.reason, "system_library_missing");
   EXPECT_TRUE(r.backend_loaded);
   EXPECT_FALSE(r.system_loaded);
   EXPECT_EQ(std::string(getenv("ADSP_LIBRARY_PATH")), r.adsp_library_path);
@@ -155,6 +156,10 @@ TEST_F(QnnRuntimeProbeTest, PrepareSetsTheEnvironmentOnceAndLoadsTheLibrary) {
   const std::string first = r.adsp_library_path;
   r = PrepareQnnRuntime(o);  // again: no second prepend
   EXPECT_EQ(r.adsp_library_path, first);
+  o.system_library = QNN_STUB_LIB;  // any loadable library stands in for libQnnSystem.so
+  r = PrepareQnnRuntime(o);
+  EXPECT_TRUE(r.ok) << r.message;
+  EXPECT_TRUE(r.system_loaded);
 }
 
 TEST_F(QnnRuntimeProbeTest, PrepareWithoutTheLibraryReportsItAndStillSetsThePath) {

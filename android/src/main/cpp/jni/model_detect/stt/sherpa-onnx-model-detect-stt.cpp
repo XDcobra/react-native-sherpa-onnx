@@ -43,6 +43,8 @@
 #include "sherpa-onnx-validate-stt.h"
 #include "sherpa-onnx-qnn-pack-info.h"
 #include <cstdio>
+#include <map>
+#include <vector>
 #include <cstdlib>
 #include <string>
 #include <algorithm>
@@ -435,16 +437,33 @@ static model_detect::QnnPackInfo ApplyQnnBinaryModel(
     using namespace model_detect;
     std::string dir = modelDir;
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
-    const std::string prefix = dir + "/";
-    std::vector<std::string> bins;
+    // `.bin` files by directory: the model directory itself, or (as an archive that unpacks into
+    // one folder gives) exactly one directory directly below it.
+    std::map<std::string, std::vector<std::string>> binsByDir;
     for (const auto& entry : files) {
-        if (entry.path.size() > prefix.size() && entry.path.compare(0, prefix.size(), prefix) == 0 &&
-            entry.path.find('/', prefix.size()) == std::string::npos && entry.nameLower.size() >= 4 &&
-            entry.nameLower.compare(entry.nameLower.size() - 4, 4, ".bin") == 0) {
-            bins.push_back(entry.path);
-        }
+        if (entry.nameLower.size() < 4 || entry.nameLower.compare(entry.nameLower.size() - 4, 4, ".bin") != 0) continue;
+        const size_t slash = entry.path.find_last_of('/');
+        if (slash == std::string::npos) continue;
+        binsByDir[entry.path.substr(0, slash)].push_back(entry.path);
     }
-    QnnPackInfo info = ReadQnnPackInfo(bins, prefix + "info.txt");
+    QnnPackInfo info;
+    auto own = binsByDir.find(dir);
+    if (own != binsByDir.end()) info = ReadQnnPackInfo(own->second, dir + "/info.txt");
+    if (!info.Found()) {
+        int nested = 0;
+        QnnPackInfo nestedInfo;
+        for (const auto& kv : binsByDir) {
+            const size_t slash = kv.first.find_last_of('/');
+            if (slash == std::string::npos || kv.first.substr(0, slash) != dir) continue;
+            QnnPackInfo candidate = ReadQnnPackInfo(kv.second, kv.first + "/info.txt");
+            if (candidate.Found()) {
+                ++nested;
+                nestedInfo = candidate;
+            }
+        }
+        if (nested != 1) return QnnPackInfo();
+        info = nestedInfo;
+    }
     if (!info.Found()) return info;
 
     auto verified = [&](const std::string& nameLower) -> std::string {

@@ -28,6 +28,7 @@ set(PRODUCTION_SOURCES
   "${MODEL_DETECT_DIR}/common/onnx-model-metadata.cpp"
   "${MODEL_DETECT_DIR}/stt/sherpa-onnx-stt-catalog-metadata.cpp"
   "${MODEL_DETECT_DIR}/stt/sherpa-onnx-model-detect-stt.cpp"
+  "${MODEL_DETECT_DIR}/stt/sherpa-onnx-qnn-binary-info.cpp"
   "${MODEL_DETECT_DIR}/stt/sherpa-onnx-qnn-pack-info.cpp"
   "${MODEL_DETECT_DIR}/stt/sherpa-onnx-stt-online-guard.cpp"
   "${MODEL_DETECT_DIR}/stt/sherpa-onnx-stt-online-guard-transducer.cpp"
@@ -78,6 +79,9 @@ add_executable(model_detect_test
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES})
+add_library(qnn_runtime_stub SHARED "${CMAKE_CURRENT_SOURCE_DIR}/ort/qnn_runtime_stub.cpp")
+add_dependencies(model_detect_test qnn_runtime_stub)
+target_compile_definitions(model_detect_test PRIVATE QNN_STUB_LIB="$<TARGET_FILE:qnn_runtime_stub>")
 target_compile_definitions(model_detect_test PRIVATE QNN_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/qnn")
 
 target_include_directories(model_detect_test PRIVATE
@@ -119,13 +123,19 @@ else()
 endif()
 
 # QNN runtime preparation and probe (ort/QnnRuntime) against a stub backend library
-add_library(qnn_runtime_stub SHARED "${CMAKE_CURRENT_SOURCE_DIR}/ort/qnn_runtime_stub.cpp")
 add_executable(qnn_runtime_host_test
   "${CMAKE_CURRENT_SOURCE_DIR}/ort/qnn_runtime_host_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp")
 target_include_directories(qnn_runtime_host_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
-target_compile_definitions(qnn_runtime_host_test PRIVATE QNN_STUB_LIB="$<TARGET_FILE:qnn_runtime_stub>")
+target_compile_definitions(qnn_runtime_host_test PRIVATE SHERPAONNX_QNN_SIMULATION_HOST_TEST QNN_STUB_LIB="$<TARGET_FILE:qnn_runtime_stub>")
 add_dependencies(qnn_runtime_host_test qnn_runtime_stub)
+set(SHERPA_ONNX_HOST_QAIRT_INCLUDE "" CACHE PATH "Optional: QAIRT include/QNN dir; checks the QNN interface layout of ort/QnnRuntime.cpp against it")
+if(SHERPA_ONNX_HOST_QAIRT_INCLUDE)
+  foreach(_t qnn_runtime_host_test model_detect_test)
+    target_include_directories(${_t} PRIVATE "${SHERPA_ONNX_HOST_QAIRT_INCLUDE}")
+    target_compile_definitions(${_t} PRIVATE QNN_QAIRT_HEADERS)
+  endforeach()
+endif()
 if(GTest_FOUND)
   target_link_libraries(qnn_runtime_host_test PRIVATE GTest::gtest_main ${CMAKE_DL_LIBS})
 else()

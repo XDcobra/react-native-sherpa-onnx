@@ -47,7 +47,10 @@ export type DetectModelMatchedResult = {
   sizeTier: SizeTier;
   isStreaming: boolean;
   isHardwareSpecificUnsupported?: boolean;
-  /** Set when an STT hit also matches the QNN release naming convention. */
+  /**
+   * The STT hit is a QNN pack: its folder holds QNN context binaries (`qnn` is set). For a bare
+   * asset name (no folder to scan) the QNN release naming decides.
+   */
   supportsQnn?: boolean;
   /**
    * What the files of a QNN context-binary pack state (target SoC, HTP architecture, input
@@ -195,7 +198,8 @@ function buildMatchedResult(
   category: ModelCategory,
   modelKey: string,
   raw: UnifiedDetectNativeResult,
-  includePaths: boolean
+  includePaths: boolean,
+  scanned: boolean
 ): DetectModelMatchedResult {
   const modelType = (raw.modelType ?? 'unknown').trim();
   const result: DetectModelMatchedResult = {
@@ -217,17 +221,15 @@ function buildMatchedResult(
     result.isHardwareSpecificUnsupported = true;
   }
 
-  if (
-    category === ModelCategory.Stt &&
-    modelKey.length > 0 &&
-    isQnnModelName(modelKey)
-  ) {
-    result.supportsQnn = true;
-  }
-
+  // One definition of "QNN pack": a scanned folder is one when it holds QNN context binaries
+  // (`qnn`); only a bare asset name, which has no files to look at, falls back to the release
+  // naming. A folder that merely carries a QNN-looking name is not.
   if (category === ModelCategory.Stt) {
     const qnn = readQnnPackInfo(raw.qnn);
     if (qnn) result.qnn = qnn;
+    if (qnn || (!scanned && modelKey.length > 0 && isQnnModelName(modelKey))) {
+      result.supportsQnn = true;
+    }
   }
 
   const detectionSources = readDetectionSources(raw.detectionSources);
@@ -285,7 +287,13 @@ function mapNativeDetectResult(
     return { matched: false };
   }
 
-  return buildMatchedResult(category, resolved.modelKey, raw, includePaths);
+  return buildMatchedResult(
+    category,
+    resolved.modelKey,
+    raw,
+    includePaths,
+    resolved.modelDir.trim().length > 0
+  );
 }
 
 function toNativeDetectInput(resolved: ResolvedDetectModelInput): {

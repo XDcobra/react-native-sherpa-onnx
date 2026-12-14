@@ -1,4 +1,4 @@
-import type { QnnDeviceInfo } from './qnnDevice';
+import { QNN_SOCS, type QnnDeviceInfo, type QnnHtpArch } from './qnnDevice';
 
 /**
  * What the files of a QNN context-binary pack say about it (`qnn` of a detect result). Every field
@@ -7,10 +7,22 @@ import type { QnnDeviceInfo } from './qnnDevice';
 export type QnnPackInfo = {
   /** The context binaries, in file-role order (`model.bin`; else encoder, predictor, decoder, ...). */
   contextBinaries: string[];
-  /** Target SoC read from the context binaries' header (e.g. `'SM8650'`). */
+  /**
+   * Target SoC (e.g. `'SM8650'`), from the QNN System API (`QnnSystemContext_getBinaryInfo`) of the
+   * `libQnnSystem.so` your app ships. Absent when the runtime is not there or does not say
+   * (see `binaryInfo`); nothing is read from the file's bytes or guessed from names.
+   */
   socModel?: string;
-  /** HTP architecture of that SoC (e.g. `'V75'`). */
-  htpArch?: string;
+  /** The raw `Qnn_SocModel_t` id the System API reported (also set when the id has no name in the SDK's table). */
+  socModelId?: number;
+  /** HTP architecture of `socModel`, from the SDK's SoC table. */
+  htpArch?: QnnHtpArch;
+  /**
+   * `'ok'`, or why there is no SoC: `'library_missing'` (no `libQnnSystem.so`), `'symbol_missing'`,
+   * `'no_provider'`, `'unreadable_file'`, `'info_failed'`, `'soc_not_in_binary_info'` (an old binary
+   * info version), `'mixed_soc'` (the binaries disagree).
+   */
+  binaryInfo: string;
   /** Input window in seconds, from the pack's `info.txt` (`num_seconds`). */
   inputWindowSec?: number;
   /** Input window in feature frames, from the pack's `info.txt` (`num_frames`). */
@@ -25,10 +37,22 @@ export function readQnnPackInfo(raw: unknown): QnnPackInfo | undefined {
     typeof map.contextBinaries === 'string' ? map.contextBinaries : '';
   const contextBinaries = joined.split(',').filter((p) => p.length > 0);
   if (contextBinaries.length === 0) return undefined;
-  const out: QnnPackInfo = { contextBinaries };
-  if (typeof map.socModel === 'string' && map.socModel)
+  const out: QnnPackInfo = {
+    contextBinaries,
+    binaryInfo:
+      typeof map.binaryInfo === 'string' && map.binaryInfo
+        ? map.binaryInfo
+        : 'library_missing',
+  };
+  const id = Number(map.socModelId);
+  if (typeof map.socModelId === 'string' && Number.isInteger(id) && id > 0) {
+    out.socModelId = id;
+  }
+  if (typeof map.socModel === 'string' && map.socModel) {
     out.socModel = map.socModel;
-  if (typeof map.htpArch === 'string' && map.htpArch) out.htpArch = map.htpArch;
+    const arch = QNN_SOCS[map.socModel];
+    if (arch) out.htpArch = arch;
+  }
   const sec = Number(map.inputWindowSec);
   if (
     typeof map.inputWindowSec === 'string' &&
@@ -50,13 +74,16 @@ export function readQnnPackInfo(raw: unknown): QnnPackInfo | undefined {
 
 /**
  * Whether a pack targets this device: `true` when the SoC the pack's files name equals the
- * device's SoC, `false` when they differ, `null` when either side is unknown (the files state no
- * SoC, or the device is not an eligible Qualcomm phone). It reads the files and the device only.
+ * device's SoC, `false` when they differ or the device cannot run QNN at all (not a Qualcomm
+ * phone, an unsupported SoC, iOS), `null` when it cannot be told: the pack's files state no SoC,
+ * or the device's SoC cannot be read (`soc_unknown`). It reads the files and the device only.
  */
 export function qnnPackMatchesDevice(
   pack: Pick<QnnPackInfo, 'socModel'>,
-  device: Pick<QnnDeviceInfo, 'eligible' | 'soc'>
+  device: Pick<QnnDeviceInfo, 'eligible' | 'soc' | 'reason'>
 ): boolean | null {
-  if (!pack.socModel || !device.eligible || !device.soc) return null;
+  if (!pack.socModel) return null;
+  if (device.reason === 'soc_unknown') return null;
+  if (!device.eligible || !device.soc) return false;
   return pack.socModel === device.soc;
 }

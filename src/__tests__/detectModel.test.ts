@@ -186,6 +186,39 @@ describe('detectModel', () => {
   });
 });
 
+describe('detectModel supportsQnn is file based for a scanned folder', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockNoHits();
+  });
+  const hit = (extra: object = {}) => ({
+    matched: true,
+    success: true,
+    category: 'stt',
+    modelType: 'zipformer_ctc',
+    detectedModels: [],
+    isStreaming: false,
+    ...extra,
+  });
+
+  it('is true when the folder holds context binaries, whatever its name', async () => {
+    mockSherpa.detectModel.mockResolvedValue(
+      hit({ qnn: { contextBinaries: '/m/model.bin' } })
+    );
+    const r = await detectModel({ kind: 'fs', path: '/m/plain-name' });
+    expect(r).toEqual(expect.objectContaining({ supportsQnn: true }));
+  });
+
+  it('is not set for a folder with a QNN-looking name but no context binaries', async () => {
+    mockSherpa.detectModel.mockResolvedValue(hit());
+    const r = await detectModel({
+      kind: 'fs',
+      path: '/m/sherpa-onnx-qnn-SM8650-binary-1-seconds-x',
+    });
+    expect(r).not.toHaveProperty('supportsQnn');
+  });
+});
+
 describe('detectModel qnn facts', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -202,7 +235,7 @@ describe('detectModel qnn facts', () => {
       isStreaming: false,
       qnn: {
         socModel: 'SM8650',
-        htpArch: 'V75',
+        binaryInfo: 'ok',
         inputFrames: '100',
         contextBinaries: '/m/model.bin',
       },
@@ -214,6 +247,7 @@ describe('detectModel qnn facts', () => {
           contextBinaries: ['/m/model.bin'],
           socModel: 'SM8650',
           htpArch: 'V75',
+          binaryInfo: 'ok',
           inputFrames: 100,
         },
       })
