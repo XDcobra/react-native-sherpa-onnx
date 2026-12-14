@@ -24,17 +24,6 @@ static const VadFieldRequirement* GetRequirements(
     }
 }
 
-static const char* VadKindToName(VadModelKind kind) {
-    switch (kind) {
-        case VadModelKind::kSileroVad:
-            return "Silero VAD";
-        case VadModelKind::kTenVad:
-            return "TEN VAD";
-        default:
-            return "Unknown";
-    }
-}
-
 } // namespace
 
 VadValidationResult ValidateVadPaths(
@@ -55,7 +44,7 @@ VadValidationResult ValidateVadPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("VAD ") + VadKindToName(kind) +
+        result.error = std::string("VAD ") + VadModelKindDisplayName(kind) +
                        ": missing required files in " + modelDir + ": ";
         for (size_t i = 0; i < result.missingRequired.size(); ++i) {
             if (i > 0) result.error += ", ";

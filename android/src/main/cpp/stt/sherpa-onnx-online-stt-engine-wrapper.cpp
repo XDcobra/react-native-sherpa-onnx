@@ -56,12 +56,19 @@ namespace sherpaonnx {
 using namespace model_detect;
 
 int32_t OnlineSttCtcEncoderChunkFrames(const std::string& modelType, const std::string& modelPath) {
-  if (modelType != "zipformer2_ctc" && modelType != "nemo_ctc") return 0;
+  const OnlineSttModelKind kind = ParseOnlineSttModelType(modelType);
+  if (kind != OnlineSttModelKind::kZipformer2Ctc && kind != OnlineSttModelKind::kNemoCtc) return 0;
   return sherpaonnx::model_detect::ReadOnnxMetadataInt(
-      modelPath, modelType == "zipformer2_ctc" ? "T" : "window_size", 0);
+      modelPath, kind == OnlineSttModelKind::kZipformer2Ctc ? "T" : "window_size", 0);
 }
 
 namespace {
+
+/** The canonical literal of a recognized model type (any case, spacing or alias); unknown input as is. */
+std::string CanonicalOnlineSttModelType(const std::string& modelType) {
+  const OnlineSttModelKind kind = ParseOnlineSttModelType(modelType);
+  return kind == OnlineSttModelKind::kUnknown ? modelType : OnlineSttModelKindToString(kind);
+}
 
 /** Scan model directory for online model type; returns paths map. */
 std::unordered_map<std::string, std::string> scanOnlineModelPaths(
@@ -277,7 +284,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     const OnlineSttInitSettings& settings,
     std::unique_ptr<sherpa_onnx::cxx::OnlineRecognizer>& recognizerOut,
     int32_t& sampleRateOut, int32_t& encoderChunkFramesOut) {
-  const std::string& modelType = settings.modelType;
+  const std::string modelType = CanonicalOnlineSttModelType(settings.modelType);
   const std::string& hotwordsFile = settings.hotwordsFile;
   const std::string& provider = settings.provider;
   OnlineSttInitResult result;
@@ -433,7 +440,7 @@ OnlineSttInitResult OnlineSttWrapper::initialize(const std::string& modelDir,
     LOGE("%s", result.error.c_str());
     return result;
   }
-  const std::string& modelType = settings.modelType;
+  const std::string modelType = CanonicalOnlineSttModelType(settings.modelType);
   if (pImpl->initialized) {
     result.error = "Already initialized";
     return result;
@@ -469,7 +476,7 @@ OnlineSttInitResult OnlineSttWrapper::initializeCustom(const OnlineSttModelPaths
     LOGE("%s", result.error.c_str());
     return result;
   }
-  const std::string& modelType = settings.modelType;
+  const std::string modelType = CanonicalOnlineSttModelType(settings.modelType);
   if (pImpl->initialized) {
     result.error = "Already initialized";
     return result;

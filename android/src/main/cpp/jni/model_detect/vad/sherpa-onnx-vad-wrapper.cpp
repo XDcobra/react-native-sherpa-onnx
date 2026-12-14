@@ -7,17 +7,6 @@
 namespace sherpaonnx {
 namespace {
 
-const char* VadModelKindToString(VadModelKind k) {
-  switch (k) {
-    case VadModelKind::kSileroVad:
-      return "silero_vad";
-    case VadModelKind::kTenVad:
-      return "ten_vad";
-    default:
-      return "unknown";
-  }
-}
-
 } // namespace
 
 jobject VadDetectResultToJava(

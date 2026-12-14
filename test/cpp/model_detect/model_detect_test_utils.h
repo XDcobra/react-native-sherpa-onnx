@@ -51,7 +51,7 @@ std::vector<sherpaonnx::model_detect::FileEntry> BuildFileEntriesFromPathLines(
 /** Map CSV model_type string to SttModelKind (for test assertions). "zipformer" -> transducer; "zipformer_ctc" and "ctc" -> zipformer_ctc. */
 sherpaonnx::SttModelKind SttKindFromString(const std::string& modelType);
 
-/** Convert SttModelKind to string (same as production KindToName). */
+/** Convert SttModelKind to string (same as production SttModelKindToString). */
 std::string SttKindToString(sherpaonnx::SttModelKind kind);
 
 /** Map CSV model_type string to TtsModelKind (for TTS test assertions). */

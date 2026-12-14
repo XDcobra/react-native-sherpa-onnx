@@ -24,15 +24,6 @@ static const LanguageIdFieldRequirement* GetRequirements(
     }
 }
 
-static const char* LanguageIdKindToName(LanguageIdModelKind kind) {
-    switch (kind) {
-        case LanguageIdModelKind::kWhisper:
-            return "whisper";
-        default:
-            return "Unknown";
-    }
-}
-
 } // namespace
 
 LanguageIdValidationResult ValidateLanguageIdPaths(
@@ -53,7 +44,7 @@ LanguageIdValidationResult ValidateLanguageIdPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("LanguageId ") + LanguageIdKindToName(kind) +
+        result.error = std::string("LanguageId ") + LanguageIdModelKindDisplayName(kind) +
                        ": missing required files in " + modelDir + ": ";
         for (size_t i = 0; i < result.missingRequired.size(); ++i) {
             if (i > 0) result.error += ", ";

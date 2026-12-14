@@ -9,27 +9,6 @@
 namespace sherpaonnx {
 namespace {
 
-std::string SpeakerEmbeddingKindToString(SpeakerEmbeddingModelKind kind) {
-  switch (kind) {
-    case SpeakerEmbeddingModelKind::kWespeaker:
-      return "wespeaker";
-    case SpeakerEmbeddingModelKind::k3dSpeaker:
-      return "3d-speaker";
-    case SpeakerEmbeddingModelKind::kNemo:
-      return "nemo";
-    default:
-      return "unknown";
-  }
-}
-
-SpeakerEmbeddingModelKind ParseSpeakerEmbeddingModelTypeFromString(
-    const std::string& modelType) {
-  if (modelType == "wespeaker") return SpeakerEmbeddingModelKind::kWespeaker;
-  if (modelType == "3d-speaker") return SpeakerEmbeddingModelKind::k3dSpeaker;
-  if (modelType == "nemo") return SpeakerEmbeddingModelKind::kNemo;
-  return SpeakerEmbeddingModelKind::kUnknown;
-}
-
 }  // namespace
 
 class SpeakerEmbeddingExtractorWrapper::Impl {
@@ -88,7 +67,7 @@ SpeakerEmbeddingInitializeResult SpeakerEmbeddingExtractorWrapper::initialize(
   auto detect = DetectSpeakerEmbeddingModel(
       std::optional<std::string>(modelDir), std::nullopt, modelType);
   result.detectedModels = detect.detectedModels;
-  result.modelType = SpeakerEmbeddingKindToString(detect.selectedKind);
+  result.modelType = SpeakerEmbeddingModelKindToString(detect.selectedKind);
   if (!detect.ok) {
     result.error = detect.error;
     result.errorCode = speaker_embedding::kErrInit;
@@ -138,7 +117,7 @@ SpeakerEmbeddingExtractorWrapper::initializeCustom(
   pImpl->ClearError();
 
   const SpeakerEmbeddingModelKind selectedKind =
-      ParseSpeakerEmbeddingModelTypeFromString(modelType);
+      ParseSpeakerEmbeddingModelType(modelType);
   if (selectedKind == SpeakerEmbeddingModelKind::kUnknown) {
     result.error = "Unsupported custom speaker embedding model type";
     result.errorCode = speaker_embedding::kErrInvalidArgument;
@@ -155,7 +134,7 @@ SpeakerEmbeddingExtractorWrapper::initializeCustom(
     return result;
   }
 
-  result.modelType = SpeakerEmbeddingKindToString(selectedKind);
+  result.modelType = SpeakerEmbeddingModelKindToString(selectedKind);
   result.detectedModels.push_back({result.modelType, "custom"});
 
   speaker_embedding::EmbeddingRunnerOptions opts;

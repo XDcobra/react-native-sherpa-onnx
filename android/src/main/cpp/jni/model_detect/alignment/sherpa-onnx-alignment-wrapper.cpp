@@ -7,15 +7,6 @@
 namespace sherpaonnx {
 namespace {
 
-const char* AlignmentModelKindToString(AlignmentModelKind k) {
-  switch (k) {
-    case AlignmentModelKind::kWav2Vec2:
-      return "wav2vec2";
-    default:
-      return "unknown";
-  }
-}
-
 } // namespace
 
 jobject AlignmentDetectResultToJava(

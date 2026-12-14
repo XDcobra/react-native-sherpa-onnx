@@ -13,32 +13,6 @@ namespace sherpaonnx {
 
 namespace {
 
-const char* SttModelKindToString(SttModelKind k) {
-  switch (k) {
-    case SttModelKind::kTransducer: return "transducer";
-    case SttModelKind::kNemoTransducer: return "nemo_transducer";
-    case SttModelKind::kParaformer: return "paraformer";
-    case SttModelKind::kNemoCtc: return "nemo_ctc";
-    case SttModelKind::kWenetCtc: return "wenet_ctc";
-    case SttModelKind::kSenseVoice: return "sense_voice";
-    case SttModelKind::kZipformerCtc: return "zipformer_ctc";
-    case SttModelKind::kWhisper: return "whisper";
-    case SttModelKind::kFunAsrNano: return "funasr_nano";
-    case SttModelKind::kQwen3Asr: return "qwen3_asr";
-    case SttModelKind::kCohereTranscribe: return "cohere_transcribe";
-    case SttModelKind::kFireRedAsr: return "fire_red_asr";
-    case SttModelKind::kMoonshine: return "moonshine";
-    case SttModelKind::kMoonshineV2: return "moonshine_v2";
-    case SttModelKind::kDolphin: return "dolphin";
-    case SttModelKind::kCanary: return "canary";
-    case SttModelKind::kOmnilingual: return "omnilingual";
-    case SttModelKind::kMedAsr: return "medasr";
-    case SttModelKind::kTeleSpeechCtc: return "telespeech_ctc";
-    case SttModelKind::kToneCtc: return "tone_ctc";
-    default: return "unknown";
-  }
-}
-
 }  // namespace
 
 jobject SttDetectResultToJava(JNIEnv* env, const SttDetectResult& result) {

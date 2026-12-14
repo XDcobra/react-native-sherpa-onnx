@@ -17,26 +17,6 @@ using sherpaonnx::enhancement::online_guard::IsStreamingCandidate;
 using sherpaonnx::enhancement::online_guard::LooksLikeAbsolutePath;
 using sherpaonnx::enhancement::online_guard::RunOnlineCompatibilityGuard;
 
-sherpaonnx::EnhancementModelKind ParseEnhancementModelType(const std::string& modelType) {
-    if (modelType == "gtcrn") return sherpaonnx::EnhancementModelKind::kGtcrn;
-    if (modelType == "dpdfnet") return sherpaonnx::EnhancementModelKind::kDpdfNet;
-    if (modelType == "voxlock") return sherpaonnx::EnhancementModelKind::kVoxLock;
-    return sherpaonnx::EnhancementModelKind::kUnknown;
-}
-
-const char* EnhancementKindToTag(sherpaonnx::EnhancementModelKind kind) {
-    switch (kind) {
-        case sherpaonnx::EnhancementModelKind::kGtcrn:
-            return "gtcrn";
-        case sherpaonnx::EnhancementModelKind::kDpdfNet:
-            return "dpdfnet";
-        case sherpaonnx::EnhancementModelKind::kVoxLock:
-            return "voxlock";
-        default:
-            return "unknown";
-    }
-}
-
 void AppendUniqueDetectionSource(
     std::vector<sherpaonnx::DetectionSource>& out,
     sherpaonnx::DetectionSource s
@@ -87,12 +67,12 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
         std::vector<sherpaonnx::EnhancementModelKind> nameKinds =
             GetKindsFromDirNameEnhancement(modelDir);
         for (sherpaonnx::EnhancementModelKind k : nameKinds) {
-            result.detectedModels.push_back({EnhancementKindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::EnhancementModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "Enhancement: heuristic name-only detection cannot validate model files; run filesystem-backed detection for full validation and streaming guard checks.";
         if (requestedModelType != "auto") {
-            sherpaonnx::EnhancementModelKind selected = ParseEnhancementModelType(requestedModelType);
+            sherpaonnx::EnhancementModelKind selected = sherpaonnx::ParseEnhancementModelType(requestedModelType);
             if (selected == sherpaonnx::EnhancementModelKind::kUnknown) {
                 result.error = "Enhancement: unknown model type: " + requestedModelType;
                 return result;
@@ -101,7 +81,7 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
             result.selectedKind = selected;
             result.isStreaming = IsStreamingCandidate(selected);
             result.detectedModels.clear();
-            result.detectedModels.push_back({EnhancementKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::EnhancementModelKindToString(selected), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             return result;
@@ -147,13 +127,13 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
     }
 
     if (!gtcrnModel.empty()) {
-        result.detectedModels.push_back({"gtcrn", modelDir});
+        result.detectedModels.push_back({sherpaonnx::EnhancementModelKindToString(sherpaonnx::EnhancementModelKind::kGtcrn), modelDir});
     }
     if (!dpdfnetModel.empty()) {
-        result.detectedModels.push_back({"dpdfnet", modelDir});
+        result.detectedModels.push_back({sherpaonnx::EnhancementModelKindToString(sherpaonnx::EnhancementModelKind::kDpdfNet), modelDir});
     }
     if (hasVoxLockPair || !enrollModel.empty() || !chunkModel.empty()) {
-        result.detectedModels.push_back({"voxlock", modelDir});
+        result.detectedModels.push_back({sherpaonnx::EnhancementModelKindToString(sherpaonnx::EnhancementModelKind::kVoxLock), modelDir});
     }
 
     sherpaonnx::EnhancementModelKind selected = sherpaonnx::EnhancementModelKind::kUnknown;
@@ -199,7 +179,7 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
             AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
         }
     } else {
-        selected = ParseEnhancementModelType(requestedModelType);
+        selected = sherpaonnx::ParseEnhancementModelType(requestedModelType);
         if (selected == sherpaonnx::EnhancementModelKind::kUnknown) {
             result.error = "Enhancement: unknown model type: " + requestedModelType;
             return result;
@@ -246,7 +226,7 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
             if (!guard.passed) {
                 result.isStreaming = false;
                 result.error = "Enhancement: online compatibility guard failed for " +
-                               std::string(EnhancementKindToTag(selected)) +
+                               std::string(sherpaonnx::EnhancementModelKindToString(selected)) +
                                " model '" + result.paths.model + "': " +
                                (guard.error.empty() ? "unknown reason" : guard.error);
                 return result;

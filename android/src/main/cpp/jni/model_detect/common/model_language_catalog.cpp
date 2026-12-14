@@ -10,43 +10,33 @@ namespace sherpaonnx {
 namespace {
 
 const char* TtsKindToModelType(TtsModelKind kind) {
-    switch (kind) {
-        case TtsModelKind::kVits: return "vits";
-        case TtsModelKind::kMatcha: return "matcha";
-        case TtsModelKind::kKokoro: return "kokoro";
-        case TtsModelKind::kKitten: return "kitten";
-        case TtsModelKind::kPocket: return "pocket";
-        case TtsModelKind::kZipvoice: return "zipvoice";
-        case TtsModelKind::kSupertonic: return "supertonic";
-        default: return "";
-    }
+    return kind == TtsModelKind::kUnknown ? "" : TtsModelKindToString(kind);
 }
 
+/** Curated STT families only (a subset by design); the literal comes from the kind table. */
 const char* SttKindToModelType(SttModelKind kind) {
     switch (kind) {
-        case SttModelKind::kSenseVoice: return "sense_voice";
-        case SttModelKind::kWhisper: return "whisper";
-        case SttModelKind::kFunAsrNano: return "funasr_nano";
-        case SttModelKind::kQwen3Asr: return "qwen3_asr";
-        case SttModelKind::kCohereTranscribe: return "cohere_transcribe";
-        case SttModelKind::kMoonshine: return "moonshine";
-        case SttModelKind::kMoonshineV2: return "moonshine_v2";
-        case SttModelKind::kDolphin: return "dolphin";
-        case SttModelKind::kCanary: return "canary";
+        case SttModelKind::kSenseVoice:
+        case SttModelKind::kWhisper:
+        case SttModelKind::kFunAsrNano:
+        case SttModelKind::kQwen3Asr:
+        case SttModelKind::kCohereTranscribe:
+        case SttModelKind::kMoonshine:
+        case SttModelKind::kMoonshineV2:
+        case SttModelKind::kDolphin:
+        case SttModelKind::kCanary:
+            return SttModelKindToString(kind);
         default: return "";
     }
 }
 
 const char* AlignmentKindToModelType(AlignmentModelKind kind) {
-    switch (kind) {
-        case AlignmentModelKind::kWav2Vec2: return "wav2vec2";
-        default: return "";
-    }
+    return kind == AlignmentModelKind::kUnknown ? "" : AlignmentModelKindToString(kind);
 }
 
 const char* OcrKindToModelType(OcrModelKind kind) {
     if (kind == OcrModelKind::kUnknown) return "";
-    return OcrModelKindToLiteral(kind);
+    return OcrModelKindToString(kind);
 }
 
 std::string InferOcrModelTypeFromKey(const std::string& modelKey) {

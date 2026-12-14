@@ -16,26 +16,6 @@ using sherpaonnx::punctuation::online_guard::IsStreamingCandidate;
 using sherpaonnx::punctuation::online_guard::LooksLikeAbsolutePath;
 using sherpaonnx::punctuation::online_guard::RunOnlineCompatibilityGuard;
 
-sherpaonnx::PunctuationModelKind ParsePunctuationModelTypeStrict(const std::string& modelType) {
-    const std::string t = ToLower(modelType);
-    if (t == "ct_transformer" || t == "offline") return sherpaonnx::PunctuationModelKind::kCtTransformer;
-    if (t == "cnn_bilstm" || t == "online") return sherpaonnx::PunctuationModelKind::kCnnBilstm;
-    if (t == "auto") return sherpaonnx::PunctuationModelKind::kUnknown;
-    return sherpaonnx::PunctuationModelKind::kUnknown;
-}
-
-const char* PunctuationKindToTag(sherpaonnx::PunctuationModelKind kind) {
-    using K = sherpaonnx::PunctuationModelKind;
-    switch (kind) {
-        case K::kCtTransformer:
-            return "ct_transformer";
-        case K::kCnnBilstm:
-            return "cnn_bilstm";
-        default:
-            return "unknown";
-    }
-}
-
 void AppendUniqueSource(std::vector<sherpaonnx::DetectionSource>& out, sherpaonnx::DetectionSource s) {
     if (std::find(out.begin(), out.end(), s) == out.end()) {
         out.push_back(s);
@@ -107,7 +87,7 @@ sherpaonnx::PunctuationDetectResult DetectPunctuationModelFromFiles(
     const std::string reqRaw = modelType.empty() ? "auto" : modelType;
     const std::string reqLower = ToLower(reqRaw);
     const bool isAuto = (reqLower == "auto");
-    const PK requestedExplicit = isAuto ? PK::kUnknown : ParsePunctuationModelTypeStrict(reqRaw);
+    const PK requestedExplicit = isAuto ? PK::kUnknown : sherpaonnx::ParsePunctuationModelType(reqRaw);
 
     if (files.empty()) {
         AppendUniqueSource(result.detectionSources, DS::kNameOnly);
@@ -121,7 +101,7 @@ sherpaonnx::PunctuationDetectResult DetectPunctuationModelFromFiles(
             AppendUniqueSource(result.detectionSources, DS::kExplicitModelType);
             result.selectedKind = requestedExplicit;
             result.detectedModels.push_back(
-                {PunctuationKindToTag(result.selectedKind), modelDir}
+                {sherpaonnx::PunctuationModelKindToString(result.selectedKind), modelDir}
             );
             result.ok = false;
             result.error = kNameOnlyErr;
@@ -135,7 +115,7 @@ sherpaonnx::PunctuationDetectResult DetectPunctuationModelFromFiles(
         }
         result.selectedKind = nameKinds[0];
         for (const PK k : nameKinds) {
-            result.detectedModels.push_back({PunctuationKindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::PunctuationModelKindToString(k), modelDir});
         }
         AppendUniqueSource(result.detectionSources, DS::kDirName);
         result.ok = false;
@@ -155,12 +135,12 @@ sherpaonnx::PunctuationDetectResult DetectPunctuationModelFromFiles(
 
     if (canOnline) {
         result.detectedModels.push_back(
-            {PunctuationKindToTag(PK::kCnnBilstm), modelDir}
+            {sherpaonnx::PunctuationModelKindToString(PK::kCnnBilstm), modelDir}
         );
     }
     if (canCt) {
         result.detectedModels.push_back(
-            {PunctuationKindToTag(PK::kCtTransformer), modelDir}
+            {sherpaonnx::PunctuationModelKindToString(PK::kCtTransformer), modelDir}
         );
     }
 

@@ -25,17 +25,6 @@ static const AudioTaggingFieldRequirement* GetRequirements(
     }
 }
 
-static const char* AudioTaggingKindToName(AudioTaggingModelKind kind) {
-    switch (kind) {
-        case AudioTaggingModelKind::kZipformer:
-            return "zipformer";
-        case AudioTaggingModelKind::kCed:
-            return "ced";
-        default:
-            return "Unknown";
-    }
-}
-
 } // namespace
 
 AudioTaggingValidationResult ValidateAudioTaggingPaths(
@@ -56,7 +45,7 @@ AudioTaggingValidationResult ValidateAudioTaggingPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("AudioTagging ") + AudioTaggingKindToName(kind) +
+        result.error = std::string("AudioTagging ") + AudioTaggingModelKindDisplayName(kind) +
                        ": missing required files in " + modelDir + ": ";
         for (size_t i = 0; i < result.missingRequired.size(); ++i) {
             if (i > 0) result.error += ", ";

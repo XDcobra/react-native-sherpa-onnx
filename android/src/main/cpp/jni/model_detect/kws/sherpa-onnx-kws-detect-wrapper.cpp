@@ -23,9 +23,7 @@ jobject KwsDetectResultToJava(JNIEnv* env, const KwsDetectResult& result) {
   PutBoolean(env, map, mapPut, "success", result.ok);
   PutBoolean(env, map, mapPut, "isStreaming", result.isStreaming);
   PutString(env, map, mapPut, "error", result.error);
-  PutString(
-      env, map, mapPut, "modelType",
-      result.selectedKind == KwsModelKind::kTransducer ? "transducer" : "unknown");
+  PutString(env, map, mapPut, "modelType", KwsModelKindToString(result.selectedKind));
 
   jobject detected = BuildDetectedModelsList(env, result.detectedModels);
   if (detected) {

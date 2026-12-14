@@ -13,11 +13,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-sherpaonnx::AlignmentModelKind ParseAlignmentModelType(const std::string& modelType) {
-    if (modelType == "wav2vec2") return sherpaonnx::AlignmentModelKind::kWav2Vec2;
-    return sherpaonnx::AlignmentModelKind::kUnknown;
-}
-
 static void AppendUniqueDetectionSource(std::vector<sherpaonnx::DetectionSource>& out, sherpaonnx::DetectionSource s) {
     if (std::find(out.begin(), out.end(), s) == out.end()) {
         out.push_back(s);
@@ -44,7 +39,7 @@ sherpaonnx::AlignmentDetectResult DetectAlignmentModelFromFiles(
         FindOnnxByAnyToken(files, {"wav2vec2", "model"}, quantization);
 
     if (!wav2vec2Model.empty()) {
-        result.detectedModels.push_back({"wav2vec2", modelDir});
+        result.detectedModels.push_back({sherpaonnx::AlignmentModelKindToString(sherpaonnx::AlignmentModelKind::kWav2Vec2), modelDir});
     }
 
     sherpaonnx::AlignmentModelKind selected = sherpaonnx::AlignmentModelKind::kUnknown;
@@ -53,7 +48,7 @@ sherpaonnx::AlignmentDetectResult DetectAlignmentModelFromFiles(
             selected = sherpaonnx::AlignmentModelKind::kWav2Vec2;
         }
     } else {
-        selected = ParseAlignmentModelType(modelType);
+        selected = sherpaonnx::ParseAlignmentModelType(modelType);
         if (selected == sherpaonnx::AlignmentModelKind::kUnknown) {
             result.error = "Alignment: unknown model type: " + modelType;
             return result;
@@ -143,7 +138,7 @@ AlignmentDetectResult DetectAlignmentModelFromName(
     const std::string type = (modelType.empty() || modelType == "auto")
         ? InferAlignmentModelTypeFromKey(assetName)
         : modelType;
-    result.selectedKind = ParseAlignmentModelType(type);
+    result.selectedKind = sherpaonnx::ParseAlignmentModelType(type);
     if (result.selectedKind == AlignmentModelKind::kUnknown) {
         result.error = "Alignment: no model type in name " + assetName;
         return result;

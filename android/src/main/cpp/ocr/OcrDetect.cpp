@@ -11,7 +11,7 @@ namespace {
 
 const char* KindToFamily(sherpaonnx::OcrModelKind kind) {
   if (kind == sherpaonnx::OcrModelKind::kUnknown) return "";
-  return sherpaonnx::OcrModelKindToLiteral(kind);
+  return sherpaonnx::OcrModelKindToString(kind);
 }
 
 }  // namespace

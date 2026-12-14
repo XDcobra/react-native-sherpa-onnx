@@ -7,17 +7,6 @@
 namespace sherpaonnx {
 namespace {
 
-const char* SeparationModelKindToString(SeparationModelKind k) {
-  switch (k) {
-    case SeparationModelKind::kSpleeter:
-      return "spleeter";
-    case SeparationModelKind::kUvr:
-      return "uvr";
-    default:
-      return "unknown";
-  }
-}
-
 } // namespace
 
 jobject SeparationDetectResultToJava(

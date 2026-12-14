@@ -21,13 +21,6 @@ void AppendUnique(
     }
 }
 
-sherpaonnx::KwsModelKind ParseKind(const std::string& modelType) {
-    if (modelType == "transducer") {
-        return sherpaonnx::KwsModelKind::kTransducer;
-    }
-    return sherpaonnx::KwsModelKind::kUnknown;
-}
-
 bool LooksLikeKwsName(const std::string& value) {
     const std::string lower = ToLower(value);
     return lower.find("kws") != std::string::npos ||
@@ -59,7 +52,7 @@ sherpaonnx::KwsDetectResult DetectFromFiles(
 
     if (files.empty()) {
         AppendUnique(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
-        if (requested != "auto" && ParseKind(requested) == sherpaonnx::KwsModelKind::kUnknown) {
+        if (requested != "auto" && sherpaonnx::ParseKwsModelType(requested) == sherpaonnx::KwsModelKind::kUnknown) {
             result.error = "KWS: unknown model type: " + requested;
             return result;
         }
@@ -68,7 +61,7 @@ sherpaonnx::KwsDetectResult DetectFromFiles(
             return result;
         }
         result.selectedKind = sherpaonnx::KwsModelKind::kTransducer;
-        result.detectedModels.push_back({"transducer", modelDir});
+        result.detectedModels.push_back({sherpaonnx::KwsModelKindToString(sherpaonnx::KwsModelKind::kTransducer), modelDir});
         result.isStreaming = true;
         AppendUnique(
             result.detectionSources,
@@ -82,7 +75,7 @@ sherpaonnx::KwsDetectResult DetectFromFiles(
 
     AppendUnique(result.detectionSources, sherpaonnx::DetectionSource::kFileListing);
     if (requested != "auto") {
-        if (ParseKind(requested) == sherpaonnx::KwsModelKind::kUnknown) {
+        if (sherpaonnx::ParseKwsModelType(requested) == sherpaonnx::KwsModelKind::kUnknown) {
             result.error = "KWS: unknown model type: " + requested;
             return result;
         }
@@ -100,7 +93,7 @@ sherpaonnx::KwsDetectResult DetectFromFiles(
     result.paths.keywords = FindFileByName(files, "keywords.txt");
 
     result.selectedKind = sherpaonnx::KwsModelKind::kTransducer;
-    result.detectedModels.push_back({"transducer", modelDir});
+    result.detectedModels.push_back({sherpaonnx::KwsModelKindToString(sherpaonnx::KwsModelKind::kTransducer), modelDir});
 
     const auto validation =
         sherpaonnx::ValidateKwsPaths(result.selectedKind, result.paths, modelDir);

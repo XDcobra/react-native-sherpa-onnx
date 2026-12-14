@@ -7,17 +7,6 @@
 namespace sherpaonnx {
 namespace {
 
-const char* PunctuationModelKindToString(PunctuationModelKind k) {
-    switch (k) {
-        case PunctuationModelKind::kCtTransformer:
-            return "ct_transformer";
-        case PunctuationModelKind::kCnnBilstm:
-            return "cnn_bilstm";
-        default:
-            return "unknown";
-    }
-}
-
 }  // namespace
 
 jobject PunctuationDetectResultToJava(

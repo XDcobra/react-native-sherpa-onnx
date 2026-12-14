@@ -51,17 +51,6 @@ namespace sherpaonnx {
 
 namespace {
 
-TtsModelKind ParseTtsModelTypeFromString(const std::string& modelType) {
-    if (modelType == "vits") return TtsModelKind::kVits;
-    if (modelType == "matcha") return TtsModelKind::kMatcha;
-    if (modelType == "kokoro") return TtsModelKind::kKokoro;
-    if (modelType == "kitten") return TtsModelKind::kKitten;
-    if (modelType == "pocket") return TtsModelKind::kPocket;
-    if (modelType == "zipvoice") return TtsModelKind::kZipvoice;
-    if (modelType == "supertonic") return TtsModelKind::kSupertonic;
-    return TtsModelKind::kUnknown;
-}
-
 bool HasPhonemeOrTokenInput(const std::optional<VoiceCloneOptions>& cloning) {
     return cloning.has_value() &&
         (!cloning->phoneme_codepoints.empty() || !cloning->tokens.empty());
@@ -390,7 +379,7 @@ TtsInitializeResult TtsWrapper::initializeCustom(
         release();
     }
 
-    const TtsModelKind selectedKind = ParseTtsModelTypeFromString(modelType);
+    const TtsModelKind selectedKind = ParseTtsModelType(modelType);
     if (selectedKind == TtsModelKind::kUnknown) {
         result.error = "Unsupported custom TTS model type: " + modelType;
         LOGE("%s", result.error.c_str());

@@ -31,17 +31,6 @@ static const SeparationFieldRequirement* GetRequirements(
     }
 }
 
-static const char* SeparationKindToName(SeparationModelKind kind) {
-    switch (kind) {
-        case SeparationModelKind::kSpleeter:
-            return "Spleeter";
-        case SeparationModelKind::kUvr:
-            return "UVR";
-        default:
-            return "Unknown";
-    }
-}
-
 }  // namespace
 
 SeparationValidationResult ValidateSeparationPaths(
@@ -62,7 +51,7 @@ SeparationValidationResult ValidateSeparationPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("Separation ") + SeparationKindToName(kind) +
+        result.error = std::string("Separation ") + SeparationModelKindDisplayName(kind) +
                        ": missing required files in " + modelDir + ": ";
         for (size_t i = 0; i < result.missingRequired.size(); ++i) {
             if (i > 0) result.error += ", ";

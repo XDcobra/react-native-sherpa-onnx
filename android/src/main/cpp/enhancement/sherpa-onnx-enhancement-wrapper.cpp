@@ -40,28 +40,6 @@
 namespace sherpaonnx {
 namespace {
 
-std::string EnhancementKindToString(EnhancementModelKind kind) {
-    switch (kind) {
-        case EnhancementModelKind::kGtcrn:
-            return "gtcrn";
-        case EnhancementModelKind::kDpdfNet:
-            return "dpdfnet";
-        case EnhancementModelKind::kVoxLock:
-            return "voxlock";
-        default:
-            return "unknown";
-    }
-}
-
-EnhancementModelKind ParseEnhancementModelTypeFromString(
-    const std::string& modelType
-) {
-    if (modelType == "gtcrn") return EnhancementModelKind::kGtcrn;
-    if (modelType == "dpdfnet") return EnhancementModelKind::kDpdfNet;
-    if (modelType == "voxlock") return EnhancementModelKind::kVoxLock;
-    return EnhancementModelKind::kUnknown;
-}
-
 std::string PathBaseName(const std::string& path) {
     const auto pos = path.find_last_of("/\\");
     return pos == std::string::npos ? path : path.substr(pos + 1);
@@ -318,7 +296,7 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
         modelType
     );
     result.detectedModels = detect.detectedModels;
-    result.modelType = EnhancementKindToString(detect.selectedKind);
+    result.modelType = EnhancementModelKindToString(detect.selectedKind);
     if (!detect.ok) {
         result.error = detect.error;
         return result;
@@ -388,7 +366,7 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
     }
 
     const EnhancementModelKind selectedKind =
-        ParseEnhancementModelTypeFromString(modelType);
+        ParseEnhancementModelType(modelType);
     if (selectedKind == EnhancementModelKind::kUnknown) {
         result.error = "Unsupported custom enhancement model type";
         return result;
@@ -399,7 +377,7 @@ EnhancementInitializeResult EnhancementWrapper::initializeCustom(
         result.error = validation.error;
         return result;
     }
-    result.modelType = EnhancementKindToString(selectedKind);
+    result.modelType = EnhancementModelKindToString(selectedKind);
     result.detectedModels.push_back({result.modelType, "custom"});
     SherpaOnnxOfflineSpeechDenoiserConfig config;
     std::memset(&config, 0, sizeof(config));
@@ -574,7 +552,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
         modelType
     );
     result.detectedModels = detect.detectedModels;
-    result.modelType = EnhancementKindToString(detect.selectedKind);
+    result.modelType = EnhancementModelKindToString(detect.selectedKind);
     if (!detect.ok) {
         result.error = detect.error;
         return result;
@@ -646,7 +624,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
     }
 
     const EnhancementModelKind selectedKind =
-        ParseEnhancementModelTypeFromString(modelType);
+        ParseEnhancementModelType(modelType);
     if (selectedKind == EnhancementModelKind::kUnknown) {
         result.error = "Unsupported custom enhancement model type";
         return result;
@@ -657,7 +635,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
         result.error = validation.error;
         return result;
     }
-    result.modelType = EnhancementKindToString(selectedKind);
+    result.modelType = EnhancementModelKindToString(selectedKind);
     result.detectedModels.push_back({result.modelType, "custom"});
     SherpaOnnxOnlineSpeechDenoiserConfig config;
     std::memset(&config, 0, sizeof(config));

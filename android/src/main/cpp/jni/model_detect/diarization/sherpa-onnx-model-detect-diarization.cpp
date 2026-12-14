@@ -13,28 +13,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-sherpaonnx::DiarizationModelKind ParseDiarizationModelType(
-    const std::string& modelType
-) {
-    if (modelType == "pyannote") return sherpaonnx::DiarizationModelKind::kPyannote;
-    if (modelType == "reverb") return sherpaonnx::DiarizationModelKind::kReverb;
-    if (modelType == "sortformer") return sherpaonnx::DiarizationModelKind::kSortformer;
-    return sherpaonnx::DiarizationModelKind::kUnknown;
-}
-
-const char* DiarizationKindToTag(sherpaonnx::DiarizationModelKind kind) {
-    switch (kind) {
-        case sherpaonnx::DiarizationModelKind::kPyannote:
-            return "pyannote";
-        case sherpaonnx::DiarizationModelKind::kReverb:
-            return "reverb";
-        case sherpaonnx::DiarizationModelKind::kSortformer:
-            return "sortformer";
-        default:
-            return "unknown";
-    }
-}
-
 void AppendUniqueDetectionSource(
     std::vector<sherpaonnx::DetectionSource>& out,
     sherpaonnx::DetectionSource s
@@ -151,14 +129,14 @@ sherpaonnx::DiarizationDetectResult DetectDiarizationModelFromFiles(
         std::vector<sherpaonnx::DiarizationModelKind> nameKinds =
             GetKindsFromDirNameDiarization(modelDir);
         for (sherpaonnx::DiarizationModelKind k : nameKinds) {
-            result.detectedModels.push_back({DiarizationKindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::DiarizationModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "Diarization: heuristic name-only detection cannot validate model files; "
             "run filesystem-backed detection for full validation.";
         if (requestedModelType != "auto") {
             sherpaonnx::DiarizationModelKind selected =
-                ParseDiarizationModelType(requestedModelType);
+                sherpaonnx::ParseDiarizationModelType(requestedModelType);
             if (selected == sherpaonnx::DiarizationModelKind::kUnknown) {
                 result.error = "Diarization: unknown model type: " + requestedModelType;
                 return result;
@@ -168,7 +146,7 @@ sherpaonnx::DiarizationDetectResult DetectDiarizationModelFromFiles(
             result.isStreaming = (selected == sherpaonnx::DiarizationModelKind::kSortformer);
             result.selectedKind = selected;
             result.detectedModels.clear();
-            result.detectedModels.push_back({DiarizationKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::DiarizationModelKindToString(selected), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             return result;
@@ -204,13 +182,13 @@ sherpaonnx::DiarizationDetectResult DetectDiarizationModelFromFiles(
     std::vector<sherpaonnx::DiarizationModelKind> nameKinds =
         GetKindsFromDirNameDiarization(modelDir);
     for (sherpaonnx::DiarizationModelKind k : nameKinds) {
-        result.detectedModels.push_back({DiarizationKindToTag(k), modelDir});
+        result.detectedModels.push_back({sherpaonnx::DiarizationModelKindToString(k), modelDir});
     }
 
     sherpaonnx::DiarizationModelKind selected =
         sherpaonnx::DiarizationModelKind::kUnknown;
     if (requestedModelType != "auto") {
-        selected = ParseDiarizationModelType(requestedModelType);
+        selected = sherpaonnx::ParseDiarizationModelType(requestedModelType);
         if (selected == sherpaonnx::DiarizationModelKind::kUnknown) {
             result.error = "Diarization: unknown model type: " + requestedModelType;
             return result;
@@ -218,7 +196,7 @@ sherpaonnx::DiarizationDetectResult DetectDiarizationModelFromFiles(
         AppendUniqueDetectionSource(
             result.detectionSources, sherpaonnx::DetectionSource::kExplicitModelType);
         if (result.detectedModels.empty()) {
-            result.detectedModels.push_back({DiarizationKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::DiarizationModelKindToString(selected), modelDir});
         }
     } else {
         if (!nameKinds.empty()) {

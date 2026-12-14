@@ -14,23 +14,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-sherpaonnx::VadModelKind ParseVadModelType(const std::string& modelType) {
-    if (modelType == "silero_vad") return sherpaonnx::VadModelKind::kSileroVad;
-    if (modelType == "ten_vad") return sherpaonnx::VadModelKind::kTenVad;
-    return sherpaonnx::VadModelKind::kUnknown;
-}
-
-const char* VadKindToTag(sherpaonnx::VadModelKind kind) {
-    switch (kind) {
-        case sherpaonnx::VadModelKind::kSileroVad:
-            return "silero_vad";
-        case sherpaonnx::VadModelKind::kTenVad:
-            return "ten_vad";
-        default:
-            return "unknown";
-    }
-}
-
 void AppendUniqueDetectionSource(
     std::vector<sherpaonnx::DetectionSource>& out,
     sherpaonnx::DetectionSource s
@@ -88,12 +71,12 @@ sherpaonnx::VadDetectResult DetectVadModelFromFiles(
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
         std::vector<sherpaonnx::VadModelKind> nameKinds = GetKindsFromDirNameVad(modelDir);
         for (sherpaonnx::VadModelKind k : nameKinds) {
-            result.detectedModels.push_back({VadKindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::VadModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "VAD: heuristic name-only detection cannot validate model files; run filesystem-backed detection for full validation.";
         if (requestedModelType != "auto") {
-            sherpaonnx::VadModelKind selected = ParseVadModelType(requestedModelType);
+            sherpaonnx::VadModelKind selected = sherpaonnx::ParseVadModelType(requestedModelType);
             if (selected == sherpaonnx::VadModelKind::kUnknown) {
                 result.error = "VAD: unknown model type: " + requestedModelType;
                 return result;
@@ -106,7 +89,7 @@ sherpaonnx::VadDetectResult DetectVadModelFromFiles(
             // dedicated VAD online compatibility guard in this SDK.
             result.isStreaming = true;
             result.detectedModels.clear();
-            result.detectedModels.push_back({VadKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::VadModelKindToString(selected), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             FillVadDerivedCatalogMetadata(result, modelDir);
@@ -179,7 +162,7 @@ sherpaonnx::VadDetectResult DetectVadModelFromFiles(
             }
         }
     } else {
-        selected = ParseVadModelType(requestedModelType);
+        selected = sherpaonnx::ParseVadModelType(requestedModelType);
         if (selected == sherpaonnx::VadModelKind::kUnknown) {
             result.error = "VAD: unknown model type: " + requestedModelType;
             return result;
@@ -219,7 +202,7 @@ sherpaonnx::VadDetectResult DetectVadModelFromFiles(
     // sherpa-onnx adds offline VAD support or we implement our own
     // dedicated VAD online compatibility guard in this SDK.
     result.isStreaming = true;
-    result.detectedModels.push_back({VadKindToTag(selected), modelDir});
+    result.detectedModels.push_back({sherpaonnx::VadModelKindToString(selected), modelDir});
 
     if (result.paths.model.empty()) {
         result.error = "VAD: no compatible model file selected in " + modelDir;

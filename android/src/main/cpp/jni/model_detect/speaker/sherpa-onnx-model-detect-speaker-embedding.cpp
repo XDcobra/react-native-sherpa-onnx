@@ -16,30 +16,6 @@ using namespace sherpaonnx::model_detect;
 using sherpaonnx::speaker_embedding::online_guard::LooksLikeAbsolutePath;
 using sherpaonnx::speaker_embedding::online_guard::RunOnlineCompatibilityGuard;
 
-sherpaonnx::SpeakerEmbeddingModelKind ParseSpeakerEmbeddingModelType(
-    const std::string& modelType
-) {
-    if (modelType == "wespeaker") return sherpaonnx::SpeakerEmbeddingModelKind::kWespeaker;
-    if (modelType == "3d-speaker" || modelType == "3dspeaker") {
-        return sherpaonnx::SpeakerEmbeddingModelKind::k3dSpeaker;
-    }
-    if (modelType == "nemo") return sherpaonnx::SpeakerEmbeddingModelKind::kNemo;
-    return sherpaonnx::SpeakerEmbeddingModelKind::kUnknown;
-}
-
-const char* SpeakerEmbeddingKindToTag(sherpaonnx::SpeakerEmbeddingModelKind kind) {
-    switch (kind) {
-        case sherpaonnx::SpeakerEmbeddingModelKind::kWespeaker:
-            return "wespeaker";
-        case sherpaonnx::SpeakerEmbeddingModelKind::k3dSpeaker:
-            return "3d-speaker";
-        case sherpaonnx::SpeakerEmbeddingModelKind::kNemo:
-            return "nemo";
-        default:
-            return "unknown";
-    }
-}
-
 void AppendUniqueDetectionSource(
     std::vector<sherpaonnx::DetectionSource>& out,
     sherpaonnx::DetectionSource s
@@ -93,14 +69,14 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
         std::vector<sherpaonnx::SpeakerEmbeddingModelKind> nameKinds =
             GetKindsFromDirNameSpeakerEmbedding(modelDir);
         for (sherpaonnx::SpeakerEmbeddingModelKind k : nameKinds) {
-            result.detectedModels.push_back({SpeakerEmbeddingKindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::SpeakerEmbeddingModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "SpeakerEmbedding: heuristic name-only detection cannot validate model files; "
             "run filesystem-backed detection for full validation and metadata guard checks.";
         if (requestedModelType != "auto") {
             sherpaonnx::SpeakerEmbeddingModelKind selected =
-                ParseSpeakerEmbeddingModelType(requestedModelType);
+                sherpaonnx::ParseSpeakerEmbeddingModelType(requestedModelType);
             if (selected == sherpaonnx::SpeakerEmbeddingModelKind::kUnknown) {
                 result.error = "SpeakerEmbedding: unknown model type: " + requestedModelType;
                 return result;
@@ -110,7 +86,7 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
             result.selectedKind = selected;
             result.isStreaming = false;
             result.detectedModels.clear();
-            result.detectedModels.push_back({SpeakerEmbeddingKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::SpeakerEmbeddingModelKindToString(selected), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             return result;
@@ -154,13 +130,13 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
     }
 
     if (!wespeakerModel.empty()) {
-        result.detectedModels.push_back({"wespeaker", modelDir});
+        result.detectedModels.push_back({sherpaonnx::SpeakerEmbeddingModelKindToString(sherpaonnx::SpeakerEmbeddingModelKind::kWespeaker), modelDir});
     }
     if (!threeDSpeakerModel.empty()) {
-        result.detectedModels.push_back({"3d-speaker", modelDir});
+        result.detectedModels.push_back({sherpaonnx::SpeakerEmbeddingModelKindToString(sherpaonnx::SpeakerEmbeddingModelKind::k3dSpeaker), modelDir});
     }
     if (!nemoModel.empty()) {
-        result.detectedModels.push_back({"nemo", modelDir});
+        result.detectedModels.push_back({sherpaonnx::SpeakerEmbeddingModelKindToString(sherpaonnx::SpeakerEmbeddingModelKind::kNemo), modelDir});
     }
 
     sherpaonnx::SpeakerEmbeddingModelKind selected =
@@ -216,7 +192,7 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
                 result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
         }
     } else {
-        selected = ParseSpeakerEmbeddingModelType(requestedModelType);
+        selected = sherpaonnx::ParseSpeakerEmbeddingModelType(requestedModelType);
         if (selected == sherpaonnx::SpeakerEmbeddingModelKind::kUnknown) {
             result.error = "SpeakerEmbedding: unknown model type: " + requestedModelType;
             return result;
@@ -262,7 +238,7 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
         const auto guard = RunOnlineCompatibilityGuard(selected, result.paths.model);
         if (!guard.passed) {
             result.error = "SpeakerEmbedding: metadata compatibility guard failed for " +
-                           std::string(SpeakerEmbeddingKindToTag(selected)) + " model '" +
+                           std::string(sherpaonnx::SpeakerEmbeddingModelKindToString(selected)) + " model '" +
                            result.paths.model + "': " +
                            (guard.error.empty() ? "unknown reason" : guard.error);
             return result;

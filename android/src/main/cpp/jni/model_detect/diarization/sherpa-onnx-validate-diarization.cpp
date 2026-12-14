@@ -32,19 +32,6 @@ static const DiarizationFieldRequirement* GetRequirements(
     }
 }
 
-static const char* DiarizationKindToName(DiarizationModelKind kind) {
-    switch (kind) {
-        case DiarizationModelKind::kPyannote:
-            return "pyannote";
-        case DiarizationModelKind::kReverb:
-            return "reverb";
-        case DiarizationModelKind::kSortformer:
-            return "sortformer";
-        default:
-            return "Unknown";
-    }
-}
-
 } // namespace
 
 DiarizationValidationResult ValidateDiarizationPaths(
@@ -65,7 +52,7 @@ DiarizationValidationResult ValidateDiarizationPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("Diarization ") + DiarizationKindToName(kind) +
+        result.error = std::string("Diarization ") + DiarizationModelKindDisplayName(kind) +
                        ": missing required files in " + modelDir + ": ";
         for (size_t i = 0; i < result.missingRequired.size(); ++i) {
             if (i > 0) result.error += ", ";

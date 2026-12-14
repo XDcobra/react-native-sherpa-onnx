@@ -171,32 +171,6 @@ static const SttFieldRequirement* GetRequirements(SttModelKind kind, size_t& cou
     }
 }
 
-static const char* SttKindToName(SttModelKind k) {
-    switch (k) {
-        case SttModelKind::kTransducer:    return "Transducer";
-        case SttModelKind::kNemoTransducer: return "NeMo Transducer";
-        case SttModelKind::kParaformer:    return "Paraformer";
-        case SttModelKind::kNemoCtc:       return "NeMo CTC";
-        case SttModelKind::kWenetCtc:      return "WeNet CTC";
-        case SttModelKind::kSenseVoice:    return "SenseVoice";
-        case SttModelKind::kZipformerCtc:  return "Zipformer CTC";
-        case SttModelKind::kWhisper:       return "Whisper";
-        case SttModelKind::kFunAsrNano:    return "FunASR Nano";
-        case SttModelKind::kQwen3Asr:      return "Qwen3 ASR";
-        case SttModelKind::kCohereTranscribe: return "Cohere Transcribe";
-        case SttModelKind::kFireRedAsr:    return "Fire Red ASR";
-        case SttModelKind::kMoonshine:     return "Moonshine";
-        case SttModelKind::kMoonshineV2:   return "Moonshine v2";
-        case SttModelKind::kDolphin:       return "Dolphin";
-        case SttModelKind::kCanary:        return "Canary";
-        case SttModelKind::kOmnilingual:   return "Omnilingual";
-        case SttModelKind::kMedAsr:        return "MedASR";
-        case SttModelKind::kTeleSpeechCtc: return "TeleSpeech CTC";
-        case SttModelKind::kToneCtc:       return "Tone CTC";
-        default:                           return "Unknown";
-    }
-}
-
 static const char* GetFieldHint(const char* fieldName) {
     if (std::strcmp(fieldName, "tokens") == 0)
         return "Ensure tokens.txt is present in the model directory.";
@@ -212,7 +186,7 @@ static void AppendMissingError(
 ) {
     if (result.missingRequired.empty()) return;
     result.ok = false;
-    result.error = std::string("STT ") + SttKindToName(kind)
+    result.error = std::string("STT ") + SttModelKindDisplayName(kind)
                  + ": missing required files in " + modelDir + ": ";
     for (size_t i = 0; i < result.missingRequired.size(); ++i) {
         if (i > 0) result.error += ", ";
@@ -245,7 +219,7 @@ SttValidationResult ValidateSttPaths(
             if (!(paths.*(reqs[i].field)).empty()) onnxKeysSet.push_back(name);
         }
         const std::string error = CheckSttQnnSet(
-            std::string("STT ") + SttKindToName(kind), SttQnnRoles(kind), paths.qnn, onnxKeysSet,
+            std::string("STT ") + SttModelKindDisplayName(kind), SttQnnRoles(kind), paths.qnn, onnxKeysSet,
             !paths.tokens.empty(), &result.missingRequired);
         if (!error.empty()) {
             result.ok = false;

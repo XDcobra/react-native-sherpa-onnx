@@ -6,17 +6,6 @@
 namespace sherpaonnx {
 namespace {
 
-const char* KindToName(PunctuationModelKind kind) {
-    switch (kind) {
-        case PunctuationModelKind::kCtTransformer:
-            return "CT-Transformer (offline)";
-        case PunctuationModelKind::kCnnBilstm:
-            return "CNN-BiLSTM (online)";
-        default:
-            return "Unknown";
-    }
-}
-
 }  // namespace
 
 PunctuationValidationResult ValidatePunctuationPaths(
@@ -48,7 +37,7 @@ PunctuationValidationResult ValidatePunctuationPaths(
     if (!result.missingRequired.empty()) {
         result.ok = false;
         std::ostringstream os;
-        os << "Punctuation " << KindToName(kind) << ": missing required paths in " << modelDir
+        os << "Punctuation " << PunctuationModelKindDisplayName(kind) << ": missing required paths in " << modelDir
            << ": ";
         for (size_t i = 0; i < result.missingRequired.size(); ++i) {
             if (i > 0) os << ", ";

@@ -25,19 +25,6 @@ static const SpeakerEmbeddingFieldRequirement* GetRequirements(
     }
 }
 
-static const char* SpeakerEmbeddingKindToName(SpeakerEmbeddingModelKind kind) {
-    switch (kind) {
-        case SpeakerEmbeddingModelKind::kWespeaker:
-            return "wespeaker";
-        case SpeakerEmbeddingModelKind::k3dSpeaker:
-            return "3d-speaker";
-        case SpeakerEmbeddingModelKind::kNemo:
-            return "nemo";
-        default:
-            return "Unknown";
-    }
-}
-
 } // namespace
 
 SpeakerEmbeddingValidationResult ValidateSpeakerEmbeddingPaths(
@@ -58,7 +45,7 @@ SpeakerEmbeddingValidationResult ValidateSpeakerEmbeddingPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("SpeakerEmbedding ") + SpeakerEmbeddingKindToName(kind) +
+        result.error = std::string("SpeakerEmbedding ") + SpeakerEmbeddingModelKindDisplayName(kind) +
                        ": missing required files in " + modelDir + ": ";
         for (size_t i = 0; i < result.missingRequired.size(); ++i) {
             if (i > 0) result.error += ", ";

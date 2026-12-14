@@ -2,21 +2,14 @@
 #define SHERPA_ONNX_VALIDATE_ONLINE_STT_H
 
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-model-kinds.inc.h"
 #include "sherpa-onnx-validate-custom-types.h"
 #include <string>
 #include <vector>
 
 namespace sherpaonnx {
 
-enum class OnlineSttModelKind {
-  kUnknown = 0,
-  kTransducer,
-  kNemoTransducer,
-  kParaformer,
-  kZipformer2Ctc,
-  kNemoCtc,
-  kToneCtc,
-};
+SO_DEFINE_MODEL_KIND(OnlineSttModelKind, OnlineStt, ONLINE_STT)
 
 struct OnlineSttModelPaths {
   std::string encoder;
@@ -36,8 +29,6 @@ struct OnlineSttValidationResult {
   std::vector<std::string> missingRequired;
   std::string error;
 };
-
-OnlineSttModelKind ParseOnlineSttModelType(const std::string& modelType);
 
 OnlineSttValidationResult ValidateOnlineSttPaths(
     OnlineSttModelKind kind,

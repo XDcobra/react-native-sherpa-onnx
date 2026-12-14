@@ -46,23 +46,6 @@
 namespace sherpaonnx {
 namespace {
 
-std::string SeparationKindToString(SeparationModelKind kind) {
-    switch (kind) {
-        case SeparationModelKind::kSpleeter:
-            return "spleeter";
-        case SeparationModelKind::kUvr:
-            return "uvr";
-        default:
-            return "unknown";
-    }
-}
-
-SeparationModelKind ParseSeparationModelTypeFromString(const std::string& modelType) {
-    if (modelType == "spleeter") return SeparationModelKind::kSpleeter;
-    if (modelType == "uvr") return SeparationModelKind::kUvr;
-    return SeparationModelKind::kUnknown;
-}
-
 struct SeparationEngineConfig {
     SherpaOnnxOfflineSourceSeparationConfig config{};
     std::string vocals;
@@ -207,7 +190,7 @@ SeparationInitializeResult SeparationWrapper::initialize(
         modelType
     );
     result.detectedModels = detect.detectedModels;
-    result.modelType = SeparationKindToString(detect.selectedKind);
+    result.modelType = SeparationModelKindToString(detect.selectedKind);
     if (!detect.ok) {
         result.error = detect.error;
         return result;
@@ -291,7 +274,7 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
     }
 
     const SeparationModelKind selectedKind =
-        ParseSeparationModelTypeFromString(modelType);
+        ParseSeparationModelType(modelType);
     if (selectedKind == SeparationModelKind::kUnknown) {
         result.error = "Unsupported custom separation model type";
         return result;
@@ -303,7 +286,7 @@ SeparationInitializeResult SeparationWrapper::initializeCustom(
         return result;
     }
 
-    result.modelType = SeparationKindToString(selectedKind);
+    result.modelType = SeparationModelKindToString(selectedKind);
     result.detectedModels.push_back({result.modelType, "custom"});
 
     auto engineConfig = BuildEngineConfig(

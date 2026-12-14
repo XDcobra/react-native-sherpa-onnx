@@ -94,19 +94,6 @@ static const TtsFieldRequirement* GetRequirements(TtsModelKind kind, size_t& cou
     }
 }
 
-static const char* TtsKindToName(TtsModelKind k) {
-    switch (k) {
-        case TtsModelKind::kVits:     return "VITS";
-        case TtsModelKind::kMatcha:   return "Matcha";
-        case TtsModelKind::kKokoro:   return "Kokoro";
-        case TtsModelKind::kKitten:   return "Kitten";
-        case TtsModelKind::kPocket:   return "Pocket";
-        case TtsModelKind::kZipvoice: return "Zipvoice";
-        case TtsModelKind::kSupertonic: return "Supertonic";
-        default:                      return "Unknown";
-    }
-}
-
 static const char* GetFieldHint(const char* fieldName) {
     if (std::strcmp(fieldName, "tokens") == 0)
         return "Ensure tokens.txt is present in the model directory.";
@@ -135,7 +122,7 @@ TtsValidationResult ValidateTtsPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("TTS ") + TtsKindToName(kind)
+        result.error = std::string("TTS ") + TtsModelKindDisplayName(kind)
                      + ": missing required files in " + modelDir + ": ";
         for (size_t i = 0; i < result.missingRequired.size(); ++i) {
             if (i > 0) result.error += ", ";

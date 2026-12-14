@@ -79,10 +79,6 @@ static const OcrFieldRequirement* GetRequirements(OcrModelKind kind, size_t& cou
     }
 }
 
-static const char* OcrKindToName(OcrModelKind kind) {
-    return OcrModelKindToLiteral(kind);
-}
-
 }  // namespace
 
 OcrValidationResult ValidateOcrPaths(
@@ -103,7 +99,7 @@ OcrValidationResult ValidateOcrPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("OCR ") + OcrKindToName(kind) +
+        result.error = std::string("OCR ") + OcrModelKindDisplayName(kind) +
                        ": missing required files in " + modelDir + ": ";
         for (size_t i = 0; i < result.missingRequired.size(); ++i) {
             if (i > 0) result.error += ", ";
