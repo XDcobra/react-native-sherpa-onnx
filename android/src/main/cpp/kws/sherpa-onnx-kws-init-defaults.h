@@ -17,6 +17,7 @@
 #define SHERPA_ONNX_KWS_INIT_DEFAULTS_H
 
 #include "OptionMap.h"
+#include "init/SoInitScalars.h"
 #include "StreamingChunkSize.h"
 
 #include <cmath>
@@ -68,42 +69,10 @@ struct KwsInitSettings {
 
 namespace kws_init_detail {
 
-/** The float of an optional number: unset or not finite gives `fallback`; one beyond FLT_MAX is an error. */
-inline bool FloatOr(const char* key, const std::optional<double>& v, float fallback, float* out,
-                    std::string* error) {
-  if (!v.has_value() || !std::isfinite(*v)) {
-    *out = fallback;
-    return true;
-  }
-  if (!FitsFloat(*v)) {
-    *error = std::string("option '") + key + "' is out of range";
-    return false;
-  }
-  *out = static_cast<float>(*v);
-  return true;
-}
-
-/** The whole number of an optional: unset, not finite or below `minimum` gives `fallback`; a non-whole one is an error. */
-inline bool IntOr(const char* key, const std::optional<double>& v, int32_t minimum, int32_t fallback,
-                  int32_t* out, std::string* error) {
-  if (!v.has_value() || !std::isfinite(*v)) {
-    *out = fallback;
-    return true;
-  }
-  if (!IsWholeInt32(*v)) {
-    *error = std::string("option '") + key + "' must be a whole number in the 32-bit range";
-    return false;
-  }
-  *out = *v < static_cast<double>(minimum) ? fallback : static_cast<int32_t>(*v);
-  return true;
-}
-
-inline std::string Trimmed(const std::string& v) {
-  const char* ws = " \t\r\n";
-  const size_t b = v.find_first_not_of(ws);
-  if (b == std::string::npos) return "";
-  return v.substr(b, v.find_last_not_of(ws) - b + 1);
-}
+// The scalar rules are shared by every engine init (common/init/SoInitScalars.h).
+using so_init::FloatOr;
+using so_init::Trimmed;
+using so_init::WholeOr;
 
 }  // namespace kws_init_detail
 
@@ -116,10 +85,10 @@ inline bool ResolveKwsInit(const KwsInitRequest& q, KwsInitSettings* out, std::s
   if (!FloatOr("keywordsScore", q.keywordsScore, D::kKeywordsScore, &s.keywordsScore, &err) ||
       !FloatOr("keywordsThreshold", q.keywordsThreshold, D::kKeywordsThreshold, &s.keywordsThreshold,
                &err) ||
-      !IntOr("numTrailingBlanks", q.numTrailingBlanks, 0, D::kNumTrailingBlanks, &s.numTrailingBlanks,
+      !WholeOr("numTrailingBlanks", q.numTrailingBlanks, 0, D::kNumTrailingBlanks, &s.numTrailingBlanks,
              &err) ||
-      !IntOr("maxActivePaths", q.maxActivePaths, 1, D::kMaxActivePaths, &s.maxActivePaths, &err) ||
-      !IntOr("numThreads", q.numThreads, 1, D::kNumThreads, &s.numThreads, &err)) {
+      !WholeOr("maxActivePaths", q.maxActivePaths, 1, D::kMaxActivePaths, &s.maxActivePaths, &err) ||
+      !WholeOr("numThreads", q.numThreads, 1, D::kNumThreads, &s.numThreads, &err)) {
     if (error) *error = err;
     return false;
   }

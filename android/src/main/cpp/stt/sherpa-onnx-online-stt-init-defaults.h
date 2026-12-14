@@ -31,6 +31,7 @@
 #define SHERPA_ONNX_ONLINE_STT_INIT_DEFAULTS_H
 
 #include "OptionMap.h"
+#include "init/SoInitScalars.h"
 #include "StreamingChunkSize.h"
 
 #include <cmath>
@@ -129,79 +130,8 @@ struct OnlineSttInitSettings {
 
 namespace online_stt_init_detail {
 
-inline std::string Trimmed(const std::string& v) {
-  const char* ws = " \t\r\n";
-  const size_t b = v.find_first_not_of(ws);
-  if (b == std::string::npos) return "";
-  return v.substr(b, v.find_last_not_of(ws) - b + 1);
-}
-
-inline std::string TextOr(const std::optional<std::string>& v, const char* fallback) {
-  if (!v.has_value()) return fallback;
-  const std::string t = Trimmed(*v);
-  return t.empty() ? std::string(fallback) : t;
-}
-
-/** A finite number >= `minimum`, else nullopt (unset). */
-inline std::optional<double> Usable(const std::optional<double>& v, double minimum) {
-  if (!v.has_value() || !std::isfinite(*v) || *v < minimum) return std::nullopt;
-  return v;
-}
-
-inline std::string OutOfRange(const char* key) { return std::string("option '") + key + "' is out of range"; }
-
-/** A whole-number option: unset, not finite or below `minimum` gives `fallback`; a non-whole one is an error. */
-inline bool WholeOr(const char* key, const std::optional<double>& v, int32_t minimum, int32_t fallback,
-                    int32_t* out, std::string* error) {
-  if (!v.has_value() || !std::isfinite(*v)) {
-    *out = fallback;
-    return true;
-  }
-  if (!IsWholeInt32(*v)) {
-    *error = std::string("option '") + key + "' must be a whole number in the 32-bit range";
-    return false;
-  }
-  *out = *v < static_cast<double>(minimum) ? fallback : static_cast<int32_t>(*v);
-  return true;
-}
-
-/** A float option that keeps negative values: unset or not finite gives `fallback`. */
-inline bool FloatOr(const char* key, const std::optional<double>& v, float fallback, float* out,
-                    std::string* error) {
-  if (!v.has_value() || !std::isfinite(*v)) {
-    *out = fallback;
-    return true;
-  }
-  if (!FitsFloat(*v)) {
-    *error = OutOfRange(key);
-    return false;
-  }
-  *out = static_cast<float>(*v);
-  return true;
-}
-
-/** A float option that needs >= 0: unset, not finite or negative gives `fallback`. */
-inline bool NonNegativeFloatOr(const char* key, const std::optional<double>& v, float fallback,
-                               float* out, std::string* error) {
-  return FloatOr(key, Usable(v, 0.0), fallback, out, error);
-}
-
-/** Rule time in ms -> seconds; unset, negative, not finite (and 0 when `zeroIsUnset`) gives `fallback`. */
-inline bool SecondsOr(const char* key, const std::optional<double>& ms, float fallback, bool zeroIsUnset,
-                      float* out, std::string* error) {
-  const std::optional<double> u = Usable(ms, 0.0);
-  if (!u.has_value() || (zeroIsUnset && *u <= 0.0)) {
-    *out = fallback;
-    return true;
-  }
-  const double seconds = *u / 1000.0;
-  if (!FitsFloat(seconds)) {
-    *error = OutOfRange(key);
-    return false;
-  }
-  *out = static_cast<float>(seconds);
-  return true;
-}
+// The scalar rules (Trimmed, TextOr, WholeOr, FloatOr, ...) are shared by every engine init.
+using namespace so_init;
 
 inline bool ResolveRule(const char* trailingKey, const char* utteranceKey,
                         const std::optional<bool>& mustContain, const std::optional<double>& trailingMs,

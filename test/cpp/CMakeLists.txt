@@ -2957,6 +2957,17 @@ target_include_directories(online_stt_init_defaults_host_test PRIVATE
 target_link_libraries(online_stt_init_defaults_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
 add_test(NAME online_stt_init_defaults_host_test COMMAND $<TARGET_FILE:online_stt_init_defaults_host_test>)
 
+# The shared init core: scalar rules, envelope, option table, required-paths message, re-init
+# registry (header-only).
+add_executable(init_core_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/init/init_core_test.cpp"
+)
+target_include_directories(init_core_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(init_core_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
+add_test(NAME init_core_host_test COMMAND $<TARGET_FILE:init_core_host_test>)
+
 # Keyword-spotting init defaults, unset rules and the chunk size rule (header-only).
 add_executable(kws_init_defaults_host_test
   "${CMAKE_CURRENT_SOURCE_DIR}/kws/kws_init_defaults_test.cpp"

@@ -86,6 +86,8 @@ Pod::Spec.new do |s|
     "android/src/main/cpp/segmentbuffer/*.{h,cpp}",
     # Shared buffer access + coded errors for pipeline starts (common/BufAccess.h).
     "android/src/main/cpp/common/*.{h,cpp}",
+    # Shared init core: scalar rules, option table, re-init registry (header-only).
+    "android/src/main/cpp/common/init/*.h",
     # Shared ImageBuffer core (decode + registry; JNI excluded below).
     "android/src/main/cpp/image/**/*.{h,cpp}",
     # Shared VideoBuffer core (platform/android excluded below).
