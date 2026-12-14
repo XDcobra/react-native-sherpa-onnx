@@ -92,6 +92,7 @@ import { createAlignment } from 'react-native-sherpa-onnx/alignment';
 import {
   createEmptyLiveSegmentBuffer,
   createEmptyOfflineSegmentBuffer,
+  createOfflineSegmentBufferFromLive,
   finalizeLiveSegmentBuffer,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
@@ -3015,6 +3016,17 @@ async function errorCodeChecks(): Promise<CaseResult[]> {
           'seg_off_release_check_none',
           {}
         ),
+      'VAD_INSTANCE_NOT_FOUND',
+    ],
+    [
+      'vad_offline_blank_instance',
+      () =>
+        native.runVadOffline(
+          '',
+          'off_release_check_none',
+          'seg_off_release_check_none',
+          {}
+        ),
       'VAD_INVALID_ARGUMENT',
     ],
     [
@@ -5113,7 +5125,7 @@ async function vadInitChecks(): Promise<CaseResult[]> {
     new Float32Array(16000).fill(0.01),
     16000
   );
-  const segOut = await createEmptyOfflineSegmentBuffer();
+  const segOuts: Array<{ bufferId: string }> = [];
   try {
     for (const [windowSize, windows] of [
       [undefined, 32],
@@ -5128,6 +5140,9 @@ async function vadInitChecks(): Promise<CaseResult[]> {
             ? {}
             : { runtimeOptions: { sileroVad: { windowSize } } }),
         });
+        // A fresh output per run: a run fills its segment output once.
+        const segOut = await createEmptyOfflineSegmentBuffer();
+        segOuts.push(segOut);
         const summary = await native.runVadOffline(
           engine.instanceId,
           audio.bufferId,
@@ -5150,7 +5165,9 @@ async function vadInitChecks(): Promise<CaseResult[]> {
       });
     }
   } finally {
-    await releasePipelineSegmentBuffer(segOut).catch(() => undefined);
+    for (const segOut of segOuts) {
+      await releasePipelineSegmentBuffer(segOut as any).catch(() => undefined);
+    }
     await releasePipelineAudioBuffer(audio).catch(() => undefined);
   }
 
@@ -6111,6 +6128,8 @@ type OfflineRunOuts = {
   textFilled: (text: string) => Promise<string>;
   /** An offline audio buffer that holds samples. */
   audioFilled: () => Promise<string>;
+  /** An offline segment buffer that is already populated. */
+  segFilled: () => Promise<string>;
 };
 
 type OfflineRunRow = {
@@ -6135,6 +6154,16 @@ type OfflineRunRow = {
       outs: OfflineRunOuts
     ) => Promise<unknown>;
   };
+  /**
+   * A run whose segment OUTPUT is already populated: `SEGMENT_INVALID_STATE`, before the run
+   * (the same on both platforms).
+   */
+  segmentOutput?: (
+    engine: any,
+    populatedSeg: string,
+    validIn: string,
+    outs: OfflineRunOuts
+  ) => Promise<unknown>;
   /** The same run straight through the TurboModule, with a live buffer of the wrong kind. */
   native?: (
     native: any,
@@ -6166,6 +6195,8 @@ function offlineRunRows(): OfflineRunRow[] {
       create: () =>
         createLanguageId({ modelSource: src('sherpa-onnx-whisper-tiny') }),
       run: (e, input) => e.identify(input),
+      segmentOutput: async (e, populatedSeg, validIn, outs) =>
+        e.labelOfflineSegments(validIn, await outs.seg(), populatedSeg),
       native: (native, iid, input) =>
         native.identifyLanguageOffline(iid, input, null, null),
     },
@@ -6188,6 +6219,8 @@ function offlineRunRows(): OfflineRunRow[] {
           modelSource: src('nemo_en_titanet_small'),
         }),
       run: (e, input) => e.identify(input),
+      segmentOutput: async (e, populatedSeg, validIn, outs) =>
+        e.labelOfflineSegments(validIn, await outs.seg(), populatedSeg),
     },
     {
       name: 'enhancement',
@@ -6234,6 +6267,8 @@ function offlineRunRows(): OfflineRunRow[] {
           embedding: { modelSource: src('nemo_en_titanet_small') },
         }),
       run: async (e, input, outs) => e.diarize(input, await outs.seg()),
+      segmentOutput: async (e, populatedSeg, validIn) =>
+        e.diarize(validIn, populatedSeg),
       native: async (native, iid, input, outs) =>
         native.diarizeOffline(iid, input, await outs.seg(), false, null),
     },
@@ -6243,6 +6278,8 @@ function offlineRunRows(): OfflineRunRow[] {
       create: () => createStreamingVad({ modelSource: src('silero_vad_v5') }),
       run: async (e, input, outs) =>
         e.process({ audioIn: input, segmentOut: await outs.seg() }),
+      segmentOutput: async (e, populatedSeg, validIn) =>
+        e.process({ audioIn: validIn, segmentOut: populatedSeg }),
     },
     {
       // The audio buffer of a TTS run is its OUTPUT: no empty-input case, the output must be
@@ -6277,6 +6314,13 @@ function offlineRunRows(): OfflineRunRow[] {
           await outs.textFilled('hello world'),
           input as any,
           await outs.seg(),
+          { mode: 'proportional' }
+        ),
+      segmentOutput: async (e, populatedSeg, validIn, outs) =>
+        e.alignTextToAudio(
+          await outs.textFilled('hello world'),
+          validIn as any,
+          populatedSeg,
           { mode: 'proportional' }
         ),
     },
@@ -6338,6 +6382,15 @@ async function offlineRunPreflightChecks(): Promise<CaseResult[]> {
         cleanup.push(() => releasePipelineAudioBuffer(b));
         return b.bufferId;
       },
+      segFilled: async () => {
+        // A finished live buffer snapshotted into an offline one: populated, whatever it holds.
+        const live = await createEmptyLiveSegmentBuffer();
+        cleanup.push(() => releasePipelineSegmentBuffer(live));
+        await finalizeLiveSegmentBuffer(live);
+        const b = await createOfflineSegmentBufferFromLive(live);
+        cleanup.push(() => releasePipelineSegmentBuffer(b));
+        return b.bufferId;
+      },
     };
     const codeOfRun = async (run: () => Promise<unknown>) => {
       try {
@@ -6390,6 +6443,16 @@ async function offlineRunPreflightChecks(): Promise<CaseResult[]> {
           'output_not_empty',
           () => output.run(engine, populated, validIn, outs),
           output.code,
+        ]);
+      }
+      if (row.segmentOutput != null) {
+        const segmentOutput = row.segmentOutput;
+        const populatedSeg = await outs.segFilled();
+        const validIn = await outs.audioFilled();
+        rows.push([
+          'segment_output_populated',
+          () => segmentOutput(engine, populatedSeg, validIn, outs),
+          'SEGMENT_INVALID_STATE',
         ]);
       }
       if (row.name === 'tts') {
