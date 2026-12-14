@@ -44,6 +44,7 @@ import {
   createEmptyOfflineAudioBuffer,
   createOfflineAudioBufferFromFile,
   createOfflineAudioBufferFromLive,
+  createOfflineAudioBufferFromSamples,
   finalizeLiveAudioBuffer,
   getLiveAudioBufferSamplesSlice,
   getOfflineAudioBufferSamplesSlice,
@@ -84,6 +85,7 @@ import {
   type ProviderRequest,
 } from 'react-native-sherpa-onnx/provider';
 import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
+import { createAlignment } from 'react-native-sherpa-onnx/alignment';
 import {
   createEmptyLiveSegmentBuffer,
   createEmptyOfflineSegmentBuffer,
@@ -5798,26 +5800,49 @@ async function archiveChecks(): Promise<CaseResult[]> {
 }
 
 /**
- * One offline run of the shared preflight (common/OfflineRunCodes.h): the engine is created
- * through the public API and the run is driven straight through the native module, so the code
- * is the native one. A run never reaches the model: an input that fails the checks rejects first.
+ * One offline run of the shared preflight (common/OfflineRunCodes.h): the engine is created and
+ * the run is made through the PUBLIC JS wrapper of the module, so a check that the wrapper makes
+ * before the native one (a prefix test, an own code) shows up here; the code must be the native one.
+ * A run never reaches the model: an input that fails the checks rejects first.
  */
+type OfflineRunOuts = {
+  audio: () => Promise<string>;
+  text: () => Promise<string>;
+  seg: () => Promise<string>;
+  /** An offline text buffer that holds `text`. */
+  textFilled: (text: string) => Promise<string>;
+  /** An offline audio buffer that holds samples. */
+  audioFilled: () => Promise<string>;
+};
+
 type OfflineRunRow = {
   name: string;
   /** The module prefix of the codes (`<MODULE>_BUFFER_EMPTY`, ...). */
   module: string;
-  /** The code of an empty input; language identification keeps the audio-qualified one. */
-  empty?: string;
-  create: () => Promise<{ instanceId: string; destroy: () => Promise<void> }>;
-  run: (
+  /**
+   * The code of an empty input (language identification keeps the audio-qualified one); `null`
+   * for a run whose audio buffer is an output (TTS), which has no empty-input case.
+   */
+  empty?: string | null;
+  create: () => Promise<any>;
+  /** The run through the public wrapper; `input` is the buffer under test. */
+  run: (engine: any, input: string, outs: OfflineRunOuts) => Promise<unknown>;
+  /** A run whose audio OUTPUT is not empty: the module's code of it. */
+  output?: {
+    code: string;
+    run: (
+      engine: any,
+      populated: string,
+      validIn: string,
+      outs: OfflineRunOuts
+    ) => Promise<unknown>;
+  };
+  /** The same run straight through the TurboModule, with a live buffer of the wrong kind. */
+  native?: (
     native: any,
     instanceId: string,
-    audioIn: string,
-    outs: {
-      audio: () => Promise<string>;
-      text: () => Promise<string>;
-      seg: () => Promise<string>;
-    }
+    input: string,
+    outs: OfflineRunOuts
   ) => Promise<unknown>;
 };
 
@@ -5832,7 +5857,8 @@ function offlineRunRows(): OfflineRunRow[] {
           modelSource: src('sherpa-onnx-whisper-tiny'),
           quantization: 'int8',
         }),
-      run: async (native, iid, input, outs) =>
+      run: async (e, input, outs) => e.transcribe(input, await outs.text()),
+      native: async (native, iid, input, outs) =>
         native.transcribe(iid, input, await outs.text()),
     },
     {
@@ -5841,7 +5867,8 @@ function offlineRunRows(): OfflineRunRow[] {
       empty: 'LANGUAGE_ID_AUDIO_BUFFER_EMPTY',
       create: () =>
         createLanguageId({ modelSource: src('sherpa-onnx-whisper-tiny') }),
-      run: (native, iid, input) =>
+      run: (e, input) => e.identify(input),
+      native: (native, iid, input) =>
         native.identifyLanguageOffline(iid, input, null, null),
     },
     {
@@ -5851,14 +5878,29 @@ function offlineRunRows(): OfflineRunRow[] {
         createAudioTagging({
           modelSource: src('sherpa-onnx-ced-mini-audio-tagging-2024-04-19'),
         }),
-      run: (native, iid, input) =>
+      run: (e, input) => e.tag(input),
+      native: (native, iid, input) =>
         native.tagAudioOffline(iid, input, null, null, null),
+    },
+    {
+      name: 'speaker_embedding',
+      module: 'SPEAKER_EMBEDDING',
+      create: () =>
+        createSpeakerIdentification({
+          modelSource: src('nemo_en_titanet_small'),
+        }),
+      run: (e, input) => e.identify(input),
     },
     {
       name: 'enhancement',
       module: 'ENHANCEMENT',
       create: () => createEnhancement({ modelSource: src('gtcrn_simple') }),
-      run: async (native, iid, input, outs) =>
+      run: async (e, input, outs) => e.enhance(input, await outs.audio()),
+      output: {
+        code: 'ENHANCEMENT_OUTPUT_NOT_EMPTY',
+        run: (e, populated, validIn) => e.enhance(validIn, populated),
+      },
+      native: async (native, iid, input, outs) =>
         native.enhanceOfflineAudioBuffers(iid, input, await outs.audio()),
     },
     {
@@ -5868,7 +5910,14 @@ function offlineRunRows(): OfflineRunRow[] {
         createSeparation({
           modelSource: src('sherpa-onnx-spleeter-2stems-fp16'),
         }),
-      run: async (native, iid, input, outs) =>
+      run: async (e, input, outs) =>
+        e.separate(input, [await outs.audio(), await outs.audio()]),
+      output: {
+        code: 'SEPARATION_OUTPUT_NOT_EMPTY',
+        run: async (e, populated, validIn, outs) =>
+          e.separate(validIn, [populated, await outs.audio()]),
+      },
+      native: async (native, iid, input, outs) =>
         native.separateOfflineAudioBuffers(
           iid,
           input,
@@ -5886,23 +5935,67 @@ function offlineRunRows(): OfflineRunRow[] {
           },
           embedding: { modelSource: src('nemo_en_titanet_small') },
         }),
-      run: async (native, iid, input, outs) =>
+      run: async (e, input, outs) => e.diarize(input, await outs.seg()),
+      native: async (native, iid, input, outs) =>
         native.diarizeOffline(iid, input, await outs.seg(), false, null),
+    },
+    {
+      name: 'vad',
+      module: 'VAD',
+      create: () => createStreamingVad({ modelSource: src('silero_vad_v5') }),
+      run: async (e, input, outs) =>
+        e.process({ audioIn: input, segmentOut: await outs.seg() }),
+    },
+    {
+      // The audio buffer of a TTS run is its OUTPUT: no empty-input case, the output must be
+      // empty and in memory. (The reference audio of a voice-cloning run needs a Zipvoice or Pocket
+      // model: see offline_run_tts_reference.)
+      name: 'tts',
+      module: 'TTS',
+      empty: null,
+      create: () =>
+        createTts({
+          modelSource: src('vits-piper-en_US-lessac-low'),
+          modelType: 'vits',
+        }),
+      run: async (e, input, outs) =>
+        e.synthesize(await outs.textFilled('hello'), input as any),
+      output: {
+        code: 'TTS_AUDIO_OUT_ALREADY_POPULATED',
+        run: async (e, populated, _validIn, outs) =>
+          e.synthesize(await outs.textFilled('hello'), populated as any),
+      },
+    },
+    {
+      // Alignment without a model: the preflight runs for every mode before the engine.
+      name: 'alignment',
+      module: 'ALIGNMENT',
+      create: () => createAlignment(),
+      run: async (e, input, outs) =>
+        e.alignTextToAudio(
+          await outs.textFilled('hello world'),
+          input as any,
+          await outs.seg(),
+          { mode: 'proportional' }
+        ),
     },
   ];
 }
 
 /**
- * The input checks of the offline runs: an empty buffer, a live buffer where an offline one is
- * required and an unknown id give one code per condition, `<MODULE>_BUFFER_EMPTY` /
- * `_BUFFER_KIND_MISMATCH` / `_BUFFER_NOT_FOUND`, the same on Android and iOS.
+ * The input checks of the offline runs, made through the public wrappers: an empty buffer, a
+ * buffer of another kind (an offline text buffer, so no wrapper takes it for a live overload)
+ * and an unknown id give one code per condition, `<MODULE>_BUFFER_EMPTY` /
+ * `_BUFFER_KIND_MISMATCH` / `_BUFFER_NOT_FOUND`, the same on Android and iOS; an audio output
+ * that already holds samples gives the module's `_OUTPUT_NOT_EMPTY` code. Where the module's
+ * TurboModule call is a plain run, a live audio buffer is tried there as well.
  */
 async function offlineRunPreflightChecks(): Promise<CaseResult[]> {
   const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
   const cases: CaseResult[] = [];
   for (const row of offlineRunRows()) {
     const cleanup: Array<() => Promise<unknown>> = [];
-    let engine: Awaited<ReturnType<OfflineRunRow['create']>> | undefined;
+    let engine: any;
     try {
       engine = await row.create();
     } catch (e) {
@@ -5914,8 +6007,8 @@ async function offlineRunPreflightChecks(): Promise<CaseResult[]> {
       });
       continue;
     }
-    const iid = engine.instanceId;
-    const outs = {
+    const iid: string = engine.instanceId;
+    const outs: OfflineRunOuts = {
       audio: async () => {
         const b = await createEmptyOfflineAudioBuffer(16000);
         cleanup.push(() => releasePipelineAudioBuffer(b));
@@ -5931,34 +6024,75 @@ async function offlineRunPreflightChecks(): Promise<CaseResult[]> {
         cleanup.push(() => releasePipelineSegmentBuffer(b));
         return b.bufferId;
       },
+      textFilled: async (text) => {
+        const b = await createOfflineTextBufferFromText(text);
+        cleanup.push(() => releasePipelineTextBuffer(b));
+        return b.bufferId;
+      },
+      audioFilled: async () => {
+        const b = await createOfflineAudioBufferFromSamples(
+          new Float32Array(16000).fill(0.01),
+          16000
+        );
+        cleanup.push(() => releasePipelineAudioBuffer(b));
+        return b.bufferId;
+      },
     };
-    const codeOfRun = async (input: string) => {
+    const codeOfRun = async (run: () => Promise<unknown>) => {
       try {
-        await row.run(native, iid, input, outs);
+        await run();
         return 'resolved';
       } catch (e) {
         return codeOf(e);
       }
     };
     try {
-      const emptyBuf = await createEmptyOfflineAudioBuffer(16000);
-      cleanup.push(() => releasePipelineAudioBuffer(emptyBuf));
-      const live = await createEmptyLiveAudioBuffer({
-        sampleRate: 16000,
-        ringMs: 1000,
-      });
-      cleanup.push(() => releasePipelineAudioBuffer(live));
-      const rows: Array<[string, string, string]> = [
-        ['empty', emptyBuf.bufferId, row.empty ?? `${row.module}_BUFFER_EMPTY`],
-        ['wrong_kind', live.bufferId, `${row.module}_BUFFER_KIND_MISMATCH`],
-        [
-          'not_found',
-          'off_00000000-0000-4000-8000-00000000c0de',
-          `${row.module}_BUFFER_NOT_FOUND`,
-        ],
-      ];
-      for (const [what, input, want] of rows) {
-        const got = await codeOfRun(input);
+      const rows: Array<[string, () => Promise<unknown>, string]> = [];
+      if (row.empty !== null) {
+        const emptyBuf = await createEmptyOfflineAudioBuffer(16000);
+        cleanup.push(() => releasePipelineAudioBuffer(emptyBuf));
+        rows.push([
+          'empty',
+          () => row.run(engine, emptyBuf.bufferId, outs),
+          row.empty ?? `${row.module}_BUFFER_EMPTY`,
+        ]);
+      }
+      const wrongKind = await outs.text();
+      rows.push([
+        'wrong_kind',
+        () => row.run(engine, wrongKind, outs),
+        `${row.module}_BUFFER_KIND_MISMATCH`,
+      ]);
+      rows.push([
+        'not_found',
+        () => row.run(engine, 'off_00000000-0000-4000-8000-00000000c0de', outs),
+        `${row.module}_BUFFER_NOT_FOUND`,
+      ]);
+      if (row.native != null) {
+        const live = await createEmptyLiveAudioBuffer({
+          sampleRate: 16000,
+          ringMs: 1000,
+        });
+        cleanup.push(() => releasePipelineAudioBuffer(live));
+        const nativeRun = row.native;
+        rows.push([
+          'wrong_kind_live_native',
+          () => nativeRun(native, iid, live.bufferId, outs),
+          `${row.module}_BUFFER_KIND_MISMATCH`,
+        ]);
+      }
+      if (row.output != null) {
+        const output = row.output;
+        const populated = await outs.audioFilled();
+        const validIn = await outs.audioFilled();
+        rows.push([
+          'output_not_empty',
+          () => output.run(engine, populated, validIn, outs),
+          output.code,
+        ]);
+      }
+      for (const [what, run, want] of rows) {
+        const got = await codeOfRun(run);
         cases.push({
           name: `offline_run_${row.name}_${what}`,
           ok: got === want,
@@ -5978,6 +6112,12 @@ async function offlineRunPreflightChecks(): Promise<CaseResult[]> {
       await engine.destroy().catch(() => undefined);
     }
   }
+  cases.push(
+    skippedCase(
+      'offline_run_tts_reference',
+      'the reference audio of a run needs a Zipvoice or Pocket model; the voice-cloning checks cover it'
+    )
+  );
   return cases;
 }
 
@@ -6054,13 +6194,20 @@ async function nativeCancelChecks(video: FileSource): Promise<CaseResult[]> {
     // The old poll bridge started one unnamed `Thread-<n>` per running decode; the pool workers
     // and every other thread of the process have names of their own.
     const before = await androidThreadNames();
+    let finished = false;
     const run = createOfflineAudioBufferFromFile(source, {
       targetSampleRateHz: 16000,
+    }).finally(() => {
+      finished = true;
     });
     const during = new Map<string, string>();
-    for (let i = 0; i < 20; i++) {
-      for (const [tid, name] of await androidThreadNames())
-        during.set(tid, name);
+    // Only a sample taken while the decode is still running says anything about its threads.
+    let sampledWhileRunning = 0;
+    for (let i = 0; i < 20 && !finished; i++) {
+      const names = await androidThreadNames();
+      if (finished) break;
+      sampledWhileRunning++;
+      for (const [tid, name] of names) during.set(tid, name);
       await sleep(5);
     }
     const buf = await run;
@@ -6068,13 +6215,21 @@ async function nativeCancelChecks(video: FileSource): Promise<CaseResult[]> {
     const pollers = [...during]
       .filter(([tid, name]) => !before.has(tid) && /^Thread-\d+$/.test(name))
       .map(([, name]) => name);
-    cases.push({
-      name: 'cancel_no_poll_thread_while_decoding',
-      ok: pollers.length === 0,
-      want: 0,
-      got: pollers.length,
-      pollers,
-    });
+    cases.push(
+      sampledWhileRunning === 0
+        ? skippedCase(
+            'cancel_no_poll_thread_while_decoding',
+            'the decode finished before a thread sample'
+          )
+        : {
+            name: 'cancel_no_poll_thread_while_decoding',
+            ok: pollers.length === 0,
+            want: 0,
+            got: pollers.length,
+            pollers,
+            sampledWhileRunning,
+          }
+    );
   } else {
     cases.push(
       skippedCase('cancel_no_poll_thread_while_decoding', 'Android only')
