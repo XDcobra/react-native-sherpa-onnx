@@ -5453,7 +5453,9 @@ type NativeExtract = {
 async function archiveChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
-  const root = `${baseDir()}/archive-check`;
+  // The app-internal directory on both platforms: Android's external app directory cannot hold
+  // symlinks, which the archives of this group create.
+  const root = `${DocumentDirectoryPath}/${DIR}/archive-check`;
   // The SDK's no-follow delete: a hostile case may have left a link pointing out of its target.
   const removeTree = (path: string): Promise<void> =>
     native.removeFileTree(path).catch(() => undefined);
@@ -5521,24 +5523,36 @@ async function archiveChecks(): Promise<CaseResult[]> {
       });
     }
 
-    // A symlink that an earlier archive left in the target and that points inside it.
+    // A symlink an archive created inside the target is kept and resolves inside it. A later
+    // extraction that would write THROUGH a symlink already on disk is refused, even an in-tree
+    // one (libarchive ARCHIVE_EXTRACT_SECURE_SYMLINKS); real model archives contain no symlinks.
     {
       const c = await caseDir('symlink_inside_tree');
       await writeTar(`${c.dir}/first.tar`, [
         { path: 'real/', type: 'dir' },
+        { path: 'real/data.txt', data: 'd' },
         { path: 'via', type: 'symlink', link: 'real' },
       ]);
       const first = await extract(`${c.dir}/first.tar`, c.target);
+      const keptThroughLink = await read(`${c.target}/via/data.txt`);
       await writeTar(c.archive, [{ path: 'via/inside.txt', data: 'x' }]);
-      const second = await extract(c.archive, c.target);
+      const second = await extract(c.archive, c.target).catch(
+        (e: unknown) => ({ success: false, reason: String(e) } as NativeExtract)
+      );
+      const written = await exists(`${c.target}/real/inside.txt`);
       cases.push({
         name: 'archive_symlink_inside_tree',
         ok:
           first.success === true &&
-          second.success === true &&
-          (await read(`${c.target}/real/inside.txt`)) === 'x',
+          keptThroughLink === 'd' &&
+          second.success === false &&
+          typeof second.reason === 'string' &&
+          second.reason.length > 0 &&
+          !written,
         first: first.success,
+        keptThroughLink,
         second: second.success,
+        written,
         reason: second.reason,
       });
     }

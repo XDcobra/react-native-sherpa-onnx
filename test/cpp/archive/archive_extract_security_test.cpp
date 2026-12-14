@@ -406,6 +406,21 @@ TEST_F(ArchiveExtractTest, RefusesAWriteThroughASymlinkAlreadyOnDisk) {
   EXPECT_TRUE(fs::is_empty(outside_));
 }
 
+TEST_F(ArchiveExtractTest, KeepsAnInTreeLinkAnArchiveCreatedButRefusesALaterWriteThroughIt) {
+  // First run: the link "via" -> "real" is created by the archive and kept (it resolves inside).
+  const ExtractionResult first = Run({Dir("real/"), File("real/data.txt", "d"), Symlink("via", "real")});
+  ASSERT_TRUE(first.success) << first.error;
+  EXPECT_TRUE(fs::is_symlink(target_ / "via"));
+  EXPECT_EQ(ReadFile(target_ / "via/data.txt"), "d");
+  // Second run: a write through the link already on disk is refused (libarchive
+  // ARCHIVE_EXTRACT_SECURE_SYMLINKS), even though the link stays inside the target.
+  const ExtractionResult second = Run({File("via/inside.txt", "x")});
+  EXPECT_FALSE(second.success);
+  EXPECT_FALSE(second.error.empty());
+  EXPECT_FALSE(fs::exists(target_ / "real/inside.txt"));
+  EXPECT_TRUE(fs::is_symlink(target_ / "via"));
+}
+
 TEST_F(ArchiveExtractTest, RefusesAHardLinkWhoseParentIsASymlinkOnDisk) {
   fs::create_directories(target_);
   fs::create_directory_symlink(outside_, target_ / "evil");

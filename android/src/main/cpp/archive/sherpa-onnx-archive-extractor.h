@@ -28,8 +28,13 @@
  * canonical target, a loop or a chain over the limit is removed and the extraction fails. So no link
  * under a target this extractor wrote points outside it — in-tree links such as "../x" stay. A
  * refusal reads "Blocked ...: <path>"; one by libarchive itself reads "Failed to write entry:
- * <libarchive message>". Deleting such a tree must not follow links either: see
- * sherpa-onnx-archive-remove-tree.h.
+ * <libarchive message>".
+ *
+ * A symlink the archive creates inside the target is kept; a later extraction that would write
+ * through ANY symlink already on disk (even an in-tree one) is refused with that libarchive error.
+ * Real model archives contain no symlinks. Storage that cannot hold symlinks (Android external or
+ * shared storage) fails for an archive that contains one: extract into app-internal storage.
+ * Deleting such a tree must not follow links either: see sherpa-onnx-archive-remove-tree.h.
  */
 
 struct ExtractionResult {
