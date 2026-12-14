@@ -20,6 +20,7 @@ import type {
   AudioPeaksImages,
 } from './types';
 import { getOfflineImageBufferInfo } from '../imagebuffer';
+import { createEngineLifecycle } from '../engine/engineLifecycle';
 import { sdkError } from '../sdkError';
 
 export type {
@@ -194,12 +195,13 @@ export async function computeAudioPeaks(
   const bucketCount = Number(raw.bucketCount ?? 0);
   const ch: 1 | 2 = Number(raw.channels ?? 1) === 2 ? 2 : 1;
   const floatsPerBucket = ch * 2;
-  let destroyed = false;
-  const live = () => {
-    if (destroyed) {
-      throw sdkError('AUDIO_PEAKS_NOT_FOUND', 'peaks were destroyed');
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    // The catalog has no destroyed code of its own: a call after destroy is the not-found code.
+    destroyedCode: 'AUDIO_PEAKS_NOT_FOUND',
+    instanceId: peaksId,
+    label: 'Audio peaks',
+  });
+  const live = lifecycle.guard;
   const peaks: AudioPeaks = {
     peaksId,
     bucketCount,
@@ -275,10 +277,8 @@ export async function computeAudioPeaks(
         images: Number(res.images),
       };
     },
-    async destroy() {
-      if (destroyed) return;
-      destroyed = true;
-      await native.destroyAudioPeaks(peaksId);
+    destroy() {
+      return lifecycle.destroyOnce(() => native.destroyAudioPeaks(peaksId));
     },
   };
   return peaks;

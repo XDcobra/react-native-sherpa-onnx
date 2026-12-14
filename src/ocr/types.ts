@@ -496,7 +496,7 @@ export interface OcrEngineOf<F extends OcrConcreteModelType> {
   readonly capabilities: OcrCapabilitiesOf<F>;
   /**
    * Run OCR into `textOut`.
-   * @throws {Error} `OCR_INSTANCE_NOT_FOUND` — engine was destroyed.
+   * @throws {Error} `OCR_DESTROYED` — engine was destroyed.
    * @throws {Error} `IMAGE_INVALID_STATE` — live image buffer is still recording.
    * @throws {Error} `OCR_UNSUPPORTED_GRANULARITY` — granularity is not valid for this family.
    * @throws {Error} `OCR_INSTRUCTION_UNSUPPORTED` — instruction is not valid for this family.
@@ -527,6 +527,8 @@ export type OcrEngineForInit<O extends OcrInitializeOptions> = O extends {
   : OcrEngine;
 
 export const OcrErrorCode = {
+  /** A call on an engine after `destroy()`. */
+  DESTROYED: 'OCR_DESTROYED',
   INSTANCE_NOT_FOUND: 'OCR_INSTANCE_NOT_FOUND',
   NOT_INITIALIZED: 'OCR_NOT_INITIALIZED',
   INVALID_ARGUMENT: 'OCR_INVALID_ARGUMENT',

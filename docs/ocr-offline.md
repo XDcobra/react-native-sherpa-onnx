@@ -396,6 +396,8 @@ if (ocr.modelType === 'paddleocr_vl') {
 await ocr.destroy();
 ```
 
+Frees the engine. Concurrent calls share one native call; when the release fails (`OCR_DESTROY_FAILED`), calling it again retries it. Other calls after it reject with `OCR_DESTROYED`.
+
 ### `engine.instanceId`
 
 ```ts
@@ -497,7 +499,8 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | --- | --- |
 | `OCR_DETECT_FAILED` | `detectOcrModel` failed (native validation / layout). |
 | `OCR_NOT_INITIALIZED` | Native engine not ready. |
-| `OCR_INSTANCE_NOT_FOUND` | `instanceId` missing or already **destroyed**. |
+| `OCR_DESTROYED` | A call on an engine after `destroy()`. |
+| `OCR_INSTANCE_NOT_FOUND` | `instanceId` is not a loaded engine. |
 | `OCR_INVALID_ARGUMENT` | Bad options (e.g. invalid frame index, a non-integer / negative `maxNewTokens` or `paddleocrVl.maxPixels`). |
 | `OCR_INSTRUCTION_MODEL_TYPE_MISMATCH` | Recognize spec `modelType` does not match the loaded engine. |
 | `OCR_INSTRUCTION_UNSUPPORTED` | Task / combination not in `capabilities.tasks` (or crop + Granite region). |

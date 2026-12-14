@@ -6,6 +6,9 @@ const src = path.resolve(__dirname, '..', '..');
 /** Every engine whose destroyed guard and destroy run through `createEngineLifecycle`. */
 const ENGINES = [
   'alignment/engine.ts',
+  'audiomix/index.ts',
+  'audiopeaks/index.ts',
+  'ocr/index.ts',
   'audio-tagging/createAudioTagging.ts',
   'diarization/index.ts',
   'diarization/streaming.ts',
@@ -28,12 +31,6 @@ const ENGINES = [
 
 /** Engines that keep their own flag, each with the reason. */
 const OWN_DESTROY_FLAG: Record<string, string> = {
-  'ocr/index.ts':
-    'a call after destroy is OCR_INSTANCE_NOT_FOUND (the catalog has no OCR_DESTROYED)',
-  'audiomix/index.ts':
-    'a call after destroy is AUDIO_MIX_NOT_FOUND (the catalog has no destroyed code)',
-  'audiopeaks/index.ts':
-    'a call after destroy is AUDIO_PEAKS_NOT_FOUND (the catalog has no destroyed code)',
   'videopreview/player.ts':
     'the player separates its own destroy from an error and has no native instance to free',
 };

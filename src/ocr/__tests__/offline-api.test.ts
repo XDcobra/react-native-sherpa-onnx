@@ -524,7 +524,7 @@ describe('ocr offline API', () => {
     );
   });
 
-  it('recognize after destroy throws OCR_INSTANCE_NOT_FOUND for doctr', async () => {
+  it('recognize after destroy throws OCR_DESTROYED for doctr', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_doctr_2',
       modelType: 'doctr',
@@ -541,7 +541,7 @@ describe('ocr offline API', () => {
         'img_off_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
         'txt_off_bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
       )
-    ).rejects.toMatchObject({ code: 'OCR_INSTANCE_NOT_FOUND' });
+    ).rejects.toMatchObject({ code: 'OCR_DESTROYED' });
     expect(mockNative.ocrRecognize).not.toHaveBeenCalled();
   });
 
@@ -607,7 +607,7 @@ describe('ocr offline API', () => {
     );
   });
 
-  it('recognize after destroy throws OCR_INSTANCE_NOT_FOUND for doc_vlm', async () => {
+  it('recognize after destroy throws OCR_DESTROYED for doc_vlm', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_doc_vlm_2',
       modelType: 'doc_vlm',
@@ -624,7 +624,7 @@ describe('ocr offline API', () => {
         'img_off_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
         'txt_off_bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
       )
-    ).rejects.toMatchObject({ code: 'OCR_INSTANCE_NOT_FOUND' });
+    ).rejects.toMatchObject({ code: 'OCR_DESTROYED' });
     expect(mockNative.ocrRecognize).not.toHaveBeenCalled();
   });
 

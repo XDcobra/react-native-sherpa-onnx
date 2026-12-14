@@ -5,7 +5,10 @@
  * doc_vlm, nemotron_parse, paddleocr_vl.
  */
 
-import { createInstanceIdFactory } from '../engine/engineLifecycle';
+import {
+  createEngineLifecycle,
+  createInstanceIdFactory,
+} from '../engine/engineLifecycle';
 import {
   NativeEventEmitter,
   NativeModules,
@@ -570,7 +573,11 @@ export async function createOcr<O extends OcrInitializeOptions>(
     granularities: initResult?.granularities,
   });
 
-  let destroyed = false;
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: OcrErrorCode.DESTROYED,
+    instanceId,
+    label: 'OCR engine',
+  });
 
   const engine = {
     instanceId,
@@ -583,9 +590,7 @@ export async function createOcr<O extends OcrInitializeOptions>(
       textOut: Parameters<OcrEngine['recognize']>[1],
       recognizeOptions?: OcrRecognizeOptions
     ) {
-      if (destroyed) {
-        throw sdkError(OcrErrorCode.INSTANCE_NOT_FOUND, 'OCR engine destroyed');
-      }
+      lifecycle.guard();
       const imageId = resolveOfflineImageBufferId(imageBuffer);
       const textId = resolveOfflineTextBufferId(textOut);
       if (imageId.startsWith('img_live_')) {
@@ -643,9 +648,7 @@ export async function createOcr<O extends OcrInitializeOptions>(
       }
     },
     async destroy() {
-      if (destroyed) return;
-      destroyed = true;
-      await getNative().destroyOcr(instanceId);
+      await lifecycle.destroyOnce(() => getNative().destroyOcr(instanceId));
       if (__DEV__) {
         console.log(`[SherpaOnnx:ocr] destroy instance=${instanceId}`);
       }

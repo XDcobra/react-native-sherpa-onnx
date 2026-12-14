@@ -24,6 +24,7 @@ import type {
   MixPlan,
 } from './types';
 import { encodeMixPlan } from './wire';
+import { createEngineLifecycle } from '../engine/engineLifecycle';
 import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
@@ -97,12 +98,13 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
   )) as Record<string, unknown>;
   let info = parseInfo(raw, plan);
   const mixerId = info.mixerId;
-  let destroyed = false;
-  const live = () => {
-    if (destroyed) {
-      throw sdkError('AUDIO_MIX_NOT_FOUND', 'mixer was destroyed');
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    // The catalog has no destroyed code of its own: a call after destroy is the not-found code.
+    destroyedCode: 'AUDIO_MIX_NOT_FOUND',
+    instanceId: mixerId,
+    label: 'Audio mixer',
+  });
+  const live = lifecycle.guard;
   const command = async (cmd: string, arg = 0) => {
     live();
     return parseStatus(
@@ -212,10 +214,8 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
         )) as Record<string, unknown>
       );
     },
-    async destroy() {
-      if (destroyed) return;
-      destroyed = true;
-      await native.destroyAudioMixer(mixerId);
+    destroy() {
+      return lifecycle.destroyOnce(() => native.destroyAudioMixer(mixerId));
     },
   };
   return mixer;
