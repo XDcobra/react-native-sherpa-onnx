@@ -1726,10 +1726,10 @@ TEST(PipelineFailureKindTest, AFatalModuleCodeKeepsItsCodeAndStopsThePipeline) {
 }
 
 TEST(PipelineFailureKindTest, ANonFatalModuleCodeIsKeptButTheNextSegmentStillRuns) {
-  const SoCodedError e("TTS_NOT_INITIALIZED", "TTS not initialized");
+  const SoCodedError e("TTS_INSTANCE_NOT_FOUND", "no usable TTS engine");
   const auto kind =
       sherpa_onnx::ClassifyPipelineFailure(&e, "TTS_OUT_OF_MEMORY", {"TTS_LEXICON_MISSING"});
-  EXPECT_EQ(kind.module_code, "TTS_NOT_INITIALIZED");
+  EXPECT_EQ(kind.module_code, "TTS_INSTANCE_NOT_FOUND");
   EXPECT_FALSE(kind.fatal());
 }
 
