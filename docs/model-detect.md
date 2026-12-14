@@ -327,18 +327,25 @@ Native unified detection (`detectModel` / `detectModelsBatch`) tries domains in 
 flowchart LR
   input["DetectModelInput"] --> tts[TTS]
   tts -->|no match| kws[KWS]
-  kws -->|no match| stt[STT]
+  kws -->|no match| audiotagging[AudioTagging]
+  audiotagging -->|no match| stt[STT]
   stt -->|no match| vad[VAD]
   vad -->|no match| punct[Punctuation]
-  punct -->|no match| audiotagging[AudioTagging]
-  audiotagging -->|no match| enh[Enhancement]
+  punct -->|no match| enh[Enhancement]
   enh -->|no match| sep[Separation]
   sep -->|no match| sid[SpeakerEmbedding]
-  sid -->|no match| align[Alignment]
-  align -->|no match| none["matched: false"]
+  sid -->|no match| diar[Diarization]
+  diar -->|no match| align[Alignment]
+  align -->|no match| ocr[OCR]
+  ocr -->|no match| lid[LanguageId]
+  lid -->|no match| none["matched: false"]
 ```
 
-KWS runs **before** STT because keyword packs are online transducers with `keywords.txt` and would otherwise be claimed as ASR. Audio tagging runs after punctuation and before enhancement so dedicated CED / Zipformer AT packs (plus labels CSV) are claimed before generic enhancement heuristics.
+KWS runs **before** STT because keyword packs are online transducers with `keywords.txt` and would otherwise be claimed as ASR. Audio tagging also runs before STT so dedicated CED / Zipformer AT packs (plus labels CSV) are not claimed as zipformer ASR, and before the generic enhancement and speaker heuristics.
+
+TTS runs first, so a VITS-shaped folder (one model `.onnx` plus `tokens.txt`, which single-file ASR packs such as SenseVoice, NeMo CTC and Paraformer also have) needs a TTS signal to count as VITS: ONNX `model_type` `vits` or `melo-vits`, a lexicon file, an `espeak-ng-data` folder, or `vits` in the folder name. Without any signal, a `tokens.txt` that looks like an ASR vocabulary (`<blk>`, `<sos/eos>`, `<unk>`, Whisper byte tokens) is not claimed as TTS and detection continues with the later domains; other token files keep the VITS claim.
+
+Name hints use the model folder name and the file names only, never parent folders: a pack inside `vad-cache/` or `nemo-models/` is not a VAD or NeMo model because of where it lives. Hardware-specific builds (RK35xx, Ascend/CANN) are recognised from the folder name, file names and the `.rknn` / `.om` file extensions.
 
 A domain counts as a hit when native detection succeeds and `modelType !== 'unknown'`. No match → `{ matched: false }` (no thrown error).
 
