@@ -55,7 +55,10 @@ TEST_F(QnnRuntimeProbeTest, LibraryWithoutTheEntryPointIsSymbolMissing) {
 #else
   o.backend_library = "libm.so.6";
 #endif
-  EXPECT_EQ(ProbeQnnRuntime(o).reason, "symbol_missing");
+  const QnnRuntimeProbe p = ProbeQnnRuntime(o);
+  EXPECT_EQ(p.reason, "symbol_missing");
+  // The loader's own words follow the library name.
+  EXPECT_NE(p.message.find("QnnInterface_getProviders ("), std::string::npos) << p.message;
 }
 
 TEST_F(QnnRuntimeProbeTest, WorkingBackendIsOkAndFreedAgain) {

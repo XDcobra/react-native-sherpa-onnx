@@ -54,7 +54,10 @@ std::string JsonString(const std::string& s) {
   return out + "\"";
 }
 
-// Libraries loaded for the rest of the process, by the name they were asked for. Never dlclosed.
+// Libraries loaded for the rest of the process, by the name they were asked for. Never dlclosed
+// here, and loaded with RTLD_NODELETE: ONNX Runtime's QNN EP dlcloses libQnnHtp.so once more than
+// it opened it when its interface check fails, which would otherwise unload the library under
+// this handle (dlsym then fails with "invalid handle").
 std::mutex g_lib_mutex;
 std::map<std::string, void*> g_libs;
 
@@ -213,7 +216,7 @@ void* PinQnnLibrary(const std::string& name, std::string* error) {
   std::lock_guard<std::mutex> lock(g_lib_mutex);
   auto it = g_libs.find(name);
   if (it != g_libs.end()) return it->second;
-  void* handle = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL);
+  void* handle = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
   if (!handle) {
     if (error) {
       const char* e = dlerror();
@@ -374,9 +377,12 @@ QnnRuntimeProbe ProbeQnnRuntime(const QnnRuntimeOptions& options) {
   void* lib = PinQnnLibrary(options.backend_library, &error);
   if (!lib) return Fail("library_missing", options.backend_library + " cannot be loaded: " + error);
 
+  dlerror();  // clear a stale error: the one read below belongs to this lookup
   auto get_providers = reinterpret_cast<GetProvidersFn>(dlsym(lib, "QnnInterface_getProviders"));
   if (!get_providers) {
-    return Fail("symbol_missing", options.backend_library + " has no QnnInterface_getProviders");
+    const char* e = dlerror();
+    return Fail("symbol_missing", options.backend_library + " has no QnnInterface_getProviders" +
+                                      (e ? std::string(" (") + e + ")" : std::string()));
   }
 
   const InterfaceProvider** providers = nullptr;

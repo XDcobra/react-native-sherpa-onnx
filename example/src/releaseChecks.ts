@@ -4344,6 +4344,9 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
       // create loads the real runtime. Binaries that do not state their SoC: model_mismatch.
       const expectRuntimeMissing =
         runtimeMissing || probe.reason === 'library_missing';
+      // A loaded libQnnHtp.so always exports its interface: symbol_missing here means the pinned
+      // handle went stale (the library was unloaded under it).
+      const probeSound = probe.reason !== 'symbol_missing';
       for (let i = 1; i <= repeat; i++) {
         const sim = await createOutcome(stt(['qnn']));
         cases.push({
@@ -4352,13 +4355,15 @@ async function qnnEngineChecks(params: unknown): Promise<CaseResult[]> {
             ? !sim.created && sim.reasons[0] === 'model_mismatch'
             : expectRuntimeMissing
             ? !sim.created && sim.reasons[0] === 'runtime_missing'
-            : sim.created ||
-              (sim.code === 'STT_PROVIDER_FAILED' &&
-                sim.reasons[0] === 'create_failed'),
+            : probeSound &&
+              (sim.created ||
+                (sim.code === 'STT_PROVIDER_FAILED' &&
+                  sim.reasons[0] === 'create_failed')),
           expected: expectRuntimeMissing
             ? 'runtime_missing'
             : 'create_failed (no HTP)',
           probe: probe.reason,
+          probeMessage: probe.message,
           ...sim,
         });
       }
