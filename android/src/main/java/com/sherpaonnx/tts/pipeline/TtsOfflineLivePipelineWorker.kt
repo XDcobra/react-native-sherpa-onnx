@@ -8,6 +8,7 @@ import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.livePipeline.PipelineFailureException
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.tts.core.TtsErrorCodes
 import com.sherpaonnx.tts.nativeapi.TtsGenerateProgressCallback
 import com.sherpaonnx.tts.nativeapi.TtsNative
 import com.sherpaonnx.errors.StartCodesId
@@ -29,6 +30,12 @@ internal class TtsOfflineLivePipelineWorker(
   private val extra: HashMap<String, Any>?,
   private val phonemeCodepoints: Array<IntArray>?,
   private val tokens: Array<Array<String>>?,
+  /**
+   * The hold of the reference audio of the start ([TtsNative.nativeHoldReference]), kept for the whole
+   * run like the iOS worker keeps its view: the voice clone reference stays valid even when its
+   * buffer id is released meanwhile. 0 without a voice clone. Ended when the worker is released.
+   */
+  private val referenceHold: Long,
 ) : OfflineLivePipelineWorker(
   pipelineId = pipelineId,
   attachedSegmentationEngineId = attachedSegmentationEngineId,
@@ -39,6 +46,15 @@ internal class TtsOfflineLivePipelineWorker(
   override val outOfMemoryCode = "TTS_OUT_OF_MEMORY"
   override val failureCode = "TTS_GENERATE_FAILED"
   override val featureName = "text-to-speech"
+
+  /**
+   * The engine was destroyed or re-initialized under this worker (a generate answers
+   * TTS_INSTANCE_NOT_FOUND, as a result or as a thrown coded error): the worker ends quietly as
+   * stopped, the same as the STT live workers (no error, completion reason `stopped`).
+   */
+  override fun isEngineGone(e: Throwable): Boolean =
+    (e is NativeCodedException && e.code == TtsErrorCodes.INSTANCE_NOT_FOUND) ||
+      (e is PipelineFailureException && e.code == TtsErrorCodes.INSTANCE_NOT_FOUND)
 
   /**
    * Audio of a generate result. A failed result is reported with the native error code
@@ -73,6 +89,10 @@ internal class TtsOfflineLivePipelineWorker(
     if (isStopRequested) 0 else 1
   }
 
+  override fun onRelease() {
+    if (referenceHold != 0L) TtsNative.nativeReleaseReference(referenceHold)
+  }
+
   private val outputs = LiveOutputs(StartCodesId.Tts, listOf(LiveOutput(LiveBufKind.LIVE_AUDIO, audioOutputEntry.bufferId)))
   override fun liveOutputs(): LiveOutputs = outputs
 
@@ -89,8 +109,9 @@ internal class TtsOfflineLivePipelineWorker(
     (text.meta?.get("sid") as? Number)?.let { segmentOptions["sid"] = it.toDouble() }
     (text.meta?.get("speed") as? Number)?.let { segmentOptions["speed"] = it.toDouble() }
 
-    // One native lease per call: a destroy or re-init stops this pipeline first (quiesce) and then
-    // waits for the call to end. A segment that fails because the engine is closing under a stop ends quietly.
+    // One native lease per call: a re-init stops this pipeline first (quiesce) and then waits for
+    // the call to end; a destroy frees the engine when the call ends. A call that finds the engine
+    // gone answers TTS_INSTANCE_NOT_FOUND and the worker ends quietly as stopped (isEngineGone).
     val audioPair = try {
       readGenerated(
         TtsNative.nativeGenerate(
@@ -103,6 +124,7 @@ internal class TtsOfflineLivePipelineWorker(
           tokens = tokens,
           live = true,
           progressCallback = continueUnlessStopped,
+          referenceHold = referenceHold,
         )
       )
     } catch (e: NativeCodedException) {

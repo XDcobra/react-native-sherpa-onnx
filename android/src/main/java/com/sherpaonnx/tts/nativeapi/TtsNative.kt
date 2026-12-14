@@ -29,13 +29,16 @@ internal object TtsNative {
   /**
    * updateTtsParams: `overrides` holds noiseScale / noiseScaleW / lengthScale as numbers (a key
    * that is absent clears the option, NaN keeps the value the engine runs with). Same result as
-   * [nativeInitialize].
+   * [nativeInitialize], but with no quiesce: an update never stops a live pipeline (the caller
+   * refuses it while one runs on the id) and waits the bounded drain for a running synthesis,
+   * then answers `TTS_INSTANCE_BUSY`.
    */
   @JvmStatic
   external fun nativeUpdateParams(
     instanceId: String,
     overrides: HashMap<String, Any>,
-    quiesce: Runnable,
+    /** True while a live pipeline runs on the id: the update is then refused at once as busy (after the instance check). */
+    pipelineRunning: Boolean,
   ): HashMap<String, Any>?
 
   /** sampleRate, numSpeakers, acceptsText and modelType of the engine of the id (under a lease); throws coded. */
@@ -56,6 +59,18 @@ internal object TtsNative {
   )
 
   /**
+   * Holds the reference audio buffer of a live pipeline for its whole run (checked in the order of
+   * every offline run: kind, existence, not empty; throws the coded failure). Returns the hold id
+   * for [nativeGenerate]; end it with [nativeReleaseReference].
+   */
+  @JvmStatic
+  external fun nativeHoldReference(bufferId: String): Long
+
+  /** Ends a hold of [nativeHoldReference] (an unknown or already released id is a no-op). */
+  @JvmStatic
+  external fun nativeReleaseReference(holdId: Long)
+
+  /**
    * One generate call under one native lease for the whole run. The text is [text] or, when
    * [textBufferId] is set, the offline text buffer. [options] (sid, speed, silenceScale,
    * numSteps, lang, referenceAudioBufferId, referenceText) and [extra] are parsed by the shared
@@ -74,6 +89,8 @@ internal object TtsNative {
     tokens: Array<Array<String>>?,
     live: Boolean,
     progressCallback: TtsGenerateProgressCallback?,
+    /** A hold of [nativeHoldReference] (a live pipeline keeps its reference audio for the run); 0 acquires the buffer of the options for this call. */
+    referenceHold: Long,
   ): HashMap<String, Any>?
 
   /** Destroy (an unknown id is a no-op); runs `quiesce` once no new use can start; throws coded. */

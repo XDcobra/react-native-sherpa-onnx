@@ -32,9 +32,10 @@
     resolve(@(lease->getNumSpeakers()));
 }
 
-// Destroy: the registry closes the id, the live pipeline of the id stops (quiesce), the uses
-// drain, the engine is released and the id dropped (an uninitialized id too). An unknown id
-// resolves; a blank id is TTS_INVALID_ARGUMENT, an init of the id running is TTS_INSTANCE_BUSY.
+// Destroy (deferred free): the id is gone at once and the live pipeline of the id stops
+// (quiesce); the engine is released when the last use of it ends (at once when nobody uses it).
+// It never waits and is never TTS_INSTANCE_BUSY: an unknown id resolves, a blank id is
+// TTS_INVALID_ARGUMENT.
 - (void)so_destroyTts:(NSString *)instanceId
      resolve:(RCTPromiseResolveBlock)resolve
      reject:(RCTPromiseRejectBlock)reject

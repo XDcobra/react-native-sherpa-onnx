@@ -41,6 +41,14 @@ namespace {
 sherpaonnx::SoEngineRegistry<sherpaonnx::TtsWrapper> g_tts;
 using TtsLease = sherpaonnx::SoEngineLease<sherpaonnx::TtsWrapper>;
 
+// Reference audio of a live pipeline held for the whole run (the same as the iOS worker, which keeps
+// the view in its options): id -> the acquired view (its entry keeps the PCM alive even when the
+// buffer id is released meanwhile). A lookup copies the shared view under the lock, so a release
+// from another thread never frees PCM under a running segment.
+std::mutex g_referenceMutex;
+std::unordered_map<jlong, std::shared_ptr<PaOfflineSampleView>> g_references;
+jlong g_nextReference = 1;
+
 /** Throws the coded error of a failure (the TTS code row); returns false then. */
 bool ThrowIfFailed(JNIEnv* env, const sherpaonnx::SoInitError& error) {
   if (!error.failed()) return true;
@@ -125,7 +133,8 @@ jobject InitResultMap(JNIEnv* env, const sherpaonnx::SoInitError& error, const s
 
 /**
  * The registry re-init of a resolved config: busy check, close, `quiesce.run()` stops the live
- * pipeline of the id, drain, release the old engine, then load under the feature load mutex.
+ * pipeline of the id (no quiesce for an update: the caller refused it while a pipeline runs),
+ * drain, release the old engine, then load under the feature load mutex.
  */
 sherpaonnx::SoInitError ReinitEngine(JNIEnv* env, const std::string& id, const sherpaonnx::TtsEngineConfig& config,
                                      jobject quiesce, sherpaonnx::TtsInitializeResult* load, LoadedInfo* info) {
@@ -139,7 +148,9 @@ sherpaonnx::SoInitError ReinitEngine(JNIEnv* env, const std::string& id, const s
         }
         return load->success;
       },
-      [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
+      [&] {
+        if (quiesce != nullptr) sherpaonnx::JniRunRunnable(env, quiesce);
+      });
   return sherpaonnx::SoRegistryError(status, "TTS", id, sherpaonnx::TtsLoadError(*load));
 }
 
@@ -402,11 +413,13 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitialize(
 }
 
 // updateTtsParams: the noise / length overrides (absent clears, NaN keeps the running value) on
-// the request of the running engine, resolved again and re-initialized like an init. An id
-// without a usable engine is TTS_INSTANCE_NOT_FOUND.
+// the request of the running engine, resolved again and re-initialized like an init, but without
+// a quiesce: an update never stops a live pipeline (the caller answers TTS_INSTANCE_BUSY while one
+// runs on the id), and it waits the bounded drain for a running synthesis, then answers busy. An
+// id without a usable engine is TTS_INSTANCE_NOT_FOUND.
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeUpdateParams(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject overrides, jobject quiesce) {
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject overrides, jboolean pipelineRunning) {
   const std::string id = JStringToUtf8(env, instanceId);
 
   sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
@@ -424,6 +437,11 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeUpdateParams(
     }
     if (status != sherpaonnx::SoRegistryStatus::kOk) {
       error = sherpaonnx::SoRegistryError(status, "TTS", id);
+    } else if (pipelineRunning == JNI_TRUE) {
+      // After the instance check: an update never stops a live pipeline.
+      error = sherpaonnx::SoInitError::Of(
+          sherpaonnx::SoInitErrorKind::kBusy, "instanceId",
+          "the TTS instance '" + id + "' is busy: a live pipeline runs on it; stop the pipeline before updating its parameters");
     } else {
       sherpaonnx::OptionMap overrideMap;
       std::string convert;
@@ -434,7 +452,7 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeUpdateParams(
       }
     }
   }
-  if (!error.failed()) error = ReinitEngine(env, id, config, quiesce, &load, &info);
+  if (!error.failed()) error = ReinitEngine(env, id, config, /*quiesce=*/nullptr, &load, &info);
   if (error.failed()) {
     LOGE("nativeUpdateParams failed id=%s: %s", id.c_str(), error.message.c_str());
   }
@@ -469,6 +487,31 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeCheckGeneration(
   ResolveGenerationOrThrow(env, *lease, options, extra, live, &resolved);
 }
 
+// Holds the reference audio of a live pipeline for its whole run: the input is checked in the
+// order of every offline run (kind, existence, not empty) and its view is kept until
+// nativeReleaseReference. Returns the hold id (0 after throwing the coded failure).
+JNIEXPORT jlong JNICALL
+Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeHoldReference(
+    JNIEnv* env, jclass /* clazz */, jstring bufferId) {
+  auto view = std::make_shared<PaOfflineSampleView>();
+  if (so_throw_coded(env, so_acquire_offline_input(so_offline_run::kTts, JStringToUtf8(env, bufferId), -1, -1,
+                                                   view.get()))) {
+    return 0;
+  }
+  std::lock_guard<std::mutex> lock(g_referenceMutex);
+  const jlong id = g_nextReference++;
+  g_references[id] = std::move(view);
+  return id;
+}
+
+// Ends a hold (an unknown or already released id is a no-op).
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeReleaseReference(
+    JNIEnv* /* env */, jclass /* clazz */, jlong holdId) {
+  std::lock_guard<std::mutex> lock(g_referenceMutex);
+  g_references.erase(holdId);
+}
+
 // One generate call under one lease for the whole run: the options (sid, speed, silenceScale,
 // numSteps, lang, referenceAudioBufferId, referenceText + the extra map) are resolved here by the
 // shared parser; the text comes from `text` or the offline text buffer; a progress callback
@@ -479,7 +522,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerate(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring text, jstring textBufferId,
     jobject options, jobject extra, jobjectArray phonemeCodepoints, jobjectArray tokens, jboolean live,
-    jobject progressCallback) {
+    jobject progressCallback, jlong referenceHold) {
   TtsLease lease = AcquireOrThrow(env, instanceId);
   if (!lease) return nullptr;
 
@@ -496,17 +539,34 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerate(
 
   std::optional<sherpaonnx::VoiceCloneOptions> cloning =
       sherpaonnx::MakeTtsVoiceCloneOptions(generation, lease->config().silenceScale);
+  // The reference audio: the hold of a live pipeline (kept for its whole run), else the buffer id
+  // acquired for this call (a batch run).
+  std::shared_ptr<PaOfflineSampleView> held;
   PaOfflineSampleView refView;
+  const PaOfflineSampleView* reference = nullptr;
   if (generation.hasVoiceClone()) {
-    // The reference audio is an input of the run (common/OfflineRunCodes.h): kind, existence, not empty.
-    if (so_throw_coded(env, so_acquire_offline_input(so_offline_run::kTts, generation.referenceAudioBufferId, -1, -1,
-                                                     &refView))) {
-      return nullptr;
+    if (referenceHold != 0) {
+      std::lock_guard<std::mutex> lock(g_referenceMutex);
+      const auto it = g_references.find(referenceHold);
+      if (it != g_references.end()) held = it->second;
+      if (!held) {
+        sherpaonnx::JniThrowCoded(env, "TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND",
+                                  "The reference audio of the pipeline was released");
+        return nullptr;
+      }
+      reference = held.get();
+    } else {
+      // The reference audio is an input of the run (common/OfflineRunCodes.h): kind, existence, not empty.
+      if (so_throw_coded(env, so_acquire_offline_input(so_offline_run::kTts, generation.referenceAudioBufferId, -1,
+                                                       -1, &refView))) {
+        return nullptr;
+      }
+      reference = &refView;
     }
-    cloning->reference_pcm = refView.data;
-    cloning->reference_pcm_count = static_cast<int32_t>(refView.count);
-    cloning->reference_sample_rate = refView.sampleRate;
-    cloning->reference_keepalive = refView.entry;
+    cloning->reference_pcm = reference->data;
+    cloning->reference_pcm_count = static_cast<int32_t>(reference->count);
+    cloning->reference_sample_rate = reference->sampleRate;
+    cloning->reference_keepalive = reference->entry;
   }
 
   std::string textErr;
@@ -523,10 +583,9 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerate(
   return AudioResultToMap(env, audio);
 }
 
-// Destroy: the registry closes the id, `quiesce.run()` stops its live pipeline, the uses drain,
-// the engine is released and the id dropped (an uninitialized id too). An unknown id is a no-op;
-// throws TTS_INVALID_ARGUMENT for a blank id and TTS_INSTANCE_BUSY when an init of the id runs
-// or a use did not end in time (the engine stays usable then).
+// Destroy (deferred free): the id is gone at once and `quiesce.run()` stops its live pipeline;
+// the engine is released when the last use of it ends (at once when nobody uses it). It never
+// waits and never answers busy: an unknown id is a no-op, a blank id throws TTS_INVALID_ARGUMENT.
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {

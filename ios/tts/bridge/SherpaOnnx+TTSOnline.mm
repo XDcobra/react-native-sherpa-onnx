@@ -128,6 +128,24 @@
     }
     TtsLivePipelines().stopActive(instanceKey);
 
+    // The check order of a start, the same on both platforms: the instance, the buffers, busy, then the
+    // reference audio (held below for the whole run), then the options against the model type (policy).
+    PaOfflineSampleView refView;
+    bool hasReference = false;
+    NSString *referenceId = [referenceAudioBufferIdValue
+        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (referenceId != nil && [referenceId length] > 0) {
+        std::string refErrCode;
+        std::string refErrMsg;
+        if (!pa_acquire_offline_sample_view([referenceId UTF8String], -1, -1, &refView, &refErrCode, &refErrMsg) ||
+            refView.count == 0 || refView.data == nullptr) {
+            reject(@"TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND",
+                   [NSString stringWithFormat:@"Reference audio buffer not found: %@", referenceId], nil);
+            return;
+        }
+        hasReference = true;
+    }
+
     // The generation options, from the start options: the same shared parser and model type
     // policy (numSteps support, voice clone only for Pocket) every segment of a batch run uses.
     sherpaonnx::OptionMap scalarMap;
@@ -158,19 +176,7 @@
 
     std::optional<sherpaonnx::VoiceCloneOptions> cloning =
         sherpaonnx::MakeTtsVoiceCloneOptions(generation, engine->config().silenceScale);
-    if (generation.hasVoiceClone()) {
-        PaOfflineSampleView refView;
-        std::string refErrCode;
-        std::string refErrMsg;
-        if (!pa_acquire_offline_sample_view(generation.referenceAudioBufferId, -1, -1, &refView,
-                                            &refErrCode, &refErrMsg) ||
-            refView.count == 0 || refView.data == nullptr) {
-            reject(@"TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND",
-                   [NSString stringWithFormat:@"Reference audio buffer not found: %@",
-                                              referenceAudioBufferIdValue],
-                   nil);
-            return;
-        }
+    if (hasReference && generation.hasVoiceClone()) {
         cloning->reference_pcm = refView.data;
         cloning->reference_pcm_count = static_cast<int32_t>(refView.count);
         cloning->reference_keepalive = refView.entry;

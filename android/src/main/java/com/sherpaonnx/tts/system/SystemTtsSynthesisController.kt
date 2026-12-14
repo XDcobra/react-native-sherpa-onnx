@@ -185,6 +185,7 @@ class SystemTtsSynthesisController(
             tokens = null,
             live = false,
             progressCallback = null,
+            referenceHold = 0L,
           )
         )
 
@@ -209,8 +210,15 @@ class SystemTtsSynthesisController(
 
   fun release() {
     synchronized(initLock) {
-      TtsNative.nativeUnload(instanceId, Runnable { })
-      engineReady = false
+      // A destroy never waits and is never busy (the engine is freed when its last use ends); only a
+      // blank id throws, and the instance id of this controller is a constant. Never throw from here.
+      try {
+        TtsNative.nativeUnload(instanceId, Runnable { })
+      } catch (e: Exception) {
+        Log.e(TAG, "System TTS engine release failed", e)
+      } finally {
+        engineReady = false
+      }
     }
   }
 

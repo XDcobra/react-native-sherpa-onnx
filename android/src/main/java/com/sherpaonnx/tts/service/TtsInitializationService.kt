@@ -19,12 +19,16 @@ import com.sherpaonnx.tts.nativeapi.TtsNative
  * so the caller runs them off the module thread, serialized per instance with destroy (see
  * SherpaOnnxModule.runOffModuleThread).
  *
- * [stopPipeline] stops the live pipeline of an instance; native runs it as the quiesce step of a
- * re-init, before it waits for the uses of the old engine to end.
+ * [stopPipeline] stops the live pipeline of an instance; native runs it as the quiesce step of an
+ * init, before it waits for the uses of the old engine to end. updateTtsParams never stops a
+ * pipeline: while one runs on the instance it rejects at once with TTS_INSTANCE_BUSY
+ * ([isPipelineRunning]); while a synthesis runs it waits the bounded drain, then answers busy.
  */
 internal class TtsInitializationService(
   private val mainHandler: Handler,
   private val stopPipeline: (instanceId: String) -> Unit,
+  /** True while a live pipeline runs on the instance (an update is refused then). */
+  private val isPipelineRunning: (instanceId: String) -> Boolean,
 ) {
   private fun resolveOnUiThread(promise: Promise, result: WritableMap) {
     mainHandler.post { promise.resolve(result) }
@@ -91,7 +95,10 @@ internal class TtsInitializationService(
     }
   }
 
-  /** NaN (what the TS facade sends for "unchanged") and null (cleared) cross as typed numbers; absent clears. */
+  /**
+   * NaN (what the TS facade sends for "unchanged") and null (cleared) cross as typed numbers; absent clears.
+   * Native answers TTS_INSTANCE_BUSY at once while a live pipeline runs on the instance.
+   */
   fun updateTtsParams(
     instanceId: String,
     noiseScale: Double?,
@@ -104,7 +111,7 @@ internal class TtsInitializationService(
       noiseScale?.let { overrides["noiseScale"] = it }
       noiseScaleW?.let { overrides["noiseScaleW"] = it }
       lengthScale?.let { overrides["lengthScale"] = it }
-      val raw = TtsNative.nativeUpdateParams(instanceId, overrides, Runnable { stopPipeline(instanceId) })
+      val raw = TtsNative.nativeUpdateParams(instanceId, overrides, isPipelineRunning(instanceId))
       settle(promise, raw, "Failed to update TTS params")
     } catch (e: OutOfMemoryError) {
       Log.e("SherpaOnnxTts", "tts update OOM", e)

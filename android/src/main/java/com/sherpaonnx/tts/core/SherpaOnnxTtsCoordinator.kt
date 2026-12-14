@@ -53,11 +53,17 @@ internal class SherpaOnnxTtsCoordinator(
     )
   }
 
+  /** True while the live pipeline of the instance runs (updateTtsParams is refused then). */
+  private fun isPipelineRunning(instanceId: String): Boolean {
+    val pipelineId = instanceToPipeline[instanceId] ?: return false
+    return StreamingPipelineRegistry.get(pipelineId)?.isRunning == true
+  }
+
   private fun stopAllPipelines() {
     instanceToPipeline.keys.toList().forEach { stopPipelineForInstance(it) }
   }
 
-  private val initializationService = TtsInitializationService(mainHandler, ::stopPipelineForInstance)
+  private val initializationService = TtsInitializationService(mainHandler, ::stopPipelineForInstance, ::isPipelineRunning)
 
   private val ttsSynthesisExecutor = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "SherpaOnnx-tts-synthesis")
@@ -191,55 +197,74 @@ internal class SherpaOnnxTtsCoordinator(
       val scalars = TtsGenerationOptionsBridge.scalars(options)
       val extra = TtsGenerationOptionsBridge.extra(options)
 
+      // The check order of a start, the same on both platforms: the instance, the buffers, busy,
+      // then the reference audio, then the options against the model type (policy).
       val refBufferId = options.getString("referenceAudioBufferId")?.trim().orEmpty()
-      val refEntry = if (refBufferId.isNotEmpty()) PipelineAudioRegistry.getOffline(refBufferId) else null
-      if (refBufferId.isNotEmpty() && refEntry == null) {
-        promise.reject("TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND", "Reference audio buffer not found: $refBufferId")
-        return
-      }
-      // The options are resolved and checked against the model type of the engine by the shared C++
-      // (numSteps support, voice clone only for Pocket), the same parser every segment runs.
-      try {
-        TtsNative.nativeCheckGeneration(instanceId, scalars, extra, true)
-      } catch (e: NativeCodedException) {
-        rejectCoded(promise, e)
-        return
-      }
-      if (refEntry != null && (refEntry.numSamples <= 0 || refEntry.sampleRate <= 0)) {
-        promise.reject("TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND", "Reference audio buffer is empty: $refBufferId")
-        return
-      }
-
-      val worker = TtsOfflineLivePipelineWorker(
-        pipelineId = UUID.randomUUID().toString(),
-        attachedSegmentationEngineId = attachedSegmentationEngineId,
-        textInput = OfflineLivePipelineWorker.TextInput(
-          liveTextEntry = TextPipelineRegistry.liveHandle(textInLiveBufferId),
-        ),
-        instanceId = instanceId,
-        audioOutputEntry = PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, audioOutSampleRate),
-        options = scalars,
-        extra = extra,
-        phonemeCodepoints = TtsGenerationOptionsBridge.phonemeCodepoints(options),
-        tokens = TtsGenerationOptionsBridge.tokens(options),
-      )
-
-      // Tracked before it starts: a pipeline that ends (or is stopped) right away finds its entry
-      // and its completion removes it.
-      instanceToPipeline[instanceId] = worker.pipelineId
-      val pipelineId = try {
-        StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-          instanceToPipeline.remove(instanceId, completion.pipelineId)
-          StreamingPipelineEvents.emitCompleted(reactContext, completion)
+      var referenceHold = 0L
+      if (refBufferId.isNotEmpty()) {
+        val refEntry = PipelineAudioRegistry.getOffline(refBufferId)
+        if (refEntry == null) {
+          promise.reject("TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND", "Reference audio buffer not found: $refBufferId")
+          return
         }
-      } catch (e: Throwable) {
-        instanceToPipeline.remove(instanceId, worker.pipelineId)
-        throw e
+        if (refEntry.numSamples <= 0 || refEntry.sampleRate <= 0) {
+          promise.reject("TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND", "Reference audio buffer is empty: $refBufferId")
+          return
+        }
+        // Kept for the whole run (the worker ends the hold when it is released), like on iOS.
+        referenceHold = try {
+          TtsNative.nativeHoldReference(refBufferId)
+        } catch (e: NativeCodedException) {
+          rejectCoded(promise, e)
+          return
+        }
       }
+      var holdOwnedByWorker = false
+      try {
+        // The options are resolved and checked against the model type of the engine by the shared C++
+        // (numSteps support, voice clone only for Pocket), the same parser every segment runs.
+        try {
+          TtsNative.nativeCheckGeneration(instanceId, scalars, extra, true)
+        } catch (e: NativeCodedException) {
+          rejectCoded(promise, e)
+          return
+        }
 
-      val out = Arguments.createMap()
-      out.putString("pipelineId", pipelineId)
-      promise.resolve(out)
+        val worker = TtsOfflineLivePipelineWorker(
+          pipelineId = UUID.randomUUID().toString(),
+          attachedSegmentationEngineId = attachedSegmentationEngineId,
+          textInput = OfflineLivePipelineWorker.TextInput(
+            liveTextEntry = TextPipelineRegistry.liveHandle(textInLiveBufferId),
+          ),
+          instanceId = instanceId,
+          audioOutputEntry = PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, audioOutSampleRate),
+          options = scalars,
+          extra = extra,
+          phonemeCodepoints = TtsGenerationOptionsBridge.phonemeCodepoints(options),
+          tokens = TtsGenerationOptionsBridge.tokens(options),
+          referenceHold = referenceHold,
+        )
+
+        // Tracked before it starts: a pipeline that ends (or is stopped) right away finds its entry
+        // and its completion removes it.
+        instanceToPipeline[instanceId] = worker.pipelineId
+        val pipelineId = try {
+          StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+            instanceToPipeline.remove(instanceId, completion.pipelineId)
+            StreamingPipelineEvents.emitCompleted(reactContext, completion)
+          }
+        } catch (e: Throwable) {
+          instanceToPipeline.remove(instanceId, worker.pipelineId)
+          throw e
+        }
+        holdOwnedByWorker = true  // the worker ends the hold when it is released
+
+        val out = Arguments.createMap()
+        out.putString("pipelineId", pipelineId)
+        promise.resolve(out)
+      } finally {
+        if (!holdOwnedByWorker && referenceHold != 0L) TtsNative.nativeReleaseReference(referenceHold)
+      }
     } catch (e: Exception) {
       promise.reject("TTS_OFFLINE_LIVE_PIPELINE_FAILED", "Failed to start offline live TTS pipeline: ${e.message}", e)
     }

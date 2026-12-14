@@ -370,7 +370,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
         NSLog(@"%@", errorMsg);
         reject(@"TTS_GENERATE_FAILED", errorMsg, nil);
     } @catch (...) {
-        NSString *reason = @"unexpected native error" ?: @"";
+        NSString *reason = @"unexpected native error";
         NSString *reasonLower = [reason lowercaseString];
         if ([reasonLower containsString:@"memory"] || [reasonLower containsString:@"alloc"]) {
             reject(kOfflineOomCode, kOfflineTtsOomMessage, nil);

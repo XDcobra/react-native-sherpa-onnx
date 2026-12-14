@@ -53,11 +53,13 @@ NSDictionary *TtsInitResultDict(const sherpaonnx::TtsEngineConfig &config,
 }
 
 /**
- * The registry re-init of a resolved config: busy check, close, the live pipeline of the id stops,
- * drain, release the old engine, then load under the feature load mutex (common/init/SoEngineRegistry.h).
+ * The registry re-init of a resolved config: busy check, close, the live pipeline of the id stops
+ * (`stopPipeline`; an update never stops it: it is refused while one runs), drain, release the old
+ * engine, then load under the feature load mutex (common/init/SoEngineRegistry.h).
  */
 sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx::TtsEngineConfig &config,
-                                        sherpaonnx::TtsInitializeResult *load, TtsLoadedInfo *info) {
+                                        bool stopPipeline, sherpaonnx::TtsInitializeResult *load,
+                                        TtsLoadedInfo *info) {
     const sherpaonnx::SoRegistryStatus status = g_tts_engines.reinit(
         iid,
         [&](sherpaonnx::TtsWrapper &engine) {
@@ -68,7 +70,9 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
             }
             return load->success;
         },
-        [&] { TtsLivePipelines().stopActive(iid); });
+        [&] {
+            if (stopPipeline) TtsLivePipelines().stopActive(iid);
+        });
     return sherpaonnx::SoRegistryError(status, "TTS", iid, sherpaonnx::TtsLoadError(*load));
 }
 
@@ -131,7 +135,7 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
         sherpaonnx::SoInitError error = sherpaonnx::ResolveTtsInit(optionMap, pathMap, &config);
         sherpaonnx::TtsInitializeResult load;
         TtsLoadedInfo info;
-        if (!error.failed()) error = ReinitTtsEngine(iid, config, &load, &info);
+        if (!error.failed()) error = ReinitTtsEngine(iid, config, /*stopPipeline=*/true, &load, &info);
         if (error.failed()) {
             NSLog(@"TTS init failed: %s", error.message.c_str());
             SherpaRejectInitFailure(reject, sherpaonnx::kTtsCodes.codeFor(error.kind), error.message,
@@ -254,11 +258,19 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
             if (lease) current = lease->config();
         }
         sherpaonnx::SoInitError error = sherpaonnx::SoRegistryError(status, "TTS", iid);
+        if (!error.failed() && TtsLivePipelines().isRunning(iid)) {
+            // After the instance check: an update never stops a live pipeline (a running synthesis is
+            // waited for, bounded, by the registry, then busy).
+            error = sherpaonnx::SoInitError::Of(
+                sherpaonnx::SoInitErrorKind::kBusy, "instanceId",
+                "the TTS instance '" + iid + "' is busy: a live pipeline runs on it; stop the pipeline before "
+                "updating its parameters");
+        }
         sherpaonnx::TtsEngineConfig config;
         sherpaonnx::TtsInitializeResult load;
         TtsLoadedInfo info;
         if (!error.failed()) error = sherpaonnx::ResolveTtsParamsUpdate(current, overrides, &config);
-        if (!error.failed()) error = ReinitTtsEngine(iid, config, &load, &info);
+        if (!error.failed()) error = ReinitTtsEngine(iid, config, /*stopPipeline=*/false, &load, &info);
         if (error.failed()) {
             NSLog(@"TTS update failed: %s", error.message.c_str());
             SherpaRejectInitFailure(reject, sherpaonnx::kTtsCodes.codeFor(error.kind), error.message,

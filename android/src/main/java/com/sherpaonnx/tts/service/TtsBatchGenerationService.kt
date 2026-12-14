@@ -157,6 +157,7 @@ internal class TtsBatchGenerationService(
         tokens = tokens,
         live = false,
         progressCallback = progressCallback,
+        referenceHold = 0L,
       )
       val audioPair = TtsNative.readAudioResult(raw)
         ?: run {
@@ -170,7 +171,17 @@ internal class TtsBatchGenerationService(
         return
       }
 
-      val (samples, _) = audioPair
+      // The engine of the id may have been re-created between the info read above and the run: audio at
+      // another rate than the output buffer is never adopted.
+      val (samples, resultSampleRate) = audioPair
+      if (resultSampleRate != audioEntry.sampleRate) {
+        promise.reject(
+          "TTS_SAMPLE_RATE_MISMATCH",
+          "the audio was generated at $resultSampleRate Hz but audioOut.sampleRate is ${audioEntry.sampleRate}: " +
+            "the engine of the instance changed during the synthesis. Allocate again with tts.getSampleRate().",
+        )
+        return
+      }
       val adopted = audioEntry.tryAdoptSamples(samples)
       if (!adopted) {
         promise.reject("TTS_AUDIO_OUT_ALREADY_POPULATED", "Audio output buffer was populated concurrently: $audioOutBufferId")
