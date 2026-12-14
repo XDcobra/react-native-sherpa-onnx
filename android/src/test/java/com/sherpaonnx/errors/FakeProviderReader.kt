@@ -6,11 +6,18 @@ package com.sherpaonnx.errors
  * real reader has its own host test (native_run_exception_test).
  */
 object FakeProviderReader {
-  private val marker = Regex("\\(execution provider ([^)]+)\\)")
+  private const val MARKER = "(execution provider "
+
+  /** Mirrors the C++ reader: last marker, up to its closing paren; unclosed or empty is unknown. */
+  fun read(text: String): String {
+    val begin = text.lastIndexOf(MARKER)
+    if (begin < 0) return ProviderErrors.UNKNOWN_PROVIDER
+    val from = begin + MARKER.length
+    val end = text.indexOf(')', from)
+    return if (end <= from) ProviderErrors.UNKNOWN_PROVIDER else text.substring(from, end)
+  }
 
   fun install() {
-    ProviderErrors.providerReader = { text ->
-      marker.findAll(text).lastOrNull()?.groupValues?.get(1) ?: ProviderErrors.UNKNOWN_PROVIDER
-    }
+    ProviderErrors.providerReader = ::read
   }
 }

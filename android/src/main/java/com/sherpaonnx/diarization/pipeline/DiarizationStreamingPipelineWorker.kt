@@ -191,7 +191,7 @@ class DiarizationStreamingPipelineWorker internal constructor(
       code = if (outOfMemory) DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY
       else code ?: DiarizationErrorCodes.DIARIZATION_FAILED,
       message = message,
-      fatal = outOfMemory || code?.endsWith("_PROVIDER_FAILED") == true,
+      fatal = outOfMemory || ProviderErrors.isProviderFailedCode(code),
     )
   }
 

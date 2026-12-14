@@ -29,6 +29,12 @@ static inline NSString *SherpaExecutionProviderString(const std::string &provide
   return [NSString stringWithUTF8String:provider.c_str()] ?: @"cpu";
 }
 
+/** `@"unknown"` for an empty or non-UTF-8 provider: the value of a provider failure that names none. */
+static inline NSString *SherpaFailureProviderString(const std::string &provider) {
+  if (provider.empty()) return @"unknown";
+  return [NSString stringWithUTF8String:provider.c_str()] ?: @"unknown";
+}
+
 /**
  * The parsed attempt report (JSON of ProviderLadderResult::ReportJson), or nil without one.
  * The report is valid UTF-8 (ValidUtf8); bytes that are not are replaced before parsing,
@@ -76,7 +82,7 @@ static inline NSError *SherpaProviderError(NSString *code, NSString *message,
                                            NSString *phase = @"run", NSArray *attempts = nil) {
   NSMutableDictionary *info = [NSMutableDictionary dictionaryWithDictionary:@{
     NSLocalizedDescriptionKey : message ?: code,
-    @"provider" : SherpaExecutionProviderString(executionProvider),
+    @"provider" : SherpaFailureProviderString(executionProvider),
     @"phase" : phase,
   }];
   if (attempts != nil) info[@"attempts"] = attempts;
@@ -163,7 +169,7 @@ static inline void SherpaRejectRun(RCTPromiseRejectBlock reject, NSString *defau
                                    const std::string &executionProvider) {
   NSString *code = errorCode.empty() ? defaultCode
                                      : ([NSString stringWithUTF8String:errorCode.c_str()] ?: defaultCode);
-  if ([code hasSuffix:@"_PROVIDER_FAILED"]) {
+  if (sherpaonnx::IsProviderFailedCode(std::string([code UTF8String] ?: ""))) {
     reject(code, message, SherpaProviderError(code, message, executionProvider));
     return;
   }

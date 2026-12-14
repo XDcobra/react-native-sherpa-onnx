@@ -131,7 +131,7 @@ object ProviderErrors {
     val parsed = parseReport(report)
     val attempts = attemptsOf(report)
     if (parsed?.optString("kind") == "provider_failed") {
-      val provider = parsed.optString("provider").ifEmpty { "unknown" }
+      val provider = parsed.optString("provider").ifEmpty { UNKNOWN_PROVIDER }
       val code = providerCode ?: (initCode.removeSuffix("_INIT_FAILED") + "_PROVIDER_FAILED")
       promise.reject(code, message, throwable, userInfo(provider, "init", attempts))
       return

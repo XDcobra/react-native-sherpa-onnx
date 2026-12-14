@@ -44,7 +44,7 @@ void so_start_streaming_pipeline_completion_watcher(
       status.errorBuffer = stopRequest.errorBufferBeforeStop;
     } else if (stopRequested) {
       reason = "stopped";
-    } else if (!status.error.empty()) {
+    } else if (status.hasError()) {
       reason = "error";
     } else if (status.outputFinalized) {
       reason = "outputFinalized";
@@ -88,7 +88,7 @@ void so_start_streaming_pipeline_completion_watcher(
           [NSString stringWithUTF8String:pipelineId.c_str()];
       NSString *reasonNs = [NSString stringWithUTF8String:reason.c_str()];
       NSString *errorNs =
-          status.error.empty()
+          !status.hasError()
               ? nil
               : [NSString stringWithUTF8String:status.error.c_str()];
 

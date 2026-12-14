@@ -250,7 +250,7 @@ void RejectFinishedVadControl(
   RCTPromiseRejectBlock reject, const std::string &pid, const StreamingPipelineStatus &finished) {
   std::string code, message;
   so_finished_streaming_pipeline_rejection(pid, finished, &code, &message);
-  reject([NSString stringWithUTF8String:code.c_str()] ?: (finished.error.empty() ? @"PIPELINE_NOT_RUNNING" : @"PIPELINE_FAILED"),
+  reject([NSString stringWithUTF8String:code.c_str()] ?: (!finished.hasError() ? @"PIPELINE_NOT_RUNNING" : @"PIPELINE_FAILED"),
          [NSString stringWithUTF8String:message.c_str()] ?: @"VAD pipeline already finished",
          so_finished_pipeline_failure_error(finished));
 }
@@ -799,7 +799,7 @@ void RejectFinishedVadControl(
     if (it == g_vad_pipelines.end()) {
       StreamingPipelineStatus finished;
       if (so_find_finished_streaming_pipeline(pid, &finished)) {
-        if (finished.error.empty()) {
+        if (!finished.hasError()) {
           resolve(nil); // finished well: nothing left to flush
         } else {
           RejectFinishedVadControl(reject, pid, finished);
@@ -823,7 +823,7 @@ void RejectFinishedVadControl(
   if (!workerRunning) {
     // Ended but not stopped yet: the same answer as after the stop, whatever the event timing.
     const StreamingPipelineStatus ended = so_streaming_pipeline_final_status(pid, worker);
-    if (ended.error.empty()) {
+    if (!ended.hasError()) {
       resolve(nil);
     } else {
       RejectFinishedVadControl(reject, pid, ended);
@@ -951,7 +951,7 @@ void RejectFinishedVadControl(
           @"chunksProcessed": @((double)finished.chunksProcessed),
           @"unitsRead": @((double)finished.unitsRead),
           @"unitsWritten": @((double)finished.unitsWritten),
-          @"error": finished.error.empty() ? [NSNull null] : [NSString stringWithUTF8String:finished.error.c_str()],
+          @"error": !finished.hasError() ? [NSNull null] : [NSString stringWithUTF8String:finished.error.c_str()],
           @"errorCode": finished.errorCode.empty() ? [NSNull null] : [NSString stringWithUTF8String:finished.errorCode.c_str()]
         });
         return;
@@ -975,7 +975,7 @@ void RejectFinishedVadControl(
     @"chunksProcessed": @((double)status.chunksProcessed),
     @"unitsRead": @((double)status.unitsRead),
     @"unitsWritten": @((double)status.unitsWritten),
-    @"error": status.error.empty() ? [NSNull null] : [NSString stringWithUTF8String:status.error.c_str()],
+    @"error": !status.hasError() ? [NSNull null] : [NSString stringWithUTF8String:status.error.c_str()],
     @"errorCode": status.errorCode.empty() ? [NSNull null] : [NSString stringWithUTF8String:status.errorCode.c_str()]
   });
 }

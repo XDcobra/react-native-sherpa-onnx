@@ -55,6 +55,10 @@ struct StreamingPipelineStatus {
   bool outputFinalized = false;
   /** The buffer `error` names (an output that went away), empty when none. */
   StreamingPipelineErrorBuffer errorBuffer;
+  /** True when `error` has text beyond whitespace (the one rule with Android: blank is no error). */
+  bool hasError() const {
+    return error.find_first_not_of(" \t\r\n\f\v") != std::string::npos;
+  }
 };
 
 /**

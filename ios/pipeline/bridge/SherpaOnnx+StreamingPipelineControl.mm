@@ -20,7 +20,7 @@ static void SherpaOnnxRejectFinishedPipelineControl(
 {
     std::string code, message;
     so_finished_streaming_pipeline_rejection(std::string([pipelineId UTF8String]), finished, &code, &message);
-    reject([NSString stringWithUTF8String:code.c_str()] ?: (finished.error.empty() ? @"PIPELINE_NOT_RUNNING" : @"PIPELINE_FAILED"),
+    reject([NSString stringWithUTF8String:code.c_str()] ?: (!finished.hasError() ? @"PIPELINE_NOT_RUNNING" : @"PIPELINE_FAILED"),
            [NSString stringWithUTF8String:message.c_str()] ?: @"Streaming pipeline already finished",
            so_finished_pipeline_failure_error(finished));
 }
@@ -35,14 +35,14 @@ static NSDictionary *so_streaming_pipeline_status_dictionary(NSString *pipelineI
         @"chunksProcessed": @((double)status.chunksProcessed),
         @"unitsRead": @((double)status.unitsRead),
         @"unitsWritten": @((double)status.unitsWritten),
-        @"error": status.error.empty() ? [NSNull null] : ([NSString stringWithUTF8String:status.error.c_str()] ?: [NSNull null]),
+        @"error": !status.hasError() ? [NSNull null] : ([NSString stringWithUTF8String:status.error.c_str()] ?: [NSNull null]),
         @"errorCode": status.errorCode.empty() ? [NSNull null] : ([NSString stringWithUTF8String:status.errorCode.c_str()] ?: [NSNull null]),
     }];
-    if (!status.error.empty()) {
+    if (status.hasError()) {
         NSString *providerNs = so_error_provider_of(status);
         if (providerNs != nil) out[@"errorProvider"] = providerNs;
     }
-    if (!status.error.empty() && !status.errorBuffer.empty()) {
+    if (status.hasError() && !status.errorBuffer.empty()) {
         out[@"errorBuffer"] = so_error_buffer_dictionary(status.errorBuffer);
     }
     return out;
@@ -100,7 +100,7 @@ static NSDictionary *so_streaming_pipeline_status_dictionary(NSString *pipelineI
         if (it == g_streaming_pipelines.end()) {
             StreamingPipelineStatus finished;
             if (so_find_finished_streaming_pipeline(std::string([pipelineId UTF8String]), &finished)) {
-                if (finished.error.empty()) {
+                if (!finished.hasError()) {
                     resolve(nil); // finished well: nothing left to flush
                 } else {
                     SherpaOnnxRejectFinishedPipelineControl(reject, pipelineId, finished);
@@ -118,7 +118,7 @@ static NSDictionary *so_streaming_pipeline_status_dictionary(NSString *pipelineI
         // Ended but not yet removed: the same answer as after the removal, whatever the event timing.
         const StreamingPipelineStatus ended =
             so_streaming_pipeline_final_status(std::string([pipelineId UTF8String]), worker);
-        if (ended.error.empty()) {
+        if (!ended.hasError()) {
             resolve(nil);
         } else {
             SherpaOnnxRejectFinishedPipelineControl(reject, pipelineId, ended);

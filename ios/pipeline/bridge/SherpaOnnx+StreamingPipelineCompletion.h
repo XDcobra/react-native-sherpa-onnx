@@ -19,7 +19,8 @@ static inline NSDictionary *so_error_buffer_dictionary(const StreamingPipelineEr
  */
 static inline NSString *so_error_provider_of(const StreamingPipelineStatus &status) {
   if (!sherpaonnx::IsProviderFailedCode(status.errorCode)) return nil;
-  return [NSString stringWithUTF8String:sherpaonnx::ProviderFailureProvider(status.error).c_str()];
+  // A provider that is not valid UTF-8 is still a provider failure: unknown, as in JS.
+  return [NSString stringWithUTF8String:sherpaonnx::ProviderFailureProvider(status.error).c_str()] ?: @"unknown";
 }
 
 /**
@@ -28,7 +29,7 @@ static inline NSString *so_error_provider_of(const StreamingPipelineStatus &stat
  * failure, else the buffer the failure names, else nil.
  */
 static inline NSError *so_finished_pipeline_failure_error(const StreamingPipelineStatus &status) {
-  if (status.error.empty()) return nil;
+  if (!status.hasError()) return nil;
   NSString *provider = so_error_provider_of(status);
   if (provider != nil) {
     return [NSError errorWithDomain:@"SherpaOnnx"

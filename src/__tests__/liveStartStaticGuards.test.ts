@@ -225,25 +225,42 @@ describe('pipeline starts leave buffer checks to the shared C++', () => {
     expect(found).toEqual(allowed);
   });
 
-  it('no Kotlin or iOS code reads a provider out of error text', () => {
+  it('no Kotlin or iOS code names the provider text format, and C++ only in the reader and its writers', () => {
     // The one reader is the shared C++ ProviderFailureProvider (ort/NativeRunGuard.h); Kotlin
-    // reaches it over JNI and iOS calls it. A string literal that names the text format outside
-    // comments means a second reader.
-    const found: Record<string, number> = {};
-    const files = [...walk(J), ...walk('ios')].filter((f) =>
-      /\.(kt|java|mm|m|swift|h|hpp|cpp)$/.test(f)
-    );
-    for (const file of files) {
-      const n = read(file)
+    // reaches it over JNI and iOS calls it. The writers of `(execution provider <p>)` are the
+    // listed C++ files. Any other occurrence outside comments (a Regex, a raw string, an ObjC
+    // literal) is a second reader.
+    const isCode = (line: string) => !/^\s*(\*|\/\/|\/\*)/.test(line);
+    const count = (file: string, re: RegExp) =>
+      read(file)
         .split('\n')
-        .filter(
-          (line) =>
-            !/^\s*(\*|\/\/|\/\*)/.test(line) &&
-            /["']\(?execution provider/.test(line)
-        ).length;
-      if (n > 0) found[file] = n;
+        .filter((line) => isCode(line) && re.test(line)).length;
+    const foundApp: Record<string, number> = {};
+    for (const file of [...walk(J), ...walk('ios')].filter((f) =>
+      /\.(kt|java|mm|m|swift|h|hpp|cpp)$/.test(f)
+    )) {
+      const n = count(file, /execution provider/);
+      if (n > 0) foundApp[file] = n;
     }
-    expect(found).toEqual({});
+    expect(foundApp).toEqual({});
+
+    const cpp = 'android/src/main/cpp';
+    const foundCpp: Record<string, number> = {};
+    for (const file of walk(cpp).filter(
+      (f) =>
+        /\.(h|hpp|cpp|inc)$/.test(f) &&
+        !f.startsWith(`${cpp}/include/`) &&
+        !f.startsWith(`${cpp}/vendor/`)
+    )) {
+      const n = count(file, /\(execution provider/);
+      if (n > 0) foundCpp[file] = n;
+    }
+    expect(foundCpp).toEqual({
+      [`${cpp}/ort/NativeRunGuard.h`]: 1,
+      [`${cpp}/ort/ProviderError.h`]: 1,
+      [`${cpp}/tts/sherpa-onnx-tts-generate-error.h`]: 1,
+      [`${cpp}/alignment/sherpa_onnx_ctc_alignment.cpp`]: 1,
+    });
   });
 
   it('the old per-starter helpers are gone', () => {

@@ -179,6 +179,48 @@ describe('streaming pipeline completion', () => {
       expect(native).not.toHaveBeenCalled();
     });
 
+    it('a control call that raced the completion rejects like completed once JS saw the event', async () => {
+      const completed = createStreamingPipelineCompletionPromise('p-race');
+      // The call is in flight when the completion arrives; native then rejects it.
+      const native = jest.fn(async () => {
+        emit({
+          pipelineId: 'p-race',
+          reason: 'error',
+          ...base,
+          error: 'STT_PROVIDER_FAILED: boom (execution provider nnapi)',
+          errorCode: 'STT_PROVIDER_FAILED',
+          errorProvider: 'nnapi',
+        });
+        throw Object.assign(new Error('boom'), {
+          code: 'STT_PROVIDER_FAILED',
+          userInfo: { provider: 'nnapi', phase: 'run' },
+        });
+      });
+      await expect(
+        runStreamingPipelineControl('p-race', native)
+      ).rejects.toMatchObject({
+        code: 'STT_PROVIDER_FAILED',
+        userInfo: { provider: 'nnapi', phase: 'run' },
+        completion: { errorProvider: 'nnapi' },
+      });
+      await completed.catch(() => undefined);
+    });
+
+    it('a control call that raced the completion keeps native code and userInfo when JS has not seen the event', async () => {
+      const native = jest.fn().mockRejectedValue(
+        Object.assign(new Error('boom'), {
+          code: 'STT_PROVIDER_FAILED',
+          userInfo: { provider: 'nnapi', phase: 'run' },
+        })
+      );
+      await expect(
+        runStreamingPipelineControl('p-race-unseen', native)
+      ).rejects.toMatchObject({
+        code: 'STT_PROVIDER_FAILED',
+        userInfo: { provider: 'nnapi', phase: 'run' },
+      });
+    });
+
     it('rejects reset with PIPELINE_NOT_RUNNING after a normal end, flush resolves', async () => {
       const completed = createStreamingPipelineCompletionPromise('p-done');
       emit({ pipelineId: 'p-done', reason: 'completed', ...base, error: null });

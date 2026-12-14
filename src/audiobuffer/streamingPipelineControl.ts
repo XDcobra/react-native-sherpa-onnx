@@ -92,7 +92,23 @@ export async function runStreamingPipelineControl<T>(
 ): Promise<T> {
   const finished = finishedPipelines.get(pipelineId);
   if (finished) rejectFinishedPipeline(pipelineId, finished);
-  return call();
+  try {
+    return await call();
+  } catch (e) {
+    throw remapNativeControlFailure(pipelineId, e);
+  }
+}
+
+/**
+ * A control call that raced the completion: native answers with the failure of the finished
+ * pipeline (`code`, `userInfo`). When JS has seen the completion by then, the rejection is the
+ * same Error as the one of `completed` (with `completion`); otherwise native's own error stands
+ * (same `code` and `userInfo`, no `completion`).
+ */
+function remapNativeControlFailure(pipelineId: string, e: unknown): unknown {
+  const finished = finishedPipelines.get(pipelineId);
+  if (finished?.reason === 'error') return pipelineFailureError(finished);
+  return e;
 }
 
 /**
@@ -111,7 +127,11 @@ export async function runStreamingPipelineFlush(
     if (finished.reason === 'error') throw pipelineFailureError(finished);
     return;
   }
-  await call();
+  try {
+    await call();
+  } catch (e) {
+    throw remapNativeControlFailure(pipelineId, e);
+  }
 }
 
 /**
