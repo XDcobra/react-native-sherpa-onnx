@@ -91,5 +91,17 @@ TEST(ModelPathMapNamedFunctions, AreTheGenericConversion) {
   EXPECT_EQ(online.bpeVocab, "/b");
 }
 
+// A custom OCR init without a modelDir works from the folder of its anchor file, else of any path.
+TEST(OcrModelDirFromPathsTest, PrefersTheAnchorFilesThenAnyPath) {
+  OcrModelPaths paths;
+  EXPECT_EQ(OcrModelDirFromPaths(paths), "");
+  paths.cls = "/other/cls.onnx";
+  EXPECT_EQ(OcrModelDirFromPaths(paths), "/other");
+  paths.rec = "/rec/rec.onnx";
+  EXPECT_EQ(OcrModelDirFromPaths(paths), "/rec");
+  paths.det = "/det/det.onnx";
+  EXPECT_EQ(OcrModelDirFromPaths(paths), "/det");
+}
+
 }  // namespace
 }  // namespace sherpaonnx

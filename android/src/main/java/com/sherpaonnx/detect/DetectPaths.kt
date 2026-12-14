@@ -1,5 +1,6 @@
 package com.sherpaonnx.detect
 
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
 
 /**
@@ -22,14 +23,13 @@ object DetectPaths {
   }
 
   /**
-   * Puts `paths` into [target] when the native result carries a paths map. An empty map is put
-   * unless [omitEmpty] (the result types that never put an empty one).
+   * Puts `paths` into [target] when the native result carries at least one path. A result without
+   * any path has no `paths` key, on Android and iOS alike (PathsMapToNSDictionary returns nil then).
    */
-  fun putInto(target: WritableMap, nativeResult: Map<*, *>, omitEmpty: Boolean = false) {
-    if (nativeResult["paths"] !is Map<*, *>) return
+  fun putInto(target: WritableMap, nativeResult: Map<*, *>) {
     val paths = fromNative(nativeResult["paths"])
-    if (paths.isEmpty() && omitEmpty) return
-    val out = com.facebook.react.bridge.Arguments.createMap()
+    if (paths.isEmpty()) return
+    val out = Arguments.createMap()
     for ((key, value) in paths) out.putString(key, value)
     target.putMap("paths", out)
   }

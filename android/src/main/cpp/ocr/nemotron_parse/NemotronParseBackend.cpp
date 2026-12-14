@@ -152,26 +152,26 @@ void NemotronParseBackend::Load(const std::string& model_dir, const OcrLoadOptio
   options_ = options;
 
   const std::string patch_path =
-      OcrResolvePath(options.path_patch_embed, model_dir, "patch_embed.onnx");
+      OcrResolvePath(options.paths.patch_embed, model_dir, "patch_embed.onnx");
   const std::string patch_data =
-      OcrResolvePath(options.path_patch_embed_data, model_dir, "patch_embed.onnx_data");
-  const std::string pos_path = OcrResolvePath(options.path_pos_embed, model_dir, "pos_embed.npy");
+      OcrResolvePath(options.paths.patch_embed_data, model_dir, "patch_embed.onnx_data");
+  const std::string pos_path = OcrResolvePath(options.paths.pos_embed, model_dir, "pos_embed.npy");
   const std::string vision_path =
-      OcrResolvePath(options.path_vision_encoder, model_dir, "vision_encoder.onnx");
-  const std::string vision_data = OcrResolvePath(options.path_vision_encoder_data, model_dir,
+      OcrResolvePath(options.paths.vision_encoder, model_dir, "vision_encoder.onnx");
+  const std::string vision_data = OcrResolvePath(options.paths.vision_encoder_data, model_dir,
                                                  "vision_encoder.onnx_data");
   const std::string embed_path =
-      OcrResolvePath(options.path_embed_tokens, model_dir, "embed_tokens.onnx");
+      OcrResolvePath(options.paths.embed_tokens, model_dir, "embed_tokens.onnx");
   const std::string embed_data =
-      OcrResolvePath(options.path_embed_tokens_data, model_dir, "embed_tokens.onnx_data");
+      OcrResolvePath(options.paths.embed_tokens_data, model_dir, "embed_tokens.onnx_data");
   const std::string decoder_path =
-      OcrResolvePath(options.path_decoder, model_dir, "decoder_model_merged.onnx");
+      OcrResolvePath(options.paths.decoder, model_dir, "decoder_model_merged.onnx");
   const std::string decoder_data =
-      OcrResolvePath(options.path_decoder_data, model_dir, "decoder_model_merged.onnx_data");
+      OcrResolvePath(options.paths.decoder_data, model_dir, "decoder_model_merged.onnx_data");
   const std::string tokenizer_path =
-      OcrResolvePath(options.path_tokenizer, model_dir, "tokenizer.json");
+      OcrResolvePath(options.paths.tokenizer, model_dir, "tokenizer.json");
   const std::string manifest_path =
-      OcrResolvePath(options.path_manifest, model_dir, "ocr_manifest.json");
+      OcrResolvePath(options.paths.manifest, model_dir, "ocr_manifest.json");
 
   for (const auto& path : {patch_path, pos_path, vision_path, vision_data, embed_path, embed_data,
                            decoder_path, decoder_data, tokenizer_path, manifest_path}) {

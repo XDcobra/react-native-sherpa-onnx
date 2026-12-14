@@ -36,20 +36,6 @@ std::vector<sherpaonnx::UnifiedModelDetectInput> InputsFromNSArray(NSArray *inpu
     return out;
 }
 
-std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict) {
-    std::map<std::string, std::string> out;
-    if (![dict isKindOfClass:[NSDictionary class]]) {
-        return out;
-    }
-    for (NSString *key in dict) {
-        id value = dict[key];
-        if ([value isKindOfClass:[NSString class]] && [(NSString *)value length] > 0) {
-            out[std::string([key UTF8String])] = std::string([(NSString *)value UTF8String]);
-        }
-    }
-    return out;
-}
-
 }  // namespace
 
 @implementation SherpaOnnx (ModelDetect)
@@ -109,7 +95,7 @@ std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict)
             reject(@"DETECT_VALIDATE_FAILED", @"category and modelType are required", nil);
             return;
         }
-        auto pathMap = StringMapFromNSDictionary(paths);
+        auto pathMap = StringMapFromDictionary(paths);
         auto result = sherpaonnx::ValidateCustomModelPaths(
             std::string([category UTF8String]),
             std::string([modelType UTF8String]),

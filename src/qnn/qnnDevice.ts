@@ -1,43 +1,41 @@
-/** HTP (Hexagon Tensor Processor) generation of a Snapdragon SoC. */
-export type QnnHtpArch = 'V68' | 'V69' | 'V73' | 'V75' | 'V79' | 'V81';
+const QNN_HTP_ARCHS = ['V68', 'V69', 'V73', 'V75', 'V79', 'V81'] as const;
 
-const QNN_HTP_ARCHS: readonly string[] = [
-  'V68',
-  'V69',
-  'V73',
-  'V75',
-  'V79',
-  'V81',
-];
+/** HTP (Hexagon Tensor Processor) generation of a Snapdragon SoC. */
+export type QnnHtpArch = (typeof QNN_HTP_ARCHS)[number];
 
 /** True for an HTP generation the type names (the native table's values). @internal */
 export function isQnnHtpArch(value: unknown): value is QnnHtpArch {
-  return typeof value === 'string' && QNN_HTP_ARCHS.includes(value);
+  return (
+    typeof value === 'string' &&
+    (QNN_HTP_ARCHS as readonly string[]).includes(value)
+  );
 }
 
-export type QnnDeviceReason =
-  /** A Qualcomm SoC the SDK knows: QNN can be tried here. */
-  | 'ok'
-  /** iOS: QNN is Android only. */
-  | 'platform'
-  /** The SoC model cannot be read (below Android 12, or the field is empty). */
-  | 'soc_unknown'
-  /** The SoC is not made by Qualcomm. */
-  | 'not_qualcomm'
-  /** A Qualcomm SoC outside the table (no known HTP, or no QNN model packs). */
-  | 'unsupported_soc';
-
-const QNN_DEVICE_REASONS: readonly string[] = [
+/**
+ * The reasons of the native device judgement, the one list the `QnnDeviceReason` type and its
+ * guard are both made from.
+ * - `ok`: a Qualcomm SoC the SDK knows: QNN can be tried here.
+ * - `platform`: iOS: QNN is Android only.
+ * - `soc_unknown`: the SoC model cannot be read (below Android 12, or the field is empty).
+ * - `not_qualcomm`: the SoC is not made by Qualcomm.
+ * - `unsupported_soc`: a Qualcomm SoC outside the table (no known HTP, or no QNN model packs).
+ */
+const QNN_DEVICE_REASONS = [
   'ok',
   'platform',
   'soc_unknown',
   'not_qualcomm',
   'unsupported_soc',
-];
+] as const;
+
+export type QnnDeviceReason = (typeof QNN_DEVICE_REASONS)[number];
 
 /** True for a reason the type names (the native judgement's values). @internal */
 export function isQnnDeviceReason(value: unknown): value is QnnDeviceReason {
-  return typeof value === 'string' && QNN_DEVICE_REASONS.includes(value);
+  return (
+    typeof value === 'string' &&
+    (QNN_DEVICE_REASONS as readonly string[]).includes(value)
+  );
 }
 
 /**

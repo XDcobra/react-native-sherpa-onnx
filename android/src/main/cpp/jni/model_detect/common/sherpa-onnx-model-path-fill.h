@@ -13,8 +13,10 @@ namespace sherpaonnx {
 // wrappers under jni/model_detect and the OCR detect, through PutPathsMap in
 // sherpa-onnx-detect-jni-common.h) and iOS (the bridges include this header and turn the map into
 // their `paths` dictionary with PathsMapToNSDictionary in ios/detect/native). No wrapper or bridge
-// keeps a key list of its own, and Kotlin hands the map on to JS unchanged (DetectPaths.kt). The STT
-// detect and init are one native call on iOS (no map), so its bridge does not convert.
+// keeps a key list of its own, and Kotlin hands the map on to JS unchanged (DetectPaths.kt). The
+// STT and TTS bridges convert their detect result the same way (SttModelPathsToStringMap, which also
+// covers the online STT keys, and TtsModelPathsToStringMap); a result without any path has no
+// `paths` key on either platform.
 
 /** One path of a model-paths struct: its key in the string map and its place in the struct. */
 template <typename P>
@@ -175,14 +177,18 @@ std::map<std::string, std::string> AlignmentModelPathsToStringMap(
     const AlignmentModelPaths& paths);
 std::map<std::string, std::string> OcrModelPathsToStringMap(
     const OcrModelPaths& paths);
+/**
+ * The directory a custom OCR init works from when the caller gave no modelDir: the parent of the
+ * first set path among the anchor files (det, vision_encoder, manifest, rec, tokenizer), else of
+ * the first set path of any key. Empty when no path is set.
+ */
+std::string OcrModelDirFromPaths(const OcrModelPaths& paths);
 std::map<std::string, std::string> LanguageIdModelPathsToStringMap(
     const LanguageIdModelPaths& paths);
 std::map<std::string, std::string> KwsModelPathsToStringMap(
     const KwsModelPaths& paths);
 std::map<std::string, std::string> AudioTaggingModelPathsToStringMap(
     const AudioTaggingModelPaths& paths);
-std::map<std::string, std::string> OnlineSttModelPathsToStringMap(
-    const OnlineSttModelPaths& paths);
 
 }  // namespace sherpaonnx
 

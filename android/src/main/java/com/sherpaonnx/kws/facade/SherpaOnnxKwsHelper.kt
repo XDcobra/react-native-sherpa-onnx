@@ -53,6 +53,8 @@ internal class SherpaOnnxKwsHelper(
       return
     }
 
+    // Blank paths are passed on as empty: the engine wrapper validates the required ones (the same
+    // check iOS goes through), so no key list is kept here for a second validation.
     val paths = listOf("encoder", "decoder", "joiner", "tokens", "keywords")
       .associateWith { key ->
         if (options.hasKey(key) && !options.isNull(key)) {
@@ -61,11 +63,6 @@ internal class SherpaOnnxKwsHelper(
           ""
         }
       }
-    val missing = paths.filterValues { it.isEmpty() }.keys
-    if (missing.isNotEmpty()) {
-      promise.reject(ERROR_INIT, "Missing required KWS paths: ${missing.joinToString(", ")}")
-      return
-    }
 
     if (instances.containsKey(instanceId)) {
       promise.reject(ERROR_INIT, "Keyword spotting instance already exists: $instanceId")

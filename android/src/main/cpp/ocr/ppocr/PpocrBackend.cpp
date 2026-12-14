@@ -78,13 +78,13 @@ void PpocrBackend::Load(const std::string& model_dir, const OcrLoadOptions& opti
            options_.det_unclip_ratio);
 
   const std::string det_path =
-      OcrResolvePath(options.path_det, model_dir, "det.onnx");
+      OcrResolvePath(options.paths.det, model_dir, "det.onnx");
   const std::string rec_path =
-      OcrResolvePath(options.path_rec, model_dir, "rec.onnx");
+      OcrResolvePath(options.paths.rec, model_dir, "rec.onnx");
   const std::string cls_path =
-      OcrResolvePath(options.path_cls, model_dir, "cls.onnx");
+      OcrResolvePath(options.paths.cls, model_dir, "cls.onnx");
   const std::string yml_path =
-      OcrResolvePath(options.path_rec_dict, model_dir, "rec_inference.yml");
+      OcrResolvePath(options.paths.rec_dict, model_dir, "rec_inference.yml");
 
   std::error_code exists_ec;
   if (!fs::exists(det_path, exists_ec) || !fs::exists(rec_path, exists_ec) ||

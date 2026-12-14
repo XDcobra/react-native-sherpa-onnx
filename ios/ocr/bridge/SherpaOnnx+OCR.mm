@@ -89,7 +89,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
     auto detect =
         DetectOcrModel(modelDir ? [modelDir UTF8String] : "", type, quant);
     NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
-        sherpaonnx::OcrModelPathsToStringMap(detect.paths)) ?: @{};
+        sherpaonnx::OcrModelPathsToStringMap(detect.paths));
     NSMutableArray *sources = [NSMutableArray array];
     for (const auto &src : detect.detectionSources) {
       [sources addObject:[NSString stringWithUTF8String:src.c_str()] ?: @""];
@@ -107,10 +107,12 @@ static OcrGranularity ParseGranularity(NSString *raw) {
       @"hasRec" : @(detect.hasRec),
       @"hasCls" : @(detect.hasCls),
       @"hasRecYml" : @(detect.hasRecYml),
-      @"paths" : paths,
       @"detectionSources" : sources,
       @"detectedModels" : detectedModels,
     } mutableCopy];
+    if (paths != nil) {
+      out[@"paths"] = paths;
+    }
     if (!detect.modelType.empty()) {
       out[@"modelType"] =
           [NSString stringWithUTF8String:detect.modelType.c_str()];
@@ -203,22 +205,6 @@ static OcrGranularity ParseGranularity(NSString *raw) {
           reject(kOcrInvalidArg, msg, nil);
           return;
         }
-        if (modelDir.length == 0) {
-          for (NSString *prefer in @[ @"det", @"vision_encoder", @"manifest",
-                                      @"rec", @"tokenizer" ]) {
-            NSString *p = modelPaths[prefer];
-            if ([p isKindOfClass:[NSString class]] && p.length > 0) {
-              modelDir = [p stringByDeletingLastPathComponent];
-              break;
-            }
-          }
-          if (modelDir.length == 0) {
-            NSString *any = modelPaths.allValues.firstObject;
-            if ([any isKindOfClass:[NSString class]]) {
-              modelDir = [any stringByDeletingLastPathComponent];
-            }
-          }
-        }
       } else if (modelDir.length == 0) {
         reject(kOcrInvalidArg, @"modelDir is required", nil);
         return;
@@ -261,28 +247,8 @@ static OcrGranularity ParseGranularity(NSString *raw) {
         opts.quantization = [quantization UTF8String];
       }
       if (isCustom && modelPaths != nil) {
-        auto take = ^std::string(NSString *key) {
-          id v = modelPaths[key];
-          if (![v isKindOfClass:[NSString class]]) return {};
-          return [(NSString *)v UTF8String];
-        };
-        opts.path_det = take(@"det");
-        opts.path_rec = take(@"rec");
-        opts.path_cls = take(@"cls");
-        opts.path_rec_dict = take(@"rec_dict");
-        opts.path_manifest = take(@"manifest");
-        opts.path_vision_encoder = take(@"vision_encoder");
-        opts.path_vision_encoder_data = take(@"vision_encoder_data");
-        opts.path_embed_tokens = take(@"embed_tokens");
-        opts.path_embed_tokens_data = take(@"embed_tokens_data");
-        opts.path_embedding = take(@"embedding");
-        opts.path_embedding_data = take(@"embedding_data");
-        opts.path_decoder = take(@"decoder");
-        opts.path_decoder_data = take(@"decoder_data");
-        opts.path_tokenizer = take(@"tokenizer");
-        opts.path_patch_embed = take(@"patch_embed");
-        opts.path_patch_embed_data = take(@"patch_embed_data");
-        opts.path_pos_embed = take(@"pos_embed");
+        sherpaonnx::FillOcrModelPathsFromStringMap(
+            StringMapFromDictionary(modelPaths), opts.paths);
       }
       engine.Load(modelType ? [modelType UTF8String] : "auto",
                   [modelDir UTF8String], opts);

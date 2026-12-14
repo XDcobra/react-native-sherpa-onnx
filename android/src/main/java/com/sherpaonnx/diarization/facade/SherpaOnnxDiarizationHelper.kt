@@ -624,7 +624,7 @@ internal class SherpaOnnxDiarizationHelper(
       if (arr.size() > 0) map.putArray("detectionSources", arr)
     }
 
-    DetectPaths.putInto(map, result, omitEmpty = true)
+    DetectPaths.putInto(map, result)
 
     return map
   }

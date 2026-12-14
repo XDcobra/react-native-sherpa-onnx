@@ -364,7 +364,7 @@ Reads what the device reports (Android 12+: `ro.soc.manufacturer` and `ro.soc.mo
 | `androidApi` | Android API level, `null` on iOS |
 | `simulated` | `true` when a [test simulation](#qnn-test-simulation) replaced the values |
 
-Errors: `PROVIDER_QNN_DEVICE_INFO_FAILED` when the native read fails.
+Errors: `PROVIDER_QNN_DEVICE_INFO_FAILED` when the native read fails or the native side answers a reason this SDK does not know.
 
 The SoC table is native and the only one in the SDK: the device facts, a pack's `qnn.socModel` / `htpArch` and the pre-check all use it. It follows the SoCs upstream sherpa-onnx publishes QNN model packs for; the ids are those of `Qnn_SocModel_t` in the QAIRT headers. The SDK has no manufacturer allow-list beyond Qualcomm (`QTI`, `Qualcomm`).
 
@@ -391,7 +391,7 @@ const prep = await prepareQnnRuntime({ skelDir: '/data/user/0/<app>/files/qnn' }
 Prepares the process for the QNN runtime, once per process. It sets `ADSP_LIBRARY_PATH` (your `skelDir`, then the app's native library directory, then the system entries; an entry already in it is not added again) and loads `libQnnHtp.so` and `libQnnSystem.so`, which then stay loaded (sherpa-onnx's own QNN code unloads its handle; the libraries register thread-exit code that crashes when the image goes away). Call it before `probeQnnRuntime` and before any QNN engine is created; it changes the process environment, so do not call it while engines are being created on other threads.
 
 - On a device that is not an eligible Qualcomm phone ([`getQnnDeviceInfo`](#getqnndeviceinfo)) it does nothing and answers the device reason (`ok: false`, `reason: 'not_qualcomm'`, `adspLibraryPath: null`).
-- A missing library is `ok: false`, `reason: 'library_missing'` (`'system_library_missing'` when only `libQnnSystem.so` is missing); `adspLibraryPath` is still set. `PROVIDER_QNN_RUNTIME_FAILED` rejects when the native call itself fails.
+- A missing library is `ok: false`, `reason: 'library_missing'` (`'system_library_missing'` when only `libQnnSystem.so` is missing); `adspLibraryPath` is still set. `PROVIDER_QNN_RUNTIME_FAILED` rejects when the native call itself fails, and `PROVIDER_QNN_DEVICE_INFO_FAILED` when the device check fails or answers a reason this SDK does not know (see [`getQnnDeviceInfo`](#getqnndeviceinfo)).
 - `skelDir` must be an absolute path without `;` or a line break, otherwise `PROVIDER_INVALID_REQUEST`. The DSP library `libQnnHtpV<nn>Skel.so` of this device's HTP generation must be in `skelDir`; FastRPC finds it only through this path. The app's native library directory only helps when the Skel is stored there as a file, which needs `useLegacyPackaging = true` (extracted native libraries); with the default compressed-in-APK packaging, extract the Skel to a directory of your own and pass it as `skelDir`.
 
 ---
@@ -406,7 +406,7 @@ function probeQnnRuntime(): Promise<QnnRuntimeStatus>;
 const rt = await probeQnnRuntime(); // { ok: false, reason: 'library_missing', ... } without the libraries
 ```
 
-Asks the QNN runtime itself whether a Hexagon HTP backend and device can be created: the device check, then `libQnnHtp.so`, its `QnnInterface_getProviders` entry (the only symbol the library exports), the backend, and the device (this one reaches the DSP through FastRPC and needs the Skel). It frees what it creates; the library stays loaded. The SDK's own code never ends the process on a failure here: every failure is a `reason` (`library_missing`, `symbol_missing`, `no_provider`, `backend_create_failed`, `device_create_failed`, or a device reason). This says nothing about sherpa-onnx's own QNN code, which can still end the process on an error. Call [`prepareQnnRuntime`](#prepareqnnruntimeoptions) first; a native call can also reject with `PROVIDER_QNN_RUNTIME_FAILED`. `buildId` is the QNN build id of the loaded runtime (record it with the pack versions you test). `getQnnSupport().hasAccelerator` is this same check.
+Asks the QNN runtime itself whether a Hexagon HTP backend and device can be created: the device check, then `libQnnHtp.so`, its `QnnInterface_getProviders` entry (the only symbol the library exports), the backend, and the device (this one reaches the DSP through FastRPC and needs the Skel). It frees what it creates; the library stays loaded. The SDK's own code never ends the process on a failure here: every failure is a `reason` (`library_missing`, `symbol_missing`, `no_provider`, `backend_create_failed`, `device_create_failed`, or a device reason). This says nothing about sherpa-onnx's own QNN code, which can still end the process on an error. Call [`prepareQnnRuntime`](#prepareqnnruntimeoptions) first; a native call can also reject with `PROVIDER_QNN_RUNTIME_FAILED`, and the device check with `PROVIDER_QNN_DEVICE_INFO_FAILED` (see [`getQnnDeviceInfo`](#getqnndeviceinfo)). `buildId` is the QNN build id of the loaded runtime (record it with the pack versions you test). `getQnnSupport().hasAccelerator` is this same check.
 
 It tests that a device can be created, not that a model pack runs: a pack for another SoC or an older QNN version still fails.
 

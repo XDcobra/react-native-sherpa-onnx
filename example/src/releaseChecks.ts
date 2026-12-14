@@ -4101,10 +4101,12 @@ const QNN_ROLE_KEYS: Record<string, string> = {
 /**
  * Detect smoke (only: 'detect_smoke'): the native detect of every category that has a model in
  * `params.root`, through the per-category bridge (the Kotlin/Swift layer that hands the native
- * `paths` on to JS) and through the unified detect. `params.entries`: `{ category, method, dir,
- * expectPaths }` where `method` is the native `detect<Category>Model`, `dir` a folder under `root`
- * and `expectPaths` the path keys the result must carry (non-empty strings). A category without a
- * model on the device is not listed, so its absence shows in the result, not as a failure.
+ * `paths` on to JS) and through the unified detect (both must carry `expectPaths`). `params.entries`: `{ category, method, dir,
+ * expectPaths, unified?, unifiedExpectPaths? }` where `method` is the native `detect<Category>Model`, `dir` a folder under
+ * `root` and `expectPaths` the path keys the result must carry (non-empty strings). A folder whose files also fit another
+ * category (a Whisper pack is both an STT and a language-id model) names the keys of the category the unified detect
+ * picks in `unifiedExpectPaths`; `unified: false` skips the unified detect. A category without a model on the device is
+ * not listed, so its absence shows in the result, not as a failure.
  */
 async function detectSmokeChecks(params: unknown): Promise<CaseResult[]> {
   const p = (params ?? {}) as {
@@ -4115,6 +4117,7 @@ async function detectSmokeChecks(params: unknown): Promise<CaseResult[]> {
       dir: string;
       expectPaths: string[];
       unified?: boolean;
+      unifiedExpectPaths?: string[];
     }[];
   };
   const cases: CaseResult[] = [];
@@ -4148,14 +4151,20 @@ async function detectSmokeChecks(params: unknown): Promise<CaseResult[]> {
     }
     if (e.unified === false) continue;
     try {
-      // The unified detect names the category and type; its `paths` are only set for the STT
-      // packs (QNN), so no path keys are expected here.
+      // The unified detect names the category and type and carries the same `paths` map as the
+      // per-category bridge (Android and iOS both), so the same keys are expected here.
       const u = await detectModel({ kind: 'fs', path: modelDir });
+      const uPaths = (u.matched ? u.paths : undefined) ?? {};
+      const uMissing = (e.unifiedExpectPaths ?? e.expectPaths).filter(
+        (k) => typeof uPaths[k] !== 'string' || uPaths[k].length === 0
+      );
       cases.push({
         name: `detect_smoke_${e.category}_unified`,
-        ok: u.matched,
+        ok: u.matched && uMissing.length === 0,
         category: u.matched ? u.category : undefined,
         modelType: u.matched ? u.modelType : undefined,
+        pathKeys: Object.keys(uPaths),
+        missing: uMissing,
       });
     } catch (err) {
       cases.push({

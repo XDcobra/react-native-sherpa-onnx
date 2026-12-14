@@ -127,21 +127,21 @@ void PaddleocrVlBackend::Load(const std::string& model_dir, const OcrLoadOptions
   options_ = options;
 
   const std::string vision_path =
-      OcrResolvePath(options.path_vision_encoder, model_dir, "vision_encoder.onnx");
-  const std::string vision_data = OcrResolvePath(options.path_vision_encoder_data, model_dir,
+      OcrResolvePath(options.paths.vision_encoder, model_dir, "vision_encoder.onnx");
+  const std::string vision_data = OcrResolvePath(options.paths.vision_encoder_data, model_dir,
                                                  "vision_encoder.onnx_data");
   const std::string embed_path =
-      OcrResolvePath(options.path_embedding, model_dir, "embedding.onnx");
+      OcrResolvePath(options.paths.embedding, model_dir, "embedding.onnx");
   const std::string embed_data =
-      OcrResolvePath(options.path_embedding_data, model_dir, "embedding.onnx_data");
+      OcrResolvePath(options.paths.embedding_data, model_dir, "embedding.onnx_data");
   const std::string decoder_path =
-      OcrResolvePath(options.path_decoder, model_dir, "decoder.onnx");
+      OcrResolvePath(options.paths.decoder, model_dir, "decoder.onnx");
   const std::string decoder_data =
-      OcrResolvePath(options.path_decoder_data, model_dir, "decoder.onnx_data");
+      OcrResolvePath(options.paths.decoder_data, model_dir, "decoder.onnx_data");
   const std::string tokenizer_path =
-      OcrResolvePath(options.path_tokenizer, model_dir, "tokenizer.json");
+      OcrResolvePath(options.paths.tokenizer, model_dir, "tokenizer.json");
   const std::string manifest_path =
-      OcrResolvePath(options.path_manifest, model_dir, "ocr_manifest.json");
+      OcrResolvePath(options.paths.manifest, model_dir, "ocr_manifest.json");
 
   for (const auto& path : {vision_path, embed_path, decoder_path, tokenizer_path}) {
     OcrRequireRegularFile(path, kWho);
