@@ -37,7 +37,8 @@ SoInitError ResolveVadInit(const OptionMap& options, const OptionMap& modelPaths
     VadModelPaths paths;
     FillVadModelPathsFromStringMap(envelope.modelPaths, paths);
     const VadValidationResult validation = ValidateVadPaths(kind, paths, "modelPaths");
-    if (!validation.ok) return SoInitError::Of(SoInitErrorKind::kModel, "modelPaths", validation.error);
+    // A missing required custom path is an option the caller can fix: the same as the TS validation.
+    if (!validation.ok) return SoInitError::Invalid("modelPaths", validation.error);
     config.modelPath = paths.model;
   } else {
     if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
