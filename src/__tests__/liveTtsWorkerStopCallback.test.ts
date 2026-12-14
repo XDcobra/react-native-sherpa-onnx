@@ -14,17 +14,17 @@ describe('live TTS pipeline workers stop inside a segment', () => {
     const src = read(
       'android/src/main/java/com/sherpaonnx/tts/pipeline/TtsOfflineLivePipelineWorker.kt'
     );
-    expect(src).not.toMatch(/TtsNative\.nativeGenerate\(/);
-    expect(src).not.toMatch(/TtsNative\.nativeGenerateWithOptions\(/);
-    expect(src).toMatch(/TtsNative\.nativeGenerateWithProgress\(/);
-    expect(src).toMatch(/TtsNative\.nativeGenerateWithOptionsWithProgress\(/);
+    // One generate native; a progress callback switches it to the streaming run.
+    expect(src).toMatch(/TtsNative\.nativeGenerate\(/);
+    expect(src).toMatch(/progressCallback = continueUnlessStopped/);
+    expect(src).not.toMatch(/progressCallback = null/);
     expect(src).toMatch(/if \(isStopRequested\) 0 else 1/);
   });
 
   it('ios worker streams with a callback that returns 0 on stop', () => {
     const src = read('ios/tts/pipeline/TtsOfflineLivePipelineWorker.mm');
-    expect(src).not.toMatch(/wrapper_->generate\(/);
-    expect(src).toMatch(/wrapper_->generateStream\(/);
+    expect(src).not.toMatch(/engine_->generate\(/);
+    expect(src).toMatch(/engine_->generateStream\(/);
     expect(src).toMatch(/isStopRequested\(\) \? 0 : 1/);
   });
 });

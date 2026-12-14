@@ -115,7 +115,7 @@ const ALLOWED: Record<string, Record<string, number>> = {
     'txt_get_live_entry(': 5,
     '_BUFFER_NOT_FOUND"': 1,
   },
-  'ios/tts/bridge/SherpaOnnx+TTSBatch.mm': { '_BUFFER_NOT_FOUND"': 5 },
+  'ios/tts/bridge/SherpaOnnx+TTSBatch.mm': { '_BUFFER_NOT_FOUND"': 4 },
   'ios/tts/bridge/SherpaOnnx+TTSOnline.mm': { '_BUFFER_NOT_FOUND"': 2 },
   'ios/vad/bridge/SherpaOnnx+VAD.mm': { '_BUFFER_NOT_FOUND"': 1 },
 };
