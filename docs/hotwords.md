@@ -125,18 +125,24 @@ Both `hotwordsFile` and `hotwordsScore` can be set independently via `setConfig(
 
 ### Validation
 
-The native layer validates the hotwords file on init and `setConfig()`:
+The native layer validates the hotwords file on init and `setConfig()`. The two `STT_HOTWORDS_*` names are **message prefixes**, not error codes: they start the message of the rejection, which carries the module's existing code (`STT_INIT_FAILED` when the engine is created, `STT_CONFIG_FAILED` for `setConfig()`).
 
-| Error Code | Meaning |
+| Message prefix | Meaning |
 | --- | --- |
 | `STT_HOTWORDS_UNSUPPORTED` | Model type doesn't support hotwords |
-| `STT_HOTWORDS_FILE_INVALID` | File doesn't exist, isn't readable, or contains null bytes |
+| `STT_HOTWORDS_FILE_INVALID` | The file failed one of the checks below |
 
-Validation checks (native side):
-1. File exists
-2. File is a regular file (not a directory)
-3. File is readable
-4. File contains no null bytes (must be valid text)
+Checks (native side, in this order; the first failure is reported):
+1. The model type supports hotwords (`transducer` or `nemo_transducer`), else `STT_HOTWORDS_UNSUPPORTED`
+2. File exists
+3. File is a regular file (not a directory)
+4. File is readable
+5. File contains no null bytes (must be valid text)
+6. A line with `<TAB><number>` (token, score) is a sentencepiece `.vocab` file, not a hotwords file
+7. A trailing ` :score` must be a number
+8. The hotword part of a line is not empty
+9. The hotword part contains at least one letter: an ASCII letter or any non-ASCII character (so `深度学习` or `Müller` is valid, `12345` is not)
+10. The file has at least one valid line
 
 ## Types and constants
 
@@ -155,12 +161,12 @@ import type {
 
 ## Error codes
 
-The native STT layer validates hotword configuration during initialization and runtime updates.
+The native STT layer validates hotword configuration during initialization and runtime updates. The two `STT_HOTWORDS_*` names are message prefixes inside `STT_INIT_FAILED` (create) or `STT_CONFIG_FAILED` (`setConfig()`), not codes of their own; the two below are likewise prefixes of an `STT_INIT_FAILED` message.
 
-| Code | Meaning |
+| Message prefix | Meaning |
 | --- | --- |
 | `STT_HOTWORDS_UNSUPPORTED` | Model type does not support hotwords (`transducer`/`nemo_transducer` only) |
-| `STT_HOTWORDS_FILE_INVALID` | Hotwords file does not exist, is unreadable, is not a regular file, or contains null bytes |
+| `STT_HOTWORDS_FILE_INVALID` | Hotwords file failed a check (see [Validation](#validation)): missing, unreadable, not a regular file, null bytes, malformed line, no letter, or no valid line |
 | `STT_BPE_VOCAB_REQUIRED` | `modelingUnit` is `'bpe'` / `'cjkchar+bpe'` but no BPE vocab was given or found |
 | `STT_MODELING_UNIT_INVALID` | `modelingUnit` is not `'cjkchar'`, `'bpe'` or `'cjkchar+bpe'` |
 
@@ -329,7 +335,7 @@ await stt.setConfig({ hotwordsFile: hotwordsPath });
 | Issue | Solution |
 | --- | --- |
 | `STT_HOTWORDS_UNSUPPORTED` | Model type is not transducer/nemo_transducer — hotwords only work with these |
-| `STT_HOTWORDS_FILE_INVALID` | Check file path, readability, and that it's a valid text file (no null bytes) |
+| `STT_HOTWORDS_FILE_INVALID` | Check file path, readability, and the line format (see [Validation](#validation)); the message after the prefix names the failed check |
 | Hotwords not boosting | Increase `hotwordsScore`; verify file format (one phrase per line) |
 | Over-boosting (hallucinations) | Lower `hotwordsScore`; a value of 1.0–2.0 is usually sufficient |
 | CJK hotwords not working | Set `modelingUnit: 'cjkchar'` or `'cjkchar+bpe'` |

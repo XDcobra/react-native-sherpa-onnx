@@ -181,7 +181,9 @@ There is **no** separate `engine.reloadKeywords()` API in MVP; the patterns abov
 | `keywordsThreshold` | init | `0.25` | Global threshold when per-line `#threshold` is absent |
 | `numTrailingBlanks` | init | `2` | Lower → sooner fire, more false triggers |
 | `maxActivePaths` | init | `4` | Beam width |
-| `chunkSize` | `spot` | **1600** (~100 ms @ 16 kHz) | Samples per drain from the live ring; smaller → lower wake latency, more wakeups; a value `<= 0` also gives 1600 |
+| `chunkSize` | `spot` | **1600** (~100 ms @ 16 kHz) | Samples per drain from the live ring; smaller → lower wake latency, more wakeups; a value `<= 0` also gives 1600; a value that is not a whole number, or above 30 s of audio, rejects the start with `KWS_INVALID_ARGUMENT` |
+
+The init options are applied in one native place (the same on Android and iOS): an unset, non-finite or too small value takes the default (`numThreads` below 1 gives 1), `numTrailingBlanks`, `maxActivePaths` and `numThreads` accept whole numbers only (`1.5` rejects the init with `KWS_INIT_FAILED`), and option keys the native side does not know are ignored.
 
 ## LiveTextBuffer spooling
 

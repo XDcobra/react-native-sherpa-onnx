@@ -14,7 +14,7 @@ For live/real-time recognition, see [Streaming STT](stt-streaming.md).
 
 This example skips most buffer ceremony; it shows **how to initialize** the offline engine and **where model-specific knobs live**. Only the `modelOptions.*` block that matches **`modelType`** is applied (e.g. `modelOptions.whisper` is ignored for a paraformer pack).
 
-The option blocks are parsed once, in shared native code, with their types kept (numbers stay numbers), so large whole numbers are safe on both platforms (`funasrNano: { seed: 123456789 }`). An empty block (`funasrNano: {}`) is the same as no block, keys you omit keep the model's own defaults, and a value of the wrong type (for example a string for `seed`) or a whole number outside the 32-bit range rejects the init with `STT_INIT_FAILED`.
+The option blocks are parsed once, in shared native code, with their types kept (numbers stay numbers), so large whole numbers are safe on both platforms (`funasrNano: { seed: 123456789 }`). An empty block (`funasrNano: {}`) is the same as no block, keys you omit keep the model's own defaults, and a value of the wrong type (for example a string for `seed`), an integer option that is not a whole number (`tailPaddings: 1.5` is rejected, not rounded) or outside the 32-bit range, a float beyond the float range, or an array/object value rejects the init with `STT_INIT_FAILED` (the message names `modelOptions.<block>` and the key). Keys the native side does not know are ignored. `dither` is accepted but currently has no effect on either platform. The Qwen3 `hotwords` list is split at `,`, `，` and line breaks and trimmed of Unicode spaces in the shared native code.
 
 ```ts
 import { createStt } from 'react-native-sherpa-onnx/stt';

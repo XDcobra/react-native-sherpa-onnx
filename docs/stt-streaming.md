@@ -114,7 +114,9 @@ All buffer parameters accept refs directly. Raw string ids are optional; malform
 
 ## Endpoint tuning
 
-Endpoint detection is **on by default on both platforms** (`enableEndpoint: true`); the rule defaults are rule 1 = 2.4 s trailing silence, rule 2 = 1.4 s trailing silence with speech, rule 3 = 20 s utterance cap. The defaults live in one native place, so Android and iOS cannot differ. An omitted, negative or non-finite rule time is unset and takes the default (a trailing silence or utterance cap of `0` also takes it). The native recognizer applies `enableEndpoint`, `rule1.minTrailingSilenceMs`, `rule2.minTrailingSilenceMs` and `rule3.minUtteranceLengthMs`; the other rule fields are accepted but have no runtime effect. A pipeline `chunkSize` of `0` or less uses the default 6400.
+Endpoint detection is **on by default on both platforms** (`enableEndpoint: true`); the rule defaults are rule 1 = 2.4 s trailing silence, rule 2 = 1.4 s trailing silence with speech, rule 3 = 20 s utterance cap. The defaults live in one native place, so Android and iOS cannot differ. An omitted, negative or non-finite rule time is unset and takes the default (a trailing silence or utterance cap of `0` also takes it). The native recognizer applies `enableEndpoint`, `rule1.minTrailingSilenceMs`, `rule2.minTrailingSilenceMs` and `rule3.minUtteranceLengthMs`; the other rule fields are accepted but have no runtime effect. A pipeline `chunkSize` of `0` or less (or unset) uses the default 6400; a value that is not a whole number, or above 30 s of audio at the model rate (480000 samples at 16 kHz), rejects the pipeline start with `STT_INVALID_ARGUMENT`.
+
+Integer init options (`maxActivePaths`, `numThreads`) accept whole numbers only: `1.5` rejects the init with `STT_INIT_FAILED` (naming the option, "must be a whole number"), it is not rounded. `hotwordsScore` and `blankPenalty` are passed through as given, negative values included. `dither` is accepted but currently has no effect on either platform. Option keys the native side does not know are ignored; an array or object value for a known option rejects the init.
 
 ```ts
 const engine = await createStreamingStt({
