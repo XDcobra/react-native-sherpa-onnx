@@ -86,7 +86,7 @@ These stops reach native code and end a run at a **step boundary**. They cannot 
 |-------|-----------|-------------|
 | Live TTS `stop()` | The worker synthesizes with a generation callback that returns `0` once a stop is requested | After the sentence in progress; models that report finer progress end sooner |
 | ZipVoice | Upstream progress callback (one report per flow-matching step) | After the current flow-matching step |
-| Supertonic | Callback return `0` | After the current step it reports |
+| Supertonic | Callback return `0` (upstream calls back once per text chunk, after all its flow-matching steps) | After the current text chunk (all its flow-matching steps) |
 | Offline `signal` (STT, TTS, separation, enhancement, speaker identification, language ID, ...) | Checked before the call and before each segment and retry | Per segment; a segment already in native code finishes first (TTS: at the model's next chunk boundary) |
 
 Offline engines without a callback hook (offline ASR `Decode`, separation and enhancement passes, ...) stop only at segment boundaries, so a long single segment runs to its end. Segmentation with a size cap shortens that wait. These stops are kept as they are until hard cancel exists; user docs state each feature's granularity.

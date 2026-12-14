@@ -1221,9 +1221,12 @@ function outputTone(seconds: number): Float32Array {
   return out;
 }
 
-/** A tone, then silence, then the end of the input: the energy segmentation commits a segment. */
+/**
+ * A tone, then silence, then the end of the input: the energy segmentation commits a segment. The
+ * tone is 2 s, well above the 1.5 s audio tagging needs for a segment.
+ */
 async function feedSegmentedTone(input: string): Promise<void> {
-  appendSamplesToLiveAudioBuffer(input, outputTone(0.8), 16000);
+  appendSamplesToLiveAudioBuffer(input, outputTone(2), 16000);
   appendSamplesToLiveAudioBuffer(input, new Float32Array(19200), 16000);
   await finalizeLiveAudioBuffer(input);
 }
@@ -1306,6 +1309,7 @@ async function liveOutputGoneCase(
   let setup: string | undefined;
   let moveCode: string | undefined;
   let outId = '';
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let outcome:
     | { reason: string }
     | { code: string; userInfo: Record<string, unknown> | undefined }
@@ -1320,14 +1324,15 @@ async function liveOutputGoneCase(
     ).bufferId;
     cleanup.push(() => releasePipelineAudioBuffer(input));
     outId = await writer.makeOutput();
-    // The tagging pipeline needs a text buffer next to a segment target and a segment buffer is
-    // never needed next to a text output; `other` is only read where the writer needs it.
+    const madeOut = outId;
+    cleanup.push(() => releaseOf(madeOut));
+    // The tagging pipeline needs a text buffer next to a segment target; `other` is only read
+    // where the writer needs it.
     const other =
       writer.bufferKind === 'liveSegment'
         ? (await createEmptyLiveTextBuffer()).bufferId
         : '';
     if (other) cleanup.push(() => releasePipelineTextBuffer(other));
-    cleanup.push(() => releaseOf(outId));
     handle = await engine.start(input, outId, other);
     const pending = handle.completed.then(
       (c) => {
@@ -1359,10 +1364,16 @@ async function liveOutputGoneCase(
       }
     }
     await writer.feed(input);
-    await Promise.race([pending, sleep(20000)]);
+    await Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, 20000);
+      }),
+    ]);
   } catch (e) {
     setup = codeOf(e);
   } finally {
+    if (timer !== undefined) clearTimeout(timer);
     if (handle && !settled) await handle.stop().catch(() => undefined);
     for (const c of cleanup.reverse()) await c().catch(() => undefined);
   }
