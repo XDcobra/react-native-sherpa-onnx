@@ -1,5 +1,6 @@
 package com.sherpaonnx.vad.facade
 
+import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
@@ -366,7 +367,7 @@ class SherpaOnnxVadHelper(
     // Same input rule as the native parser (trim, case-insensitive); the native validation below
     // rejects types it does not know.
     val modelTypeStr = parsed.modelType.trim().lowercase()
-    if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
+    if (isAutoModelType(modelTypeStr)) {
       promise.reject(VadErrorCodes.INIT_FAILED, "custom init requires a concrete modelType")
       return
     }

@@ -84,7 +84,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
   std::string resolvedModelType;
 
   if (isCustomInit) {
-    if (modelTypeStr.empty() || modelTypeStr == "auto") {
+    if (SoIsAutoModelType(NSStringFromUtf8(modelTypeStr))) {
       reject(@"AUDIO_TAGGING_INIT_FAILED",
              @"custom init requires a concrete modelType (ced|zipformer)", nil);
       return;

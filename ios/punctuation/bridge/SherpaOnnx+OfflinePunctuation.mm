@@ -157,7 +157,7 @@ SoInstancePipelines &PunctuationLivePipelines() {
     NSMutableArray *models = [NSMutableArray array];
 
     if (isCustomInit) {
-      if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
+      if (SoIsAutoModelType(modelType)) {
         reject(kInitErr, @"modelType is required for initMode custom", nil);
         return;
       }
@@ -200,7 +200,7 @@ SoInstancePipelines &PunctuationLivePipelines() {
         NSString *trimmed =
             [modelType stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         NSString *req = [trimmed lowercaseString];
-        if (!([req isEqualToString:@"auto"] || [req isEqualToString:@"ct_transformer"])) {
+        if (!(SoIsAutoModelType(req) || [req isEqualToString:@"ct_transformer"])) {
           reject(kInitErr,
                  [NSString stringWithFormat:@"Unsupported modelType for offline engine: %@", modelType],
                  nil);

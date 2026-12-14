@@ -1,5 +1,6 @@
 package com.sherpaonnx.tts.service
 
+import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.errors.ProviderErrors
 import android.app.ActivityManager
 import android.content.Context
@@ -183,7 +184,7 @@ internal class TtsInitializationService(
     promise: Promise
   ) {
     val modelTypeStr = parsed.modelType.trim()
-    if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
+    if (isAutoModelType(modelTypeStr)) {
       rejectOnUiThread(promise, "TTS_INIT_FAILED", "custom init requires a concrete modelType")
       return
     }

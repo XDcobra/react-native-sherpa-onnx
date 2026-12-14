@@ -19,6 +19,16 @@
 
 #include "jni/utf8_lenient.h"  // JNI-free; the same lenient UTF-16 -> UTF-8 as Android's JStringToUtf8
 
+/**
+ * True for the "auto" sentinel of a `modelType` input: nil, empty, or "auto" in any case with
+ * surrounding whitespace. The native detect functions read the sentinel the same way
+ * (model_kinds::IsAutoModelType).
+ */
+static inline BOOL SoIsAutoModelType(NSString *value) {
+  NSString *t = [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  return t.length == 0 || [t caseInsensitiveCompare:@"auto"] == NSOrderedSame;
+}
+
 /** Null-safe std::string -> NSString (an empty or invalid UTF-8 string gives @""). */
 static inline NSString *NSStringFromUtf8(std::string_view value) {
   if (value.empty()) return @"";

@@ -331,7 +331,7 @@ void RejectFinishedVadControl(
 
   if (isCustomInit) {
     NSString *modelType = modelTypeValue;
-    if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
+    if (SoIsAutoModelType(modelType)) {
       reject(@"VAD_INIT_FAILED", @"modelType is required for initMode custom", nil);
       return;
     }

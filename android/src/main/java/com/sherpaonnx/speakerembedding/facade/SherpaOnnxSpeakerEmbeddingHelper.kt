@@ -1,5 +1,6 @@
 package com.sherpaonnx.speakerembedding.facade
 
+import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -112,7 +113,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     promise: Promise,
   ) {
     val modelTypeStr = parsed.modelType.trim()
-    if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
+    if (isAutoModelType(modelTypeStr)) {
       promise.reject(INIT_FAILED, "custom init requires a concrete modelType")
       return
     }

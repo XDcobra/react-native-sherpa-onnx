@@ -110,8 +110,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     std::string autoModelType;
     if (isCustomInit) {
       NSString *modelType = options.modelType();
-      if (modelType == nil || [modelType length] == 0 ||
-          [modelType isEqualToString:@"auto"]) {
+      if (SoIsAutoModelType(modelType)) {
         reject(@"SPEAKER_EMBEDDING_INIT_FAILED",
                @"custom init requires a concrete modelType", nil);
         return;

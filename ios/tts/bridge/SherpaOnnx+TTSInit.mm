@@ -85,7 +85,7 @@ static NSString *TtsTrimmedString(NSString *value) {
         return;
     }
     NSString *modelType = TtsTrimmedString(modelTypeValue) ?: @"auto";
-    if (isCustomInit && (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"])) {
+    if (isCustomInit && (SoIsAutoModelType(modelType))) {
         reject(@"TTS_INIT_FAILED", @"modelType is required for initMode custom", nil);
         return;
     }
@@ -313,7 +313,7 @@ static NSString *TtsTrimmedString(NSString *value) {
             assetNameOpt = std::string([assetName UTF8String]);
         }
         std::string quantStr = (quantization != nil && [quantization length] > 0) ? [quantization UTF8String] : "";
-        std::string modelTypeStr = (modelType != nil && [modelType length] > 0 && ![modelType isEqualToString:@"auto"])
+        std::string modelTypeStr = !SoIsAutoModelType(modelType)
             ? [modelType UTF8String] : "auto";
         sherpaonnx::TtsDetectResult result =
             sherpaonnx::DetectTtsModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);

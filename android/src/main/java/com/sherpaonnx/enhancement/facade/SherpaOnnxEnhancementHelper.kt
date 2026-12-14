@@ -1,5 +1,6 @@
 package com.sherpaonnx.enhancement.facade
 
+import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -168,7 +169,7 @@ internal class SherpaOnnxEnhancementHelper(
     promise: Promise,
   ) {
     val modelTypeStr = parsed.modelType.trim()
-    if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
+    if (isAutoModelType(modelTypeStr)) {
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         "custom init requires a concrete modelType",
@@ -541,7 +542,7 @@ internal class SherpaOnnxEnhancementHelper(
     promise: Promise,
   ) {
     val modelTypeStr = parsed.modelType.trim()
-    if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
+    if (isAutoModelType(modelTypeStr)) {
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
         "custom init requires a concrete modelType",

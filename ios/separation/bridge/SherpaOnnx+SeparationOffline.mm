@@ -160,7 +160,7 @@ static NSString *const kOfflineSeparationOomMessage =
 
     sherpaonnx::SeparationInitializeResult result;
     if (isCustomInit) {
-      if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
+      if (SoIsAutoModelType(modelType)) {
         reject(@"SEPARATION_INIT_FAILED", @"modelType is required for initMode custom", nil);
         return;
       }

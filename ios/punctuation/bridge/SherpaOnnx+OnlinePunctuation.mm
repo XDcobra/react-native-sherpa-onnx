@@ -458,7 +458,7 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
     NSMutableArray *models = [NSMutableArray array];
 
     if (isCustomInit) {
-      if (modelType == nil || modelType.length == 0 || [modelType isEqualToString:@"auto"]) {
+      if (SoIsAutoModelType(modelType)) {
         reject(kInitErr, @"modelType is required for initMode custom", nil);
         return;
       }
@@ -498,7 +498,7 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
       }
       NSString *req = modelType == nil ? @"auto" : [[modelType stringByTrimmingCharactersInSet:
           [NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
-      if (!([req isEqualToString:@"auto"] || [req isEqualToString:@"cnn_bilstm"])) {
+      if (!(SoIsAutoModelType(req) || [req isEqualToString:@"cnn_bilstm"])) {
         reject(kInitErr, @"Streaming punctuation requires cnn_bilstm or auto", nil);
         return;
       }

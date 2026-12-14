@@ -1,5 +1,6 @@
 package com.sherpaonnx.punctuation.facade
 
+import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
@@ -165,7 +166,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     promise: Promise
   ) {
     val modelTypeStr = parsed.modelType.trim().lowercase()
-    if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
+    if (isAutoModelType(modelTypeStr)) {
       promise.reject(
         PunctuationErrorCodes.INIT_FAILED,
         "custom init requires a concrete modelType",
@@ -212,7 +213,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     }
 
     val req = parsed.modelType.lowercase()
-    if (req != "auto" && req != "cnn_bilstm") {
+    if (!isAutoModelType(req) && req != "cnn_bilstm") {
       promise.reject(
         PunctuationErrorCodes.INIT_FAILED,
         "Streaming punctuation requires cnn_bilstm or auto; received ${parsed.modelType}",

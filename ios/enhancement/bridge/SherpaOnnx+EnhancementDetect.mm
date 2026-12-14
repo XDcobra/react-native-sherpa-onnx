@@ -115,7 +115,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
 
     sherpaonnx::EnhancementInitializeResult result;
     if (isCustomInit) {
-      if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
+      if (SoIsAutoModelType(modelType)) {
         reject(@"ENHANCEMENT_INIT_FAILED", @"modelType is required for initMode custom", nil);
         return;
       }
@@ -239,7 +239,7 @@ EnhancementInitScalars ParseEnhancementInitScalars(
 
     sherpaonnx::EnhancementInitializeResult result;
     if (isCustomInit) {
-      if (modelType == nil || [modelType length] == 0 || [modelType isEqualToString:@"auto"]) {
+      if (SoIsAutoModelType(modelType)) {
         reject(@"ENHANCEMENT_INIT_FAILED", @"modelType is required for initMode custom", nil);
         return;
       }

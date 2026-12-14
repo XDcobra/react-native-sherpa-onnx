@@ -1,5 +1,6 @@
 package com.sherpaonnx.stt.facade
 
+import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.errors.ProviderErrors
 import android.content.Context
 import android.os.HandlerThread
@@ -154,7 +155,7 @@ internal class SherpaOnnxSttHelper(
   ) {
     try {
       val modelTypeStr = parsed.modelType?.trim().orEmpty()
-      if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
+      if (isAutoModelType(modelTypeStr)) {
         promise.reject(SttErrorCodes.INIT_FAILED, "custom init requires a concrete modelType")
         return
       }

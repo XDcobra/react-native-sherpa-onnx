@@ -1,5 +1,6 @@
 package com.sherpaonnx.ocr.facade
 
+import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.ProviderErrors
@@ -88,7 +89,7 @@ class SherpaOnnxOcrHelper(
 
       if (core.initMode == "custom") {
         // The native validation below rejects types it does not know.
-        if (modelType.equals("auto", ignoreCase = true)) {
+        if (isAutoModelType(modelType)) {
           promise.reject(
             OcrErrorCodes.INVALID_ARGUMENT,
             "custom init requires a concrete modelType (ppocr|doctr|doc_vlm|nemotron_parse|paddleocr_vl)",

@@ -1,5 +1,6 @@
 package com.sherpaonnx.separation.facade
 
+import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
@@ -164,7 +165,7 @@ internal class SherpaOnnxSeparationHelper(
       val numThreads = parsed.numThreads.toInt().coerceAtLeast(1)
       val result = if (parsed.initMode == "custom") {
         val modelTypeStr = parsed.modelType.trim()
-        if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
+        if (isAutoModelType(modelTypeStr)) {
           promise.reject(
             SeparationErrorCodes.SEPARATION_INIT_FAILED,
             "modelType is required for initMode custom",
