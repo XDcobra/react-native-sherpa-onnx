@@ -44,13 +44,18 @@ This sub-plan does **not** introduce multi-asset fan-out — that's sub-06. It o
 
 The extractor (`android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp`) is shared by Android and iOS and refuses hostile archives instead of trusting the writer:
 
-- An entry may only be a regular file, a directory, a symlink or a hard link (device nodes and FIFOs are refused).
-- An absolute path or a `..` component is refused; the destination is resolved against the real file system (the nearest existing parent, so a symlink left on disk is followed) and must stay inside the target directory.
-- A symlink or hard link may not point outside the target directory (absolute targets and `..` escapes are refused); links inside the tree are kept.
-- The disk writer runs with `ARCHIVE_EXTRACT_TIME | ARCHIVE_EXTRACT_SECURE_NODOTDOT | ARCHIVE_EXTRACT_SECURE_SYMLINKS`: nothing is written through a symlink, and no owner, ACL, file flags or special mode bits are replayed (file modes stay within the process umask). `ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS` is not set because every destination is passed to libarchive as an absolute path under the canonical target; the entry check refuses an absolute archive path before that.
-- A header read that ends on an error (a truncated or corrupt archive) fails the extraction instead of ending it as a success.
+- Every entry name (and hard link name) is normalized first: `.` and empty parts are dropped (`./a//b/.` is `a/b`), and the checks and the write both use that one name, so a `.` part can neither hide a `..` from a check nor change what is written.
+- An entry may only be a regular file, a directory, a symlink or a hard link (device nodes and FIFOs are refused). A non-directory entry whose name is the target itself (`.`, `./`) is refused; a directory entry `./` is skipped.
+- An absolute path or a `..` component is refused. The destination's parents are walked down from the target with `lstat`: an existing link among them (one an earlier entry or run left) is resolved and must stay inside the target. A name over the platform's length limits is reported as `Blocked path too long`, not as traversal.
+- A symlink's text (checked for every entry that has one, whatever its file type) and a hard link's target may not point outside the target by their text (absolute targets and `..` escapes are refused).
+- The disk writer runs with `ARCHIVE_EXTRACT_TIME | ARCHIVE_EXTRACT_SECURE_NODOTDOT | ARCHIVE_EXTRACT_SECURE_SYMLINKS`: nothing is written through a symlink, and no owner, ACL, file flags or special mode bits are replayed (file modes stay within the process umask; a directory gets at least `u+rwx`, a file at least `u+rw`, so the extraction and a later delete can always write). `ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS` is not set because every destination is passed to libarchive as an absolute path under the canonical target; the entry check refuses an absolute archive path before that.
+- A header read that ends on an error (a truncated or corrupt archive) fails the extraction instead of ending it as a success. A libarchive warning (`ARCHIVE_WARN`, e.g. an unknown pax keyword) is logged (tag `SherpaOnnx:archive`) and the entry is used; the probe does the same. Trailing bytes after a `zstd` or `xz` stream are not ignored by those decoders: such an archive fails.
 
-A refusal by the entry checks reads `Blocked ...: <path>` in the result's `reason`; the download pipeline maps it to `DOWNLOAD_EXTRACT_FAILED`. Resume (`skipEntries`), progress, cancel and the SHA-256 are unchanged.
+**Guarantee on links.** Text checks alone cannot see chains (`s/up -> ..` stays inside, but `esc -> s/up/..` leaves the target). So after every extraction (success, pause or failure), and at the start of one into an existing directory (resume, including links an older version left), the extractor walks the target without following links and resolves every symlink through its whole chain (with `lstat`/`readlink`, hop limit 32). A link that leads outside the canonical target, loops or exceeds the limit is removed and the extraction fails with `Blocked symlink outside the target: <path>`; a target that was itself replaced by a link is removed. So **no symlink under a target this extractor wrote resolves outside it**; in-tree links such as `../x` are kept.
+
+**Deleting never follows links.** Every delete of a model, temp or download path goes through the one native no-follow delete (`removeFileTree`, `android/src/main/cpp/archive/sherpa-onnx-archive-remove-tree.cpp`): links are unlinked, never descended into, so even a link created outside this extractor cannot make a delete reach outside the tree.
+
+A refusal by the entry checks or the link pass reads `Blocked ...: <path>` in the result's `reason`; the download pipeline maps it to `DOWNLOAD_EXTRACT_FAILED`. Resume (`skipEntries`), progress and the SHA-256 are unchanged. Cancel is per operation id: the platform wrapper registers the id before the work is queued, so a `cancelExtraction` that arrives before the extraction starts is honoured (the result is `paused` with `lastEntryIndex = skipEntries - 1`); a cancel of an id that is not running (finished or never started) is ignored, so it cannot stop the next run with the same id.
 
 ---
 
@@ -447,9 +452,7 @@ This test ensures `SUPPORTED_ARCHIVE_FORMATS` doesn't silently drift from native
 | 2 | `third_party/libarchive_prebuilt/build_libarchive_android.sh` | Grep `-DENABLE_(\w+)=ON` → set of enabled decoders. |
 | 3 | `third_party/libarchive_prebuilt/build_libarchive_ios.sh` | Same. |
 
-Then assert `SUPPORTED_ARCHIVE_FORMATS` equals the intersection of:
-- filters registered in (#1 ∧ #2),
-- decoders enabled in both (#3 ∧ #4).
+Then assert `SUPPORTED_ARCHIVE_FORMATS` equals the filters registered in #1, intersected with the decoders enabled in both build scripts (#2 ∧ #3).
 
 The mapping `filter_name → SourceArchiveFormat literal` is encoded in the test (`bzip2 → 'tar.bz2'`, `gzip → 'tar.gz'`, `xz → 'tar.xz'`, `zstd → 'tar.zst'`). A new filter on the native side or a flipped `ENABLE_*` in a build script makes this test fail until `SUPPORTED_ARCHIVE_FORMATS` and `SourceArchiveFormat` (sub-01) are updated in lock-step.
 

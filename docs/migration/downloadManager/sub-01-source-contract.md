@@ -65,8 +65,9 @@ import type { ModelCategory } from '../types';
  * Archive formats the native extractor (`SherpaOnnx.extractArchive`) can handle.
  *
  * The runtime contract is declared in `ConfigureArchiveFormats(...)` inside
- * `android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp` and
- * `ios/archive/sherpa-onnx-archive-helper.mm`, which currently registers:
+ * `android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp`, the one
+ * extractor Android and iOS both compile (the iOS wrapper has no format list),
+ * which currently registers:
  *   - `archive_read_support_format_tar`  (POSIX tar)
  *   - `archive_read_support_filter_bzip2` (.bz2)
  *   - `archive_read_support_filter_gzip`  (.gz)
