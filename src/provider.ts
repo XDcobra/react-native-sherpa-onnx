@@ -2,9 +2,7 @@ import SherpaOnnx from './NativeSherpaOnnx';
 import { isProviderFailedCode, sdkError, type SdkError } from './sdkError';
 
 export {
-  QNN_SOCS,
   evaluateQnnDevice,
-  normalizeQnnSoc,
   type QnnDeviceFacts,
   type QnnDeviceInfo,
   type QnnDeviceReason,

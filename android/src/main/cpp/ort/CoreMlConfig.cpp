@@ -22,7 +22,10 @@
 
 #if defined(__ANDROID__)
 #include <android/api-level.h>
+#include <sys/system_properties.h>
 #endif
+
+#include "ort/QnnRuntime.h"
 
 namespace sherpa_onnx {
 namespace {
@@ -37,6 +40,21 @@ HostFacts ReadHostFacts() {
 #if defined(__ANDROID__)
   f.platform = HostPlatform::kAndroid;
   f.android_api = android_get_device_api_level();
+  // The properties behind Build.SOC_MANUFACTURER / Build.SOC_MODEL exist from Android 12 (API 31).
+  if (f.android_api >= 31) {
+    auto read = [](const char* name) {
+      char value[PROP_VALUE_MAX] = {0};
+      const int n = __system_property_get(name, value);
+      std::string v(value, n > 0 ? static_cast<size_t>(n) : 0);
+      size_t b = 0;
+      size_t e = v.size();
+      while (b < e && std::isspace(static_cast<unsigned char>(v[b]))) ++b;
+      while (e > b && std::isspace(static_cast<unsigned char>(v[e - 1]))) --e;
+      return v.substr(b, e - b);
+    };
+    f.soc_manufacturer = read("ro.soc.manufacturer");
+    f.soc_model = read("ro.soc.model");
+  }
 #elif defined(__APPLE__)
 #if TARGET_OS_IPHONE
   f.platform = HostPlatform::kIos;
@@ -117,10 +135,19 @@ ProvidersOverride& ProvidersOverrideStorage() {
 }  // namespace
 
 HostFacts CurrentHostFacts() {
-  std::lock_guard<std::mutex> lock(StateMutex());
-  if (HostOverrideStorage().set) return HostOverrideStorage().facts;
-  static const HostFacts facts = ReadHostFacts();
-  return facts;
+  HostFacts f;
+  {
+    std::lock_guard<std::mutex> lock(StateMutex());
+    if (HostOverrideStorage().set) {
+      f = HostOverrideStorage().facts;
+    } else {
+      static const HostFacts facts = ReadHostFacts();
+      f = facts;
+    }
+  }
+  ApplyQnnDeviceSimulation(&f);
+  f.soc = QnnSocOfDevice(f.soc_manufacturer, f.soc_model);
+  return f;
 }
 
 void SetHostFactsForTesting(const HostFacts& facts) {

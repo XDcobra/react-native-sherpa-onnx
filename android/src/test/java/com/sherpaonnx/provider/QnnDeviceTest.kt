@@ -10,70 +10,36 @@ import org.junit.Test
 class QnnDeviceTest {
 
   @Test
-  fun read_returnsTheRealValuesTrimmed() {
-    val f = QnnDevice.read(34, " QTI ", " SM8650 ", null)
+  fun parseFacts_readsTheNativeJson() {
+    val f = QnnDevice.parseFacts(
+      """{"platform":"android","androidApi":34,"socManufacturer":"QTI","socModel":"SM8650","soc":"SM8650","htpArch":"V75","isQualcomm":true,"simulated":false}"""
+    )
+    assertEquals("android", f.platform)
     assertEquals(34, f.androidApi)
     assertEquals("QTI", f.socManufacturer)
     assertEquals("SM8650", f.socModel)
+    assertEquals("SM8650", f.soc)
+    assertEquals("V75", f.htpArch)
+    assertTrue(f.isQualcomm)
     assertFalse(f.simulated)
   }
 
   @Test
-  fun read_hasNoSocBelowApi31() {
-    val f = QnnDevice.read(30, "QTI", "SM8350", null)
+  fun parseFacts_nullAndEmptyAreAbsent() {
+    val f = QnnDevice.parseFacts(
+      """{"platform":"android","androidApi":30,"socManufacturer":null,"socModel":"","soc":null,"htpArch":null,"isQualcomm":false,"simulated":true}"""
+    )
     assertNull(f.socManufacturer)
     assertNull(f.socModel)
-  }
-
-  @Test
-  fun read_emptyBecomesNull() {
-    val f = QnnDevice.read(33, "  ", "", null)
-    assertNull(f.socManufacturer)
-    assertNull(f.socModel)
-  }
-
-  @Test
-  fun simulation_laysOverTheRealValues() {
-    val sim = QnnDevice.Simulation.parse("soc=SM8650;manufacturer=QTI;api=34;runtime=ok")!!
-    val f = QnnDevice.read(31, "Spreadtrum", "SC9863A", sim)
-    assertTrue(f.simulated)
-    assertEquals(34, f.androidApi)
-    assertEquals("QTI", f.socManufacturer)
-    assertEquals("SM8650", f.socModel)
-    assertEquals("ok", sim.runtime)
-  }
-
-  @Test
-  fun simulation_keepsTheRealValueForAnAbsentKey() {
-    val sim = QnnDevice.Simulation.parse("soc=SM8450")!!
-    val f = QnnDevice.read(33, "Mediatek", "MT6789", sim)
-    assertEquals("SM8450", f.socModel)
-    assertEquals("Mediatek", f.socManufacturer)
-    assertEquals(33, f.androidApi)
-  }
-
-  @Test
-  fun simulation_belowApi31DoesNotReportTheRealSocFields() {
-    val sim = QnnDevice.Simulation.parse("api=30")!!
-    val f = QnnDevice.read(34, "QTI", "SM8650", sim)
-    assertEquals(30, f.androidApi)
-    assertNull(f.socManufacturer)
-    assertNull(f.socModel)
+    assertNull(f.soc)
+    assertNull(f.htpArch)
+    assertFalse(f.isQualcomm)
     assertTrue(f.simulated)
   }
 
   @Test
-  fun simulation_emptyIsNoSimulation() {
-    assertNull(QnnDevice.Simulation.parse(null))
-    assertNull(QnnDevice.Simulation.parse("  "))
-  }
-
-  @Test
-  fun simulation_refusesBadSpecs() {
-    assertThrows(IllegalArgumentException::class.java) { QnnDevice.Simulation.parse("soc") }
-    assertThrows(IllegalArgumentException::class.java) { QnnDevice.Simulation.parse("api=x") }
-    assertThrows(IllegalArgumentException::class.java) { QnnDevice.Simulation.parse("runtime=maybe") }
-    assertThrows(IllegalArgumentException::class.java) { QnnDevice.Simulation.parse("color=red") }
+  fun parseFacts_refusesNothing() {
+    assertThrows(IllegalStateException::class.java) { QnnDevice.parseFacts(null) }
   }
 }
 

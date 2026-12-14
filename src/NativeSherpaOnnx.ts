@@ -3743,14 +3743,18 @@ export interface Spec extends TurboModule {
     provider?: string
   ): Promise<AccelerationSupport>;
   /**
-   * What the device reports for QNN: the SoC manufacturer and model (Android 12+), the API level.
-   * Raw facts; `getQnnDeviceInfo` (provider.ts) judges them.
+   * The device facts of the QNN check, read natively once (the same facts the provider pre-check
+   * reads): the SoC manufacturer and model (`ro.soc.*`, Android 12+), the API level, and the SoC
+   * of the SDK's one SoC table they name with its HTP generation. `getQnnDeviceInfo` judges them.
    */
   getQnnDeviceFacts(): Promise<{
     platform: string;
     androidApi: number;
     socManufacturer: string | null;
     socModel: string | null;
+    soc: string | null;
+    htpArch: string | null;
+    isQualcomm: boolean;
     simulated: boolean;
   }>;
 

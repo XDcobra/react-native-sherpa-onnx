@@ -11,8 +11,10 @@
  * Only QnnSystemContext_BinaryInfoV3 carries a SoC model (`socModel`, an id of Qnn_SocModel_t);
  * V1 and V2 state only a `socVersion` string, which this reader does not interpret.
  *
- * Never throws, never exits. The library is loaded once and stays loaded. On iOS it is not even
- * tried (status `platform`): the QNN runtime is Android only.
+ * Never throws, never exits. The library is loaded through the SDK's one QNN loader
+ * (sherpa_onnx::PinQnnLibrary, ort/QnnRuntime.h) and stays loaded. The SoC id is named through the
+ * SDK's one SoC table (sherpa_onnx::FindQnnSocById). On iOS the library is not even tried (status
+ * `platform`): the QNN runtime is Android only.
  *
  * The API used is QnnSystemContext_getBinaryInfo. QAIRT 2.43.1 marks it deprecated in favour of
  * QnnSystemContext_getMetadata; it stays because ONNX Runtime and sherpa-onnx use it and the
@@ -36,15 +38,12 @@ struct QnnBinaryInfo {
     std::optional<uint32_t> socModelId;  // Qnn_SocModel_t value, when status == "ok"
 };
 
-/** The name of an id of Qnn_SocModel_t for the SoCs the SDK knows (QAIRT 2.43.1 QnnTypes.h); nullptr otherwise. */
-const char* QnnSocModelName(uint32_t id);
-
 QnnBinaryInfo ReadQnnBinaryInfo(const std::string& path);
 
 /** The same for several binaries, loading the library and the interface once. */
 std::vector<QnnBinaryInfo> ReadQnnBinaryInfos(const std::vector<std::string>& paths);
 
-/** Test hook: the library to load instead of "libQnnSystem.so" (a stub, in host tests). "" restores it. */
+/** Test hook: the library to load instead of kQnnSystemLibrary (a stub, in host tests). "" restores it. */
 void SetQnnSystemLibraryForTesting(const std::string& name);
 
 }  // namespace model_detect

@@ -1,6 +1,20 @@
 /** HTP (Hexagon Tensor Processor) generation of a Snapdragon SoC. */
 export type QnnHtpArch = 'V68' | 'V69' | 'V73' | 'V75' | 'V79' | 'V81';
 
+const QNN_HTP_ARCHS: readonly string[] = [
+  'V68',
+  'V69',
+  'V73',
+  'V75',
+  'V79',
+  'V81',
+];
+
+/** True for an HTP generation the type names (the native table's values). @internal */
+export function isQnnHtpArch(value: unknown): value is QnnHtpArch {
+  return typeof value === 'string' && QNN_HTP_ARCHS.includes(value);
+}
+
 export type QnnDeviceReason =
   /** A Qualcomm SoC the SDK knows: QNN can be tried here. */
   | 'ok'
@@ -13,15 +27,24 @@ export type QnnDeviceReason =
   /** A Qualcomm SoC outside the table (no known HTP, or no QNN model packs). */
   | 'unsupported_soc';
 
-/** What the device reports, before any judgement (native). */
+/**
+ * What the device reports, before any judgement (native, read once: the same facts the provider
+ * pre-check reads). `soc` and `htpArch` come from the SDK's one native SoC table.
+ */
 export type QnnDeviceFacts = {
   platform: 'android' | 'ios';
   /** Android API level; 0 on iOS. */
   androidApi: number;
-  /** `Build.SOC_MANUFACTURER` (API 31+), trimmed; `null` when unavailable. */
+  /** `ro.soc.manufacturer` (`Build.SOC_MANUFACTURER`, API 31+), trimmed; `null` when unavailable. */
   socManufacturer: string | null;
-  /** `Build.SOC_MODEL` (API 31+), trimmed; `null` when unavailable. */
+  /** `ro.soc.model` (`Build.SOC_MODEL`, API 31+), trimmed; `null` when unavailable. */
   socModel: string | null;
+  /** The Qualcomm SoC of the SDK's table the two values name (`'SM8650'`); `null` otherwise. */
+  soc: string | null;
+  /** HTP generation of `soc`; `null` when `soc` is. */
+  htpArch: QnnHtpArch | null;
+  /** The manufacturer is Qualcomm (`QTI`/`Qualcomm`). */
+  isQualcomm: boolean;
   /** True when a test-only simulation (`setDebugQnnSimulation`) replaced the real values. */
   simulated: boolean;
 };
@@ -30,9 +53,9 @@ export type QnnDeviceInfo = {
   platform: 'android' | 'ios';
   /** Android API level; `null` on iOS. */
   androidApi: number | null;
-  /** The raw `Build.SOC_MANUFACTURER`. */
+  /** The raw `ro.soc.manufacturer` (`Build.SOC_MANUFACTURER`). */
   socManufacturer: string | null;
-  /** The raw `Build.SOC_MODEL`. */
+  /** The raw `ro.soc.model` (`Build.SOC_MODEL`). */
   socModel: string | null;
   /** Normalized SoC name (`'SM8650'`), when the model is a Qualcomm one the SDK knows. */
   soc: string | null;
@@ -47,44 +70,7 @@ export type QnnDeviceInfo = {
   simulated: boolean;
 };
 
-/**
- * SoCs QNN model packs exist for, with their HTP generation (upstream sherpa-onnx
- * `scripts/qnn/device_info.py`; the SoC id map of `sherpa-onnx-qnn-binary-info.cpp`
- * names exactly these SoCs).
- */
-export const QNN_SOCS: Readonly<Record<string, QnnHtpArch>> = {
-  SM8350: 'V68',
-  SM8450: 'V69',
-  SM8475: 'V69',
-  SM8550: 'V73',
-  SM8650: 'V75',
-  SM8750: 'V79',
-  SM8850: 'V81',
-  SA8295: 'V68',
-  SA8255: 'V73',
-  QCS9100: 'V73',
-};
-
-/**
- * Normalizes a `Build.SOC_MODEL`: trims, upper-cases and drops a trailing variant such as `-AB`
- * or `P` (`'sm8550-ab'` gives `'SM8550'`). Returns `null` for anything that is not a Qualcomm
- * part number (`SM`/`SA`/`QCS` plus digits).
- */
-export function normalizeQnnSoc(raw: string | null | undefined): string | null {
-  if (typeof raw !== 'string') return null;
-  const m = /^(SM|SA|QCS)(\d{4})(?:[-_ ]?[A-Z0-9]{1,3})?$/.exec(
-    raw.trim().toUpperCase()
-  );
-  return m ? `${m[1]}${m[2]}` : null;
-}
-
-function isQualcommManufacturer(raw: string | null): boolean {
-  if (!raw) return false;
-  const v = raw.trim().toLowerCase();
-  return v === 'qti' || v.includes('qualcomm');
-}
-
-/** The judgement about a device from its facts. Pure; the SoC table is `QNN_SOCS`. */
+/** The judgement about a device from its native facts. Pure; the SoC table is native. */
 export function evaluateQnnDevice(facts: QnnDeviceFacts): QnnDeviceInfo {
   const base = {
     platform: facts.platform,
@@ -93,28 +79,23 @@ export function evaluateQnnDevice(facts: QnnDeviceFacts): QnnDeviceInfo {
     socModel: facts.socModel,
     simulated: facts.simulated,
   };
-  const fail = (reason: QnnDeviceReason, extra?: Partial<QnnDeviceInfo>) => ({
+  const fail = (reason: QnnDeviceReason) => ({
     ...base,
     soc: null,
-    isQualcomm: isQualcommManufacturer(facts.socManufacturer),
+    isQualcomm: facts.isQualcomm,
     htpArch: null,
     eligible: false,
     reason,
-    ...extra,
   });
   if (facts.platform !== 'android') return fail('platform');
   if (!facts.socModel || !facts.socManufacturer) return fail('soc_unknown');
-  if (!isQualcommManufacturer(facts.socManufacturer))
-    return fail('not_qualcomm');
-  const soc = normalizeQnnSoc(facts.socModel);
-  if (soc == null || !(soc in QNN_SOCS)) {
-    return fail('unsupported_soc', { isQualcomm: true });
-  }
+  if (!facts.isQualcomm) return fail('not_qualcomm');
+  if (!facts.soc || !facts.htpArch) return fail('unsupported_soc');
   return {
     ...base,
-    soc,
+    soc: facts.soc,
     isQualcomm: true,
-    htpArch: QNN_SOCS[soc] ?? null,
+    htpArch: facts.htpArch,
     eligible: true,
     reason: 'ok',
   };

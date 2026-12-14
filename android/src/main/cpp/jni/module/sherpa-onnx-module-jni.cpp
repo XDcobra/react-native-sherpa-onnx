@@ -185,11 +185,27 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativePrepareQnnRuntime(
   return sherpaonnx::NewJStringUtf8(env, sherpa_onnx::PrepareQnnRuntime(options).ToJson());
 }
 
-// Debug-only simulated outcome of the two calls above ("" clears). false in release builds.
-JNIEXPORT jboolean JNICALL
-Java_com_sherpaonnx_SherpaOnnxModule_nativeSetQnnRuntimeSimulation(JNIEnv* env, jobject /* this */, jstring j_stage) {
-  const std::string stage = OptionalJstring(env, j_stage).value_or("");
-  return sherpa_onnx::SetQnnRuntimeSimulation(stage) ? JNI_TRUE : JNI_FALSE;
+// Debug-only QNN simulation of the device facts and of the two calls above ("" clears):
+// "ok", "unavailable" (not compiled into this build, release builds) or "error:<message>".
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_SherpaOnnxModule_nativeSetQnnSimulation(JNIEnv* env, jobject /* this */, jstring j_spec) {
+  const std::string spec = OptionalJstring(env, j_spec).value_or("");
+  std::string error;
+  const bool ok = sherpa_onnx::SetQnnSimulation(spec, &error);
+  return sherpaonnx::NewJStringUtf8(env, ok ? std::string("ok") : error.empty() ? std::string("unavailable")
+                                                                            : "error:" + error);
+}
+
+// The simulation in effect ("" when off).
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_SherpaOnnxModule_nativeQnnSimulationSpec(JNIEnv* env, jobject /* this */) {
+  return sherpaonnx::NewJStringUtf8(env, sherpa_onnx::QnnSimulationSpec());
+}
+
+// The device facts of the QNN check (HostFacts: ro.soc.*, the SoC table), as JSON.
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_SherpaOnnxModule_nativeQnnDeviceFacts(JNIEnv* env, jobject /* this */) {
+  return sherpaonnx::NewJStringUtf8(env, sherpa_onnx::QnnDeviceFactsJson());
 }
 
 // The execution providers of this ONNX Runtime binary, lower case (ort/ProviderProbe.h).

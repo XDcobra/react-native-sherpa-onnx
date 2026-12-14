@@ -1,39 +1,30 @@
 import {
-  QNN_SOCS,
   evaluateQnnDevice,
-  normalizeQnnSoc,
+  isQnnHtpArch,
   type QnnDeviceFacts,
 } from '../qnnDevice';
 
+// Native facts: `soc` and `htpArch` come from the native SoC table (ort/QnnRuntime.cpp; its
+// normalization and table are covered by the C++ host test qnn_runtime_host_test).
 const facts = (over: Partial<QnnDeviceFacts>): QnnDeviceFacts => ({
   platform: 'android',
   androidApi: 34,
   socManufacturer: 'QTI',
   socModel: 'SM8650',
+  soc: 'SM8650',
+  htpArch: 'V75',
+  isQualcomm: true,
   simulated: false,
   ...over,
 });
 
-describe('normalizeQnnSoc', () => {
-  it('keeps Qualcomm part numbers and drops variant suffixes', () => {
-    expect(normalizeQnnSoc('SM8650')).toBe('SM8650');
-    expect(normalizeQnnSoc(' sm8550-ab ')).toBe('SM8550');
-    expect(normalizeQnnSoc('SM8750P')).toBe('SM8750');
-    expect(normalizeQnnSoc('QCS9100')).toBe('QCS9100');
-    expect(normalizeQnnSoc('SA8295P')).toBe('SA8295');
-  });
-  it('rejects everything else', () => {
-    for (const v of [
-      'SC9863A',
-      'MT6789',
-      'Tensor G3',
-      'exynos2400',
-      '',
-      'SM86',
-      null,
-      undefined,
-    ]) {
-      expect(normalizeQnnSoc(v as string | null)).toBeNull();
+describe('isQnnHtpArch', () => {
+  it('accepts the HTP generations and nothing else', () => {
+    for (const v of ['V68', 'V69', 'V73', 'V75', 'V79', 'V81']) {
+      expect(isQnnHtpArch(v)).toBe(true);
+    }
+    for (const v of ['V70', 'v75', '', null, undefined, 75]) {
+      expect(isQnnHtpArch(v)).toBe(false);
     }
   });
 });
@@ -50,12 +41,16 @@ describe('evaluateQnnDevice', () => {
     });
   });
 
-  it('knows every table SoC', () => {
-    for (const [soc, arch] of Object.entries(QNN_SOCS)) {
-      const d = evaluateQnnDevice(facts({ socModel: soc }));
-      expect(d.eligible).toBe(true);
-      expect(d.htpArch).toBe(arch);
-    }
+  it('takes the SoC and its HTP generation from the native facts', () => {
+    const d = evaluateQnnDevice(
+      facts({ socModel: 'sm8550-ab', soc: 'SM8550', htpArch: 'V73' })
+    );
+    expect(d).toMatchObject({
+      eligible: true,
+      soc: 'SM8550',
+      htpArch: 'V73',
+      socModel: 'sm8550-ab',
+    });
   });
 
   it('says not_qualcomm for other makers (Unisoc, MediaTek, Google, Samsung)', () => {
@@ -66,7 +61,13 @@ describe('evaluateQnnDevice', () => {
       ['Samsung', 'S5E9945'],
     ]) {
       const d = evaluateQnnDevice(
-        facts({ socManufacturer: man!, socModel: model! })
+        facts({
+          socManufacturer: man!,
+          socModel: model!,
+          soc: null,
+          htpArch: null,
+          isQualcomm: false,
+        })
       );
       expect(d).toMatchObject({
         eligible: false,
@@ -79,7 +80,9 @@ describe('evaluateQnnDevice', () => {
 
   it('says unsupported_soc for a Qualcomm part outside the table', () => {
     for (const model of ['SM8150', 'SM7325', 'SM8635', 'SDM845']) {
-      const d = evaluateQnnDevice(facts({ socModel: model }));
+      const d = evaluateQnnDevice(
+        facts({ socModel: model, soc: null, htpArch: null })
+      );
       expect(d).toMatchObject({
         eligible: false,
         reason: 'unsupported_soc',
@@ -90,7 +93,14 @@ describe('evaluateQnnDevice', () => {
 
   it('says soc_unknown when the fields are not there (Android below 12)', () => {
     const d = evaluateQnnDevice(
-      facts({ androidApi: 30, socManufacturer: null, socModel: null })
+      facts({
+        androidApi: 30,
+        socManufacturer: null,
+        socModel: null,
+        soc: null,
+        htpArch: null,
+        isQualcomm: false,
+      })
     );
     expect(d).toMatchObject({ eligible: false, reason: 'soc_unknown' });
   });
@@ -102,6 +112,9 @@ describe('evaluateQnnDevice', () => {
         androidApi: 0,
         socManufacturer: null,
         socModel: null,
+        soc: null,
+        htpArch: null,
+        isQualcomm: false,
       })
     );
     expect(d).toMatchObject({

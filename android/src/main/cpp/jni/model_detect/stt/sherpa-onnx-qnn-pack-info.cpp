@@ -7,6 +7,7 @@
 #include <fstream>
 
 #include "sherpa-onnx-qnn-binary-info.h"
+#include "ort/QnnRuntime.h"
 
 namespace sherpaonnx {
 namespace model_detect {
@@ -117,7 +118,10 @@ QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, co
     } else if (id && status.empty()) {
         info.binaryInfo = "ok";
         info.socModelId = id;
-        if (const char* name = QnnSocModelName(*id)) info.socModel = name;
+        if (const sherpa_onnx::QnnSoc* soc = sherpa_onnx::FindQnnSocById(*id)) {
+            info.socModel = soc->name;
+            info.htpArch = soc->htp_arch;
+        }
     } else {
         info.binaryInfo = status.empty() ? "info_failed" : status;
         info.binaryInfoDetail = detail;
@@ -135,6 +139,7 @@ std::map<std::string, std::string> QnnPackInfoToMap(const QnnPackInfo& info) {
     std::map<std::string, std::string> out;
     if (!info.Found()) return out;
     if (info.socModel) out["socModel"] = *info.socModel;
+    if (info.htpArch) out["htpArch"] = *info.htpArch;
     if (info.socModelId) out["socModelId"] = std::to_string(*info.socModelId);
     out["binaryInfo"] = info.binaryInfo;
     if (!info.binaryInfoDetail.empty()) out["binaryInfoDetail"] = info.binaryInfoDetail;

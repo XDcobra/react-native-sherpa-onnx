@@ -78,7 +78,10 @@ add_executable(model_detect_test
   "${MODEL_DETECT_TEST_DIR}/stt_catalog_hints_fixture_test.cpp"
 )
 
-target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES})
+target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
+  # The QNN library loader and the SoC table of the binary-info reader; the device facts.
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp")
 add_library(qnn_runtime_stub SHARED "${CMAKE_CURRENT_SOURCE_DIR}/ort/qnn_runtime_stub.cpp")
 add_dependencies(model_detect_test qnn_runtime_stub)
 target_compile_definitions(model_detect_test PRIVATE QNN_STUB_LIB="$<TARGET_FILE:qnn_runtime_stub>")
@@ -102,6 +105,7 @@ target_include_directories(model_detect_test PRIVATE
   "${MODEL_DETECT_DIR}/audio_tagging"
   "${JNI_DIR}"
   "${MODEL_DETECT_TEST_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
 )
 
 find_package(GTest QUIET)
@@ -125,7 +129,8 @@ endif()
 # QNN runtime preparation and probe (ort/QnnRuntime) against a stub backend library
 add_executable(qnn_runtime_host_test
   "${CMAKE_CURRENT_SOURCE_DIR}/ort/qnn_runtime_host_test.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp")
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/QnnRuntime.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp")
 target_include_directories(qnn_runtime_host_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
 target_compile_definitions(qnn_runtime_host_test PRIVATE SHERPAONNX_QNN_SIMULATION_HOST_TEST QNN_STUB_LIB="$<TARGET_FILE:qnn_runtime_stub>")
 add_dependencies(qnn_runtime_host_test qnn_runtime_stub)

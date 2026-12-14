@@ -25,9 +25,53 @@
 // environment is read by FastRPC when the first device is created, and setenv is not thread safe
 // against other code reading the environment).
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace sherpa_onnx {
+
+struct HostFacts;
+
+// The library names every QNN user of the SDK loads (the prepare call, the probe, the binary-info
+// reader and the engines' qnn_config): the app ships them, the SDK never names a path.
+inline constexpr const char* kQnnBackendLibrary = "libQnnHtp.so";
+inline constexpr const char* kQnnSystemLibrary = "libQnnSystem.so";
+
+// The one loader of the QNN libraries: dlopen by name once, keep the handle for the rest of the
+// process (never dlclosed; see above). A failure is not cached (the app may add the library later)
+// and `error` gets dlerror(). Thread safe.
+void* PinQnnLibrary(const std::string& name, std::string* error);
+
+// The SDK's one SoC table: the SoCs upstream sherpa-onnx publishes QNN model packs for, with their
+// Qnn_SocModel_t id (QnnTypes.h of QAIRT; checked with static_asserts against the headers when
+// QNN_QAIRT_HEADERS is defined) and their HTP generation (upstream scripts/qnn/device_info.py).
+// The device facts (HostFacts::soc), the binary-info reader and the JS layer all use it.
+struct QnnSoc {
+  const char* name;      // "SM8650"
+  uint32_t id;           // Qnn_SocModel_t
+  const char* htp_arch;  // "V75"
+};
+const QnnSoc* QnnSocTable(std::size_t* count);
+const QnnSoc* FindQnnSocById(uint32_t id);
+const QnnSoc* FindQnnSocByName(std::string_view name);
+
+// A device SoC model (ro.soc.model) as a part number: trimmed, upper case, a trailing variant such
+// as "-AB" or "P" dropped ("sm8550-ab" gives "SM8550"). "" when it is not a Qualcomm part number
+// (SM/SA/QCS and four digits).
+std::string NormalizeQnnSocModel(std::string_view raw);
+
+// ro.soc.manufacturer of a Qualcomm SoC ("QTI", or a value containing "qualcomm").
+bool IsQualcommSocManufacturer(std::string_view raw);
+
+// The table entry of a device: a Qualcomm manufacturer and a model in the table; "" otherwise.
+std::string QnnSocOfDevice(std::string_view manufacturer, std::string_view model);
+
+// The device facts of the QNN check as JSON, from CurrentHostFacts():
+// {"platform","androidApi","socManufacturer","socModel","soc","htpArch","isQualcomm","simulated"}
+// (absent values are null).
+std::string QnnDeviceFactsJson();
 
 struct QnnRuntimeProbe {
   bool ok = false;
@@ -43,7 +87,7 @@ struct QnnRuntimeProbe {
 
 struct QnnRuntimeOptions {
   // dlopen name or path of the HTP backend library.
-  std::string backend_library = "libQnnHtp.so";
+  std::string backend_library = kQnnBackendLibrary;
 };
 
 // getProviders -> backendCreate -> deviceCreate -> backendGetBuildId, then everything is freed
@@ -55,8 +99,8 @@ struct QnnPrepareOptions {
   std::string skel_dir;
   // The app's native library directory (ApplicationInfo.nativeLibraryDir); may be empty.
   std::string native_library_dir;
-  std::string backend_library = "libQnnHtp.so";
-  std::string system_library = "libQnnSystem.so";
+  std::string backend_library = kQnnBackendLibrary;
+  std::string system_library = kQnnSystemLibrary;
 };
 
 struct QnnPrepareResult {
@@ -88,5 +132,23 @@ QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options);
 // Debug-only: `stage` is one of the probe reasons (ok, library_missing, ...); "" clears. Returns
 // whether simulation is compiled into this build (false in release builds, where nothing is set).
 bool SetQnnRuntimeSimulation(const std::string& stage);
+
+// Debug-only simulation of a device (test builds of the app, like SetQnnRuntimeSimulation).
+// `spec` is `key=value` pairs separated by ';': `soc` (the SoC model, ro.soc.model), `manufacturer`
+// (ro.soc.manufacturer), `api` (the Android API level), `runtime` (the outcome of the runtime probe
+// and the prepare call: one of the probe reasons). An absent key keeps the device's value; a
+// simulated API below 31 hides the SoC fields, as on a real device. "" clears everything. The
+// simulated SoC and API are the device facts every consumer reads (CurrentHostFacts(): the
+// provider pre-check, QnnDeviceFactsJson()). Returns false with `error` set for a bad spec, and
+// false with an empty `error` when simulation is not compiled into this build (release builds):
+// nothing is set then.
+bool SetQnnSimulation(const std::string& spec, std::string* error);
+
+// The simulation in effect, as a canonical spec (soc, manufacturer, api, runtime); "" when off.
+std::string QnnSimulationSpec();
+
+// Applies the simulated device facts to `facts` (CurrentHostFacts() calls it). No-op when no
+// simulation is set or it is not compiled in.
+void ApplyQnnDeviceSimulation(HostFacts* facts);
 
 }  // namespace sherpa_onnx

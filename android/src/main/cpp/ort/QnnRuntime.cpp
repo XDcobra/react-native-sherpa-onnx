@@ -1,6 +1,8 @@
 #include "ort/QnnRuntime.h"
 
 #include <dlfcn.h>
+#include <cctype>
+#include <optional>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -9,6 +11,8 @@
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include "ort/CoreMlConfig.h"
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -53,21 +57,13 @@ std::string JsonString(const std::string& s) {
 std::mutex g_lib_mutex;
 std::map<std::string, void*> g_libs;
 
-void* PinLibrary(const std::string& name, std::string* error) {
-  std::lock_guard<std::mutex> lock(g_lib_mutex);
-  auto it = g_libs.find(name);
-  if (it != g_libs.end()) return it->second;
-  void* handle = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL);
-  if (!handle) {
-    if (error) {
-      const char* e = dlerror();
-      *error = e ? e : "dlopen failed";
-    }
-    return nullptr;  // not cached: the app may add the library later
-  }
-  g_libs[name] = handle;
-  return handle;
-}
+// Qnn_SocModel_t ids of QnnTypes.h (QAIRT 2.40 and 2.43.1); HTP generation per upstream
+// scripts/qnn/device_info.py. The QNN_QAIRT_HEADERS block at the end checks the ids.
+constexpr QnnSoc kQnnSocs[] = {
+    {"SM8350", 30, "V68"},  {"SM8450", 36, "V69"}, {"SA8295", 39, "V68"},  {"SM8475", 42, "V69"},
+    {"SM8550", 43, "V73"},  {"SA8255", 52, "V73"}, {"SM8650", 57, "V75"},  {"SM8750", 69, "V79"},
+    {"QCS9100", 77, "V73"}, {"SM8850", 87, "V81"},
+};
 
 // ---- The part of the QNN interface table this file uses -------------------------------------
 // Layout of QnnInterface_t and of the v2.x implementation table from QAIRT 2.43.1 (QnnInterface.h):
@@ -160,6 +156,14 @@ constexpr uint32_t kMinCoreApiMinor = 24;
 #ifdef SHERPAONNX_QNN_SIMULATION
 std::mutex g_sim_mutex;
 std::string g_sim_stage;
+// The simulated device (SetQnnSimulation); unset fields keep the device's values.
+struct DeviceSimulation {
+  bool set = false;
+  std::optional<std::string> manufacturer;
+  std::optional<std::string> soc;
+  std::optional<int> api;
+};
+DeviceSimulation g_sim_device;
 #endif
 
 std::string SimulationStage() {
@@ -183,7 +187,115 @@ QnnRuntimeProbe Fail(const char* reason, const std::string& message) {
   return p;
 }
 
+std::string Trimmed(std::string_view raw) {
+  std::size_t b = 0;
+  std::size_t e = raw.size();
+  while (b < e && std::isspace(static_cast<unsigned char>(raw[b]))) ++b;
+  while (e > b && std::isspace(static_cast<unsigned char>(raw[e - 1]))) --e;
+  return std::string(raw.substr(b, e - b));
+}
+
+std::string JsonStringOrNull(const std::string& s) { return s.empty() ? "null" : JsonString(s); }
+
+const char* PlatformJsonName(HostPlatform p) {
+  switch (p) {
+    case HostPlatform::kAndroid: return "android";
+    case HostPlatform::kIos: return "ios";
+    case HostPlatform::kMacos: return "macos";
+    default: return "other";
+  }
+}
+
 }  // namespace
+
+void* PinQnnLibrary(const std::string& name, std::string* error) {
+  std::lock_guard<std::mutex> lock(g_lib_mutex);
+  auto it = g_libs.find(name);
+  if (it != g_libs.end()) return it->second;
+  void* handle = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL);
+  if (!handle) {
+    if (error) {
+      const char* e = dlerror();
+      *error = e ? e : "dlopen failed";
+    }
+    return nullptr;  // not cached: the app may add the library later
+  }
+  g_libs[name] = handle;
+  return handle;
+}
+
+const QnnSoc* QnnSocTable(std::size_t* count) {
+  if (count) *count = sizeof(kQnnSocs) / sizeof(kQnnSocs[0]);
+  return kQnnSocs;
+}
+
+const QnnSoc* FindQnnSocById(uint32_t id) {
+  for (const QnnSoc& s : kQnnSocs) {
+    if (s.id == id) return &s;
+  }
+  return nullptr;
+}
+
+const QnnSoc* FindQnnSocByName(std::string_view name) {
+  for (const QnnSoc& s : kQnnSocs) {
+    if (name == s.name) return &s;
+  }
+  return nullptr;
+}
+
+std::string NormalizeQnnSocModel(std::string_view raw) {
+  std::string s = Trimmed(raw);
+  for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  std::size_t prefix = 0;
+  if (s.rfind("QCS", 0) == 0) {
+    prefix = 3;
+  } else if (s.rfind("SM", 0) == 0 || s.rfind("SA", 0) == 0) {
+    prefix = 2;
+  } else {
+    return "";
+  }
+  if (s.size() < prefix + 4) return "";
+  for (std::size_t i = prefix; i < prefix + 4; ++i) {
+    if (!std::isdigit(static_cast<unsigned char>(s[i]))) return "";
+  }
+  // An optional variant: one separator (-, _ or a space), then one to three letters or digits.
+  std::string_view rest(s.data() + prefix + 4, s.size() - prefix - 4);
+  if (!rest.empty()) {
+    if (rest[0] == '-' || rest[0] == '_' || rest[0] == ' ') rest.remove_prefix(1);
+    if (rest.empty() || rest.size() > 3) return "";
+    for (char c : rest) {
+      if (!std::isalnum(static_cast<unsigned char>(c))) return "";
+    }
+  }
+  return s.substr(0, prefix + 4);
+}
+
+bool IsQualcommSocManufacturer(std::string_view raw) {
+  std::string v = Trimmed(raw);
+  for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return v == "qti" || v.find("qualcomm") != std::string::npos;
+}
+
+std::string QnnSocOfDevice(std::string_view manufacturer, std::string_view model) {
+  if (!IsQualcommSocManufacturer(manufacturer)) return "";
+  const QnnSoc* soc = FindQnnSocByName(NormalizeQnnSocModel(model));
+  return soc ? soc->name : "";
+}
+
+std::string QnnDeviceFactsJson() {
+  const HostFacts f = CurrentHostFacts();
+  const QnnSoc* soc = f.soc.empty() ? nullptr : FindQnnSocByName(f.soc);
+  std::string out = "{\"platform\":";
+  out += JsonString(PlatformJsonName(f.platform));
+  out += ",\"androidApi\":" + std::to_string(f.platform == HostPlatform::kAndroid ? f.android_api : 0);
+  out += ",\"socManufacturer\":" + JsonStringOrNull(f.soc_manufacturer);
+  out += ",\"socModel\":" + JsonStringOrNull(f.soc_model);
+  out += ",\"soc\":" + JsonStringOrNull(f.soc);
+  out += ",\"htpArch\":" + (soc ? JsonString(soc->htp_arch) : std::string("null"));
+  out += std::string(",\"isQualcomm\":") + (IsQualcommSocManufacturer(f.soc_manufacturer) ? "true" : "false");
+  out += std::string(",\"simulated\":") + (f.simulated ? "true" : "false");
+  return out + "}";
+}
 
 std::string QnnRuntimeProbe::ToJson() const {
   std::string out = "{\"ok\":";
@@ -222,7 +334,7 @@ QnnRuntimeProbe ProbeQnnRuntime(const QnnRuntimeOptions& options) {
 
   std::lock_guard<std::mutex> lock(g_probe_mutex);
   std::string error;
-  void* lib = PinLibrary(options.backend_library, &error);
+  void* lib = PinQnnLibrary(options.backend_library, &error);
   if (!lib) return Fail("library_missing", options.backend_library + " cannot be loaded: " + error);
 
   auto get_providers = reinterpret_cast<GetProvidersFn>(dlsym(lib, "QnnInterface_getProviders"));
@@ -347,9 +459,9 @@ QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options) {
   LogInfo("QNN: ADSP_LIBRARY_PATH=%s", path);
 
   std::string error;
-  r.backend_loaded = PinLibrary(options.backend_library, &error) != nullptr;
+  r.backend_loaded = PinQnnLibrary(options.backend_library, &error) != nullptr;
   std::string system_error;
-  r.system_loaded = PinLibrary(options.system_library, &system_error) != nullptr;
+  r.system_loaded = PinQnnLibrary(options.system_library, &system_error) != nullptr;
   if (!r.backend_loaded) {
     r.reason = "library_missing";
     r.message = options.backend_library + " cannot be loaded: " + error;
@@ -376,6 +488,120 @@ bool SetQnnRuntimeSimulation(const std::string& stage) {
 #endif
 }
 
+namespace {
+bool IsProbeReason(const std::string& v) {
+  return v == "ok" || v == "library_missing" || v == "symbol_missing" || v == "no_provider" ||
+         v == "backend_create_failed" || v == "device_create_failed";
+}
+
+bool SimulationValueOk(const std::string& v) {
+  if (v.empty() || v.size() > 32) return false;
+  for (unsigned char c : v) {
+    if (!std::isalnum(c) && c != '_' && c != '-' && c != ' ' && c != '.') return false;
+  }
+  return true;
+}
+}  // namespace
+
+bool SetQnnSimulation(const std::string& spec, std::string* error) {
+  if (error) error->clear();
+#ifdef SHERPAONNX_QNN_SIMULATION
+  DeviceSimulation device;
+  std::string runtime;
+  std::size_t pos = 0;
+  const std::string text = Trimmed(spec);
+  while (pos <= text.size() && !text.empty()) {
+    std::size_t end = text.find(';', pos);
+    if (end == std::string::npos) end = text.size();
+    const std::string part = Trimmed(std::string_view(text).substr(pos, end - pos));
+    pos = end + 1;
+    if (part.empty()) continue;
+    const std::size_t eq = part.find('=');
+    if (eq == std::string::npos || eq == 0) {
+      if (error) *error = "Bad QNN simulation entry '" + part + "' (expected key=value)";
+      return false;
+    }
+    std::string key = Trimmed(std::string_view(part).substr(0, eq));
+    for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::string value = Trimmed(std::string_view(part).substr(eq + 1));
+    if (key == "soc" || key == "manufacturer") {
+      if (!SimulationValueOk(value)) {
+        if (error) *error = "Bad " + key + " '" + value + "'";
+        return false;
+      }
+      (key == "soc" ? device.soc : device.manufacturer) = value;
+    } else if (key == "api") {
+      char* e = nullptr;
+      const long v = std::strtol(value.c_str(), &e, 10);
+      if (value.empty() || *e != '\0' || v < 1 || v > 1000) {
+        if (error) *error = "Bad api '" + value + "'";
+        return false;
+      }
+      device.api = static_cast<int>(v);
+    } else if (key == "runtime") {
+      if (!IsProbeReason(value)) {
+        if (error) *error = "Bad runtime '" + value + "'";
+        return false;
+      }
+      runtime = value;
+    } else {
+      if (error) *error = "Unknown QNN simulation key '" + key + "'";
+      return false;
+    }
+  }
+  device.set = !text.empty();
+  {
+    std::lock_guard<std::mutex> lock(g_sim_mutex);
+    g_sim_device = device;
+    g_sim_stage = runtime;
+  }
+  return true;
+#else
+  (void)spec;
+  return false;
+#endif
+}
+
+std::string QnnSimulationSpec() {
+#ifdef SHERPAONNX_QNN_SIMULATION
+  std::lock_guard<std::mutex> lock(g_sim_mutex);
+  if (!g_sim_device.set && g_sim_stage.empty()) return "";
+  std::vector<std::string> parts;
+  if (g_sim_device.soc) parts.push_back("soc=" + *g_sim_device.soc);
+  if (g_sim_device.manufacturer) parts.push_back("manufacturer=" + *g_sim_device.manufacturer);
+  if (g_sim_device.api) parts.push_back("api=" + std::to_string(*g_sim_device.api));
+  if (!g_sim_stage.empty()) parts.push_back("runtime=" + g_sim_stage);
+  std::string out;
+  for (const std::string& p : parts) {
+    if (!out.empty()) out += ";";
+    out += p;
+  }
+  return out;
+#else
+  return "";
+#endif
+}
+
+void ApplyQnnDeviceSimulation(HostFacts* facts) {
+#ifdef SHERPAONNX_QNN_SIMULATION
+  DeviceSimulation sim;
+  {
+    std::lock_guard<std::mutex> lock(g_sim_mutex);
+    sim = g_sim_device;
+  }
+  if (!sim.set || facts == nullptr) return;
+  // The SoC fields exist only from API 31: a simulated API below that hides the real ones too.
+  const int api = sim.api.value_or(facts->android_api);
+  const bool keep_real = api >= 31;
+  facts->android_api = api;
+  facts->soc_manufacturer = sim.manufacturer ? *sim.manufacturer : keep_real ? facts->soc_manufacturer : "";
+  facts->soc_model = sim.soc ? *sim.soc : keep_real ? facts->soc_model : "";
+  facts->simulated = true;
+#else
+  (void)facts;
+#endif
+}
+
 }  // namespace sherpa_onnx
 
 // Optional layout check against the real headers: -DQNN_QAIRT_HEADERS and the QAIRT include/QNN
@@ -397,6 +623,18 @@ SHERPAONNX_ASSERT_QNN_OFFSET(backendFree);
 SHERPAONNX_ASSERT_QNN_OFFSET(deviceCreate);
 SHERPAONNX_ASSERT_QNN_OFFSET(deviceFree);
 #undef SHERPAONNX_ASSERT_QNN_OFFSET
+// The SoC table against Qnn_SocModel_t, entry by entry (the order of kQnnSocs).
+static_assert(kQnnSocs[0].id == QNN_SOC_MODEL_SM8350, "SM8350");
+static_assert(kQnnSocs[1].id == QNN_SOC_MODEL_SM8450, "SM8450");
+static_assert(kQnnSocs[2].id == QNN_SOC_MODEL_SA8295, "SA8295");
+static_assert(kQnnSocs[3].id == QNN_SOC_MODEL_SM8475, "SM8475");
+static_assert(kQnnSocs[4].id == QNN_SOC_MODEL_SM8550, "SM8550");
+static_assert(kQnnSocs[5].id == QNN_SOC_MODEL_SA8255, "SA8255");
+static_assert(kQnnSocs[6].id == QNN_SOC_MODEL_SM8650, "SM8650");
+static_assert(kQnnSocs[7].id == QNN_SOC_MODEL_SM8750, "SM8750");
+static_assert(kQnnSocs[8].id == QNN_SOC_MODEL_QCS9100, "QCS9100");
+static_assert(kQnnSocs[9].id == QNN_SOC_MODEL_SM8850, "SM8850");
+static_assert(sizeof(kQnnSocs) / sizeof(kQnnSocs[0]) == 10, "every entry is checked above");
 }  // namespace
 }  // namespace sherpa_onnx
 #endif

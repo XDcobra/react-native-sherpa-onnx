@@ -235,6 +235,7 @@ describe('detectModel qnn facts', () => {
       isStreaming: false,
       qnn: {
         socModel: 'SM8650',
+        htpArch: 'V75',
         binaryInfo: 'ok',
         inputFrames: '100',
         contextBinaries: '/m/model.bin',

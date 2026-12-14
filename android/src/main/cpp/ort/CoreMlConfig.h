@@ -48,9 +48,26 @@ struct HostFacts {
   /** iOS / macOS: the OS version. */
   int os_major = 0;
   int os_minor = 0;
+  /**
+   * Android 12+: the SoC as the device reports it (`ro.soc.manufacturer`, `ro.soc.model`, the
+   * values of Build.SOC_MANUFACTURER / Build.SOC_MODEL), trimmed; "" when unknown (below API 31,
+   * an empty property, other platforms).
+   */
+  std::string soc_manufacturer;
+  std::string soc_model;
+  /**
+   * The Qualcomm SoC of the SDK's one SoC table (QnnRuntime.h) the two values above name, e.g.
+   * "SM8650"; "" otherwise. Derived by CurrentHostFacts() from the two raw values.
+   */
+  std::string soc;
+  /** The SoC and API values come from the debug QNN simulation (QnnRuntime.h). */
+  bool simulated = false;
 };
 
-/** The running device. Read once; tests may override it. */
+/**
+ * The running device. Read once; tests may override it, and the debug QNN simulation
+ * (SetQnnSimulation) lays its values over it. `soc` is always derived from the raw values.
+ */
 HostFacts CurrentHostFacts();
 void SetHostFactsForTesting(const HostFacts& facts);
 void ClearHostFactsForTesting();

@@ -7,8 +7,9 @@
 #include <unistd.h>
 
 #include <cstddef>
-#include <map>
 #include <mutex>
+
+#include "ort/QnnRuntime.h"
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -70,27 +71,8 @@ struct BinaryInfo {  // QnnSystemContext_BinaryInfo_t (the union is V1, V2 or V3
 };
 constexpr uint32_t kBinaryInfoVersion3 = 3;
 
-// Qnn_SocModel_t (QnnTypes.h of QAIRT 2.43.1), the SoCs of the SDK's table.
-struct SocName {
-    uint32_t id;
-    const char* name;
-};
-constexpr SocName kSocNames[] = {
-    {30, "SM8350"}, {36, "SM8450"}, {39, "SA8295"}, {42, "SM8475"}, {43, "SM8550"},
-    {52, "SA8255"}, {57, "SM8650"}, {69, "SM8750"}, {77, "QCS9100"}, {87, "SM8850"},
-};
-
 std::mutex g_mutex;
-std::string g_library = "libQnnSystem.so";
-std::map<std::string, void*> g_handles;  // never dlclosed
-
-void* Load(const std::string& name) {
-    auto it = g_handles.find(name);
-    if (it != g_handles.end()) return it->second;
-    void* h = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (h) g_handles[name] = h;
-    return h;
-}
+std::string g_library = sherpa_onnx::kQnnSystemLibrary;
 
 struct Mapping {
     void* addr = MAP_FAILED;
@@ -102,16 +84,9 @@ struct Mapping {
 
 }  // namespace
 
-const char* QnnSocModelName(uint32_t id) {
-    for (const SocName& s : kSocNames) {
-        if (s.id == id) return s.name;
-    }
-    return nullptr;
-}
-
 void SetQnnSystemLibraryForTesting(const std::string& name) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_library = name.empty() ? "libQnnSystem.so" : name;
+    g_library = name.empty() ? sherpa_onnx::kQnnSystemLibrary : name;
 }
 
 namespace {
@@ -123,11 +98,12 @@ const SystemProvider* ResolveProvider(QnnBinaryInfo* why) {
     why->detail = "the QNN runtime is Android only";
     return nullptr;
 #else
-    void* lib = Load(g_library);
+    // The SDK's one QNN library loader (kept loaded for the process, shared with the prepare call).
+    std::string load_error;
+    void* lib = sherpa_onnx::PinQnnLibrary(g_library, &load_error);
     if (!lib) {
         why->status = "library_missing";
-        const char* e = dlerror();
-        why->detail = e ? e : "dlopen failed";
+        why->detail = load_error;
         return nullptr;
     }
     auto get_providers = reinterpret_cast<GetProvidersFn>(dlsym(lib, "QnnSystemInterface_getProviders"));
@@ -244,16 +220,5 @@ static_assert(offsetof(BinaryInfo, v3) + offsetof(sherpaonnx::model_detect::Bina
                   offsetof(QnnSystemContext_BinaryInfo_t, contextBinaryInfoV3) +
                       offsetof(QnnSystemContext_BinaryInfoV3_t, socModel), "socModel");
 static_assert(QNN_SYSTEM_CONTEXT_BINARY_INFO_VERSION_3 == 3, "version 3");
-// The id map against Qnn_SocModel_t, entry by entry (the order of kSocNames).
-static_assert(sherpaonnx::model_detect::kSocNames[0].id == QNN_SOC_MODEL_SM8350, "SM8350");
-static_assert(sherpaonnx::model_detect::kSocNames[1].id == QNN_SOC_MODEL_SM8450, "SM8450");
-static_assert(sherpaonnx::model_detect::kSocNames[2].id == QNN_SOC_MODEL_SA8295, "SA8295");
-static_assert(sherpaonnx::model_detect::kSocNames[3].id == QNN_SOC_MODEL_SM8475, "SM8475");
-static_assert(sherpaonnx::model_detect::kSocNames[4].id == QNN_SOC_MODEL_SM8550, "SM8550");
-static_assert(sherpaonnx::model_detect::kSocNames[5].id == QNN_SOC_MODEL_SA8255, "SA8255");
-static_assert(sherpaonnx::model_detect::kSocNames[6].id == QNN_SOC_MODEL_SM8650, "SM8650");
-static_assert(sherpaonnx::model_detect::kSocNames[7].id == QNN_SOC_MODEL_SM8750, "SM8750");
-static_assert(sherpaonnx::model_detect::kSocNames[8].id == QNN_SOC_MODEL_QCS9100, "QCS9100");
-static_assert(sherpaonnx::model_detect::kSocNames[9].id == QNN_SOC_MODEL_SM8850, "SM8850");
 }  // namespace
 #endif

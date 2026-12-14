@@ -713,63 +713,45 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   private fun isDebuggableApp(): Boolean =
     (reactApplicationContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
-  @Volatile
-  private var qnnSimulation: com.sherpaonnx.provider.QnnDevice.Simulation? = null
-
-  /** The device's QNN facts (SoC manufacturer and model); the judgement is made in JS. */
+  /**
+   * The device's QNN facts, read natively once (ro.soc.manufacturer, ro.soc.model, the SDK's SoC
+   * table): the same facts the provider pre-check reads. The judgement is made in JS.
+   */
   override fun getQnnDeviceFacts(promise: Promise) {
     try {
-      val facts = com.sherpaonnx.provider.QnnDevice.read(
-        android.os.Build.VERSION.SDK_INT,
-        if (android.os.Build.VERSION.SDK_INT >= 31) android.os.Build.SOC_MANUFACTURER else null,
-        if (android.os.Build.VERSION.SDK_INT >= 31) android.os.Build.SOC_MODEL else null,
-        qnnSimulation,
-      )
-      val map = Arguments.createMap()
-      map.putString("platform", "android")
-      map.putInt("androidApi", facts.androidApi)
-      if (facts.socManufacturer != null) map.putString("socManufacturer", facts.socManufacturer) else map.putNull("socManufacturer")
-      if (facts.socModel != null) map.putString("socModel", facts.socModel) else map.putNull("socModel")
-      map.putBoolean("simulated", facts.simulated)
-      promise.resolve(map)
+      promise.resolve(com.sherpaonnx.provider.QnnDevice.factsToMap(com.sherpaonnx.provider.QnnDevice.parseFacts(nativeQnnDeviceFacts())))
     } catch (e: Exception) {
       android.util.Log.e(NAME, "getQnnDeviceFacts failed", e)
       promise.reject("PROVIDER_QNN_DEVICE_INFO_FAILED", "Failed to read the QNN device facts: ${e.message}", e)
     }
   }
 
-  /** Debug-only QNN simulation (see QnnDevice.Simulation); `null` clears. Resolves whether it is available. */
+  /**
+   * Debug-only QNN simulation (`soc=SM8650;manufacturer=QTI;api=34;runtime=ok`, parsed natively);
+   * `null` clears. It replaces the device facts every consumer reads. Resolves whether it is available.
+   */
   override fun setDebugQnnSimulation(spec: String?, promise: Promise) {
     try {
       if (!isDebuggableApp()) {
-        qnnSimulation = null
-        nativeSetQnnRuntimeSimulation("")
+        nativeSetQnnSimulation("")
         promise.resolve(false)
         return
       }
-      val sim = com.sherpaonnx.provider.QnnDevice.Simulation.parse(spec)
-      // The runtime part lives in native code (compiled out of release builds).
-      val available = nativeSetQnnRuntimeSimulation(sim?.runtime ?: "")
-      // Without the native part there is no simulation at all: no half-simulated device.
-      qnnSimulation = if (available) sim else null
-      promise.resolve(available)
-    } catch (e: IllegalArgumentException) {
-      promise.reject("DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT", e.message, e)
+      val result = nativeSetQnnSimulation(spec?.trim().orEmpty())
+      when {
+        result == "ok" -> promise.resolve(true)
+        result.startsWith("error:") ->
+          promise.reject("DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT", result.removePrefix("error:"))
+        // Not compiled into this build (release): no simulation at all.
+        else -> promise.resolve(false)
+      }
     } catch (e: Exception) {
       promise.reject("DIAGNOSTICS_QNN_SIMULATION_FAILED", e.message, e)
     }
   }
 
   override fun getDebugQnnSimulation(promise: Promise) {
-    val sim = qnnSimulation
-    promise.resolve(
-      if (sim == null) "" else listOfNotNull(
-        sim.socModel?.let { "soc=$it" },
-        sim.socManufacturer?.let { "manufacturer=$it" },
-        sim.androidApi?.let { "api=$it" },
-        sim.runtime?.let { "runtime=$it" },
-      ).joinToString(";")
-    )
+    promise.resolve(nativeQnnSimulationSpec())
   }
 
   /**
@@ -9834,7 +9816,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     private external fun nativePrepareQnnRuntime(skelDir: String?, nativeLibraryDir: String?): String
 
     @JvmStatic
-    private external fun nativeSetQnnRuntimeSimulation(stage: String): Boolean
+    private external fun nativeSetQnnSimulation(spec: String): String
+
+    @JvmStatic
+    private external fun nativeQnnSimulationSpec(): String
+
+    @JvmStatic
+    private external fun nativeQnnDeviceFacts(): String
 
     /** The execution providers of this ONNX Runtime binary, lower case (`cpu`, `xnnpack`, ...; ort/ProviderProbe.h). */
     @JvmStatic

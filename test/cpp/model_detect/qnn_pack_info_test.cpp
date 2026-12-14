@@ -7,6 +7,7 @@
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-qnn-binary-info.h"
 #include "sherpa-onnx-qnn-pack-info.h"
+#include "ort/QnnRuntime.h"
 
 #include <gtest/gtest.h>
 #include <stdlib.h>
@@ -66,13 +67,13 @@ class QnnPackInfoTest : public ::testing::Test {
 
 TEST(QnnSocNames, FollowQnnSocModelOfQairt) {
   // Qnn_SocModel_t of QAIRT 2.43.1: 30 is SM8350, 35 is SM7325 (upstream sherpa-onnx's script says
-  // 35 is SM8350, which the header contradicts).
-  EXPECT_STREQ(QnnSocModelName(30), "SM8350");
-  EXPECT_STREQ(QnnSocModelName(36), "SM8450");
-  EXPECT_STREQ(QnnSocModelName(57), "SM8650");
-  EXPECT_STREQ(QnnSocModelName(87), "SM8850");
-  EXPECT_EQ(QnnSocModelName(35), nullptr);
-  EXPECT_EQ(QnnSocModelName(0), nullptr);
+  // 35 is SM8350, which the header contradicts). The one table is ort/QnnRuntime.cpp.
+  EXPECT_STREQ(sherpa_onnx::FindQnnSocById(30)->name, "SM8350");
+  EXPECT_STREQ(sherpa_onnx::FindQnnSocById(36)->name, "SM8450");
+  EXPECT_STREQ(sherpa_onnx::FindQnnSocById(57)->name, "SM8650");
+  EXPECT_STREQ(sherpa_onnx::FindQnnSocById(87)->name, "SM8850");
+  EXPECT_EQ(sherpa_onnx::FindQnnSocById(35), nullptr);
+  EXPECT_EQ(sherpa_onnx::FindQnnSocById(0), nullptr);
 }
 
 TEST_F(QnnPackInfoTest, SocFromTheSystemApi) {
@@ -207,6 +208,7 @@ TEST_F(QnnPackInfoTest, DetectPutsModelBinIntoTheSlotAndReportsFacts) {
   EXPECT_TRUE(r.ok) << r.error;
   EXPECT_NE(r.paths.ctcModel.find("model.bin"), std::string::npos);
   EXPECT_EQ(r.qnn.at("socModel"), "SM8650");
+  EXPECT_EQ(r.qnn.at("htpArch"), "V75");
   EXPECT_EQ(r.qnn.at("binaryInfo"), "ok");
   EXPECT_EQ(r.qnn.at("inputFrames"), "100");
   EXPECT_EQ(r.qnn.count("inputWindowSec"), 0u);  // the pack states frames only: no seconds invented

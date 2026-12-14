@@ -36,6 +36,8 @@ struct QnnPackInfo {
     std::vector<std::string> contextBinaries;
     /** Name of the SoC (e.g. "SM8650") when every binary reports the same id of a SoC the SDK knows. */
     std::optional<std::string> socModel;
+    /** HTP generation of `socModel` (the SDK's one SoC table, ort/QnnRuntime.h), e.g. "V75". */
+    std::optional<std::string> htpArch;
     /** The raw Qnn_SocModel_t id the System API reported, when all binaries agree. */
     std::optional<uint32_t> socModelId;
     /** "ok", or why the System API gave no SoC (see QnnBinaryInfo::status; "mixed_soc" when binaries disagree). */
@@ -55,7 +57,7 @@ struct QnnPackInfo {
  */
 QnnPackInfo ReadQnnPackInfo(const std::vector<std::string>& binaryCandidates, const std::string& infoTxtPath);
 
-/** Strings for the bridges: socModel, socModelId, binaryInfo, binaryInfoDetail, inputWindowSec, inputFrames, contextBinaries (',' joined). */
+/** Strings for the bridges: socModel, htpArch, socModelId, binaryInfo, binaryInfoDetail, inputWindowSec, inputFrames, contextBinaries (',' joined). */
 std::map<std::string, std::string> QnnPackInfoToMap(const QnnPackInfo& info);
 
 }  // namespace model_detect

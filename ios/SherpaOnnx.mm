@@ -25,6 +25,7 @@
 #include "SegmentLinkMapRegistry.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/ProviderProbe.h"
+#include "ort/QnnRuntime.h"
 #if __has_include("SherpaOnnx-Swift.h")
 #import "SherpaOnnx-Swift.h"
 #endif
@@ -217,14 +218,20 @@ static void SherpaProbeProvider(NSString *name,
     SherpaProbeProvider(@"qnn", @"QNN", modelBase64, provider, -1, resolve, reject);
 }
 
+// The device facts of the QNN check, from the shared native HostFacts (the same facts the provider
+// pre-check reads); on iOS they say platform "ios" and no SoC.
 - (void)getQnnDeviceFacts:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject
 {
-    resolve(@{ @"platform": @"ios",
-               @"androidApi": @0,
-               @"socManufacturer": [NSNull null],
-               @"socModel": [NSNull null],
-               @"simulated": @NO });
+    const std::string json = sherpa_onnx::QnnDeviceFactsJson();
+    NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
+    NSError *error = nil;
+    id facts = [NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
+    if (![facts isKindOfClass:[NSDictionary class]]) {
+        reject(@"PROVIDER_QNN_DEVICE_INFO_FAILED", @"Failed to read the QNN device facts", error);
+        return;
+    }
+    resolve(facts);
 }
 
 // The QNN simulation is Android only: not available here.

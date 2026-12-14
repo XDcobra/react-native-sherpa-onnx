@@ -1,4 +1,4 @@
-import { QNN_SOCS, type QnnDeviceInfo, type QnnHtpArch } from './qnnDevice';
+import { isQnnHtpArch, type QnnDeviceInfo, type QnnHtpArch } from './qnnDevice';
 
 /**
  * What the files of a QNN context-binary pack say about it (`qnn` of a detect result). Every field
@@ -15,7 +15,7 @@ export type QnnPackInfo = {
   socModel?: string;
   /** The raw `Qnn_SocModel_t` id the System API reported (also set when the id has no name in the SDK's table). */
   socModelId?: number;
-  /** HTP architecture of `socModel`, from the SDK's SoC table. */
+  /** HTP architecture of `socModel`, from the SDK's one native SoC table. */
   htpArch?: QnnHtpArch;
   /**
    * `'ok'`, or why there is no SoC: `'platform'` (iOS), `'library_missing'` (no `libQnnSystem.so`), `'symbol_missing'`,
@@ -55,8 +55,7 @@ export function readQnnPackInfo(raw: unknown): QnnPackInfo | undefined {
   }
   if (typeof map.socModel === 'string' && map.socModel) {
     out.socModel = map.socModel;
-    const arch = QNN_SOCS[map.socModel];
-    if (arch) out.htpArch = arch;
+    if (isQnnHtpArch(map.htpArch)) out.htpArch = map.htpArch;
   }
   const sec = Number(map.inputWindowSec);
   if (

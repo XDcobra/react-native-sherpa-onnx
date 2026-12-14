@@ -1,6 +1,7 @@
 // Host tests for ort/QnnRuntime: the probe against a stub QNN backend library that fails at each
 // stage, the ADSP_LIBRARY_PATH composition and the prepare call. No Qualcomm library is involved.
 #include "ort/QnnRuntime.h"
+#include "ort/CoreMlConfig.h"
 
 #include <dlfcn.h>
 #include <gtest/gtest.h>
@@ -182,3 +183,116 @@ TEST_F(QnnRuntimeProbeTest, PrepareSimulation) {
 }
 
 }  // namespace
+
+// ---- The SoC table, the device facts and the device simulation ---------------------------------
+
+TEST(QnnSocTable, OneEntryPerSocWithIdAndArch) {
+  std::size_t n = 0;
+  const QnnSoc* t = QnnSocTable(&n);
+  ASSERT_EQ(n, 10u);
+  for (std::size_t i = 0; i < n; ++i) {
+    EXPECT_EQ(FindQnnSocById(t[i].id), &t[i]);
+    EXPECT_EQ(FindQnnSocByName(t[i].name), &t[i]);
+    EXPECT_EQ(t[i].htp_arch[0], 'V');
+  }
+  EXPECT_STREQ(FindQnnSocByName("SM8650")->htp_arch, "V75");
+  EXPECT_EQ(FindQnnSocById(57)->name, std::string("SM8650"));
+  EXPECT_EQ(FindQnnSocByName("SM8150"), nullptr);
+}
+
+TEST(QnnSocTable, NormalizesDeviceModels) {
+  EXPECT_EQ(NormalizeQnnSocModel("SM8650"), "SM8650");
+  EXPECT_EQ(NormalizeQnnSocModel(" sm8550-ab "), "SM8550");
+  EXPECT_EQ(NormalizeQnnSocModel("SM8750P"), "SM8750");
+  EXPECT_EQ(NormalizeQnnSocModel("QCS9100"), "QCS9100");
+  EXPECT_EQ(NormalizeQnnSocModel("SA8295P"), "SA8295");
+  for (const char* v : {"SC9863A", "MT6789", "Tensor G3", "exynos2400", "", "SM86", "SM8650-", "SM8650-ABCD"}) {
+    EXPECT_EQ(NormalizeQnnSocModel(v), "") << v;
+  }
+}
+
+TEST(QnnSocTable, QualcommManufacturerAndDeviceSoc) {
+  EXPECT_TRUE(IsQualcommSocManufacturer("QTI"));
+  EXPECT_TRUE(IsQualcommSocManufacturer(" qti "));
+  EXPECT_TRUE(IsQualcommSocManufacturer("Qualcomm Technologies"));
+  EXPECT_FALSE(IsQualcommSocManufacturer("Spreadtrum"));
+  EXPECT_FALSE(IsQualcommSocManufacturer(""));
+  EXPECT_EQ(QnnSocOfDevice("QTI", "sm8650"), "SM8650");
+  EXPECT_EQ(QnnSocOfDevice("QTI", "SM8150"), "");     // a Qualcomm part outside the table
+  EXPECT_EQ(QnnSocOfDevice("Mediatek", "SM8650"), "");  // not Qualcomm
+}
+
+namespace {
+struct HostFactsScope {
+  explicit HostFactsScope(const HostFacts& f) { SetHostFactsForTesting(f); }
+  ~HostFactsScope() {
+    ClearHostFactsForTesting();
+    std::string e;
+    SetQnnSimulation("", &e);
+  }
+};
+HostFacts AndroidFacts(int api, const char* man, const char* model) {
+  HostFacts f;
+  f.platform = HostPlatform::kAndroid;
+  f.android_api = api;
+  f.soc_manufacturer = man;
+  f.soc_model = model;
+  return f;
+}
+}  // namespace
+
+TEST(QnnDeviceFacts, SocIsDerivedFromTheRawValues) {
+  HostFactsScope scope(AndroidFacts(34, "QTI", "SM8650"));
+  EXPECT_EQ(CurrentHostFacts().soc, "SM8650");
+  EXPECT_EQ(QnnDeviceFactsJson(),
+            "{\"platform\":\"android\",\"androidApi\":34,\"socManufacturer\":\"QTI\",\"socModel\":\"SM8650\","
+            "\"soc\":\"SM8650\",\"htpArch\":\"V75\",\"isQualcomm\":true,\"simulated\":false}");
+}
+
+TEST(QnnDeviceFacts, AnotherMakerHasNoSoc) {
+  HostFactsScope scope(AndroidFacts(33, "Spreadtrum", "SC9863A"));
+  EXPECT_EQ(CurrentHostFacts().soc, "");
+  EXPECT_EQ(QnnDeviceFactsJson(),
+            "{\"platform\":\"android\",\"androidApi\":33,\"socManufacturer\":\"Spreadtrum\",\"socModel\":\"SC9863A\","
+            "\"soc\":null,\"htpArch\":null,\"isQualcomm\":false,\"simulated\":false}");
+}
+
+TEST(QnnDeviceFacts, SimulationLaysOverTheRealValues) {
+  HostFactsScope scope(AndroidFacts(31, "Spreadtrum", "SC9863A"));
+  std::string error;
+  ASSERT_TRUE(SetQnnSimulation("soc=SM8650;manufacturer=QTI;api=34;runtime=ok", &error)) << error;
+  const HostFacts f = CurrentHostFacts();
+  EXPECT_TRUE(f.simulated);
+  EXPECT_EQ(f.android_api, 34);
+  EXPECT_EQ(f.soc, "SM8650");
+  EXPECT_EQ(QnnSimulationSpec(), "soc=SM8650;manufacturer=QTI;api=34;runtime=ok");
+  EXPECT_TRUE(ProbeQnnRuntime().simulated);  // the runtime part too
+}
+
+TEST(QnnDeviceFacts, SimulationKeepsAbsentKeysAndHidesSocBelowApi31) {
+  HostFactsScope scope(AndroidFacts(33, "Mediatek", "MT6789"));
+  std::string error;
+  ASSERT_TRUE(SetQnnSimulation("soc=SM8450", &error));
+  EXPECT_EQ(CurrentHostFacts().soc_manufacturer, "Mediatek");
+  EXPECT_EQ(CurrentHostFacts().soc_model, "SM8450");
+  EXPECT_EQ(CurrentHostFacts().soc, "");  // Mediatek is no Qualcomm maker
+  ASSERT_TRUE(SetQnnSimulation("api=30", &error));
+  EXPECT_EQ(CurrentHostFacts().android_api, 30);
+  EXPECT_EQ(CurrentHostFacts().soc_model, "");
+  EXPECT_EQ(CurrentHostFacts().soc_manufacturer, "");
+  ASSERT_TRUE(SetQnnSimulation("", &error));
+  EXPECT_FALSE(CurrentHostFacts().simulated);
+  EXPECT_EQ(CurrentHostFacts().soc_model, "MT6789");
+  EXPECT_EQ(QnnSimulationSpec(), "");
+}
+
+TEST(QnnDeviceFacts, SimulationRefusesBadSpecsAndKeepsTheOldOne) {
+  HostFactsScope scope(AndroidFacts(34, "QTI", "SM8650"));
+  std::string error;
+  ASSERT_TRUE(SetQnnSimulation("soc=SM8750", &error));
+  for (const char* bad : {"soc", "api=x", "runtime=maybe", "color=red", "soc=SM;86", "api=0"}) {
+    EXPECT_FALSE(SetQnnSimulation(bad, &error)) << bad;
+    EXPECT_FALSE(error.empty()) << bad;
+  }
+  EXPECT_EQ(QnnSimulationSpec(), "soc=SM8750");
+}

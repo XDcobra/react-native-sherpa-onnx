@@ -23,6 +23,9 @@ describe('getQnnDeviceInfo', () => {
       androidApi: 34,
       socManufacturer: 'QTI',
       socModel: 'SM8750',
+      soc: 'SM8750',
+      htpArch: 'V79',
+      isQualcomm: true,
       simulated: false,
     });
     expect(await getQnnDeviceInfo()).toMatchObject({
@@ -38,6 +41,9 @@ describe('getQnnDeviceInfo', () => {
       androidApi: 33,
       socManufacturer: 'Spreadtrum',
       socModel: 'SC9863A',
+      soc: null,
+      htpArch: null,
+      isQualcomm: false,
       simulated: false,
     });
     expect(await getQnnDeviceInfo()).toMatchObject({
@@ -52,6 +58,9 @@ describe('getQnnDeviceInfo', () => {
       androidApi: 0,
       socManufacturer: null,
       socModel: null,
+      soc: null,
+      htpArch: null,
+      isQualcomm: false,
       simulated: false,
     });
     expect(await getQnnDeviceInfo()).toMatchObject({

@@ -16,15 +16,18 @@ export type DebugQnnSimulationRuntime =
 
 /**
  * What a QNN test simulation replaces. An absent field keeps the device's real value. Test-only:
- * it makes `getQnnDeviceInfo` and the QNN runtime probes answer as if the device were a
- * Snapdragon, so the code paths behind them run on any phone.
+ * it replaces the native device facts every consumer reads (`getQnnDeviceInfo`, the provider
+ * pre-check of a create call that compares a QNN pack's SoC with the device's) and the answers of
+ * the QNN runtime probes, as if the device were that Snapdragon, so the code paths behind them run
+ * on any phone. A create with a QNN pack of the simulated SoC passes the pre-check and really
+ * loads the QNN runtime libraries the app ships.
  */
 export type DebugQnnSimulation = {
-  /** `Build.SOC_MODEL`, e.g. `'SM8650'`. */
+  /** `ro.soc.model` (`Build.SOC_MODEL`), e.g. `'SM8650'`. */
   soc?: string;
-  /** `Build.SOC_MANUFACTURER`, e.g. `'QTI'`. */
+  /** `ro.soc.manufacturer` (`Build.SOC_MANUFACTURER`), e.g. `'QTI'`. */
   manufacturer?: string;
-  /** Android API level. */
+  /** Android API level (below 31 the SoC fields are hidden, as on a real device). */
   api?: number;
   /** The outcome `probeQnnRuntime` and `prepareQnnRuntime` report, without touching any library. */
   runtime?: DebugQnnSimulationRuntime;

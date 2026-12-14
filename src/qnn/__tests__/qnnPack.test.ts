@@ -4,9 +4,8 @@ import { isQnnModelName } from '../../detect/detectModel';
 import { isAssetSupportedForCategory } from '../../download/sources/github-asset-rules';
 import { parseChecksumTxt } from '../../download/sources/github-common';
 import { ModelCategory } from '../../download/types';
-import { QNN_SOCS } from '../qnnDevice';
 import { qnnPackMatchesDevice, readQnnPackInfo } from '../qnnPack';
-import { evaluateQnnDevice } from '../qnnDevice';
+import { evaluateQnnDevice, isQnnHtpArch } from '../qnnDevice';
 
 const FIXTURES = join(__dirname, '../../../test/fixtures/qnn');
 
@@ -15,6 +14,7 @@ describe('readQnnPackInfo', () => {
     expect(
       readQnnPackInfo({
         socModel: 'SM8650',
+        htpArch: 'V75',
         socModelId: '57',
         binaryInfo: 'ok',
         inputWindowSec: '5',
@@ -66,12 +66,16 @@ describe('readQnnPackInfo', () => {
 });
 
 describe('qnnPackMatchesDevice', () => {
+  // `soc` as the native table names it (SC9863A is no Qualcomm SoC, so it has none).
   const device = (socModel: string | null) =>
     evaluateQnnDevice({
       platform: 'android',
       androidApi: 34,
       socManufacturer: 'QTI',
       socModel,
+      soc: socModel === 'SM8650' ? 'SM8650' : null,
+      htpArch: socModel === 'SM8650' ? 'V75' : null,
+      isQualcomm: true,
       simulated: false,
     });
 
@@ -91,6 +95,9 @@ describe('qnnPackMatchesDevice', () => {
       androidApi: 30,
       socManufacturer: null,
       socModel: null,
+      soc: null,
+      htpArch: null,
+      isQualcomm: false,
       simulated: false,
     });
     expect(qnnPackMatchesDevice({ socModel: 'SM8650' }, unreadable)).toBeNull();
@@ -105,6 +112,9 @@ describe('qnnPackMatchesDevice', () => {
       androidApi: 33,
       socManufacturer: 'Spreadtrum',
       socModel: 'SC9863A',
+      soc: null,
+      htpArch: null,
+      isQualcomm: false,
       simulated: false,
     });
     expect(qnnPackMatchesDevice({ socModel: 'SM8650' }, unisoc)).toBe(false);
@@ -156,20 +166,23 @@ describe('QNN checksum.txt', () => {
   });
 });
 
-describe('the SoC tables', () => {
-  it('every SoC the native id map names is in QNN_SOCS, and the other way round', () => {
-    const src = readFileSync(
-      join(
-        __dirname,
-        '../../../android/src/main/cpp/jni/model_detect/stt/sherpa-onnx-qnn-binary-info.cpp'
-      ),
-      'utf8'
-    );
-    const names = [...src.matchAll(/\{\d+, "([A-Z0-9]+)"\}/g)].map(
-      (m) => m[1]!
-    );
-    expect(names.length).toBeGreaterThan(0);
-    for (const n of names) expect(Object.keys(QNN_SOCS)).toContain(n);
-    expect([...names].sort()).toEqual(Object.keys(QNN_SOCS).sort());
+describe('the SoC table', () => {
+  it('is defined once, natively, and its HTP generations are the ones the type names', () => {
+    const cpp = (rel: string) =>
+      readFileSync(
+        join(__dirname, '../../../android/src/main/cpp', rel),
+        'utf8'
+      );
+    const runtime = cpp('ort/QnnRuntime.cpp');
+    const rows = [
+      ...runtime.matchAll(/\{"([A-Z0-9]+)", (\d+), "(V\d+)"\}/g),
+    ].map((m) => ({ name: m[1]!, id: Number(m[2]), arch: m[3]! }));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(new Set(rows.map((r) => r.name)).size).toBe(rows.length);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
+    for (const r of rows) expect(isQnnHtpArch(r.arch)).toBe(true);
+    // No second table in the binary-info reader.
+    const reader = cpp('jni/model_detect/stt/sherpa-onnx-qnn-binary-info.cpp');
+    expect(reader).not.toMatch(/\{\d+, "SM\d{4}"\}/);
   });
 });

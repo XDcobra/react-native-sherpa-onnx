@@ -17,6 +17,9 @@ const snapdragon = {
   androidApi: 34,
   socManufacturer: 'QTI',
   socModel: 'SM8650',
+  soc: 'SM8650',
+  htpArch: 'V75',
+  isQualcomm: true,
   simulated: false,
 };
 const unisoc = {
@@ -24,6 +27,9 @@ const unisoc = {
   androidApi: 33,
   socManufacturer: 'Spreadtrum',
   socModel: 'SC9863A',
+  soc: null,
+  htpArch: null,
+  isQualcomm: false,
   simulated: false,
 };
 
@@ -59,6 +65,9 @@ describe('on a device that is not an eligible Qualcomm phone', () => {
       androidApi: 0,
       socManufacturer: null,
       socModel: null,
+      soc: null,
+      htpArch: null,
+      isQualcomm: false,
       simulated: false,
     });
     expect(await probeQnnRuntime()).toMatchObject({ reason: 'platform' });
