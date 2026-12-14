@@ -1440,6 +1440,21 @@ set_tests_properties(document_host_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
+# No-follow recursive delete of model / download paths (no libarchive needed).
+add_executable(archive_remove_tree_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/archive/archive_remove_tree_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/archive/sherpa-onnx-archive-remove-tree.cpp"
+)
+target_include_directories(archive_remove_tree_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/archive")
+if(TARGET GTest::gtest_main)
+  target_link_libraries(archive_remove_tree_test PRIVATE GTest::gtest_main)
+else()
+  target_link_libraries(archive_remove_tree_test PRIVATE gtest_main)
+  target_include_directories(archive_remove_tree_test PRIVATE ${gtest_SOURCE_DIR}/include ${gtest_SOURCE_DIR})
+endif()
+add_test(NAME archive_remove_tree_test COMMAND $<TARGET_FILE:archive_remove_tree_test>)
+
 # Archive extractor (the one libarchive extractor of Android and iOS): hostile archives, resume, SHA.
 # Needs libarchive; skipped when the host has none (the extractor's disabled stub has nothing to test).
 find_path(ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR archive.h

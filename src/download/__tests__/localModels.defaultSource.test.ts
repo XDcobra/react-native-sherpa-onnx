@@ -23,17 +23,23 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
       }))
   ),
   readFile: jest.fn(async (p: string) => mockFiles.get(p) ?? ''),
-  unlink: jest.fn(async (p: string) => {
-    for (const key of [...mockFiles.keys(), ...mockDirs]) {
-      if (key === p || key.startsWith(`${p}/`)) {
-        mockFiles.delete(key);
-        mockDirs.delete(key);
-      }
-    }
-  }),
   writeFile: jest.fn(async (p: string, c: string) => {
     mockFiles.set(p, c);
   }),
+}));
+jest.mock('../../NativeSherpaOnnx', () => ({
+  __esModule: true,
+  default: {
+    // The SDK's one delete (never follows links): a file or a whole tree, missing is fine.
+    removeFileTree: jest.fn(async (p: string) => {
+      for (const key of [...mockFiles.keys(), ...mockDirs]) {
+        if (key === p || key.startsWith(`${p}/`)) {
+          mockFiles.delete(key);
+          mockDirs.delete(key);
+        }
+      }
+    }),
+  },
 }));
 jest.mock('../../detect', () => ({
   detectModelsBatch: jest.fn(async (inputs: unknown[]) =>

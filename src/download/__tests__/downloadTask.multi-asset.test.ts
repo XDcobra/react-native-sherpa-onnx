@@ -217,9 +217,6 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   writeFile: jest.fn(async (path: string, data: string) => {
     mockWriteFsFile(path, data.length, data);
   }),
-  unlink: jest.fn(async (path: string) => {
-    mockRemovePathRecursive(path);
-  }),
   readDir: jest.fn(async (path: string) =>
     mockListImmediate(path).map((entry) => ({
       name: entry.name,
@@ -270,6 +267,16 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
       mockFsEntries.delete(key);
     }
   }),
+}));
+
+jest.mock('../../NativeSherpaOnnx', () => ({
+  __esModule: true,
+  default: {
+    // The SDK's one delete (never follows links): a file or a whole tree, missing is fine.
+    removeFileTree: jest.fn(async (path: string) => {
+      mockRemovePathRecursive(path);
+    }),
+  },
 }));
 
 jest.mock('../foregroundDownload', () => ({

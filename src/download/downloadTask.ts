@@ -5,7 +5,6 @@ import {
   readDir,
   readFile,
   stat,
-  unlink,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import { makeModelOperationKey } from './activeModelOperations';
@@ -66,6 +65,7 @@ import {
   removeDirectoryRecursive,
   removeModelTempDirs,
 } from './validation';
+import { removeFileTree } from './removeFileTree';
 
 const DOWNLOAD_STATE_PREFIX = '.download-state-';
 const DOWNLOAD_STATE_SUFFIX = '.json';
@@ -103,9 +103,7 @@ function toError(error: unknown): Error {
 }
 
 async function removeIfExists(path: string): Promise<void> {
-  if (await exists(path)) {
-    await unlink(path);
-  }
+  await removeFileTree(path);
 }
 
 function normalizeRelativePath(path: string): string {
@@ -136,8 +134,8 @@ async function cleanupCanceledDownload(
   }
 
   try {
-    if (isArchive && (await exists(modelDir))) {
-      await unlink(modelDir);
+    if (isArchive) {
+      await removeFileTree(modelDir);
     }
   } catch {
     // ignore
@@ -473,8 +471,8 @@ async function downloadModelOnce(
     const readyMarkerExists = await exists(
       getReadyMarkerPath(category, id, sourceId)
     );
-    if (!readyMarkerExists && isArchive && (await exists(modelDir))) {
-      await unlink(modelDir);
+    if (!readyMarkerExists && isArchive) {
+      await removeFileTree(modelDir);
     }
   }
 
@@ -705,9 +703,7 @@ async function downloadModelOnce(
         );
       }
 
-      if (await exists(modelDir)) {
-        await unlink(modelDir);
-      }
+      await removeFileTree(modelDir);
 
       await moveFile(tempDir, modelDir);
     } catch (error) {
@@ -1123,15 +1119,11 @@ export async function deleteIncompleteDownload(
     // ignore
   }
 
-  if (await exists(modelDir)) {
-    await unlink(modelDir);
+  await removeFileTree(modelDir);
+  if (downloadPath) {
+    await removeFileTree(downloadPath);
   }
-  if (downloadPath && (await exists(downloadPath))) {
-    await unlink(downloadPath);
-  }
-  if (await exists(statePath)) {
-    await unlink(statePath);
-  }
+  await removeFileTree(statePath);
   await clearFailedDownload(category, id, sourceId);
 
   await removeModelTempDirs(category, id, sourceId);

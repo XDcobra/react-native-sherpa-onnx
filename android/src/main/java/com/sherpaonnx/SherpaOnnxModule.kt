@@ -889,6 +889,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     archiveHelper.computeFileSha256(filePath, promise)
   }
 
+  override fun removeFileTree(path: String, promise: Promise) {
+    archiveHelper.removeFileTree(path, promise)
+  }
+
   override fun startForegroundDownload(
     id: String,
     url: String,

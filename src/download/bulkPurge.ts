@@ -1,4 +1,3 @@
-import { exists, unlink } from '@dr.pogodin/react-native-fs';
 import { makeModelOperationKey } from './activeModelOperations';
 import {
   deleteIncompleteDownload,
@@ -12,6 +11,7 @@ import {
 import { getArchivePath } from './paths';
 import { getProtectedKeys } from './protectedModelKeys';
 import { ModelCategory } from './types';
+import { removeFileTree } from './removeFileTree';
 
 export type PurgeAllResult = {
   deletedComplete: number;
@@ -121,9 +121,7 @@ export async function purgeAll(opts?: {
             extraction.model.assets,
             effectiveSourceId
           );
-          if (await exists(archivePath)) {
-            await unlink(archivePath);
-          }
+          await removeFileTree(archivePath);
         } catch {
           // non-fatal
         }

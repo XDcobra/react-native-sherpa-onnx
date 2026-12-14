@@ -3624,7 +3624,9 @@ export interface Spec extends TurboModule {
   ): Promise<ExtractArchiveResult>;
 
   /**
-   * Cancel an in-progress extraction for the given `operationId`.
+   * Cancel an extraction for the given `operationId`: a running one resolves `paused`, and so does
+   * one that was called but has not started yet (`lastEntryIndex = skipEntries - 1`). A cancel of an
+   * id that is not running (finished or never called) is ignored.
    */
   cancelExtraction(operationId: string): Promise<void>;
 
@@ -3638,6 +3640,14 @@ export interface Spec extends TurboModule {
    * Compute SHA-256 of a file and return the hex digest.
    */
   computeFileSha256(filePath: string): Promise<string>;
+
+  /**
+   * Remove a file, a symbolic link or a directory with everything below it, never following a
+   * symbolic link (a link is removed, not what it points to). The SDK's one delete of model and
+   * download paths. Resolves also when nothing is there; rejects with FILEIO_INVALID_ARGUMENT,
+   * FILEIO_PERMISSION_DENIED or FILEIO_WRITE_FAILED (the first failing entry).
+   */
+  removeFileTree(path: string): Promise<void>;
 
   // ==================== Helper - Audio save ====================
 

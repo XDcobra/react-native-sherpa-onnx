@@ -3,7 +3,6 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   mkdir: jest.fn(async () => undefined),
   readFile: jest.fn(async () => '{}'),
   stat: jest.fn(async () => ({ size: 10, mtime: new Date() })),
-  unlink: jest.fn(async () => undefined),
   writeFile: jest.fn(async () => undefined),
 }));
 jest.mock('../../extraction/extractTarBz2', () => ({
@@ -102,8 +101,9 @@ describe('checksum of a file the source replaced', () => {
 });
 
 describe('resume state after a failed run', () => {
-  const fs = jest.requireMock('@dr.pogodin/react-native-fs') as {
-    unlink: jest.Mock;
+  // Deletes go through the SDK's one native no-follow delete.
+  const native = jest.requireMock('../../NativeSherpaOnnx').default as {
+    removeFileTree: jest.Mock;
   };
 
   beforeEach(() => {
@@ -117,7 +117,7 @@ describe('resume state after a failed run', () => {
 
   it('removes the download and extraction state when the checksum rejects the file', async () => {
     await expect(run()).rejects.toThrow('Checksum verification failed');
-    const removed = fs.unlink.mock.calls.map((c) => c[0]);
+    const removed = native.removeFileTree.mock.calls.map((c) => c[0]);
     expect(removed).toContain('/m/.state.json');
     expect(removed).toContain('/m/.extract-state.json');
   });
@@ -164,6 +164,6 @@ describe('resume state after a failed run', () => {
         getDownloadedList: async () => [],
       } as never)
     ).rejects.toMatchObject({ name: 'AbortError' });
-    expect(fs.unlink).not.toHaveBeenCalledWith('/m/.state.json');
+    expect(native.removeFileTree).not.toHaveBeenCalledWith('/m/.state.json');
   });
 });
