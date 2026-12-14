@@ -8,7 +8,12 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { AccelerationSupport } from 'react-native-sherpa-onnx/provider';
+import {
+  getQnnDeviceInfo,
+  prepareQnnRuntime,
+  probeQnnRuntime,
+  type AccelerationSupport,
+} from 'react-native-sherpa-onnx/provider';
 import { ScreenIntroModal } from '../../components/ScreenIntroModal';
 import { useDeviceProviders } from '../../providers/DeviceProvidersContext';
 
@@ -119,6 +124,29 @@ export default function SettingsScreen() {
   } = useDeviceProviders();
 
   const [qnnRefreshing, setQnnRefreshing] = useState(false);
+  const [qnnRuntimeLines, setQnnRuntimeLines] = useState<string[] | null>(null);
+  const handleCheckQnnRuntime = useCallback(async () => {
+    try {
+      const info = await getQnnDeviceInfo();
+      const prep = await prepareQnnRuntime();
+      const probe = await probeQnnRuntime();
+      setQnnRuntimeLines([
+        `device: ${info.socManufacturer ?? '?'} ${info.socModel ?? '?'} -> ${
+          info.eligible
+            ? `${info.soc} (HTP ${info.htpArch ?? '?'})`
+            : info.reason
+        }`,
+        `prepare: ${prep.ok ? 'ok' : prep.reason}${
+          prep.adspLibraryPath ? ` (ADSP_LIBRARY_PATH set)` : ''
+        }`,
+        `runtime: ${probe.ok ? `ok ${probe.buildId ?? ''}` : probe.reason}${
+          probe.message ? ` - ${probe.message}` : ''
+        }`,
+      ]);
+    } catch (e) {
+      setQnnRuntimeLines([String(e)]);
+    }
+  }, []);
   const [nnapiRefreshing, setNnapiRefreshing] = useState(false);
   const [xnnpackRefreshing, setXnnpackRefreshing] = useState(false);
   const [coremlRefreshing, setCoremlRefreshing] = useState(false);
@@ -226,6 +254,27 @@ export default function SettingsScreen() {
           ) : null}
           {qnnError !== null && !qnnRefreshing ? (
             <Text style={[styles.bodyText, styles.errorText]}>{qnnError}</Text>
+          ) : null}
+          <Text style={styles.bodyText}>
+            The device (SoC, HTP generation) and the QNN runtime: the libraries
+            your app ships, ADSP path and a backend/device probe.
+          </Text>
+          <TouchableOpacity
+            style={styles.button}
+            onPress={() => {
+              handleCheckQnnRuntime().catch(() => {});
+            }}
+          >
+            <Text style={styles.buttonText}>Check QNN device and runtime</Text>
+          </TouchableOpacity>
+          {qnnRuntimeLines !== null ? (
+            <View style={styles.qnnResultBox}>
+              {qnnRuntimeLines.map((line) => (
+                <Text key={line} style={[styles.bodyText, styles.qnnResult]}>
+                  {line}
+                </Text>
+              ))}
+            </View>
           ) : null}
         </View>
         <View style={styles.section}>

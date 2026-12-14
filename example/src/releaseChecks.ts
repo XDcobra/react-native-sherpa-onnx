@@ -9,7 +9,9 @@ import {
   ExternalDirectoryPath,
   appendFile,
   exists,
+  mkdir,
   moveFile,
+  unlink,
   readFile,
   stat,
   writeFile,
@@ -59,12 +61,17 @@ import {
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
+import { detectModel } from 'react-native-sherpa-onnx/detect';
+import { setDebugQnnSimulation } from 'react-native-sherpa-onnx/diagnostics';
 import {
   getAvailableProviders,
   getCoreMlSupport,
   getNnapiSupport,
+  getQnnDeviceInfo,
   getQnnSupport,
   getXnnpackSupport,
+  prepareQnnRuntime,
+  probeQnnRuntime,
   type AccelerationSupport,
   type ProviderAttempt,
   type ProviderRequest,
@@ -3463,6 +3470,230 @@ async function probeChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
+// First 192 bytes of a real QNN context binary (a Zipformer CTC pack built for SM8650; header
+// only, no model data) and of one built for SM8450. The SDK reads the target SoC from them.
+const QNN_HEADER_SM8650 =
+  'AAAAAgAAAAMAAAAAAAAAAQADAAAAAAAAKAMAAAAAAACglhUEAAAAAAwAAAAAAAYACAAEAAYAAAAEAAAAav///wAAAAMDAAAALAAAAAAAJgBUAAQACAAMABgAJAAoAAAAAAA0ADgAPABMAAAAAABAAEQASAAmAAAABgAAAIACAAACAAAAGQAAAAAAAAAFAAAAIQAAAAAAAABcAgAAAwAAAAIAAAACAAAASAIAAAEAAAAYAAAACAAAAGQCAAA5AAAA';
+const QNN_HEADER_SM8450 =
+  'AAAAAgAAAAMAAAAAAAAAAUAJAAAAAAAAABAAAAAAAAAAkJgAAAAAAAQAAAAy9///BAAAAGL///8AAAADAwAAACwAAAAAACYAXAAIAAwAEAAcACgALAAAAAAAOAA8AEAAVAAHAEQASABMAFAAJgAAAAAAAAEGAAAAYAgAAAIAAAAeAAAAAAAAAAUAAAAoAAAAAAAAADwIAAADAAAAAwAAAAMAAAAoCAAAAQAAABwAAABQCAAACAAAAKQIAAAkAAAA';
+
+const QNN_RUNTIME_REASONS = [
+  'ok',
+  'platform',
+  'soc_unknown',
+  'not_qualcomm',
+  'unsupported_soc',
+  'library_missing',
+  'symbol_missing',
+  'no_provider',
+  'backend_create_failed',
+  'device_create_failed',
+];
+
+/**
+ * QNN rows that mean something on any phone: the device is read honestly, the runtime calls
+ * answer without a Qualcomm device (no-op / library_missing, never a crash), the simulation
+ * drives the Snapdragon decision paths, and detect reads the SoC from pack files.
+ */
+async function qnnChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const info = await getQnnDeviceInfo();
+  cases.push({
+    name: 'qnn_device_info_is_consistent',
+    ok:
+      (info.platform === 'ios') === (Platform.OS === 'ios') &&
+      info.eligible === (info.reason === 'ok') &&
+      (info.eligible
+        ? info.soc !== null && info.isQualcomm
+        : info.soc === null && info.htpArch === null) &&
+      (Platform.OS !== 'ios' || info.reason === 'platform'),
+    ...info,
+  });
+
+  const probe = await probeQnnRuntime();
+  cases.push({
+    ...probe,
+    name: 'qnn_probe_runtime_answers_with_a_reason_and_never_exits',
+    ok:
+      typeof probe.ok === 'boolean' &&
+      QNN_RUNTIME_REASONS.includes(probe.reason) &&
+      probe.ok === (probe.reason === 'ok') &&
+      (info.eligible || probe.reason === info.reason),
+  });
+  const prep = await prepareQnnRuntime();
+  cases.push({
+    ...prep,
+    name: 'qnn_prepare_runtime_is_a_noop_off_snapdragon',
+    ok: info.eligible
+      ? typeof prep.ok === 'boolean' && prep.adspLibraryPath !== null
+      : !prep.ok &&
+        prep.reason === info.reason &&
+        prep.adspLibraryPath === null &&
+        !prep.backendLoaded &&
+        !prep.systemLoaded,
+  });
+  const badSkel = await prepareQnnRuntime({ skelDir: 'relative/dir' }).then(
+    () => undefined,
+    (e: unknown) => codeOf(e)
+  );
+  cases.push({
+    name: 'qnn_prepare_refuses_a_relative_skel_dir',
+    ok: badSkel === 'PROVIDER_INVALID_REQUEST',
+    code: badSkel,
+  });
+  const support = await getQnnSupport();
+  cases.push({
+    name: 'qnn_support_has_no_accelerator_without_the_runtime',
+    ok: probe.ok ? true : !support.hasAccelerator && !support.canInit,
+    probeReason: probe.reason,
+    ...support,
+  });
+
+  // The Snapdragon decision paths through the test simulation (a debuggable Android app).
+  try {
+    const available =
+      Platform.OS === 'android' &&
+      (await setDebugQnnSimulation({
+        soc: 'SM8650',
+        manufacturer: 'QTI',
+        api: 34,
+        runtime: 'library_missing',
+      }));
+    if (!available) {
+      cases.push(
+        skippedCase(
+          'qnn_simulated_snapdragon_paths',
+          'the QNN simulation is not available in this build'
+        )
+      );
+    } else {
+      const sim = await getQnnDeviceInfo();
+      cases.push({
+        name: 'qnn_simulated_snapdragon_is_eligible_with_its_htp',
+        ok:
+          sim.eligible &&
+          sim.soc === 'SM8650' &&
+          sim.htpArch === 'V75' &&
+          sim.simulated,
+        ...sim,
+      });
+      const stages = [
+        'library_missing',
+        'symbol_missing',
+        'no_provider',
+        'backend_create_failed',
+        'device_create_failed',
+      ] as const;
+      for (const runtime of stages) {
+        await setDebugQnnSimulation({
+          soc: 'SM8650',
+          manufacturer: 'QTI',
+          api: 34,
+          runtime,
+        });
+        const r = await probeQnnRuntime();
+        cases.push({
+          ...r,
+          name: `qnn_simulated_runtime_${runtime}`,
+          ok: !r.ok && r.reason === runtime && r.simulated,
+        });
+      }
+      await setDebugQnnSimulation({
+        soc: 'SM8650',
+        manufacturer: 'QTI',
+        api: 34,
+        runtime: 'ok',
+      });
+      const okProbe = await probeQnnRuntime();
+      const okPrep = await prepareQnnRuntime({ skelDir: '/data/local/tmp' });
+      const okSupport = await getQnnSupport();
+      cases.push({
+        name: 'qnn_simulated_runtime_ok_reaches_probe_prepare_and_support',
+        ok:
+          okProbe.ok &&
+          okProbe.simulated &&
+          okPrep.ok &&
+          okPrep.simulated &&
+          okSupport.hasAccelerator,
+        probe: okProbe,
+        prepare: okPrep,
+        hasAccelerator: okSupport.hasAccelerator,
+      });
+      for (const [man, soc, reason] of [
+        ['Mediatek', 'MT6789', 'not_qualcomm'],
+        ['QTI', 'SM8150', 'unsupported_soc'],
+      ] as const) {
+        await setDebugQnnSimulation({ soc, manufacturer: man, api: 34 });
+        const d = await getQnnDeviceInfo();
+        const p = await prepareQnnRuntime();
+        cases.push({
+          name: `qnn_simulated_${reason}_is_refused_before_any_library`,
+          ok:
+            !d.eligible && d.reason === reason && !p.ok && p.reason === reason,
+          device: d,
+          prepare: p,
+        });
+      }
+    }
+  } finally {
+    await setDebugQnnSimulation(null).catch(() => false);
+  }
+  const back = await getQnnDeviceInfo();
+  cases.push({
+    name: 'qnn_simulation_is_cleared',
+    ok: !back.simulated && back.reason === info.reason,
+    ...back,
+  });
+
+  // Detect reads the SoC and the input window from the files of a pack, never from its name.
+  const root = `${baseDir()}/qnn-pack-fixture`;
+  const dir = `${root}/some-folder-name`;
+  const files: Array<[string, string, 'base64' | 'utf8']> = [
+    ['model.bin', QNN_HEADER_SM8650, 'base64'],
+    ['info.txt', 'num_frames=100\n', 'utf8'],
+    ['tokens.txt', '<blk> 0\na 1\n', 'utf8'],
+  ];
+  try {
+    await mkdir(dir);
+    for (const [name, data, enc] of files) {
+      await writeFile(`${dir}/${name}`, data, enc);
+    }
+    const hit = await detectModel({ kind: 'fs', path: dir });
+    const qnn = hit.matched ? hit.qnn : undefined;
+    cases.push({
+      name: 'qnn_detect_reads_soc_and_window_from_the_files',
+      ok:
+        hit.matched &&
+        qnn?.socModel === 'SM8650' &&
+        qnn.htpArch === 'V75' &&
+        qnn.inputFrames === 100 &&
+        qnn.inputWindowSec === undefined &&
+        qnn.contextBinaries.length === 1,
+      matched: hit.matched,
+      qnn,
+    });
+    await writeFile(`${dir}/model.bin`, QNN_HEADER_SM8450, 'base64');
+    const other = await detectModel({ kind: 'fs', path: dir });
+    cases.push({
+      name: 'qnn_detect_follows_the_file_not_the_folder_name',
+      ok: other.matched && other.qnn?.socModel === 'SM8450',
+      qnn: other.matched ? other.qnn : undefined,
+    });
+    await writeFile(`${dir}/model.bin`, 'x'.repeat(400), 'utf8');
+    const none = await detectModel({ kind: 'fs', path: dir });
+    cases.push({
+      name: 'qnn_detect_ignores_a_bin_that_is_not_a_context_binary',
+      ok: !none.matched || none.qnn === undefined,
+      matched: none.matched,
+    });
+  } catch (e) {
+    cases.push({ name: 'qnn_detect_fixture', ok: false, error: String(e) });
+  } finally {
+    await unlink(root).catch(() => undefined);
+  }
+  return cases;
+}
+
 async function providerChecks(): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
   const available = await getAvailableProviders();
@@ -3479,6 +3710,7 @@ async function providerChecks(): Promise<CaseResult[]> {
     available,
   });
   cases.push(...(await probeChecks()));
+  cases.push(...(await qnnChecks()));
   cases.push(...(await forcedFailureChecks()));
   cases.push(...(await moduleAttemptChecks()));
   return cases;

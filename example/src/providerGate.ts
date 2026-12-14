@@ -28,8 +28,11 @@ import {
   getAvailableProviders,
   getCoreMlSupport,
   getNnapiSupport,
+  getQnnDeviceInfo,
   getQnnSupport,
   getXnnpackSupport,
+  prepareQnnRuntime,
+  probeQnnRuntime,
   type ProviderAttempt,
   type ProviderRequest,
 } from 'react-native-sherpa-onnx/provider';
@@ -657,6 +660,14 @@ const STEPS: Record<string, Step> = {
     rec.after_second_idle = await probe(getNnapiSupport);
     return rec;
   },
+
+  /** 20 (QNN device and runtime): the device read, the runtime prepare and probe; no crash without a Qualcomm device or libraries. */
+  i20_qnn_runtime: async () => ({
+    device: await getQnnDeviceInfo(),
+    prepare: await prepareQnnRuntime(),
+    runtime: await probeQnnRuntime(),
+    support: await probe(getQnnSupport),
+  }),
 
   /** 20: QNN without libraries. */
   i20_qnn: async () => ({
