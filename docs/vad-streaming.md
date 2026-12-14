@@ -345,7 +345,7 @@ const speechNow = await engine.isSpeechDetected();
 
 ### `engine.destroy()`
 
-Releases the native VAD instance (joins any live workers first).
+Stops the live pipeline of the engine first, then releases the native VAD instance. Concurrent calls share one native call; when the release fails, calling it again retries it. Other calls after it reject with `VAD_DESTROYED`.
 
 ```ts
 destroy(): Promise<void>;

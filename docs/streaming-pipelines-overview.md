@@ -42,11 +42,29 @@ Handles are typed per feature (`SttPipelineHandle`, `EnhancementPipelineHandle`,
 
 **Calls on a finished handle:** the calls are not sent to native. `flush()` on a pipeline that ended normally or was stopped **resolves** (nothing left to flush), so the flow `flush()` → `stop()` → `await completed` works when the pipeline drained on its own first. `reset()` on such a pipeline rejects with `PIPELINE_NOT_RUNNING`. A pipeline that **failed** rejects both with that failure: the same `Error` shape as `completed` (`code` = module code such as `PUNCTUATION_OUT_OF_MEMORY`, `completion` = payload), not a "Pipeline not found" error. Native answers the same way when the call reaches it after the pipeline finished (a call that raced the completion), so the result does not depend on event timing: the rejection code is the stored `errorCode`, else `PIPELINE_FAILED`, and `userInfo` is `{ provider, phase: 'run' }` for a `<MODULE>_PROVIDER_FAILED` failure, else the buffer the failure names, the same `code` and `userInfo` as the rejection of `completed` (the `completion` property is present when JavaScript has seen the completion event; a call that raced it is mapped to that same Error). JavaScript reads neither from the message; native reads the provider with one shared reader and never reads the code from text. `stop()` is a no-op on a finished pipeline and `getStatus()` resolves with the final state (`isRunning: false`); an id that never existed rejects with `PIPELINE_NOT_FOUND` (Android: `stop` on an unknown id is a no-op). Applies to every module that returns a pipeline handle, on Android and iOS.
 
+**Cleanup of a pipeline with an attached segmentation engine:** every live overload that attaches a segmentation engine (`segmentation.mode: 'auto'`) releases it on **every** way the pipeline can end: it completes, `completed` rejects, `stop()` succeeds, `stop()` fails, or the engine is destroyed. The detach runs once; a later `stop()` or the late native completion does nothing more. The same cleanup removes the handle's event listeners (`onSegment`, `onKeyword`, ...). `flushFinal` is the same for every module: the detach commits the last open segment (`flushFinal: true`) when the pipeline ended without an error (`completed`, `outputFinalized`, `stopped`), and drops it (`flushFinal: false`) when it ended with an error or `stop()` failed, because a failed pipeline cannot use that last segment.
+
+```ts
+const handle = await stt.transcribe(audioIn, textOut, { segmentation: { mode: 'auto', policy } });
+await handle.stop(); // the segmentation engine is detached, also if the pipeline had completed before
+```
+
+**Destroying an engine that runs a pipeline:** `destroy()` of every engine that can own a live pipeline (STT, TTS, punctuation, enhancement, separation, language identification, audio tagging, speaker identification, keyword spotting, diarization, VAD) first stops the pipeline it started last (the handle's own `stop()`, so the cleanup above runs), then frees the native engine. Concurrent `destroy()` calls share one native call. When the native free fails, the next `destroy()` tries it again. Every other call on a destroyed engine rejects with the module's `<MODULE>_DESTROYED` code.
+
 **`completed` typing:** Pipeline handles expose **`Promise<StreamingPipelineCompletion>`** (see `StreamingPipelineHandle` in `react-native-sherpa-onnx/audiobuffer`).
 
 **Ordering (rule of thumb):** finish feeding **buffers** (stop mic, **`finalizeLive*Buffer`** on inputs that define end-of-stream — for live audio, `finalizeLiveAudioBuffer` returns **`LiveAudioBufferFinishedRef`** with fresh `info`), then call **`pipeline.flush()`** so workers can process **tails**, then **`pipeline.stop()`** if you still need an explicit cancel, then **`await pipeline.completed`** when you care about the completion payload. **VAD** and **streaming enhancement** document **exceptions** (e.g. finalize already triggers terminal drain — do not double-flush blindly).
 
 **Starting on a finalized buffer:** every live input and every live output of a pipeline start must still be recording. A finalized live buffer rejects the start with the module's `<MODULE>_BUFFER_NOT_RECORDING` code (for example `STT_BUFFER_NOT_RECORDING`, `VAD_BUFFER_NOT_RECORDING`, `DIARIZATION_BUFFER_NOT_RECORDING`, `PUNCTUATION_BUFFER_NOT_RECORDING`) and nothing runs. The PCM player also plays a finished buffer. The segment buffer an offline-engine live overload reads has no state requirement. With `segmentation.mode: 'auto'` the live overload attaches the segmentation engine first, so a finalized live input answers `SEGMENTATION_BUFFER_NOT_RECORDING`. To process a recording that is already finalized, move it into an offline buffer and use the offline API of the feature.
+
+## Coded errors
+
+Every error the SDK throws in JavaScript has the shape of a native rejection: an `Error` whose `code` is a catalog code and whose message starts with it, `CODE: detail`. The code is never added twice. A native rejection that JavaScript normalizes (a document, PDF, image or alignment call) keeps its code and `userInfo`, and the native error is its `cause`.
+
+```ts
+try { await engine.destroy(); engine.spot(audioIn, textOut); }
+catch (e) { console.log(e.code); } // 'KWS_DESTROYED'
+```
 
 ## Start validation
 
