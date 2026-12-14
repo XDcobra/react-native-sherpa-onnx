@@ -1,4 +1,5 @@
 import {
+  DeviceEventEmitter,
   NativeEventEmitter,
   NativeModules,
   Platform,
@@ -5309,6 +5310,390 @@ async function pocketEosChecks(params: PocketEosParams): Promise<CaseResult[]> {
   return cases;
 }
 
+// ── Archive extraction (the one shared native extractor of both platforms) ─────────────────────
+//
+// Every archive is an uncompressed ustar file the check writes itself (no download, no model), so
+// the same bytes run on both platforms: a model-shaped tree, a resume run and one hostile archive
+// per attack (the extractor must refuse each with a "Blocked" reason and leave nothing outside the
+// target).
+
+/* eslint-disable no-bitwise -- byte-level tar and base64 encoding */
+type TarEntry = {
+  path: string;
+  type?: 'file' | 'dir' | 'symlink' | 'hardlink' | 'chardev';
+  data?: string;
+  link?: string;
+};
+
+const TAR_TYPEFLAG = {
+  file: '0',
+  hardlink: '1',
+  symlink: '2',
+  chardev: '3',
+  dir: '5',
+} as const;
+
+function tarField(
+  buf: Uint8Array,
+  offset: number,
+  size: number,
+  text: string
+): void {
+  for (let i = 0; i < text.length && i < size; i++) {
+    buf[offset + i] = text.charCodeAt(i) & 0xff;
+  }
+}
+
+function tarOctal(
+  buf: Uint8Array,
+  offset: number,
+  size: number,
+  value: number
+): void {
+  tarField(buf, offset, size, value.toString(8).padStart(size - 1, '0'));
+}
+
+/** Splits a path longer than 100 characters into the ustar prefix and name fields. */
+function tarSplitPath(path: string): { prefix: string; name: string } {
+  if (path.length <= 100) return { prefix: '', name: path };
+  for (let i = path.length - 1; i > 0; i--) {
+    if (path[i] === '/' && path.length - i - 1 <= 100 && i <= 155) {
+      return { prefix: path.slice(0, i), name: path.slice(i + 1) };
+    }
+  }
+  throw new Error(`tar path too long: ${path}`);
+}
+
+/** An uncompressed ustar archive; `data` is Latin-1 text (one byte per character). */
+function buildTar(entries: readonly TarEntry[]): Uint8Array {
+  const parts: Uint8Array[] = [];
+  for (const e of entries) {
+    const type = e.type ?? 'file';
+    const data = type === 'file' ? e.data ?? '' : '';
+    const header = new Uint8Array(512);
+    const { prefix, name } = tarSplitPath(e.path);
+    tarField(header, 0, 100, name);
+    tarOctal(header, 100, 8, type === 'dir' ? 0o755 : 0o644);
+    tarOctal(header, 108, 8, 0);
+    tarOctal(header, 116, 8, 0);
+    tarOctal(header, 124, 12, data.length);
+    tarOctal(header, 136, 12, 0);
+    tarField(header, 148, 8, '        ');
+    tarField(header, 156, 1, TAR_TYPEFLAG[type]);
+    tarField(header, 157, 100, e.link ?? '');
+    tarField(header, 257, 6, 'ustar\0');
+    tarField(header, 263, 2, '00');
+    tarField(header, 345, 155, prefix);
+    let sum = 0;
+    for (const b of header) sum += b;
+    tarField(header, 148, 8, `${sum.toString(8).padStart(6, '0')}\0 `);
+    parts.push(header);
+    if (data.length > 0) {
+      const body = new Uint8Array(Math.ceil(data.length / 512) * 512);
+      for (let i = 0; i < data.length; i++) body[i] = data.charCodeAt(i) & 0xff;
+      parts.push(body);
+    }
+  }
+  parts.push(new Uint8Array(1024));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+const BASE64_ALPHABET =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function toBase64(bytes: Uint8Array): string {
+  const chars = BASE64_ALPHABET;
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i] ?? 0;
+    const b = bytes[i + 1] ?? 0;
+    const c = bytes[i + 2] ?? 0;
+    out += chars.charAt(a >> 2) + chars.charAt(((a & 3) << 4) | (b >> 4));
+    out +=
+      i + 1 < bytes.length ? chars.charAt(((b & 15) << 2) | (c >> 6)) : '=';
+    out += i + 2 < bytes.length ? chars.charAt(c & 63) : '=';
+  }
+  return out;
+}
+
+async function writeTar(
+  path: string,
+  entries: readonly TarEntry[]
+): Promise<void> {
+  await writeFile(path, toBase64(buildTar(entries)), 'base64');
+}
+
+/* eslint-enable no-bitwise */
+
+type NativeExtract = {
+  success: boolean;
+  paused: boolean;
+  lastEntryIndex: number;
+  lastEntryPath: string;
+  bytesExtracted: number;
+  sha256?: string;
+  reason?: string;
+};
+
+async function archiveChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const root = `${baseDir()}/archive-check`;
+  await unlink(root).catch(() => undefined);
+  await mkdir(root);
+  let seq = 0;
+  /** A fresh case directory with the path of its `target/` (to extract into) and its archive. */
+  const caseDir = async (name: string) => {
+    const dir = `${root}/${String(++seq)}-${name}`;
+    await mkdir(dir);
+    return { dir, target: `${dir}/target`, archive: `${dir}/test.tar` };
+  };
+  const extract = (
+    archive: string,
+    target: string,
+    skip = 0,
+    op = archive
+  ): Promise<NativeExtract> =>
+    native.extractArchive(
+      archive,
+      target,
+      false,
+      skip,
+      op,
+      false,
+      '',
+      '',
+      false
+    );
+  const read = (path: string) => readFile(path, 'utf8').catch(() => '');
+
+  try {
+    // A model-shaped tree: nested directories, a larger file, a symlink and a hard link inside it.
+    {
+      const c = await caseDir('model_tree');
+      await writeTar(c.archive, [
+        { path: 'model/', type: 'dir' },
+        { path: 'model/data/', type: 'dir' },
+        { path: 'model/model.onnx', data: 'w'.repeat(40_000) },
+        { path: 'model/tokens.txt', data: 'a 0\nb 1\n' },
+        { path: 'model/data/en_dict', data: 'dict' },
+        { path: 'model/link.txt', type: 'symlink', link: 'tokens.txt' },
+        { path: 'model/hard.txt', type: 'hardlink', link: 'model/tokens.txt' },
+      ]);
+      const probe = await native.probeArchive(c.archive, null);
+      const r = await extract(c.archive, c.target);
+      const sha = await native.computeFileSha256(c.archive);
+      const dict = await read(`${c.target}/model/data/en_dict`);
+      const viaLink = await read(`${c.target}/model/link.txt`);
+      const viaHard = await read(`${c.target}/model/hard.txt`);
+      cases.push({
+        name: 'archive_extract_model_tree',
+        ok:
+          probe.ok === true &&
+          r.success === true &&
+          r.paused === false &&
+          r.sha256 === sha &&
+          dict === 'dict' &&
+          viaLink === 'a 0\nb 1\n' &&
+          viaHard === 'a 0\nb 1\n',
+        probeOk: probe.ok,
+        success: r.success,
+        sha256Matches: r.sha256 === sha,
+        reason: r.reason,
+      });
+    }
+
+    // A symlink that an earlier archive left in the target and that points inside it.
+    {
+      const c = await caseDir('symlink_inside_tree');
+      await writeTar(`${c.dir}/first.tar`, [
+        { path: 'real/', type: 'dir' },
+        { path: 'via', type: 'symlink', link: 'real' },
+      ]);
+      const first = await extract(`${c.dir}/first.tar`, c.target);
+      await writeTar(c.archive, [{ path: 'via/inside.txt', data: 'x' }]);
+      const second = await extract(c.archive, c.target);
+      cases.push({
+        name: 'archive_symlink_inside_tree',
+        ok:
+          first.success === true &&
+          second.success === true &&
+          (await read(`${c.target}/real/inside.txt`)) === 'x',
+        first: first.success,
+        second: second.success,
+        reason: second.reason,
+      });
+    }
+
+    // Probe: shorter than the expected size, not an archive at all, and a missing file.
+    {
+      const c = await caseDir('probe');
+      await writeTar(c.archive, [{ path: 'a.txt', data: 'a' }]);
+      const size = (await stat(c.archive)).size;
+      const shorter = await native.probeArchive(c.archive, size + 1);
+      await writeFile(
+        `${c.dir}/junk.tar`,
+        'this is not an archive, only some text',
+        'utf8'
+      );
+      const junk = await native.probeArchive(`${c.dir}/junk.tar`, null);
+      const missing = await native.probeArchive(`${c.dir}/missing.tar`, null);
+      cases.push({
+        name: 'archive_probe_codes',
+        ok:
+          shorter.ok === false &&
+          shorter.code === 'DOWNLOAD_INTEGRITY_TRUNCATED' &&
+          junk.ok === false &&
+          junk.code === 'DOWNLOAD_EXTRACT_UNSUPPORTED_FORMAT' &&
+          missing.ok === false &&
+          missing.code === 'DOWNLOAD_INTEGRITY_TRUNCATED',
+        shorter: shorter.code,
+        junk: junk.code,
+        missing: missing.code,
+      });
+    }
+
+    // Cancel mid-run, then resume with lastEntryIndex + 1.
+    {
+      const c = await caseDir('cancel_resume');
+      const count = 3000;
+      const name = (i: number) => `d/f${String(i).padStart(4, '0')}.txt`;
+      const entries: TarEntry[] = [];
+      for (let i = 0; i < count; i++) {
+        entries.push({ path: name(i), data: `file ${i}` });
+      }
+      await writeTar(c.archive, entries);
+      const op = `archive-check-resume-${Date.now()}`;
+      let cancelled = false;
+      const sub = DeviceEventEmitter.addListener(
+        'extractArchiveProgress',
+        (e: { operationId?: string; entryIndex?: number }) => {
+          if (e.operationId === op && (e.entryIndex ?? 0) >= 50 && !cancelled) {
+            cancelled = true;
+            native.cancelExtraction(op).catch(() => undefined);
+          }
+        }
+      );
+      let first: NativeExtract;
+      try {
+        first = await extract(c.archive, c.target, 0, op);
+      } finally {
+        sub.remove();
+      }
+      if (first.success) {
+        // The whole archive was written before the cancel reached the native side.
+        cases.push(
+          skippedCase(
+            'archive_cancel_resume',
+            'the extraction finished before the cancel arrived'
+          )
+        );
+      } else {
+        const resumeAt = first.lastEntryIndex + 1;
+        const second = await extract(c.archive, c.target, resumeAt, op);
+        const sha = await native.computeFileSha256(c.archive);
+        cases.push({
+          name: 'archive_cancel_resume',
+          ok:
+            first.paused === true &&
+            first.lastEntryIndex >= 0 &&
+            second.success === true &&
+            second.sha256 === sha &&
+            (await read(`${c.target}/${name(count - 1)}`)) ===
+              `file ${count - 1}` &&
+            (await read(`${c.target}/${name(resumeAt)}`)) ===
+              `file ${resumeAt}`,
+          pausedAt: first.lastEntryIndex,
+          resumed: second.success,
+          sha256Matches: second.sha256 === sha,
+          reason: second.reason,
+        });
+      }
+    }
+
+    // One hostile archive per attack: refused with a "Blocked" reason, nothing outside the target.
+    const hostile: {
+      name: string;
+      entries: (dir: string) => TarEntry[];
+      guarded?: string[];
+    }[] = [
+      {
+        name: 'dotdot_path',
+        entries: () => [{ path: '../escape.txt', data: 'x' }],
+        guarded: ['escape.txt'],
+      },
+      {
+        name: 'absolute_path',
+        entries: (dir) => [{ path: `${dir}/abs-escape.txt`, data: 'x' }],
+        guarded: ['abs-escape.txt'],
+      },
+      {
+        name: 'symlink_out',
+        entries: () => [{ path: 'evil', type: 'symlink', link: '../outside' }],
+        guarded: ['outside'],
+      },
+      {
+        name: 'symlink_absolute',
+        entries: (dir) => [{ path: 'evil', type: 'symlink', link: dir }],
+      },
+      {
+        name: 'write_through_symlink',
+        entries: () => [
+          { path: 'evil', type: 'symlink', link: '../outside' },
+          { path: 'evil/payload.txt', data: 'x' },
+        ],
+        guarded: ['outside'],
+      },
+      {
+        name: 'hardlink_out',
+        entries: () => [
+          { path: 'h', type: 'hardlink', link: '../outside.txt' },
+        ],
+      },
+      {
+        name: 'hardlink_absolute',
+        entries: () => [{ path: 'h', type: 'hardlink', link: '/etc/hosts' }],
+      },
+      {
+        name: 'device_node',
+        entries: () => [{ path: 'dev', type: 'chardev' }],
+      },
+    ];
+    for (const h of hostile) {
+      const c = await caseDir(h.name);
+      await writeTar(c.archive, h.entries(c.dir));
+      const r = await extract(c.archive, c.target).catch(
+        (e): Partial<NativeExtract> => ({ success: false, reason: String(e) })
+      );
+      const leaked: string[] = [];
+      for (const guarded of h.guarded ?? []) {
+        if (await exists(`${c.dir}/${guarded}`).catch(() => false)) {
+          leaked.push(guarded);
+        }
+      }
+      cases.push({
+        name: `archive_blocks_${h.name}`,
+        ok:
+          r.success === false &&
+          /Blocked/.test(r.reason ?? '') &&
+          leaked.length === 0,
+        success: r.success,
+        reason: r.reason,
+        leaked,
+      });
+    }
+  } finally {
+    await unlink(root).catch(() => undefined);
+  }
+  return cases;
+}
+
 export async function runReleaseChecks(): Promise<void> {
   const dir = baseDir();
   const clip = fileSourceFromBundledPath(TEST_VIDEO_FILES.PREVIEW_H264_AAC);
@@ -5334,6 +5719,7 @@ export async function runReleaseChecks(): Promise<void> {
   // `only: 'stt_defaults'` just the streaming STT / KWS default and chunkSize rows,
   // `only: 'live_start'` just the start contract of the cursor starters and the live-output rows,
   // `only: 'pocket_eos'` (with `params`) just the Pocket end-of-speech measurement,
+  // `only: 'archive'` just the archive extractor rows (tar files the check writes itself),
   // `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
   // repeats the pause check n times (a flake hunt).
   let only = '';
@@ -5371,6 +5757,23 @@ export async function runReleaseChecks(): Promise<void> {
       // Measurement only, never part of the full run: `params` selects the cases.
       await step('pocket_eos', async () => {
         cases.push(...(await pocketEosChecks(pocketEosParams(params))));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'archive') {
+      // The shared archive extractor on tar files the check writes itself (no download).
+      await step('archive', async () => {
+        cases.push(...(await archiveChecks()));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
@@ -5565,6 +5968,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('providers', async () => {
       cases.push(...(await providerChecks()));
+    });
+    await step('archive', async () => {
+      cases.push(...(await archiveChecks()));
     });
   } catch (e) {
     error = String(e);
