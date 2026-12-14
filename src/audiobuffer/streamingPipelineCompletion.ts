@@ -174,6 +174,43 @@ function settlePendingCompletion(
   maybeTearDownCompletionSubscription();
 }
 
+/**
+ * The safety net of a stop whose native completion never arrived: settles the pending completion
+ * of `pipelineId` from the native status of the finished (or unknown) pipeline. A pipeline that
+ * ended with an error keeps it (`reason: 'error'`, like the completion would have); any other ends
+ * as `'stopped'`, the reason of a stop. Returns false when nothing was pending (the completion
+ * arrived meanwhile, or no completion was ever awaited for this pipeline).
+ * @internal
+ */
+export function settlePendingCompletionAfterStop(
+  pipelineId: string,
+  status?: Partial<StreamingPipelineStatus> | null
+): boolean {
+  const pending = pendingCompletions.get(pipelineId);
+  if (!pending || pending.settled) return false;
+  const error =
+    typeof status?.error === 'string' && status.error.length > 0
+      ? status.error
+      : null;
+  const completion: StreamingPipelineCompletion = {
+    pipelineId,
+    reason: error ? 'error' : 'stopped',
+    chunksProcessed: toSafeNumber(status?.chunksProcessed),
+    unitsRead: toSafeNumber(status?.unitsRead),
+    unitsWritten: toSafeNumber(status?.unitsWritten),
+    error,
+    errorCode: error ? status?.errorCode ?? null : null,
+    ...(error && status?.errorProvider
+      ? { errorProvider: status.errorProvider }
+      : {}),
+    ...(error && status?.errorBuffer
+      ? { errorBuffer: normalizeErrorBuffer(status.errorBuffer) }
+      : {}),
+  };
+  settlePendingCompletion(completion);
+  return true;
+}
+
 function ensureCompletionSubscription(): void {
   if (completionSubscription) return;
 

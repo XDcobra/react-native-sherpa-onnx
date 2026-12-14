@@ -1,5 +1,10 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import { PipelineErrorCode } from '../errors/commonErrorCodes';
+import { sdkError } from '../sdkError';
+import {
+  createStreamingPipelineCompletionPromise,
+  settlePendingCompletionAfterStop,
+} from '../audiobuffer/streamingPipelineCompletion';
 import {
   markPipelineCompletionHandled,
   runStreamingPipelineControl,
@@ -12,6 +17,20 @@ import type {
   StreamingPipelineStatus,
 } from '../audiobuffer/streamingPipelineTypes';
 import { detachSegmentationEngine } from '../segment';
+
+/**
+ * Safety net of `stop()`: after a successful native stop the handle waits for the native
+ * completion. When none arrives within this time (the event was dropped, for example while the
+ * JS bridge reloaded) it asks the native status once.
+ */
+export const STOP_COMPLETION_CHECK_MS = 10_000;
+
+/**
+ * How many status checks (one per {@link STOP_COMPLETION_CHECK_MS}) `stop()` makes while the native
+ * status still says the pipeline runs (a long last step of a native model can legitimately delay
+ * the end). After the last one `stop()` gives up: 30 s in all.
+ */
+export const STOP_COMPLETION_MAX_CHECKS = 3;
 
 /** Why the shared cleanup runs: the completion reason, or `'reject'` (a failed `stop()`, a rejected `completed`). */
 export type LivePipelineCleanupReason =
@@ -99,6 +118,14 @@ export type CreateLivePipelineHandleOptions<
  * engine behind. `onCleanup` must not call the engine's `destroy()`: the destroy stops this
  * pipeline and waits for its completion, which waits for the cleanup. `completed` is marked
  * as handled, so a failed pipeline whose handle nobody awaits raises no unhandled rejection.
+ *
+ * `stop()` never waits forever for a completion that was lost: after
+ * {@link STOP_COMPLETION_CHECK_MS} without one it asks the native status; a pipeline that is not
+ * running (or unknown) ends as `'stopped'` (the pending completion is settled from the status and
+ * the cleanup runs), a pipeline that still runs is waited for another interval, up to
+ * {@link STOP_COMPLETION_MAX_CHECKS} checks. If it still runs then, `stop()` runs the cleanup
+ * (reason `'reject'`) and rejects with `PIPELINE_STOP_FAILED`: the native stop was accepted but
+ * the pipeline did not end, which is what that code says (no new code is needed).
  */
 export function createLivePipelineHandle(
   options: CreateLivePipelineHandleOptions
@@ -166,6 +193,60 @@ export function createLivePipelineHandle<TCompletion, TStatus>(
     )
   );
 
+  const readStatus = (): Promise<TStatus> =>
+    natives
+      ? natives.getStatus(pipelineId)
+      : (SherpaOnnx.getStreamingPipelineStatus(
+          pipelineId
+        ) as unknown as Promise<TStatus>);
+
+  /** True once `completed` settled (resolved or rejected) or the interval ran out (false). */
+  const settledWithin = (ms: number): Promise<boolean> =>
+    new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), ms);
+      const done = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      completed.then(done, done);
+    });
+
+  const awaitCompletionAfterStop = async (): Promise<void> => {
+    for (let check = 1; check <= STOP_COMPLETION_MAX_CHECKS; check += 1) {
+      if (await settledWithin(STOP_COMPLETION_CHECK_MS)) return;
+      let status: TStatus | null = null;
+      let running = true;
+      try {
+        status = await readStatus();
+        running =
+          (status as { isRunning?: boolean } | null)?.isRunning !== false;
+      } catch (error) {
+        // An unknown pipeline is a finished one; any other failure of the check says nothing.
+        const code = (error as { code?: unknown } | null)?.code;
+        running = !(
+          typeof code === 'string' && code.endsWith('PIPELINE_NOT_FOUND')
+        );
+      }
+      if (!running) {
+        // Ended, but its completion never reached JS: settle it from the status (the shared
+        // completion, also the one a module's own `completed` is built on), then clean up.
+        settlePendingCompletionAfterStop(
+          pipelineId,
+          status as Partial<StreamingPipelineStatus> | null
+        );
+        await runCleanup('stopped');
+        return;
+      }
+    }
+    await runCleanup('reject');
+    throw sdkError(
+      PipelineErrorCode.STOP_FAILED,
+      `Pipeline ${pipelineId} was told to stop but still runs after ${
+        (STOP_COMPLETION_CHECK_MS * STOP_COMPLETION_MAX_CHECKS) / 1000
+      } s`
+    );
+  };
+
   return {
     instanceId,
     pipelineId,
@@ -187,8 +268,8 @@ export function createLivePipelineHandle<TCompletion, TStatus>(
       // The stop worked: the completion (reason 'stopped') drives the cleanup, so the events
       // of the tail of the pipeline (an iOS stop resolves before them) still reach the
       // listeners and the engine is detached after them. A rejected completion has already
-      // cleaned up.
-      await completed.catch(() => undefined);
+      // cleaned up. A completion that never comes is caught by the status checks.
+      await awaitCompletionAfterStop();
     },
     async flush(): Promise<void> {
       if (natives) {
