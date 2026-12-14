@@ -74,6 +74,8 @@ add_executable(model_detect_test
   "${MODEL_DETECT_TEST_DIR}/model_language_catalog_hints_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/custom_path_requirements_catalog_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/onnx_model_metadata_test.cpp"
+  "${MODEL_DETECT_TEST_DIR}/unified_tts_stt_collision_test.cpp"
+  "${MODEL_DETECT_TEST_DIR}/detect_parent_path_hints_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/qnn_pack_info_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/model_path_map_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/tts_catalog_hints_fixture_test.cpp"
