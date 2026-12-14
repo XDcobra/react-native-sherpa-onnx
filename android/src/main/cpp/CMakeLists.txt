@@ -248,11 +248,13 @@ set(SOURCES
     kws/sherpa-onnx-kws-engine-wrapper.cpp
     jni/kws/sherpa-onnx-kws-jni.cpp
     stt/sherpa-onnx-stt-engine-wrapper.cpp
+    stt/sherpa-onnx-stt-init.cpp
     stt/sherpa-onnx-stt-model-options.cpp
     stt/sherpa-onnx-stt-offline-config.cpp
     stt/sherpa-onnx-stt-qnn-config.cpp
     jni/stt/sherpa-onnx-stt-jni.cpp
     stt/sherpa-onnx-online-stt-engine-wrapper.cpp
+    stt/sherpa-onnx-online-stt-init.cpp
     jni/stt/sherpa-onnx-online-stt-jni.cpp
     tts/sherpa-onnx-tts-engine-wrapper.cpp
     jni/tts/sherpa-onnx-tts-jni.cpp

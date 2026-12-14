@@ -22,6 +22,8 @@
 
 namespace sherpaonnx {
 
+struct OnlineSttEngineConfig;
+
 /**
  * Value for the upstream OnlineModelConfig::model_type of an online STT kind.
  * Empty for transducers: upstream then reads model_type from the encoder metadata.
@@ -40,8 +42,10 @@ struct OnlineSttInitResult {
     std::string error;
     /** The execution provider that runs: the bare name of the attempt that created the engine. */
     std::string executionProvider = "cpu";
-    /** STT_OUT_OF_MEMORY for a std::bad_alloc; empty for a general failure. */
+    /** STT_OUT_OF_MEMORY for a std::bad_alloc, STT_INVALID_ARGUMENT for a path rule; empty for a general failure. */
     std::string errorCode;
+    /** Every provider attempt failed and the last was not cpu (STT_PROVIDER_FAILED). */
+    bool providerFailed = false;
     /**
      * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
      * attempt list ran (the init failed before it). The bridge reads it from here.
@@ -73,15 +77,13 @@ public:
     ~OnlineSttWrapper();
 
     /**
-     * `request.modelingUnit` ("cjkchar", "bpe", "cjkchar+bpe"; empty = sherpa-onnx default "cjkchar")
-     * and `request.bpeVocab` set how hotwords are tokenized. A non-empty `bpeVocab` wins over
-     * `paths.bpeVocab` (custom) and over a `bpe.vocab` found in `modelDir` (auto; used only for a
-     * BPE unit). Every unset field of `request` takes its OnlineSttInitDefaults value here.
+     * Loads the engine of a resolved config (ResolveOnlineSttInit, sherpa-onnx-online-stt-init.h):
+     * the config is complete (defaults, clamps, model paths), nothing here detects or defaults.
+     * A config that breaks its invariants (OnlineSttEngineConfigInvariants) is rejected. A
+     * non-empty `bpeVocab` wins over the bpe vocabulary of the model paths. The registry hands
+     * this call a fresh wrapper, so the old engine of the id is already released.
      */
-    OnlineSttInitResult initialize(const std::string& modelDir, const OnlineSttInitRequest& request);
-
-    OnlineSttInitResult initializeCustom(const OnlineSttModelPaths& paths,
-                                         const OnlineSttInitRequest& request);
+    OnlineSttInitResult initialize(const OnlineSttEngineConfig& config);
 
     /**
      * Creates a stream. Returns false on failure; when `failure` is given it

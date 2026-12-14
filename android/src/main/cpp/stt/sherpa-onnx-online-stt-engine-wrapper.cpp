@@ -6,6 +6,7 @@
  */
 
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+#include "sherpa-onnx-online-stt-init.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
 #include "sherpa-onnx-online-stt-result-json.h"
@@ -63,95 +64,6 @@ int32_t OnlineSttCtcEncoderChunkFrames(const std::string& modelType, const std::
 }
 
 namespace {
-
-/** The canonical literal of a recognized model type (any case, spacing or alias); unknown input as is. */
-std::string CanonicalOnlineSttModelType(const std::string& modelType) {
-  const OnlineSttModelKind kind = ParseOnlineSttModelType(modelType);
-  return kind == OnlineSttModelKind::kUnknown ? modelType : OnlineSttModelKindToString(kind);
-}
-
-/** Scan model directory for online model type; returns paths map. */
-std::unordered_map<std::string, std::string> scanOnlineModelPaths(
-    const std::string& modelDir, const std::string& modelType) {
-  std::unordered_map<std::string, std::string> out;
-  const int kMaxDepth = 4;
-  std::vector<FileEntry> files = ListFilesRecursive(modelDir, kMaxDepth);
-
-  auto firstOnnx = [&files](const std::vector<std::string>& tokens) -> std::string {
-    return FindOnnxByAnyToken(files, tokens, std::nullopt);
-  };
-  std::string tokensPath = FindFileEndingWith(files, "tokens.txt");
-
-  if (modelType == "transducer" || modelType == "nemo_transducer") {
-    std::string enc = firstOnnx({"encoder"});
-    std::string dec = firstOnnx({"decoder"});
-    std::string join = firstOnnx({"joiner"});
-    if (enc.empty() || dec.empty() || join.empty()) {
-      // A streaming QNN context-binary pack: encoder.bin, decoder.bin, joiner.bin (the same pack
-      // finder as the detection). Its ONNX slots stay empty.
-      const QnnPackInfo pack = FindQnnPack(files, modelDir);
-      const SttQnnPaths roles = QnnPackRolePaths(pack);
-      if (!pack.Found() || roles.encoder.empty() || roles.decoder.empty() || roles.joiner.empty()) {
-        return {};
-      }
-      out["qnnEncoder"] = roles.encoder;
-      out["qnnDecoder"] = roles.decoder;
-      out["qnnJoiner"] = roles.joiner;
-      out["tokens"] = tokensPath;
-      return out;
-    }
-    out["encoder"] = enc;
-    out["decoder"] = dec;
-    out["joiner"] = join;
-    out["tokens"] = tokensPath;
-    // Optional: lets a BPE modelingUnit tokenize hotwords without an explicit bpeVocab.
-    std::string bpeVocab = FindFileByName(files, "bpe.vocab");
-    if (!bpeVocab.empty()) out["bpeVocab"] = bpeVocab;
-    return out;
-  }
-  if (modelType == "paraformer") {
-    std::string enc = firstOnnx({"encoder"});
-    std::string dec = firstOnnx({"decoder"});
-    if (enc.empty() || dec.empty()) return {};
-    out["encoder"] = enc;
-    out["decoder"] = dec;
-    out["tokens"] = tokensPath;
-    return out;
-  }
-  if (modelType == "zipformer2_ctc" || modelType == "nemo_ctc" ||
-      modelType == "tone_ctc") {
-    std::string modelPath = firstOnnx({"model"});
-    if (modelPath.empty()) {
-      std::vector<std::string> exclude = {
-          "encoder", "decoder", "joiner", "vocoder", "acoustic", "embedding",
-          "llm"};
-      modelPath = FindLargestOnnxExcludingTokens(files, exclude);
-    }
-    if (modelPath.empty()) return {};
-    out["model"] = modelPath;
-    out["tokens"] = tokensPath;
-    return out;
-  }
-  return {};
-}
-
-static std::unordered_map<std::string, std::string> onlinePathsToMap(
-    const OnlineSttModelPaths& paths) {
-  std::unordered_map<std::string, std::string> out = {
-      {"encoder", paths.encoder},
-      {"decoder", paths.decoder},
-      {"joiner", paths.joiner},
-      {"tokens", paths.tokens},
-      {"model", paths.model},
-      {"bpeVocab", paths.bpeVocab},
-  };
-  if (!paths.qnn.Empty()) {
-    out["qnnEncoder"] = paths.qnn.encoder;
-    out["qnnDecoder"] = paths.qnn.decoder;
-    out["qnnJoiner"] = paths.qnn.joiner;
-  }
-  return out;
-}
 
 static std::string mapValue(const std::unordered_map<std::string, std::string>& paths,
                             const char* key) {
@@ -281,10 +193,10 @@ static bool applyOnlineModelPathsToConfig(
 
 static OnlineSttInitResult createOnlineRecognizerFromPaths(
     const std::unordered_map<std::string, std::string>& paths,
-    const OnlineSttInitSettings& settings,
+    const OnlineSttEngineConfig& settings,
     std::unique_ptr<sherpa_onnx::cxx::OnlineRecognizer>& recognizerOut,
     int32_t& sampleRateOut, int32_t& encoderChunkFramesOut) {
-  const std::string modelType = CanonicalOnlineSttModelType(settings.modelType);
+  const std::string& modelType = settings.modelType;
   const std::string& hotwordsFile = settings.hotwordsFile;
   const std::string& provider = settings.provider;
   OnlineSttInitResult result;
@@ -295,9 +207,9 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   config.decoding_method = settings.decodingMethod;
   config.max_active_paths = settings.maxActivePaths;
   config.enable_endpoint = settings.enableEndpoint;
-  config.rule1_min_trailing_silence = settings.rule1.minTrailingSilenceSeconds;
-  config.rule2_min_trailing_silence = settings.rule2.minTrailingSilenceSeconds;
-  config.rule3_min_utterance_length = settings.rule3.minUtteranceLengthSeconds;
+  config.rule1_min_trailing_silence = settings.rule1MinTrailingSilenceSeconds;
+  config.rule2_min_trailing_silence = settings.rule2MinTrailingSilenceSeconds;
+  config.rule3_min_utterance_length = settings.rule3MinUtteranceLengthSeconds;
   config.hotwords_file = hotwordsFile;
   config.hotwords_score = settings.hotwordsScore;
   config.rule_fsts = settings.ruleFsts;
@@ -390,6 +302,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
       result.error = "Not enough memory to load the speech-to-text model: " + ladder.error;
     } else {
       result.error = "OnlineRecognizer Create failed: " + ladder.error;
+      result.providerFailed = ladder.provider_failed;
     }
     LOGE("[SherpaOnnx:init] online-stt Create failed: %s", result.error.c_str());
     return result;
@@ -432,71 +345,16 @@ OnlineSttWrapper::OnlineSttWrapper() : pImpl(std::make_unique<Impl>()) {}
 
 OnlineSttWrapper::~OnlineSttWrapper() { unload(); }
 
-OnlineSttInitResult OnlineSttWrapper::initialize(const std::string& modelDir,
-                                                 const OnlineSttInitRequest& request) {
-  OnlineSttInitSettings settings;
+OnlineSttInitResult OnlineSttWrapper::initialize(const OnlineSttEngineConfig& config) {
   OnlineSttInitResult result;
-  if (!ResolveOnlineSttInit(request, &settings, &result.error)) {
+  if (const std::string broken = OnlineSttEngineConfigInvariants(config); !broken.empty()) {
+    result.error = broken;
+    result.errorCode = kSttErrorInvalidArgument;
     LOGE("%s", result.error.c_str());
     return result;
   }
-  const std::string modelType = CanonicalOnlineSttModelType(settings.modelType);
-  if (pImpl->initialized) {
-    result.error = "Already initialized";
-    return result;
-  }
-  if (!FileExists(modelDir) || !IsDirectory(modelDir)) {
-    result.error =
-        "Model directory does not exist or is not a directory: " + modelDir;
-    return result;
-  }
-
-  auto paths = scanOnlineModelPaths(modelDir, modelType);
-  if (paths.empty()) {
-    result.error =
-        "Unsupported or invalid online STT model type or missing files: " +
-        modelType;
-    return result;
-  }
-
   auto initResult = createOnlineRecognizerFromPaths(
-      paths, settings, pImpl->recognizer, pImpl->sampleRate, pImpl->encoderChunkFrames);
-  if (initResult.success) {
-    pImpl->initialized = true;
-    pImpl->executionProvider = initResult.executionProvider;
-  }
-  return initResult;
-}
-
-OnlineSttInitResult OnlineSttWrapper::initializeCustom(const OnlineSttModelPaths& paths,
-                                                       const OnlineSttInitRequest& request) {
-  OnlineSttInitSettings settings;
-  OnlineSttInitResult result;
-  if (!ResolveOnlineSttInit(request, &settings, &result.error)) {
-    LOGE("%s", result.error.c_str());
-    return result;
-  }
-  const std::string modelType = CanonicalOnlineSttModelType(settings.modelType);
-  if (pImpl->initialized) {
-    result.error = "Already initialized";
-    return result;
-  }
-
-  const OnlineSttModelKind kind = ParseOnlineSttModelType(modelType);
-  if (kind == OnlineSttModelKind::kUnknown) {
-    result.error = "Unsupported custom streaming STT model type: " + modelType;
-    return result;
-  }
-
-  const auto validation = ValidateOnlineSttPaths(kind, paths, "custom");
-  if (!validation.ok) {
-    result.error = validation.error;
-    return result;
-  }
-
-  auto initResult = createOnlineRecognizerFromPaths(
-      onlinePathsToMap(paths), settings, pImpl->recognizer, pImpl->sampleRate,
-      pImpl->encoderChunkFrames);
+      config.paths, config, pImpl->recognizer, pImpl->sampleRate, pImpl->encoderChunkFrames);
   if (initResult.success) {
     pImpl->initialized = true;
     pImpl->executionProvider = initResult.executionProvider;

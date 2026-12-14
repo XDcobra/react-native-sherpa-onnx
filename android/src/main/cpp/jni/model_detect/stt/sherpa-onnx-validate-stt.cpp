@@ -6,6 +6,7 @@
  * edit them when adding a new model type or changing what is required.
  */
 #include "sherpa-onnx-validate-stt.h"
+#include "init/SoRequiredPaths.h"
 #include "sherpa-onnx-stt-qnn.h"
 #include <cstddef>
 #include <cstring>
@@ -186,18 +187,12 @@ static void AppendMissingError(
 ) {
     if (result.missingRequired.empty()) return;
     result.ok = false;
-    result.error = std::string("STT ") + SttModelKindDisplayName(kind)
-                 + ": missing required files in " + modelDir + ": ";
-    for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-        if (i > 0) result.error += ", ";
-        result.error += result.missingRequired[i];
-        const char* hint = GetFieldHint(result.missingRequired[i].c_str());
-        if (hint) {
-            result.error += " (";
-            result.error += hint;
-            result.error += ")";
-        }
+    std::vector<std::string> keys;
+    for (const std::string& key : result.missingRequired) {
+        const char* hint = GetFieldHint(key.c_str());
+        keys.push_back(hint ? key + " (" + hint + ")" : key);
     }
+    result.error = FormatMissingRequiredKeys(std::string("STT ") + SttModelKindDisplayName(kind), modelDir, keys);
 }
 
 SttValidationResult ValidateSttPaths(

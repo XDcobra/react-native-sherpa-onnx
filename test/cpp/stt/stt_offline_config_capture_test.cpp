@@ -4,6 +4,7 @@
 // compared with test/fixtures/stt/offline-config-golden.txt. Set SHERPA_STT_CONFIG_GOLDEN_WRITE=1
 // to rewrite that file from the current code (then review the diff).
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "stt_test_init.h"
 #include "sherpa-onnx-stt-offline-config.h"
 #include "sherpa-onnx-model-detect.h"
 
@@ -194,12 +195,12 @@ std::string Capture(bool viaDetect, const std::string& type, const Options& o) {
     detect.paths = AllPaths();
     detect.detectedModels.push_back({type, "/m"});
     sherpaonnx::g_sttDetectStubResult = &detect;
-    r = stt.initialize("/m", "", std::nullopt, false, hotwords, score, threads,
+    r = stt_test::InitAuto(stt, "/m", "", std::nullopt, false, hotwords, score, threads,
                        std::string("cpu"), fsts, fars, std::nullopt, wh, sv, ca, fn, qw, co, unit,
                        std::nullopt);
     sherpaonnx::g_sttDetectStubResult = nullptr;
   } else {
-    r = stt.initializeCustom(type, AllPaths(), false, hotwords, score, threads, std::string("cpu"),
+    r = stt_test::InitCustom(stt, type, AllPaths(), false, hotwords, score, threads, std::string("cpu"),
                              fsts, fars, std::nullopt, wh, sv, ca, fn, qw, co, unit, std::nullopt);
   }
   sherpaonnx::SttOfflineConfigCaptureForTesting() = nullptr;

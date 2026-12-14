@@ -10,6 +10,7 @@
 #include "ort/ProviderLadder.h"
 #include "../ort/OomInjection.h"
 #include "sherpa-onnx-stt-modeling-unit.h"
+#include "sherpa-onnx-stt-init.h"
 #include "sherpa-onnx-stt-offline-config.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-model-detect.h"
@@ -122,10 +123,9 @@ namespace {
  * Sets the result's report, error, error code and provider; returns whether one was created.
  */
 bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, SttModelKind kind,
-                             const SttQnnPaths& qnn, const std::optional<std::string>& provider,
+                             const SttQnnPaths& qnn, const std::string& requestedProvider,
                              std::optional<sherpa_onnx::cxx::OfflineRecognizer>& recognizerOut,
                              SttInitializeResult& result, const char* logWhat) {
-    const std::string requestedProvider = provider.value_or("cpu");
     const bool qnnSet = !qnn.Empty();
     try {
         const auto ladder = sherpa_onnx::RunProviderLadder(
@@ -163,6 +163,7 @@ bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, 
                 ? std::string("Not enough memory to load the speech-to-text model: ") + ladder.error
                 : ladder.error;
             if (ladder.out_of_memory) result.errorCode = kSttErrorOutOfMemory;
+            result.providerFailed = ladder.provider_failed;
             result.success = false;
             LOGE("[SherpaOnnx:init] %s Create Get()==null branch=reject", logWhat);
             return false;
@@ -179,28 +180,25 @@ bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, 
     }
 }
 
-SttOfflineConfigOptions MakeConfigOptions(
-    const std::optional<std::string>& hotwordsFile, const std::optional<float>& hotwordsScore,
-    const std::optional<int32_t>& numThreads, const std::optional<std::string>& ruleFsts,
-    const std::optional<std::string>& ruleFars, const SttWhisperOptions* whisperOpts,
-    const SttSenseVoiceOptions* senseVoiceOpts, const SttCanaryOptions* canaryOpts,
-    const SttFunAsrNanoOptions* funasrNanoOpts, const SttQwen3AsrOptions* qwen3AsrOpts,
-    const SttCohereTranscribeOptions* cohereTranscribeOpts,
-    const std::optional<std::string>& modelingUnit, const std::optional<std::string>& bpeVocab) {
+/** The config build inputs of a resolved config (an empty text is "none", as before). */
+SttOfflineConfigOptions MakeConfigOptions(const SttEngineConfig& c) {
+    const auto textOrNone = [](const std::string& v) {
+        return v.empty() ? std::optional<std::string>() : std::optional<std::string>(v);
+    };
     SttOfflineConfigOptions o;
-    o.hotwordsFile = hotwordsFile;
-    o.hotwordsScore = hotwordsScore;
-    o.numThreads = numThreads;
-    o.ruleFsts = ruleFsts;
-    o.ruleFars = ruleFars;
-    o.whisper = whisperOpts;
-    o.senseVoice = senseVoiceOpts;
-    o.canary = canaryOpts;
-    o.funasrNano = funasrNanoOpts;
-    o.qwen3Asr = qwen3AsrOpts;
-    o.cohereTranscribe = cohereTranscribeOpts;
-    o.modelingUnit = modelingUnit;
-    o.bpeVocab = bpeVocab;
+    o.hotwordsFile = textOrNone(c.hotwordsFile);
+    o.hotwordsScore = c.hotwordsScore;
+    o.numThreads = c.numThreads;
+    o.ruleFsts = textOrNone(c.ruleFsts);
+    o.ruleFars = textOrNone(c.ruleFars);
+    o.whisper = SttOptionsPtr(c.modelOptions.whisper);
+    o.senseVoice = SttOptionsPtr(c.modelOptions.senseVoice);
+    o.canary = SttOptionsPtr(c.modelOptions.canary);
+    o.funasrNano = SttOptionsPtr(c.modelOptions.funasrNano);
+    o.qwen3Asr = SttOptionsPtr(c.modelOptions.qwen3Asr);
+    o.cohereTranscribe = SttOptionsPtr(c.modelOptions.cohereTranscribe);
+    o.modelingUnit = textOrNone(c.modelingUnit);
+    o.bpeVocab = textOrNone(c.bpeVocab);
     return o;
 }
 
@@ -208,7 +206,7 @@ SttOfflineConfigOptions MakeConfigOptions(
 
 SttInitializeResult SttWrapper::createFromPaths(SttModelKind kind, const SttModelPaths& paths,
                                                 const SttOfflineConfigOptions& opts,
-                                                const std::optional<std::string>& provider,
+                                                const std::string& provider,
                                                 const char* logWhat) {
     SttInitializeResult result;
     result.success = false;
@@ -275,73 +273,35 @@ SttInitializeResult SttWrapper::createFromPaths(SttModelKind kind, const SttMode
     return result;
 }
 
-SttInitializeResult SttWrapper::initialize(
-    const std::string& modelDir,
-    const std::string& quantization,
-    const std::optional<std::string>& modelType,
-    bool debug,
-    const std::optional<std::string>& hotwordsFile,
-    const std::optional<float>& hotwordsScore,
-    const std::optional<int32_t>& numThreads,
-    const std::optional<std::string>& provider,
-    const std::optional<std::string>& ruleFsts,
-    const std::optional<std::string>& ruleFars,
-    const std::optional<float>& dither,
-    const SttWhisperOptions* whisperOpts,
-    const SttSenseVoiceOptions* senseVoiceOpts,
-    const SttCanaryOptions* canaryOpts,
-    const SttFunAsrNanoOptions* funasrNanoOpts,
-    const SttQwen3AsrOptions* qwen3AsrOpts,
-    const SttCohereTranscribeOptions* cohereTranscribeOpts,
-    const std::optional<std::string>& modelingUnit,
-    const std::optional<std::string>& bpeVocab
-) {
+SttInitializeResult SttWrapper::initialize(const SttEngineConfig& config) {
     SttInitializeResult result;
     result.success = false;
-    (void)dither;  // FeatureConfig in bundled cxx-api.h has no dither; reserve for future use
 
-    if (pImpl->initialized) {
-        release();
-    }
-
-    if (modelDir.empty()) {
-        result.error = "Model directory is empty";
+    if (const std::string broken = SttEngineConfigInvariants(config); !broken.empty()) {
+        result.error = broken;
+        result.errorCode = kSttErrorInvalidArgument;
         LOGE("%s", result.error.c_str());
         return result;
     }
 
     try {
-        const std::string detectModelType =
-            (modelType.has_value() && !modelType->empty()) ? *modelType : "auto";
-        auto detect = DetectSttModel(
-            std::optional<std::string>(modelDir),
-            std::nullopt,
-            detectModelType,
-            quantization,
-            debug);
-        if (!detect.ok) {
-            result.error = detect.error;
+        if (!OfflineConfigSupportsKind(config.kind)) {
+            result.error = config.custom ? "Unsupported custom STT model kind"
+                                         : "No compatible model type detected in " + config.modelDir;
             LOGE("%s", result.error.c_str());
             return result;
         }
-        if (!OfflineConfigSupportsKind(detect.selectedKind)) {
-            result.error = "No compatible model type detected in " + modelDir;
-            LOGE("%s", result.error.c_str());
-            return result;
-        }
-
-        const SttOfflineConfigOptions opts = MakeConfigOptions(
-            hotwordsFile, hotwordsScore, numThreads, ruleFsts, ruleFars, whisperOpts, senseVoiceOpts,
-            canaryOpts, funasrNanoOpts, qwen3AsrOpts, cohereTranscribeOpts, modelingUnit, bpeVocab);
-        result = createFromPaths(detect.selectedKind, detect.paths, opts, provider, "stt");
+        result = createFromPaths(config.kind, config.paths, MakeConfigOptions(config), config.provider,
+                                 config.custom ? "stt custom" : "stt");
         if (!result.success) return result;
 
-        pImpl->modelDir = modelDir;
-        result.detectedModels = detect.detectedModels;
-        result.modelType = detect.detectedModels.empty() ? "" : detect.detectedModels[0].type;
+        pImpl->modelDir = config.custom ? "custom" : config.modelDir;
+        result.detectedModels = config.detectedModels;
+        result.modelType = config.modelType;
         return result;
     } catch (const std::exception& e) {
-        result.error = std::string("Exception during initialization: ") + e.what();
+        result.error = std::string(config.custom ? "Exception during custom initialization: "
+                                                 : "Exception during initialization: ") + e.what();
         LOGE("%s", result.error.c_str());
         return result;
     } catch (...) {
@@ -353,70 +313,6 @@ SttInitializeResult SttWrapper::initialize(
 
 const std::string& SttWrapper::executionProvider() const {
     return pImpl->executionProvider;
-}
-
-SttInitializeResult SttWrapper::initializeCustom(
-    const std::string& modelType,
-    const SttModelPaths& paths,
-    bool debug,
-    const std::optional<std::string>& hotwordsFile,
-    const std::optional<float>& hotwordsScore,
-    const std::optional<int32_t>& numThreads,
-    const std::optional<std::string>& provider,
-    const std::optional<std::string>& ruleFsts,
-    const std::optional<std::string>& ruleFars,
-    const std::optional<float>& dither,
-    const SttWhisperOptions* whisperOpts,
-    const SttSenseVoiceOptions* senseVoiceOpts,
-    const SttCanaryOptions* canaryOpts,
-    const SttFunAsrNanoOptions* funasrNanoOpts,
-    const SttQwen3AsrOptions* qwen3AsrOpts,
-    const SttCohereTranscribeOptions* cohereTranscribeOpts,
-    const std::optional<std::string>& modelingUnit,
-    const std::optional<std::string>& bpeVocab
-) {
-    SttInitializeResult result;
-    result.success = false;
-    (void)debug;
-    (void)dither;
-
-    if (pImpl->initialized) {
-        release();
-    }
-
-    const SttModelKind selectedKind = ParseSttModelType(modelType);
-    if (selectedKind == SttModelKind::kUnknown) {
-        result.error = "Unsupported custom STT model type: " + modelType;
-        LOGE("%s", result.error.c_str());
-        return result;
-    }
-
-    auto validation = ValidateSttPaths(selectedKind, paths, "custom");
-    if (!validation.ok) {
-        result.error = validation.error;
-        LOGE("%s", result.error.c_str());
-        return result;
-    }
-
-    try {
-        if (!OfflineConfigSupportsKind(selectedKind)) {
-            result.error = "Unsupported custom STT model kind";
-            return result;
-        }
-        const SttOfflineConfigOptions opts = MakeConfigOptions(
-            hotwordsFile, hotwordsScore, numThreads, ruleFsts, ruleFars, whisperOpts, senseVoiceOpts,
-            canaryOpts, funasrNanoOpts, qwen3AsrOpts, cohereTranscribeOpts, modelingUnit, bpeVocab);
-        result = createFromPaths(selectedKind, paths, opts, provider, "stt custom");
-        if (!result.success) return result;
-
-        pImpl->modelDir = "custom";
-        result.detectedModels.push_back({modelType, "custom"});
-        result.modelType = modelType;
-        return result;
-    } catch (const std::exception& e) {
-        result.error = std::string("Exception during custom initialization: ") + e.what();
-        return result;
-    }
 }
 
 namespace {

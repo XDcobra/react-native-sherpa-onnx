@@ -1,4 +1,5 @@
 #include "sherpa-onnx-validate-online-stt.h"
+#include "init/SoRequiredPaths.h"
 
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-stt-qnn.h"
@@ -104,12 +105,8 @@ OnlineSttValidationResult ValidateOnlineSttPaths(
 
   if (!result.missingRequired.empty()) {
     result.ok = false;
-    result.error = std::string("Streaming STT ") + OnlineSttModelKindDisplayName(kind)
-                 + ": missing required files in " + contextLabel + ": ";
-    for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-      if (i > 0) result.error += ", ";
-      result.error += result.missingRequired[i];
-    }
+    result.error = FormatMissingRequiredKeys(std::string("Streaming STT ") + OnlineSttModelKindDisplayName(kind),
+                                             contextLabel, result.missingRequired);
   }
   return result;
 }

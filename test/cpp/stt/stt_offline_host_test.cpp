@@ -1,4 +1,5 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "stt_test_init.h"
 #include "sherpa-onnx-stt-offline-config.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-stt-online-guard.h"
@@ -120,7 +121,7 @@ TEST(SttOfflineHost, TranscribeBeforeInitThrows) {
 TEST(SttOfflineHost, InitCustomRejectsUnknownType) {
   sherpaonnx::SttWrapper stt;
   sherpaonnx::SttModelPaths paths;
-  const auto r = stt.initializeCustom("not_a_real_model", paths);
+  const auto r = stt_test::InitCustom(stt, "not_a_real_model", paths);
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(r.error.empty());
   EXPECT_FALSE(stt.isInitialized());
@@ -129,7 +130,7 @@ TEST(SttOfflineHost, InitCustomRejectsUnknownType) {
 TEST(SttOfflineHost, InitCustomRejectsMissingPaths) {
   sherpaonnx::SttWrapper stt;
   sherpaonnx::SttModelPaths paths;
-  const auto r = stt.initializeCustom("whisper", paths);
+  const auto r = stt_test::InitCustom(stt, "whisper", paths);
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(stt.isInitialized());
 }
@@ -145,7 +146,7 @@ sherpaonnx::SttModelPaths FakeTransducerPaths() {
 
 TEST(SttOfflineHost, InitCustomRejectsBpeModelingUnitWithoutVocab) {
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom(
+  const auto r = stt_test::InitCustom(stt, 
       "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
       std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
       nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
@@ -157,7 +158,7 @@ TEST(SttOfflineHost, InitCustomRejectsBpeModelingUnitWithoutVocab) {
 
 TEST(SttOfflineHost, InitCustomRejectsUnknownModelingUnit) {
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom(
+  const auto r = stt_test::InitCustom(stt, 
       "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
       std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
       nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
@@ -174,7 +175,7 @@ TEST(SttOfflineHost, InitCustomAcceptsBpeVocabFromPathsForBpeUnit) {
   sherpaonnx::SttWrapper stt;
   auto paths = FakeTransducerPaths();
   paths.bpeVocab = "/nonexistent/bpe.vocab";
-  const auto r = stt.initializeCustom(
+  const auto r = stt_test::InitCustom(stt, 
       "transducer", paths, false, std::nullopt, std::nullopt, std::nullopt,
       std::nullopt, std::nullopt, std::nullopt, std::nullopt, nullptr, nullptr,
       nullptr, nullptr, nullptr, nullptr, std::string("cjkchar+bpe"),
@@ -216,7 +217,7 @@ TEST(SttOfflineHost, InitCustomStreamingTransducerIsCodedErrorNotProcessExit) {
                           {"T", "141"}});
   for (const char* type : {"transducer", "nemo_transducer"}) {
     sherpaonnx::SttWrapper stt;
-    const auto r = stt.initializeCustom(type, fake.paths);
+    const auto r = stt_test::InitCustom(stt, type, fake.paths);
     EXPECT_FALSE(r.success) << type;
     EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos)
         << type << ": " << r.error;
@@ -227,7 +228,7 @@ TEST(SttOfflineHost, InitCustomStreamingTransducerIsCodedErrorNotProcessExit) {
 TEST(SttOfflineHost, InitCustomNemoStreamingEncoderIsCodedError) {
   FakeTransducerDir fake({{"cache_last_channel_dim1", "24"}});
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom("nemo_transducer", fake.paths);
+  const auto r = stt_test::InitCustom(stt, "nemo_transducer", fake.paths);
   EXPECT_FALSE(r.success);
   EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos) << r.error;
 }
@@ -259,7 +260,7 @@ TEST(SttOfflineHost, OfflineGuardRejectsRealStreamingTransducer) {
   paths.joiner = dir + "/joiner.onnx";
   paths.tokens = dir + "/tokens.txt";
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom("transducer", paths);
+  const auto r = stt_test::InitCustom(stt, "transducer", paths);
   EXPECT_FALSE(r.success);
   EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos) << r.error;
   EXPECT_FALSE(stt.isInitialized());
@@ -289,7 +290,7 @@ TEST(SttOfflineHost, InitTranscribeWithRealModel) {
   paths.ctcModel = EnvOrEmpty("SHERPA_STT_OFFLINE_CTC");
 
   sherpaonnx::SttWrapper stt;
-  const auto init = stt.initializeCustom(modelType, paths);
+  const auto init = stt_test::InitCustom(stt, modelType, paths);
   ASSERT_TRUE(init.success) << init.error;
   ASSERT_TRUE(stt.isInitialized());
 
@@ -307,7 +308,7 @@ TEST(SttOfflineHost, InitTranscribeWithRealModel) {
 TEST(SttOfflineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
   sherpaonnx::SetOomInjectionOverride("stt:init");
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom(
+  const auto r = stt_test::InitCustom(stt, 
       "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
       std::nullopt, std::string("cpu\ncpu"));
   sherpaonnx::SetOomInjectionOverride(nullptr);
@@ -324,7 +325,7 @@ TEST(SttOfflineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
 
 TEST(SttOfflineHost, AStringProviderIsOneAttemptAndAnUnknownOneIsUnavailable) {
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom(
+  const auto r = stt_test::InitCustom(stt, 
       "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
       std::nullopt, std::string("no-such-provider"));
   EXPECT_FALSE(r.success);
@@ -342,7 +343,7 @@ TEST(SttOfflineHost, InitCustomQnnSetNeedsExistingContextBinaries) {
   sherpaonnx::SttModelPaths paths;
   paths.qnn.model = "/nonexistent/model.bin";
   paths.tokens = "/nonexistent/tokens.txt";
-  const auto r = stt.initializeCustom("sense_voice", paths, false, std::nullopt, std::nullopt,
+  const auto r = stt_test::InitCustom(stt, "sense_voice", paths, false, std::nullopt, std::nullopt,
                                       std::nullopt, std::string("qnn"));
   EXPECT_FALSE(r.success);
   EXPECT_EQ(r.errorCode, "STT_INVALID_ARGUMENT") << r.error;
@@ -356,7 +357,7 @@ TEST(SttOfflineHost, InitCustomQnnSetCannotBeMixedWithOnnxFiles) {
   paths.qnn.model = "/nonexistent/model.bin";
   paths.ctcModel = "/nonexistent/model.onnx";
   paths.tokens = "/nonexistent/tokens.txt";
-  const auto r = stt.initializeCustom("sense_voice", paths);
+  const auto r = stt_test::InitCustom(stt, "sense_voice", paths);
   EXPECT_FALSE(r.success);
   EXPECT_NE(r.error.find("cannot be mixed"), std::string::npos) << r.error;
 }

@@ -1,45 +1,34 @@
 /**
  * sherpa-onnx-online-stt-init-defaults.h
  *
- * The single source of the streaming (online) STT init defaults. The bridges (Kotlin, ObjC++)
- * pass only what the caller set (an OnlineSttInitRequest: absent = unset) and the wrapper calls
- * ResolveOnlineSttInit once, so Android and iOS cannot drift. The TS docs (streamingTypes.ts)
- * state the same values; a jest guard compares them with this file. Header-only.
+ * The single source of the streaming (online) STT init defaults. The option rows
+ * (kOnlineSttInitRows in sherpa-onnx-online-stt-init.h) and the engine config
+ * (OnlineSttEngineConfig) take their defaults from here; the bridges (Kotlin, ObjC++) hold no
+ * literal, so Android and iOS cannot drift. The TS docs (streamingTypes.ts) state the same
+ * values; a jest guard compares them with this file. Header-only.
  *
- * Unset rules (a modelingUnit or bpeVocab is trimmed here, once, for both platforms):
- * - a field the caller did not set takes its default;
- * - a negative number where a negative value has no meaning takes its default (every rule time,
- *   maxActivePaths, numThreads, dither);
- * - rule1/rule2 min trailing silence and rule3 min utterance length of 0 also take the default,
- *   because sherpa-onnx has no "off" for them (a 0 s rule would end a segment on any silence);
- * - an empty or blank string takes its default.
- * Rule times cross the bridge in milliseconds and are converted once here.
- *
- * Errors (ResolveOnlineSttInit returns false with a message naming the option):
- * - a number that is not finite (the one rule of OptionMap.h);
- * - maxActivePaths and numThreads accept whole numbers only: 1.5 is rejected (no rounding), and
- *   so is a whole number outside the 32-bit range;
- * - a number a float cannot hold (beyond FLT_MAX) is rejected as out of range.
- * hotwordsScore and blankPenalty are passed through as given, negative values included (the
- * online recognizer accepts them).
+ * Rules (the row kinds of common/init/SoInitOptionTable.h):
+ * - an option the caller did not set takes its default; an empty or blank string too;
+ * - a whole-number option below 1 (maxActivePaths, numThreads) takes its default;
+ * - a rule time below 0 takes its default, and so does 0 for rule1/rule2 min trailing silence and
+ *   rule3 min utterance length, because sherpa-onnx has no "off" for them (a 0 s rule would end a
+ *   segment on any silence); rule times cross the bridge in milliseconds and are converted once;
+ * - hotwordsScore and blankPenalty are passed through as given, negative values included;
+ * - a number that is not finite, a whole-number option that is not whole (1.5, no rounding) or
+ *   outside the 32-bit range, a number a float cannot hold (beyond FLT_MAX) and a negative dither
+ *   are invalid options that name the key.
  *
  * The sherpa-onnx CXX API applies only enableEndpoint, rule1_min_trailing_silence,
  * rule2_min_trailing_silence and rule3_min_utterance_length; the other rule fields are accepted
- * and kept in OnlineSttInitSettings but have no runtime effect.
+ * and kept in OnlineSttEngineConfig but have no runtime effect. dither is accepted likewise.
  */
 
 #ifndef SHERPA_ONNX_ONLINE_STT_INIT_DEFAULTS_H
 #define SHERPA_ONNX_ONLINE_STT_INIT_DEFAULTS_H
 
-#include "OptionMap.h"
-#include "init/SoInitScalars.h"
 #include "StreamingChunkSize.h"
 
-#include <cmath>
 #include <cstdint>
-#include <optional>
-#include <string>
-#include <utility>
 
 namespace sherpaonnx {
 
@@ -71,169 +60,6 @@ constexpr int32_t kOnlineSttChunkSizeDefault = 6400;
 /** The chunk size a pipeline start uses (see StreamingChunkSize.h); false when rejected. */
 inline bool ResolveOnlineSttChunkSize(double requested, int32_t sampleRate, int32_t* out) {
   return ResolveStreamingChunkSize(requested, kOnlineSttChunkSizeDefault, sampleRate, out);
-}
-
-/** What the caller set: a nullopt field is unset. Paths and the modeling unit are plain strings ("" = none). */
-struct OnlineSttInitRequest {
-  std::optional<std::string> modelType;
-  std::optional<bool> enableEndpoint;
-  std::optional<std::string> decodingMethod;
-  std::optional<double> maxActivePaths;
-  std::optional<double> hotwordsScore;
-  std::optional<double> numThreads;
-  std::optional<std::string> provider;
-  std::optional<double> dither;
-  std::optional<double> blankPenalty;
-  std::optional<bool> debug;
-  std::optional<bool> rule1MustContainNonSilence;
-  std::optional<double> rule1MinTrailingSilenceMs;
-  std::optional<double> rule1MinUtteranceLengthMs;
-  std::optional<bool> rule2MustContainNonSilence;
-  std::optional<double> rule2MinTrailingSilenceMs;
-  std::optional<double> rule2MinUtteranceLengthMs;
-  std::optional<bool> rule3MustContainNonSilence;
-  std::optional<double> rule3MinTrailingSilenceMs;
-  std::optional<double> rule3MinUtteranceLengthMs;
-  std::string hotwordsFile;
-  std::string ruleFsts;
-  std::string ruleFars;
-  std::string modelingUnit;
-  std::string bpeVocab;
-};
-
-struct OnlineSttEndpointRuleSettings {
-  bool mustContainNonSilence = false;
-  float minTrailingSilenceSeconds = 0.f;
-  float minUtteranceLengthSeconds = 0.f;
-};
-
-/** The request with every default applied. */
-struct OnlineSttInitSettings {
-  std::string modelType;
-  bool enableEndpoint = false;
-  std::string decodingMethod;
-  int32_t maxActivePaths = 0;
-  float hotwordsScore = 0.f;
-  int32_t numThreads = 0;
-  std::string provider;
-  float dither = 0.f;
-  float blankPenalty = 0.f;
-  bool debug = false;
-  OnlineSttEndpointRuleSettings rule1;
-  OnlineSttEndpointRuleSettings rule2;
-  OnlineSttEndpointRuleSettings rule3;
-  std::string hotwordsFile;
-  std::string ruleFsts;
-  std::string ruleFars;
-  std::string modelingUnit;
-  std::string bpeVocab;
-};
-
-namespace online_stt_init_detail {
-
-// The scalar rules are shared by every engine init (common/init/SoInitScalars.h).
-using so_init::FloatOr;
-using so_init::NonNegativeFloatOr;
-using so_init::SecondsOr;
-using so_init::TextOr;
-using so_init::Trimmed;
-using so_init::WholeOr;
-
-inline bool ResolveRule(const char* trailingKey, const char* utteranceKey,
-                        const std::optional<bool>& mustContain, const std::optional<double>& trailingMs,
-                        const std::optional<double>& utteranceMs, const OnlineSttEndpointRuleDefaults& d,
-                        bool trailingZeroIsUnset, bool utteranceZeroIsUnset,
-                        OnlineSttEndpointRuleSettings* out, std::string* error) {
-  out->mustContainNonSilence = mustContain.value_or(d.mustContainNonSilence);
-  return SecondsOr(trailingKey, trailingMs, d.minTrailingSilenceSeconds, trailingZeroIsUnset,
-                   &out->minTrailingSilenceSeconds, error) &&
-         SecondsOr(utteranceKey, utteranceMs, d.minUtteranceLengthSeconds, utteranceZeroIsUnset,
-                   &out->minUtteranceLengthSeconds, error);
-}
-
-}  // namespace online_stt_init_detail
-
-/**
- * Applies the defaults. True with `*out` filled; false with `*error` set when a whole-number
- * option is not whole (or outside the 32-bit range) or a number is beyond the float range.
- */
-inline bool ResolveOnlineSttInit(const OnlineSttInitRequest& q, OnlineSttInitSettings* out,
-                                 std::string* error) {
-  using namespace online_stt_init_detail;
-  using D = OnlineSttInitDefaults;
-  OnlineSttInitSettings s;
-  std::string err;
-  s.modelType = TextOr(q.modelType, D::kModelType);
-  s.enableEndpoint = q.enableEndpoint.value_or(D::kEnableEndpoint);
-  s.decodingMethod = TextOr(q.decodingMethod, D::kDecodingMethod);
-  s.provider = TextOr(q.provider, D::kProvider);
-  s.debug = q.debug.value_or(D::kDebug);
-  const bool ok =
-      WholeOr("maxActivePaths", q.maxActivePaths, 1, D::kMaxActivePaths, &s.maxActivePaths, &err) &&
-      FloatOr("hotwordsScore", q.hotwordsScore, D::kHotwordsScore, &s.hotwordsScore, &err) &&
-      WholeOr("numThreads", q.numThreads, 1, D::kNumThreads, &s.numThreads, &err) &&
-      NonNegativeFloatOr("dither", q.dither, D::kDither, &s.dither, &err) &&
-      FloatOr("blankPenalty", q.blankPenalty, D::kBlankPenalty, &s.blankPenalty, &err) &&
-      ResolveRule("rule1MinTrailingSilenceMs", "rule1MinUtteranceLengthMs", q.rule1MustContainNonSilence,
-                  q.rule1MinTrailingSilenceMs, q.rule1MinUtteranceLengthMs, D::kRule1,
-                  /*trailingZeroIsUnset=*/true, /*utteranceZeroIsUnset=*/false, &s.rule1, &err) &&
-      ResolveRule("rule2MinTrailingSilenceMs", "rule2MinUtteranceLengthMs", q.rule2MustContainNonSilence,
-                  q.rule2MinTrailingSilenceMs, q.rule2MinUtteranceLengthMs, D::kRule2,
-                  /*trailingZeroIsUnset=*/true, /*utteranceZeroIsUnset=*/false, &s.rule2, &err) &&
-      ResolveRule("rule3MinTrailingSilenceMs", "rule3MinUtteranceLengthMs", q.rule3MustContainNonSilence,
-                  q.rule3MinTrailingSilenceMs, q.rule3MinUtteranceLengthMs, D::kRule3,
-                  /*trailingZeroIsUnset=*/false, /*utteranceZeroIsUnset=*/true, &s.rule3, &err);
-  if (!ok) {
-    if (error) *error = err;
-    return false;
-  }
-  s.hotwordsFile = q.hotwordsFile;
-  s.ruleFsts = q.ruleFsts;
-  s.ruleFars = q.ruleFars;
-  s.modelingUnit = Trimmed(q.modelingUnit);
-  s.bpeVocab = Trimmed(q.bpeVocab);
-  *out = std::move(s);
-  return true;
-}
-
-/**
- * Builds the request from an OptionMap (the Android bridge: only the keys the caller set are in
- * the map). Keys are the TS option names; a key it does not know (the init mode, the model
- * directory, ...) is ignored. False with `error` set on an unsupported or wrongly typed value of a known key.
- */
-inline bool ParseOnlineSttInitRequest(const OptionMap& map, OnlineSttInitRequest* out, std::string* error) {
-  OptionReader r(map);
-  OnlineSttInitRequest q;
-  q.modelType = r.str("modelType");
-  q.enableEndpoint = r.boolean("enableEndpoint");
-  q.decodingMethod = r.str("decodingMethod");
-  q.maxActivePaths = r.num("maxActivePaths");
-  q.hotwordsScore = r.num("hotwordsScore");
-  q.numThreads = r.num("numThreads");
-  q.provider = r.str("provider");
-  q.dither = r.num("dither");
-  q.blankPenalty = r.num("blankPenalty");
-  q.debug = r.boolean("debug");
-  q.rule1MustContainNonSilence = r.boolean("rule1MustContainNonSilence");
-  q.rule1MinTrailingSilenceMs = r.num("rule1MinTrailingSilenceMs");
-  q.rule1MinUtteranceLengthMs = r.num("rule1MinUtteranceLengthMs");
-  q.rule2MustContainNonSilence = r.boolean("rule2MustContainNonSilence");
-  q.rule2MinTrailingSilenceMs = r.num("rule2MinTrailingSilenceMs");
-  q.rule2MinUtteranceLengthMs = r.num("rule2MinUtteranceLengthMs");
-  q.rule3MustContainNonSilence = r.boolean("rule3MustContainNonSilence");
-  q.rule3MinTrailingSilenceMs = r.num("rule3MinTrailingSilenceMs");
-  q.rule3MinUtteranceLengthMs = r.num("rule3MinUtteranceLengthMs");
-  q.hotwordsFile = r.str("hotwordsFile").value_or("");
-  q.ruleFsts = r.str("ruleFsts").value_or("");
-  q.ruleFars = r.str("ruleFars").value_or("");
-  q.modelingUnit = r.str("modelingUnit").value_or("");
-  q.bpeVocab = r.str("bpeVocab").value_or("");
-  if (!r.ok()) {
-    if (error) *error = r.error();
-    return false;
-  }
-  *out = std::move(q);
-  return true;
 }
 
 }  // namespace sherpaonnx

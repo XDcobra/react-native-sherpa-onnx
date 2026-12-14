@@ -85,6 +85,13 @@ add_executable(model_detect_test
   # The shared VAD init (defaults, scalar rules, detect + validate of both init modes).
   "${CMAKE_CURRENT_SOURCE_DIR}/vad/vad_init_resolve_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/vad/sherpa-onnx-vad-init.cpp"
+  # The shared offline + streaming STT init (rows, envelope, detect / scan + validate, setConfig).
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_set_config_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_online_init_defaults_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-init.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-online-stt-init.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-model-options.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -117,6 +124,7 @@ target_include_directories(model_detect_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/vad"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
 )
 
 find_package(GTest QUIET)
@@ -2794,6 +2802,8 @@ if(_SLID_HAS_C_API)
   add_executable(stt_online_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_online_host_test.cpp"
     "${STT_ONLINE_CPP_ROOT}/sherpa-onnx-online-stt-engine-wrapper.cpp"
+    "${STT_ONLINE_CPP_ROOT}/sherpa-onnx-online-stt-init.cpp"
+    "${STT_ONLINE_DETECT_ROOT}/common/sherpa-onnx-model-path-fill.cpp"
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-validate-online-stt.cpp"
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-stt-qnn.cpp"
     "${STT_ONLINE_CPP_ROOT}/sherpa-onnx-stt-qnn-config.cpp"
@@ -2950,18 +2960,6 @@ target_include_directories(stt_model_options_host_test PRIVATE
 )
 target_link_libraries(stt_model_options_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
 add_test(NAME stt_model_options_host_test COMMAND $<TARGET_FILE:stt_model_options_host_test>)
-
-# Online STT init defaults, unset rules, whole-number checks and the chunk size rule (header-only).
-add_executable(online_stt_init_defaults_host_test
-  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_online_init_defaults_test.cpp"
-)
-target_include_directories(online_stt_init_defaults_host_test PRIVATE
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/kws"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
-)
-target_link_libraries(online_stt_init_defaults_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
-add_test(NAME online_stt_init_defaults_host_test COMMAND $<TARGET_FILE:online_stt_init_defaults_host_test>)
 
 # The shared init core: scalar rules, envelope, option table, required-paths message, re-init
 # registry (header-only).
