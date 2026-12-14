@@ -84,7 +84,10 @@ import {
   type ProviderAttempt,
   type ProviderRequest,
 } from 'react-native-sherpa-onnx/provider';
-import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
+import {
+  createStreamingVad,
+  detectVadModel,
+} from 'react-native-sherpa-onnx/vad';
 import { createAlignment } from 'react-native-sherpa-onnx/alignment';
 import {
   createEmptyLiveSegmentBuffer,
@@ -5006,6 +5009,160 @@ async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
 }
 
 /**
+ * The shared VAD init (one C++ resolve for both platforms), with the bundled silero_vad_v5:
+ * - an init with no option, and with every public option set once, loads;
+ * - a whole-number option that is not whole (numThreads 1.5, windowSize 511.5, sampleRate 16000.5)
+ *   rejects with `VAD_INIT_FAILED`, the same on both platforms;
+ * - a re-init that fails (a model directory that does not exist) releases the engine first and
+ *   leaves the instance uninitialized: every use answers `VAD_INVALID_ARGUMENT` like an instance
+ *   that never existed, and a later successful init of the same id works again.
+ */
+async function vadInitChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const source = getBundledModelFileSource('silero_vad_v5');
+  const load = async (name: string, extra: Record<string, unknown>) => {
+    let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
+    try {
+      engine = await createStreamingVad({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createStreamingVad>[0]);
+      const speech = await engine.isSpeechDetected();
+      cases.push({ name, ok: speech === false });
+    } catch (e) {
+      cases.push({
+        name,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  await load('vad_init_defaults_loads', {});
+  const options: Array<[string, Record<string, unknown>]> = [
+    [
+      'runtime_options',
+      {
+        runtimeOptions: {
+          sileroVad: {
+            scoreThreshold: 0.4,
+            minSpeechDurationMs: 200,
+            minSilenceDurationMs: 300,
+            maxSpeechDurationMs: 6500,
+            windowSize: 512,
+          },
+        },
+      },
+    ],
+    ['sample_rate', { sampleRate: 16000 }],
+    ['num_threads', { numThreads: 2 }],
+    ['provider_cpu', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+  ];
+  for (const [name, extra] of options) {
+    await load(`vad_init_option_${name}_loads`, extra);
+  }
+  const notWhole: Array<[string, Record<string, unknown>]> = [
+    ['num_threads', { numThreads: 1.5 }],
+    ['sample_rate', { sampleRate: 16000.5 }],
+    ['window_size', { runtimeOptions: { sileroVad: { windowSize: 511.5 } } }],
+  ];
+  for (const [name, extra] of notWhole) {
+    let code = 'resolved';
+    let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
+    try {
+      engine = await createStreamingVad({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createStreamingVad>[0]);
+    } catch (e) {
+      code = codeOf(e);
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+    cases.push({
+      name: `vad_init_${name}_not_whole_rejects`,
+      ok: code === 'VAD_INIT_FAILED',
+      got: code,
+    });
+  }
+
+  // Failed re-init: released first, uninitialized, then a good init of the same id works.
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
+  try {
+    const detected = await detectVadModel(source, { modelType: 'auto' });
+    const modelPath = detected.paths?.model;
+    engine = await createStreamingVad({ modelSource: source });
+    const id = engine.instanceId;
+    const before = await native.isVadSpeechDetected(id).then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+    const failed = await native
+      .initializeVad(id, {
+        initMode: 'auto',
+        modelDir: '/nonexistent/vad-reinit-check',
+        modelType: 'auto',
+      })
+      .then(
+        () => 'resolved',
+        (e: unknown) => codeOf(e)
+      );
+    const after = await native.isVadSpeechDetected(id).then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+    cases.push({
+      name: 'vad_failed_reinit_leaves_the_instance_uninitialized',
+      ok:
+        before === 'resolved' &&
+        failed === 'VAD_INIT_FAILED' &&
+        after === 'VAD_INVALID_ARGUMENT',
+      before,
+      failed,
+      after,
+    });
+    let again = 'no model path';
+    if (modelPath) {
+      again = await native
+        .initializeVad(id, {
+          initMode: 'custom',
+          modelType: 'silero_vad',
+          modelPaths: { model: modelPath },
+        })
+        .then(
+          () => 'resolved',
+          (e: unknown) => codeOf(e)
+        );
+    }
+    const usable = await native.isVadSpeechDetected(id).then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+    cases.push({
+      name: 'vad_reinit_after_a_failed_one_loads_again',
+      ok: again === 'resolved' && usable === 'resolved',
+      again,
+      usable,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'vad_reinit_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
  * Control calls on a streaming pipeline that already completed (a stop that raced the
  * completion): stop, status and flush resolve, reset rejects with PIPELINE_NOT_RUNNING on both
  * platforms; an id that never existed still answers PIPELINE_NOT_FOUND.
@@ -6430,6 +6587,23 @@ export async function runReleaseChecks(): Promise<void> {
       console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
+    if (only === 'vad_init') {
+      // The shared VAD init: defaults, every option, invalid values and the failed re-init.
+      await step('vad_init', async () => {
+        cases.push(...(await vadInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'qnn_engine') {
       // The QNN engine wiring with a downloaded QNN pack (`params.packDir`, optionally
       // `expectSoc`, `repeat`, `streamingPackDir`): see qnnEngineChecks.
@@ -6567,6 +6741,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('stt_model_options', async () => {
       cases.push(...(await sttModelOptionsChecks()));
+    });
+    await step('vad_init', async () => {
+      cases.push(...(await vadInitChecks()));
     });
     await step('pipeline_control_after_complete', async () => {
       cases.push(...(await pipelineControlAfterCompleteChecks()));
