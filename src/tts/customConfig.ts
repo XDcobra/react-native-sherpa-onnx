@@ -45,8 +45,10 @@ export const TtsErrorCode = {
    */
   INSTANCE_NOT_FOUND: 'TTS_INSTANCE_NOT_FOUND',
   /**
-   * Another create or destroy of the id runs, or a running use of its engine (a synthesis, a live
-   * pipeline) did not end within 10 s. The engine is left as it was.
+   * Another create of the id runs, a use of its engine (a synthesis) or the release of a destroyed
+   * instance's engine did not end within 10 s, or `updateParams` was called while a live pipeline
+   * runs on the id (an update never stops it). The engine is left as it was. A destroy is never busy:
+   * it resolves at once and the engine is freed when its last use ends.
    */
   INSTANCE_BUSY: 'TTS_INSTANCE_BUSY',
   AUDIO_OUT_ALREADY_POPULATED: 'TTS_AUDIO_OUT_ALREADY_POPULATED',

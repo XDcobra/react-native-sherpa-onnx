@@ -82,7 +82,7 @@ await tts.synthesize(textBuf, audioBuf, {
     referenceAudio: refAudio, // OfflineAudioBufferRef — not raw samples
     referenceText: 'Transcript of the reference recording.', // required for Zipvoice
   },
-  // silenceScale applies with voiceClone; numSteps also applies with Zipvoice/Pocket cloning
+  // silenceScale applies on every path; numSteps also applies with Zipvoice/Pocket cloning
   silenceScale: 0.2,
   numSteps: 5,
 });
@@ -320,16 +320,20 @@ The shared native code (one C++ resolve for Android and iOS) applies every defau
 | `provider` | default `'cpu'` (blank = default) |
 | `debug` | default false |
 | `maxNumSentences` | whole number, default 1 (below 1 = default) |
-| `silenceScale` | number ≥ 0, default 0.2 |
+| `silenceScale` | number from 0.01 to 10, default 0.2 |
 | `noiseScale` | number ≥ 0, default 0.667 (vits, matcha) |
 | `noiseScaleW` | number ≥ 0, default 0.8 (vits) |
-| `lengthScale` | number ≥ 0, default 1.0 (vits, matcha, kokoro, kitten) |
+| `lengthScale` | number > 0, default 1.0 (vits, matcha, kokoro, kitten) |
 
-An option value that is not usable rejects with `TTS_INVALID_ARGUMENT` naming the option, before any model file is read and before a running engine of the same instance is touched: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite or negative, a value of the wrong type, an unknown `modelType`, a custom init without a concrete `modelType`, missing custom `modelPaths` keys, `lexicon` together with `lexiconLanguageId` (or for a model type that cannot take it), a `lexiconLanguageId` the model folder does not hold, and an `initMode` other than `'auto'` / `'custom'`. With `initMode: 'auto'`, `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `TTS_INIT_FAILED`, `TTS_PROVIDER_FAILED` or `TTS_OUT_OF_MEMORY`.
+An option value that is not usable rejects with `TTS_INVALID_ARGUMENT` naming the option, before any model file is read and before a running engine of the same instance is touched: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, a negative noise scale, a `silenceScale` outside 0.01 to 10, a `lengthScale` of 0 or below, a value of the wrong type, an unknown `modelType`, a custom init without a concrete `modelType`, missing custom `modelPaths` keys, `lexicon` together with `lexiconLanguageId` (or for a model type that cannot take it), a `lexiconLanguageId` the model folder does not hold, and an `initMode` other than `'auto'` / `'custom'`. With `initMode: 'auto'`, `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `TTS_INIT_FAILED`, `TTS_PROVIDER_FAILED` or `TTS_OUT_OF_MEMORY`.
+
+**Generation options** (`synthesize` and the live overload) follow the same native rules: `speed` > 0, `silenceScale` from 0.01 to 10 (it applies on every path; a call without it runs with the init level of the engine), `numSteps` ≥ 1 and `sid` a whole number (the model decides whether the speaker exists); a value outside its range or of the wrong type rejects with `TTS_INVALID_ARGUMENT` naming the option, before any synthesis. Boolean values of `extra` reach the model as `1` / `0`, numbers as their shortest text.
+
+**ZipVoice without a vocoder.** A distill pack (encoder and decoder, no vocoder) is not supported; the message says so and names the fix. With `initMode: 'auto'` it rejects with `TTS_INIT_FAILED`; a custom init with encoder and decoder but no vocoder rejects with `TTS_INVALID_ARGUMENT`.
 
 **Lexicons.** The native code only offers mechanisms: the lexicon files found in the model folder (`lexiconLanguageId` picks one; Zipvoice loads every file it finds), or the explicit `lexicon` you pass. Which language maps to which lexicon file, and where it comes from, is the app's decision. `tts.acceptsText` follows one native rule: a lexicon is loaded, or the model is Pocket / Supertonic, or a VITS model declares a character frontend.
 
-**Re-creating an instance.** Creating an engine again under an instance id that exists releases the old engine first and then loads the new one (never both at once: a large model loaded next to the old one could exhaust the memory of a low-RAM phone); a running live pipeline of that instance is stopped first. A synthesis in progress holds the engine for its whole run, so a re-create waits for it. A rejected option leaves the old engine untouched. A model that fails to load leaves the id without an engine: every later use (`synthesize`, `updateParams`, `getSampleRate`, `getNumSpeakers`, the live overload) rejects with `TTS_INSTANCE_NOT_FOUND` until a create succeeds or the id is destroyed. A create of an id while another create or destroy of it runs, or while a running use of the old engine does not end within 10 s, rejects with `TTS_INSTANCE_BUSY` and leaves the engine as it was.
+**Re-creating an instance.** Creating an engine again under an instance id that exists releases the old engine first and then loads the new one (never both at once: a large model loaded next to the old one could exhaust the memory of a low-RAM phone); a running live pipeline of that instance is stopped first. A synthesis in progress holds the engine for its whole run, so a re-create waits for it. A rejected option leaves the old engine untouched. A model that fails to load leaves the id without an engine: every later use (`synthesize`, `updateParams`, `getSampleRate`, `getNumSpeakers`, the live overload) rejects with `TTS_INSTANCE_NOT_FOUND` until a create succeeds or the id is destroyed. A create of an id while another create of it runs, or while a running use of the old engine (or the release of a destroyed instance's engine, which a create also waits for before it loads) does not end within 10 s, rejects with `TTS_INSTANCE_BUSY` and leaves the engine as it was. A destroy never waits and is never busy: the id is gone at once, a live pipeline of it stops, and the engine is freed when its last use ends (a later use of the id rejects with `TTS_INSTANCE_NOT_FOUND`).
 
 ### `tts.synthesize(textIn, audioOut, options?)`
 
@@ -383,7 +387,7 @@ const result = await tts.synthesize(textBuf, audioBuf, {
 
 ### `tts.updateParams(options)`
 
-Update noise/length scales: the engine is re-created from the same request (a re-create as above), so it takes the same busy and not-found rules. Pass `{}` for a no-op.
+Update noise/length scales: the engine is re-created from the same request (a re-create as above), so it takes the same busy and not-found rules, with one difference: an update never stops a live pipeline. While a live pipeline runs on the instance it rejects at once with `TTS_INSTANCE_BUSY` (stop the pipeline first); while a synthesis runs it waits for it (at most 10 s), then rejects with `TTS_INSTANCE_BUSY`. Pass `{}` for a no-op.
 
 ```ts
 updateParams(options: TtsUpdateOptions): Promise<{ success: boolean; detectedModels: DetectedModelEntry[] }>
@@ -636,7 +640,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_SAMPLE_RATE_MISMATCH` | `synthesize` | `audioOut.sampleRate` ≠ model output rate — use `tts.getSampleRate()` to allocate |
 | `TTS_GENERATE_FAILED` | `synthesize` | Model-level synthesis failed (the message carries the native error text), or voice clone on unsupported model type |
 | `TTS_INSTANCE_NOT_FOUND` | `synthesize`, `getSampleRate`, `getNumSpeakers`, `updateParams`, live `synthesize` | No usable engine for that `instanceId`: not created, destroyed, or its re-create failed. Also the code of a live pipeline whose engine was released |
-| `TTS_INSTANCE_BUSY` | `createTts` (re-create), `updateParams`, `destroy` | Another create or destroy of the instance runs, or a running use of its engine did not end within 10 s; the engine is left as it was |
+| `TTS_INSTANCE_BUSY` | `createTts` (re-create), `updateParams` | Another create of the instance runs, or a running use of its engine (or the release of a destroyed instance's engine) did not end within 10 s; `updateParams` also while a live pipeline runs on the instance. The engine is left as it was. Never thrown by `destroy` |
 | `TTS_INVALID_ARGUMENT` | any native TTS call | A missing `instanceId`; a generation or init option that is not usable (named in the message); also a live/offline overload mismatch |
 | `TTS_INVALID_ARGUMENT` + `lexicon` | `createTts` | The `lexicon` option does not fit the model type (an array for `vits`, any lexicon for `pocket` / `supertonic`), is empty, or a path contains ','. Native init rejects the same cases, and a `lexicon` combined with `lexiconLanguageId`, with `TTS_INVALID_ARGUMENT` |
 | `TTS_LEXICON_MISSING` | `synthesize` (batch, streaming, live pipeline) | Plain text was given while `tts.acceptsText` is `false`: the engine has no lexicon and no built-in text frontend, so every word would be dropped. Pass `lexicon` at init, or synthesize with `tokens` / `phonemeCodepoints`. Never thrown by `createTts` |
@@ -648,7 +652,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `PROVIDER_INVALID_REQUEST` | `createTts` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `TTS_DETECT_FAILED` | `detectTtsModel` | Model detection failed |
 | `TTS_QUERY_FAILED` | `getSampleRate`, `getNumSpeakers` | The native query failed |
-| `TTS_DESTROY_FAILED` | `destroy` | An unexpected native exception while releasing (an unknown id resolves; a busy one is `TTS_INSTANCE_BUSY`) |
+| `TTS_DESTROY_FAILED` | `destroy` | An unexpected native exception while releasing (an unknown id resolves; a destroy is never busy) |
 | `TTS_DESTROYED` | any engine method | The engine was used after `destroy()` |
 | `ORCHESTRATION_CANCELLED` | `synthesize` | `signal` aborted; `name` is `'AbortError'` |
 | `TTS_CANCELLED` | native `synthesizeTts` | The call was stopped through `cancelTtsSynthesis(operationId)`. `synthesize` reports it as `ORCHESTRATION_CANCELLED` |

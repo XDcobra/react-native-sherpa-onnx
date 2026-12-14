@@ -102,7 +102,7 @@ export interface TtsVitsModelOptions {
   noiseScale?: number;
   /** Noise scale W (number >= 0). Default: 0.8 */
   noiseScaleW?: number;
-  /** Length scale (number >= 0). Default: 1.0 */
+  /** Length scale (number > 0). Default: 1.0 */
   lengthScale?: number;
 }
 
@@ -110,7 +110,7 @@ export interface TtsVitsModelOptions {
 export interface TtsMatchaModelOptions {
   /** Noise scale (number >= 0). Default: 0.667 */
   noiseScale?: number;
-  /** Length scale (number >= 0). Default: 1.0 */
+  /** Length scale (number > 0). Default: 1.0 */
   lengthScale?: number;
 }
 
@@ -121,13 +121,13 @@ export interface TtsMatchaModelOptions {
  * {@link TtsSynthesisOptions.lang}.
  */
 export interface TtsKokoroModelOptions {
-  /** Length scale. If omitted, model default is used. */
+  /** Length scale (number > 0). If omitted, model default is used. */
   lengthScale?: number;
 }
 
 /** Options for KittenTTS models. Applied only when modelType is 'kitten'. Kotlin OfflineTtsKittenModelConfig. */
 export interface TtsKittenModelOptions {
-  /** Length scale. If omitted, model default is used. */
+  /** Length scale (number > 0). If omitted, model default is used. */
   lengthScale?: number;
 }
 
@@ -194,7 +194,7 @@ export type TtsInitializeOptionsShared = {
   maxNumSentences?: number;
 
   /**
-   * Silence scale on config level (OfflineTtsConfig.silenceScale), number >= 0. Default: 0.2
+   * Silence scale on config level (OfflineTtsConfig.silenceScale), a number from 0.01 to 10. Default: 0.2
    */
   silenceScale?: number;
 };
@@ -470,7 +470,8 @@ export type TtsSynthesisProgress = {
  * **zipvoice**, and **pocket**. Zipvoice/Pocket require `voiceClone` when `numSteps` is set.
  * Setting it on vits / matcha / kokoro / kitten throws `TTS_NUM_STEPS_UNSUPPORTED`.
  * Omit to keep the upstream default. See {@link supportsNumSteps} / {@link requiresVoiceCloneForNumSteps}.
- * `silenceScale` applies with `voiceClone` (and GenerationConfig paths that honor it).
+ * `silenceScale` applies on every path (a number from 0.01 to 10; without it the init level of the engine applies).
+ * Ranges: `speed` > 0, `silenceScale` 0.01 to 10, `numSteps` >= 1; a value outside rejects with `TTS_INVALID_ARGUMENT`.
  *
  * **Phonemes:** Prefer a lexicon at init + raw text. `phonemeCodepoints` / `tokens` are
  * a power-user escape hatch (empty text buffer is ignored when they are set).
@@ -590,7 +591,7 @@ export type TtsLivePipelineOptions = LiveOfflinePipelineBaseOptions & {
    * native live pipelines reject Zipvoice cloning on Android and iOS.
    */
   numSteps?: number;
-  /** Silence scale for GenerationConfig / voice-clone paths. */
+  /** Silence scale (a number from 0.01 to 10); without it the init level of the engine applies. */
   silenceScale?: number;
   /**
    * Voice cloning configuration. Initialized once per pipeline.
@@ -687,10 +688,11 @@ export interface TtsEngine {
   ): Promise<TtsPipelineHandle>;
   /**
    * Update runtime synthesis params.
-   * @throws {Error} `TTS_INVALID_ARGUMENT` — a noise or length scale that is not usable (negative, not finite).
+   * Never stops a live pipeline: while one runs on the instance it rejects at once with `TTS_INSTANCE_BUSY`.
+   * @throws {Error} `TTS_INVALID_ARGUMENT` — a noise scale that is negative or not finite, or a length scale that is not finite or <= 0.
    * @throws {Error} `TTS_INSTANCE_NOT_FOUND` — no usable engine for this instance (destroyed, or its re-init failed).
    * @throws {Error} `TTS_INIT_FAILED` — the model did not load again (the instance has no engine until the next create).
-   * @throws {Error} `TTS_INSTANCE_BUSY` — another init or destroy of the instance runs, or a use of its engine did not end in 10 s.
+   * @throws {Error} `TTS_INSTANCE_BUSY` — a live pipeline runs on the instance, another init of it runs, or a synthesis did not end within 10 s.
    */
   updateParams(options: TtsUpdateOptions): Promise<{
     success: boolean;

@@ -217,7 +217,7 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 
 ## Engine registry
 
-Batch, streaming and live synthesis of one instance share one native engine registry. A live pipeline holds the engine for its whole run; creating the engine again or destroying it stops the pipeline, waits for the running segment, releases the old engine and then loads the new one (see [tts-offline.md](tts-offline.md#createttsoptions)). The generation options (`sid`, `speed`, `silenceScale`, `lang`, `numSteps`, `voiceClone`) are parsed by the same native code as `synthesize` of the offline engine, so `silenceScale` and `lang` act the same on every path.
+Batch, streaming and live synthesis of one instance share one native engine registry. A live pipeline holds the engine for its whole run; creating the engine again stops the pipeline, waits for the running segment, releases the old engine and then loads the new one, and destroying it stops the pipeline and frees the engine when its running segment ends (see [tts-offline.md](tts-offline.md#createttsoptions)). `updateParams` never stops a pipeline: while one runs on the instance it rejects with `TTS_INSTANCE_BUSY`. A pipeline whose engine is destroyed or re-created under it ends as `stopped`, without an error. A start checks in one order on both platforms: the instance, the buffers, a pipeline already running on the instance (`TTS_PIPELINE_ALREADY_RUNNING`), the reference audio (`TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND`), then the options against the model type (`TTS_NUM_STEPS_*`, `TTS_PIPELINE_VOICE_CLONE_UNSUPPORTED`, `TTS_INVALID_ARGUMENT`). The reference audio is held for the whole run: releasing its buffer afterwards does not change the voice of the running pipeline. The generation options (`sid`, `speed`, `silenceScale`, `lang`, `numSteps`, `voiceClone`) are parsed by the same native code as `synthesize` of the offline engine, so `silenceScale` and `lang` act the same on every path.
 
 ## Error codes
 
@@ -226,7 +226,7 @@ Batch, streaming and live synthesis of one instance share one native engine regi
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or `mode` is `'off'`. |
 | `TTS_INVALID_ARGUMENT` | Live/offline overload mismatch (mixed buffer kinds). |
 | `TTS_DESTROYED` | A method was called after `destroy()`. |
-| `TTS_INSTANCE_NOT_FOUND` | No usable engine for the instance: unknown, destroyed, or its re-create failed. A re-create or a destroy of the instance stops its running pipeline first (it completes with reason `stopped`). |
+| `TTS_INSTANCE_NOT_FOUND` | No usable engine for the instance: unknown, destroyed, or its re-create failed. A re-create or a destroy of the instance stops its running pipeline (it completes with reason `stopped`). |
 | `TTS_BUFFER_NOT_FOUND` | Input live text, output live audio or segment buffer id is missing, unknown or released. |
 | `TTS_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
 | `AUDIO_BUFFER_INVALIDATED` | The output live audio buffer was moved into an offline buffer before the pipeline started; the start rejects and nothing runs. |
