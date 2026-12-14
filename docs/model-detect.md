@@ -317,7 +317,7 @@ Each feature doc has the full per-`modelType` table. Summary of where to look:
 
 **How native detection picks files:** scans the resolved directory recursively, maps filenames to engine roles, lists all matching families in `detectedModels`, then validates the highest-probability one as `modelType`. Same rules as `create*` with `modelType: 'auto'`.
 
-**`modelType` strings:** every model kind has one canonical lower-case string (`tone_ctc`, `3d-speaker`, `silero_vad`, ...). Native code reads a `modelType` input the same way for every feature: surrounding whitespace is ignored, letters are case-insensitive, and a few aliases are accepted (`ctc` for `zipformer_ctc`, `3dspeaker` for `3d-speaker`, `offline` / `online` for the two punctuation kinds). Results always carry the canonical string, and a type the native side does not know is rejected there (the detect or validate error), not by a second list in Kotlin or Swift.
+**`modelType` strings:** every model kind has one canonical lower-case string (`tone_ctc`, `3d-speaker`, `silero_vad`, ...). Native code reads a `modelType` input the same way for every feature: surrounding whitespace is ignored, letters are case-insensitive, and a few aliases are accepted (`ctc` for `zipformer_ctc`, `3dspeaker` for `3d-speaker`, the spellings of the OCR families such as `docling` for `doc_vlm`). The `auto` sentinel is read the same way: an empty value, or `auto` in any case with surrounding whitespace. The punctuation engine (offline or streaming) comes from the API you call, not from a `modelType` alias. Results always carry the canonical string, and a type the native side does not know is rejected there (the detect or validate error), not by a second list in Kotlin or Swift.
 
 ---
 
@@ -345,9 +345,15 @@ flowchart LR
 
 KWS runs **before** STT because keyword packs are online transducers with `keywords.txt` and would otherwise be claimed as ASR. Audio tagging also runs before STT so dedicated CED / Zipformer AT packs (plus labels CSV) are not claimed as zipformer ASR, and before the generic enhancement and speaker heuristics.
 
-TTS runs first, so a VITS-shaped folder (one model `.onnx` plus `tokens.txt`, which single-file ASR packs such as SenseVoice, NeMo CTC and Paraformer also have) needs a TTS signal to count as VITS: ONNX `model_type` `vits` or `melo-vits`, a lexicon file, an `espeak-ng-data` folder, or `vits` in the folder name. Without any signal, a `tokens.txt` that looks like an ASR vocabulary (`<blk>`, `<sos/eos>`, `<unk>`, Whisper byte tokens) is not claimed as TTS and detection continues with the later domains; other token files keep the VITS claim.
+TTS runs first, so a VITS-shaped folder (one model `.onnx` plus `tokens.txt`, which single-file ASR packs such as SenseVoice, NeMo CTC and Paraformer also have) needs a TTS signal to count as VITS. Order of the checks:
 
-Name hints use the model folder name and the file names only, never parent folders: a pack inside `vad-cache/` or `nemo-models/` is not a VAD or NeMo model because of where it lives. Hardware-specific builds (RK35xx, Ascend/CANN) are recognised from the folder name, file names and the `.rknn` / `.om` file extensions.
+1. An `espeak-ng-data` folder, or `vits` in the folder name: VITS (cheap checks, the model file is not opened).
+2. The ONNX `model_type` metadata: `vits` or `melo-vits` is VITS; any other value (for example `zipformer2`) rules VITS out.
+3. No `model_type`: a `tokens.txt` that looks like an ASR vocabulary (`<blk>`, `<sos/eos>`, `<unk>`, the Whisper token `IQ==`) is not VITS, also when a lexicon is next to it (streaming ASR packs ship an HLG lexicon), and detection continues with the later domains. Other token files, such as melo, ARPAbet or pinyin symbol tables, keep the VITS claim.
+
+A single `model.onnx` (or the only `.onnx`) is not claimed by the generic enhancement, speaker-embedding or alignment fallbacks without a signal: ONNX `model_type` `gtcrn` / `dpdfnet` for enhancement, metadata `framework` (`wespeaker`, `3d-speaker`, `nemo`) for speaker embedding, a `wav2vec2` name or a `vocab.json` for alignment. A name hint in the folder or file name still counts, and so does an explicit `modelType`.
+
+Name hints use the model folder name and the file names only, never parent folders: a pack inside `vad-cache/` or `nemo-models/` is not a VAD or NeMo model because of where it lives. Hardware-specific builds (RK35xx, Ascend/CANN) are recognised from whole words of the folder name and file names (split at every character that is not a letter or digit, so `rknn` matches `model.rknn` but not a longer word that contains it) and from the `.rknn` / `.om` file extensions.
 
 A domain counts as a hit when native detection succeeds and `modelType !== 'unknown'`. No match → `{ matched: false }` (no thrown error).
 
