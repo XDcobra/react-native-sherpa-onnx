@@ -136,7 +136,7 @@ App-level cancellation infra (`useRunProgress`, `runCancellation.ts`, `BufferSco
 
 ## 4. Out of scope
 
-- Native TTS callback-based mid-inference cancel wiring — see [native-offline-inference-cancel-future-work.md](../future-work/native-offline-inference-cancel-future-work.md).
+- Hard mid-ORT cancel (postponed); the callback-based step stops that ship meanwhile are listed in [native-offline-inference-cancel-future-work.md](../future-work/native-offline-inference-cancel-future-work.md).
 - `maven` repo (not a consumer of these APIs).
 - Historical `docs/migration/**` records.
 
