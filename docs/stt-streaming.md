@@ -116,7 +116,7 @@ All buffer parameters accept refs directly. Raw string ids are optional; malform
 
 Endpoint detection is **on by default on both platforms** (`enableEndpoint: true`); the rule defaults are rule 1 = 2.4 s trailing silence, rule 2 = 1.4 s trailing silence with speech, rule 3 = 20 s utterance cap. The defaults live in one native place, so Android and iOS cannot differ. An omitted or negative rule time is unset and takes the default (a trailing silence or utterance cap of `0` also takes it). The native recognizer applies `enableEndpoint`, `rule1.minTrailingSilenceMs`, `rule2.minTrailingSilenceMs` and `rule3.minUtteranceLengthMs`; the other rule fields are accepted but have no runtime effect. A pipeline `chunkSize` of `0` or less (or unset) uses the default 6400; a value that is not a whole number, or above 30 s of audio at the model rate (480000 samples at 16 kHz), rejects the pipeline start with `STT_INVALID_ARGUMENT`.
 
-Integer init options (`maxActivePaths`, `numThreads`) accept whole numbers only: `1.5` rejects the init with `STT_INIT_FAILED` (naming the option, "must be a whole number"), it is not rounded. A number option that is not finite (`NaN`, `Infinity`) rejects the init the same way ("must be a finite number"). `hotwordsScore` and `blankPenalty` are passed through as given, negative values included. `dither` is accepted but currently has no effect on either platform. Option keys the native side does not know are ignored; an array or object value for a known option rejects the init.
+Integer init options (`maxActivePaths`, `numThreads`) accept whole numbers only: `1.5` rejects the init with `STT_INVALID_ARGUMENT` (naming the option, "must be a whole number"), it is not rounded. A number option that is not finite (`NaN`, `Infinity`) rejects the init the same way ("must be a finite number"), and so does a negative `dither`. `hotwordsScore` and `blankPenalty` are passed through as given, negative values included. `dither` is accepted but currently has no effect on either platform. Option keys the native side does not know are ignored; an array or object value for a known option rejects the init.
 
 ```ts
 const engine = await createStreamingStt({
@@ -214,6 +214,24 @@ const engine = await createStreamingStt({
   modelType: 'zipformer2_ctc',
 });
 ```
+
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `enableEndpoint` | default true |
+| `decodingMethod` | default `'greedy_search'` (blank = default) |
+| `maxActivePaths` | whole number, default 4 (below 1 = default) |
+| `hotwordsScore` | any number, negative values included, default 1.5 |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+| `dither` | number ≥ 0, default 0.0 (accepted, no runtime effect) |
+| `blankPenalty` | any number, negative values included, default 0.0 |
+
+An option value that is not usable rejects with `STT_INVALID_ARGUMENT` naming the option, before any model file is read and before a running engine of the same instance is touched (see [Endpoint tuning](#endpoint-tuning) for the number rules). With `initMode: 'auto'`, `quantization` is honoured on both platforms.
+
+**Re-creating an instance.** Creating an engine again under an instance id that exists releases the old engine first and then loads the new one (never both at once: a large model loaded next to the old one could exhaust the memory of a low-RAM phone); its running pipeline is stopped first. A rejected option leaves the old engine untouched. A model that fails to load leaves the id without an engine: every later use (a pipeline start) rejects with `STT_INSTANCE_NOT_FOUND` until a create succeeds or the id is destroyed. A create or destroy of an id while another one of it runs, or while a running use of the old engine does not end within 10 s, rejects with `STT_INSTANCE_BUSY` and leaves the engine as it was.
 
 ### `engine.transcribe(audioIn, textOut, options?)`
 
@@ -377,12 +395,13 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 
 | Code | Typical reason |
 | --- | --- |
-| `STT_INIT_FAILED` | Native online recognizer init failed (missing model dir or type, an instance with that id already exists, the model did not load). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `STT_INIT_FAILED` | Native online recognizer init failed (missing model dir or type, the model did not load; re-creating an existing id is allowed). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `STT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `STT_OUT_OF_MEMORY` | Not enough memory to load the model at `createStreamingStt`, or while a pipeline runs. At create it ends the attempt list. |
-| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values are incomplete or not file sources; an empty or missing `instanceId` on create and on a pipeline start (both platforms; an unknown id is `STT_PIPELINE_INSTANCE_NOT_FOUND`) |
-| `STT_PIPELINE_INSTANCE_NOT_FOUND` | `transcribe` on an unknown or destroyed engine instance |
+| `STT_INVALID_ARGUMENT` | An init option that is not usable (see `createStreamingStt`); custom model paths or `customConfig` values are incomplete or not file sources; a pipeline `chunkSize` that is not whole or too large; an empty or missing `instanceId` on create and on a pipeline start (both platforms; an unknown id is `STT_INSTANCE_NOT_FOUND`) |
+| `STT_INSTANCE_NOT_FOUND` | No usable engine for the instance id: never initialized, destroyed, or its re-init failed (the id stays registered without an engine); a `transcribe` (pipeline start) on it rejects with this code on both platforms |
+| `STT_INSTANCE_BUSY` | A create or destroy of the same instance id already runs, or a running use of its engine did not end within the wait: nothing was released or loaded, the engine is still usable |
 | `STT_BUFFER_NOT_FOUND` | Input live audio or output live text buffer id is missing, unknown or released |
 | `STT_BUFFER_KIND_MISMATCH` | A buffer is not the required live kind |
 | `STT_BUFFER_NOT_RECORDING` | The input live audio buffer or the output live text buffer is not recording |
