@@ -44,6 +44,19 @@ export function sdkError(code: string, message: string): SdkError {
 }
 
 /**
+ * @internal true for a `<MODULE>_PROVIDER_FAILED` code: the suffix with a module prefix (a bare
+ * `_PROVIDER_FAILED` is not a code), the same check as the native layers.
+ */
+export function isProviderFailedCode(code: string | null | undefined): boolean {
+  const suffix = '_PROVIDER_FAILED';
+  return (
+    typeof code === 'string' &&
+    code.length > suffix.length &&
+    code.endsWith(suffix)
+  );
+}
+
+/**
  * @internal an {@link SdkError} for a failed run: a `<MODULE>_PROVIDER_FAILED`
  * code carries the engine's execution provider in `userInfo.provider`, like the
  * native rejections.
@@ -54,7 +67,7 @@ export function sdkRunError(
   executionProvider: string
 ): SdkError {
   const err = sdkError(code, message);
-  if (code.endsWith('_PROVIDER_FAILED')) {
+  if (isProviderFailedCode(code)) {
     err.userInfo = { provider: executionProvider, phase: 'run' };
   }
   return err;

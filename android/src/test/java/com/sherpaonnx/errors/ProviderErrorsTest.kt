@@ -6,6 +6,16 @@ import org.junit.Test
 
 /** How a run failure reaches a pipeline completion and a rejection code. */
 class ProviderErrorsTest {
+  init {
+    FakeProviderReader.install()
+  }
+
+  @Test
+  fun aBareSuffixIsNotAProviderFailedCode() {
+    assertEquals(false, ProviderErrors.isProviderFailedCode("_PROVIDER_FAILED"))
+    assertEquals(true, ProviderErrors.isProviderFailedCode("STT_PROVIDER_FAILED"))
+    assertEquals("unknown", ProviderErrors.providerOfMessage(null))
+  }
 
   @Test
   fun completionError_putsTheProviderCodeFirst() {

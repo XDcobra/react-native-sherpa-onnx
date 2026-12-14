@@ -5,13 +5,10 @@
  */
 /**
  * `userInfo` of a native `ALIGNMENT_PROVIDER_FAILED` rejection of a call: the provider the native
- * side sent, else the one named at the end of the message. A call only fails in phase `run`; the
+ * side sent in `userInfo`, `unknown` when it sent none. A call only fails in phase `run`; the
  * model's own init failure rejects `createAlignment`.
  */
-export function providerUserInfoOf(
-  error: unknown,
-  message: string
-): {
+export function providerUserInfoOf(error: unknown): {
   provider: string;
   phase: 'run';
 } {
@@ -19,12 +16,9 @@ export function providerUserInfoOf(
     typeof error === 'object' && error != null
       ? (error as { userInfo?: Record<string, unknown> }).userInfo
       : undefined;
-  const m = /\(execution provider ([^)]+)\)\s*$/.exec(message);
   const provider =
     typeof info?.provider === 'string' && info.provider.length > 0
       ? info.provider
-      : m
-      ? m[1]!
       : 'unknown';
   return { provider, phase: 'run' };
 }

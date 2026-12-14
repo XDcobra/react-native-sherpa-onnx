@@ -1,4 +1,4 @@
-import { sdkError } from '../sdkError';
+import { isProviderFailedCode, sdkError } from '../sdkError';
 import type { StreamingPipelineCompletion } from './streamingPipelineTypes';
 
 /** Terminal state of the last pipelines, so a call on a finished handle can report why it ended. */
@@ -30,10 +30,9 @@ export function pipelineFailureError(completion: StreamingPipelineCompletion) {
   const code = completion.errorCode ?? undefined;
   // A provider failure is decided by the native code and named by the native `errorProvider`
   // field; nothing is read out of the message text.
-  const provider =
-    code?.endsWith('_PROVIDER_FAILED') === true
-      ? { code, provider: completion.errorProvider ?? 'unknown' }
-      : undefined;
+  const provider = isProviderFailedCode(code)
+    ? { code, provider: completion.errorProvider ?? 'unknown' }
+    : undefined;
   const buffer = completion.errorBuffer ?? undefined;
   return Object.assign(new Error(message), {
     // The module code of the failure; PIPELINE_FAILED only when native sent none.

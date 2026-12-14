@@ -277,11 +277,13 @@ describe('error mapping', () => {
   });
 
   it('alignment names the provider of a failed call and its phase run', () => {
-    expect(
-      providerUserInfoOf({ userInfo: { provider: 'xnnpack' } }, 'x')
-    ).toEqual({ provider: 'xnnpack', phase: 'run' });
-    expect(providerUserInfoOf({}, 'boom (execution provider coreml)')).toEqual({
-      provider: 'coreml',
+    expect(providerUserInfoOf({ userInfo: { provider: 'xnnpack' } })).toEqual({
+      provider: 'xnnpack',
+      phase: 'run',
+    });
+    // The text is never read: without a provider from native it is unknown.
+    expect(providerUserInfoOf({})).toEqual({
+      provider: 'unknown',
       phase: 'run',
     });
   });

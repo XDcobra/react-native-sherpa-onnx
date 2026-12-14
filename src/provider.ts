@@ -1,5 +1,5 @@
 import SherpaOnnx from './NativeSherpaOnnx';
-import { sdkError, type SdkError } from './sdkError';
+import { isProviderFailedCode, sdkError, type SdkError } from './sdkError';
 
 /**
  * Execution-provider probes and related types. Import from `react-native-sherpa-onnx/provider`.
@@ -224,7 +224,7 @@ export function sdkInitError(
   const err = sdkError(code, message);
   const attempts = providerAttemptsOf(raw);
   err.userInfo = { attempts };
-  if (code.endsWith('_PROVIDER_FAILED')) {
+  if (isProviderFailedCode(code)) {
     err.userInfo.provider =
       attempts[attempts.length - 1]?.provider ?? 'unknown';
     err.userInfo.phase = 'init';

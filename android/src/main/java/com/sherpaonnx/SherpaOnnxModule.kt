@@ -9458,10 +9458,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
               is PipelineNotRunningException -> error.code
               else -> "PIPELINE_FLUSH_FAILED"
             }
-            // A failed pipeline that named a buffer (an output that went away) keeps it in userInfo.
-            val buffer = (error as? PipelineNotRunningException)?.errorBuffer
-            if (buffer != null) {
-              promise.reject(code, error.message, error, com.sherpaonnx.livePipeline.StreamingPipelineEvents.errorBufferMap(buffer))
+            // A failed pipeline keeps its provider (a provider failure) or the buffer it named in userInfo.
+            val info = (error as? PipelineNotRunningException)?.userInfo
+            if (info != null) {
+              promise.reject(code, error.message, error, info)
             } else {
               promise.reject(code, error.message, error)
             }
@@ -9485,10 +9485,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
               is PipelineNotRunningException -> error.code
               else -> "PIPELINE_RESET_FAILED"
             }
-            // A failed pipeline that named a buffer (an output that went away) keeps it in userInfo.
-            val buffer = (error as? PipelineNotRunningException)?.errorBuffer
-            if (buffer != null) {
-              promise.reject(code, error.message, error, com.sherpaonnx.livePipeline.StreamingPipelineEvents.errorBufferMap(buffer))
+            // A failed pipeline keeps its provider (a provider failure) or the buffer it named in userInfo.
+            val info = (error as? PipelineNotRunningException)?.userInfo
+            if (info != null) {
+              promise.reject(code, error.message, error, info)
             } else {
               promise.reject(code, error.message, error)
             }

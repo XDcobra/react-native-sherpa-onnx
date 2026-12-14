@@ -78,7 +78,7 @@ internal object PipelineFailures {
     }
     if (!outOfMemory) {
       // A run that failed under a provider other than cpu: `<MODULE>_PROVIDER_FAILED`, fatal, and
-      // the text keeps the code and the provider for the JS completion (`userInfo`).
+      // the completion sends the code and the provider as fields (`errorCode`, `errorProvider`).
       ProviderErrors.providerFailureOf(e)?.let { provider ->
         return PipelineFailureException(
           code = provider.code,

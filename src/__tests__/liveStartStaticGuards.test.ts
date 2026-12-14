@@ -207,10 +207,7 @@ describe('pipeline starts leave buffer checks to the shared C++', () => {
       /\/[^/\n]*execution provider[^/\n]*\//,
       /\/\^?\(?\[A-Z\][^/\n]*_[A-Z_]*FAILED[^/\n]*\//,
     ];
-    // Alignment run errors (own driver mappers), not the live pipeline completion.
-    const allowed: Record<string, number> = {
-      'src/alignment/providerFailure.ts': 1,
-    };
+    const allowed: Record<string, number> = {};
     const found: Record<string, number> = {};
     for (const file of walk('src').filter(
       (f) =>
@@ -226,6 +223,27 @@ describe('pipeline starts leave buffer checks to the shared C++', () => {
       if (n > 0) found[file] = n;
     }
     expect(found).toEqual(allowed);
+  });
+
+  it('no Kotlin or iOS code reads a provider out of error text', () => {
+    // The one reader is the shared C++ ProviderFailureProvider (ort/NativeRunGuard.h); Kotlin
+    // reaches it over JNI and iOS calls it. A string literal that names the text format outside
+    // comments means a second reader.
+    const found: Record<string, number> = {};
+    const files = [...walk(J), ...walk('ios')].filter((f) =>
+      /\.(kt|java|mm|m|swift|h|hpp|cpp)$/.test(f)
+    );
+    for (const file of files) {
+      const n = read(file)
+        .split('\n')
+        .filter(
+          (line) =>
+            !/^\s*(\*|\/\/|\/\*)/.test(line) &&
+            /["']\(?execution provider/.test(line)
+        ).length;
+      if (n > 0) found[file] = n;
+    }
+    expect(found).toEqual({});
   });
 
   it('the old per-starter helpers are gone', () => {

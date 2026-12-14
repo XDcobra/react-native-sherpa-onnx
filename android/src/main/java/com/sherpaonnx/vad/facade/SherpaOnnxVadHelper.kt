@@ -750,7 +750,9 @@ class SherpaOnnxVadHelper(
       is PipelineNotRunningException -> err.code
       else -> VadErrorCodes.INTERNAL_ERROR
     }
-    promise.reject(code, err.message, err)
+    // A failed pipeline keeps its provider (a provider failure) or the buffer it named in userInfo.
+    val info = (err as? PipelineNotRunningException)?.userInfo
+    if (info != null) promise.reject(code, err.message, err, info) else promise.reject(code, err.message, err)
   }
   fun stopVadPipeline(pipelineId: String, promise: Promise) {
     val knownByWorker = workers.containsKey(pipelineId)

@@ -22,11 +22,7 @@ static void SherpaOnnxRejectFinishedPipelineControl(
     so_finished_streaming_pipeline_rejection(std::string([pipelineId UTF8String]), finished, &code, &message);
     reject([NSString stringWithUTF8String:code.c_str()] ?: (finished.error.empty() ? @"PIPELINE_NOT_RUNNING" : @"PIPELINE_FAILED"),
            [NSString stringWithUTF8String:message.c_str()] ?: @"Streaming pipeline already finished",
-           finished.error.empty() || finished.errorBuffer.empty()
-               ? nil
-               : [NSError errorWithDomain:@"SherpaOnnx"
-                                     code:0
-                                 userInfo:so_error_buffer_dictionary(finished.errorBuffer)]);
+           so_finished_pipeline_failure_error(finished));
 }
 
 /** The JS status of a pipeline (getStreamingPipelineStatus); `errorBuffer` only when the error names one. */

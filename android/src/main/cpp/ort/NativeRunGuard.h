@@ -74,9 +74,18 @@ inline std::string ProviderFailureCode(const std::string& message) {
   return message.substr(0, message.find(':'));
 }
 
+// True for a `<MODULE>_PROVIDER_FAILED` code: the suffix with a module prefix in front (a bare
+// `_PROVIDER_FAILED` is not a code). The one check every platform path uses.
+inline bool IsProviderFailedCode(const std::string& code) noexcept {
+  static const std::string kSuffix = "_PROVIDER_FAILED";
+  return code.size() > kSuffix.size() &&
+         code.compare(code.size() - kSuffix.size(), kSuffix.size(), kSuffix) == 0;
+}
+
 // The provider a `<MODULE>_PROVIDER_FAILED` text names (`... (execution provider <p>)`, the one
-// format ort/ProviderError.h RunEngine writes), "unknown" when it names none. The pipeline
-// completion and status bridges send it as `errorProvider`, so JS reads no text.
+// format ort/ProviderError.h RunEngine writes), "unknown" when it names none. The one reader
+// of that text: the pipeline completion and status bridges (`errorProvider`), every provider
+// rejection and the Kotlin side (a JNI call) use it; JS reads no text.
 inline std::string ProviderFailureProvider(const std::string& message) {
   static const std::string kMarker = "(execution provider ";
   const size_t begin = message.rfind(kMarker);

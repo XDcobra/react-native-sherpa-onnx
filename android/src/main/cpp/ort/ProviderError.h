@@ -33,8 +33,9 @@ inline std::string ProviderFailedMessage(const std::string& error,
 
 /**
  * The text a pipeline worker fails with for a wrapper result: a provider failure
- * (`errorCode` `<MODULE>_PROVIDER_FAILED`) starts with its code, which the JS
- * completion turns back into the code and `userInfo.provider`; else `error`.
+ * (`errorCode` `<MODULE>_PROVIDER_FAILED`) starts with its code, so the shared native look
+ * (IsProviderFailureMessage) finds it again at the crossing; else `error`. The completion
+ * sends the code and the provider as fields (`errorCode`, `errorProvider`); JS reads no text.
  */
 inline std::string RunErrorText(const std::string& error_code, const std::string& error) {
   static const std::string kSuffix = "_PROVIDER_FAILED";
@@ -80,14 +81,10 @@ inline PipelineFailureKind ClassifyPipelineFailure(const std::exception* e,
                                                    const std::vector<std::string>& fatal_codes = {}) {
   PipelineFailureKind kind;
   if (const auto* coded = dynamic_cast<const SoCodedError*>(e)) {
-    static const std::string kProviderSuffix = "_PROVIDER_FAILED";
     const std::string& code = coded->code();
     kind.module_code = code;
     kind.out_of_memory = !out_of_memory_code.empty() && code == out_of_memory_code;
-    kind.provider_failed =
-        !kind.out_of_memory && code.size() > kProviderSuffix.size() &&
-        code.compare(code.size() - kProviderSuffix.size(), kProviderSuffix.size(),
-                     kProviderSuffix) == 0;
+    kind.provider_failed = !kind.out_of_memory && sherpaonnx::IsProviderFailedCode(code);
     for (const auto& fatal : fatal_codes) {
       if (!code.empty() && code == fatal) kind.module_code_fatal = true;
     }

@@ -18,13 +18,27 @@ static inline NSDictionary *so_error_buffer_dictionary(const StreamingPipelineEr
  * (sherpaonnx::ProviderFailureProvider), JS reads no text.
  */
 static inline NSString *so_error_provider_of(const StreamingPipelineStatus &status) {
-  static const std::string kSuffix = "_PROVIDER_FAILED";
-  const std::string &code = status.errorCode;
-  if (code.size() <= kSuffix.size() ||
-      code.compare(code.size() - kSuffix.size(), kSuffix.size(), kSuffix) != 0) {
-    return nil;
-  }
+  if (!sherpaonnx::IsProviderFailedCode(status.errorCode)) return nil;
   return [NSString stringWithUTF8String:sherpaonnx::ProviderFailureProvider(status.error).c_str()];
+}
+
+/**
+ * The error a control call on a finished, failed pipeline rejects with, like the rejection of
+ * `completed` in JS: `userInfo` `{ provider, phase: 'run' }` for a `<MODULE>_PROVIDER_FAILED`
+ * failure, else the buffer the failure names, else nil.
+ */
+static inline NSError *so_finished_pipeline_failure_error(const StreamingPipelineStatus &status) {
+  if (status.error.empty()) return nil;
+  NSString *provider = so_error_provider_of(status);
+  if (provider != nil) {
+    return [NSError errorWithDomain:@"SherpaOnnx"
+                               code:0
+                           userInfo:@{@"provider" : provider, @"phase" : @"run"}];
+  }
+  if (status.errorBuffer.empty()) return nil;
+  return [NSError errorWithDomain:@"SherpaOnnx"
+                             code:0
+                         userInfo:so_error_buffer_dictionary(status.errorBuffer)];
 }
 
 void so_start_streaming_pipeline_completion_watcher(

@@ -251,7 +251,8 @@ void RejectFinishedVadControl(
   std::string code, message;
   so_finished_streaming_pipeline_rejection(pid, finished, &code, &message);
   reject([NSString stringWithUTF8String:code.c_str()] ?: (finished.error.empty() ? @"PIPELINE_NOT_RUNNING" : @"PIPELINE_FAILED"),
-         [NSString stringWithUTF8String:message.c_str()] ?: @"VAD pipeline already finished", nil);
+         [NSString stringWithUTF8String:message.c_str()] ?: @"VAD pipeline already finished",
+         so_finished_pipeline_failure_error(finished));
 }
 } // namespace
 
