@@ -5267,7 +5267,21 @@ async function sttInitChecks(): Promise<CaseResult[]> {
       ok: blankInit === 'STT_INVALID_ARGUMENT',
       got: blankInit,
     });
-    await native.destroyStt(echoId).catch(() => undefined);
+    // A destroy resolves at once (never busy): the id is gone for every later use, and a second
+    // destroy of it is a no-op.
+    const destroyed = await outcome(native.destroyStt(echoId));
+    const afterDestroy = await outcome(native.setSttConfig(echoId, {}));
+    const destroyedAgain = await outcome(native.destroyStt(echoId));
+    cases.push({
+      name: 'stt_destroy_resolves_at_once_and_the_id_is_gone',
+      ok:
+        destroyed === 'resolved' &&
+        afterDestroy === 'STT_INSTANCE_NOT_FOUND' &&
+        destroyedAgain === 'resolved',
+      destroyed,
+      afterDestroy,
+      destroyedAgain,
+    });
   } catch (e) {
     cases.push({
       name: 'stt_init_effective_options_setup',
