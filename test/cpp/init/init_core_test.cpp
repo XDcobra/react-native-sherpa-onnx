@@ -796,10 +796,14 @@ TEST(SttRegistries, ThreadedUsesAndReinitsNeverShareAReleasedEngine) {
       }
     });
   }
+  // The users run before and between the re-inits (a re-init waits for their leases).
+  while (uses.load() == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   for (int round = 0; round < 20; ++round) {
-    const SoRegistryStatus s = reg.reinit("a", Load("next"));
+    const SoRegistryStatus s = reg.reinit("a", Load("next", std::chrono::milliseconds(2)));
     EXPECT_TRUE(s == SoRegistryStatus::kOk || s == SoRegistryStatus::kBusy) << round;
   }
+  const int usesAfterReinits = uses.load();
+  while (uses.load() == usesAfterReinits) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   stop = true;
   for (auto& t : users) t.join();
   EXPECT_FALSE(bad.load());
