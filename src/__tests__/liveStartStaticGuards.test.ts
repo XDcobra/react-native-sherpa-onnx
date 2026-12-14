@@ -200,6 +200,69 @@ describe('pipeline starts leave buffer checks to the shared C++', () => {
     expect(found).toEqual(PARSERS_ALLOWED);
   });
 
+  it('no TypeScript parses error text for a code or a provider beyond the listed uses', () => {
+    // A regex over a message that names a code or an execution provider. The pipeline completion
+    // reads the native `errorCode` / `errorProvider` fields only.
+    const TEXT_PARSERS = [
+      /\/[^/\n]*execution provider[^/\n]*\//,
+      /\/\^?\(?\[A-Z\][^/\n]*_[A-Z_]*FAILED[^/\n]*\//,
+    ];
+    const allowed: Record<string, number> = {};
+    const found: Record<string, number> = {};
+    for (const file of walk('src').filter(
+      (f) =>
+        /\.tsx?$/.test(f) && !f.includes('__tests__') && !f.endsWith('.d.ts')
+    )) {
+      const n = read(file)
+        .split('\n')
+        .filter(
+          (line) =>
+            !/^\s*(\*|\/\/|\/\*)/.test(line) &&
+            TEXT_PARSERS.some((re) => re.test(line))
+        ).length;
+      if (n > 0) found[file] = n;
+    }
+    expect(found).toEqual(allowed);
+  });
+
+  it('no Kotlin or iOS code names the provider text format, and C++ only in the reader and its writers', () => {
+    // The one reader is the shared C++ ProviderFailureProvider (ort/NativeRunGuard.h); Kotlin
+    // reaches it over JNI and iOS calls it. The writers of `(execution provider <p>)` are the
+    // listed C++ files. Any other occurrence outside comments (a Regex, a raw string, an ObjC
+    // literal) is a second reader.
+    const isCode = (line: string) => !/^\s*(\*|\/\/|\/\*)/.test(line);
+    const count = (file: string, re: RegExp) =>
+      read(file)
+        .split('\n')
+        .filter((line) => isCode(line) && re.test(line)).length;
+    const foundApp: Record<string, number> = {};
+    for (const file of [...walk(J), ...walk('ios')].filter((f) =>
+      /\.(kt|java|mm|m|swift|h|hpp|cpp)$/.test(f)
+    )) {
+      const n = count(file, /execution provider/);
+      if (n > 0) foundApp[file] = n;
+    }
+    expect(foundApp).toEqual({});
+
+    const cpp = 'android/src/main/cpp';
+    const foundCpp: Record<string, number> = {};
+    for (const file of walk(cpp).filter(
+      (f) =>
+        /\.(h|hpp|cpp|inc)$/.test(f) &&
+        !f.startsWith(`${cpp}/include/`) &&
+        !f.startsWith(`${cpp}/vendor/`)
+    )) {
+      const n = count(file, /\(execution provider/);
+      if (n > 0) foundCpp[file] = n;
+    }
+    expect(foundCpp).toEqual({
+      [`${cpp}/ort/NativeRunGuard.h`]: 1,
+      [`${cpp}/ort/ProviderError.h`]: 1,
+      [`${cpp}/tts/sherpa-onnx-tts-generate-error.h`]: 1,
+      [`${cpp}/alignment/sherpa_onnx_ctc_alignment.cpp`]: 1,
+    });
+  });
+
   it('the old per-starter helpers are gone', () => {
     expect(
       fs.existsSync(path.join(root, `${J}/audio/pipeline/LiveLookupFailure.kt`))

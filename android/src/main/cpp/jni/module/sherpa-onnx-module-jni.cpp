@@ -31,6 +31,7 @@
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-validate-custom.h"
 #include "../diagnostic/NativeDiagnostic.h"
+#include "ort/NativeRunGuard.h"
 
 namespace {
 
@@ -118,6 +119,18 @@ JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_SherpaOnnxModule_nativeTestSherpaInit(JNIEnv* env, jobject /* this */) {
   SHERPA_DIAG("module.init", "libs_loaded");
   return env->NewStringUTF("sherpa-onnx native (libsherpaonnx) loaded");
+}
+
+// The provider a `<MODULE>_PROVIDER_FAILED` text names, "unknown" when it names none: the one
+// reader (ort/NativeRunGuard.h ProviderFailureProvider) behind every Kotlin provider rejection
+// and the pipeline completion's `errorProvider`.
+JNIEXPORT jstring JNICALL
+Java_com_sherpaonnx_errors_ProviderFailureNative_nativeProviderOf(
+    JNIEnv* env,
+    jclass /* clazz */,
+    jstring j_message) {
+  return sherpaonnx::NewJStringUtf8(
+      env, sherpaonnx::ProviderFailureProvider(sherpaonnx::JStringToUtf8(env, j_message)));
 }
 
 // The shared execution-provider probe (ort/ProviderProbe.h): one call for XNNPACK, NNAPI and QNN.

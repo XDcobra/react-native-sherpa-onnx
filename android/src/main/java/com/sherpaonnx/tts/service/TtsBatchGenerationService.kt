@@ -354,7 +354,7 @@ internal class TtsBatchGenerationService(
       return
     }
     val (code, message) = TtsNative.generateError(raw)
-    if (code.endsWith("_PROVIDER_FAILED")) {
+    if (ProviderErrors.isProviderFailedCode(code)) {
       ProviderErrors.reject(promise, code, message)
       return
     }

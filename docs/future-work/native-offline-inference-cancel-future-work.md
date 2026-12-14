@@ -1,9 +1,9 @@
 # Native offline inference cancellation (future work)
 
-**Status:** Clean cut completed (2026-08) — orchestrator-level “fake” cancel removed. **Blocked on sherpa-onnx upstream** for mid-inference native cancel before a central SDK layer can ship.  
-**Upstream decision (2026-09):** Target is **hard mid-ORT cancel** via ONNX Runtime `RunOptions::SetTerminate` — **not** callback / between-batch cooperative cancel as the product solution. Work starts **core-first** (C++ + C-API); language bindings follow after the C contract is stable.  
+**Status:** Clean cut completed (2026-08) — the orchestrator-level “fake” cancel was removed. The SDK now ships **cooperative stops** that end a run at the next model step (§3.1); they are the **current interim behaviour**. **Hard mid-ORT cancel is postponed** (no work planned now) and stays the long-term goal; it is blocked on sherpa-onnx upstream before a central SDK layer can ship.  
+**Long-term goal:** **hard mid-ORT cancel** via ONNX Runtime `RunOptions::SetTerminate`. Cooperative stops are not that goal: they cannot interrupt a graph run that is already executing. Work starts **core-first** (C++ + C-API) when it resumes; language bindings follow after the C contract is stable.  
 **Related (done):** [Cancel clean cut (internal)](../internal/cancel-clean-cut.md) — SDK, example app, and consumer apps.  
-**Archival context:** Pre-removal API design lives in `docs/migration/**` (orchestrator ADRs, segmentation transfer plans). Those records are **historical**; current user-facing docs no longer mention offline `abortSignal` or `'cancelled'` result status.
+**Archival context:** Pre-removal API design lives in `docs/migration/**` (orchestrator ADRs, segmentation transfer plans). Those records are **historical**; the removed `abortSignal` and `'cancelled'` result status do not exist any more.
 
 ---
 
@@ -13,11 +13,11 @@ The SDK previously exposed **offline batch cancellation** via JavaScript `AbortS
 
 That layer was **not native cancellation**. It only stopped **between orchestrator segments** (or before the next native call). Once a sherpa-onnx offline inference call was in flight, **no cooperative abort** existed in the C++ runtime — the JS thread could not interrupt ONNX session execution.
 
-Because the SDK is **unreleased**, we removed this surface entirely (**clean cut**, no deprecation). Consumers must not reintroduce segment-polling `abortSignal` as a substitute for real cancel.
+Because the SDK is **unreleased**, we removed this surface entirely (**clean cut**, no deprecation). The `signal` option the offline APIs have today is the segment-level stop of §3.1, not a substitute for real cancel.
 
-**What still works today** is every path where cancellation is **genuine**: I/O and lifecycle teardown (see §3).
+**What works today** is every path where cancellation is **genuine** (I/O and lifecycle teardown, §3) plus the **cooperative stops** of §3.1, which end a run at the next model step.
 
-**Product goal going forward:** cancel must abort an **in-flight ORT `Session::Run`**, not only skip the next segment or return `0` from a TTS audio callback.
+**Long-term goal (postponed):** cancel aborts an **in-flight ORT `Session::Run`**. Until then a stop is bounded by one model step, not by a single graph run.
 
 ---
 
@@ -78,9 +78,22 @@ These paths **interrupt actual work** (I/O, threads, pipeline lifecycle) and rem
 
 **Rule:** If cancel does not reach native code or a dedicated worker with a stop hook, do not expose it as “Cancel inference” in product UI.
 
+### 3.1 Cooperative stops (current interim behaviour)
+
+These stops reach native code and end a run at a **step boundary**. They cannot interrupt a graph run that is executing, so the latency is up to **one model step** (a sentence, a chunk or a flow-matching step, depending on the model).
+
+| Where | Mechanism | Granularity |
+|-------|-----------|-------------|
+| Live TTS `stop()` | The worker synthesizes with a generation callback that returns `0` once a stop is requested | After the sentence in progress; models that report finer progress end sooner |
+| ZipVoice | Upstream progress callback (one report per flow-matching step) | After the current flow-matching step |
+| Supertonic | Callback return `0` (upstream calls back once per text chunk, after all its flow-matching steps) | After the current text chunk (all its flow-matching steps) |
+| Offline `signal` (STT, TTS, separation, enhancement, speaker identification, language ID, ...) | Checked before the call and before each segment and retry | Per segment; a segment already in native code finishes first (TTS: at the model's next chunk boundary) |
+
+Offline engines without a callback hook (offline ASR `Decode`, separation and enhancement passes, ...) stop only at segment boundaries, so a long single segment runs to its end. Segmentation with a size cap shortens that wait. These stops are kept as they are until hard cancel exists; user docs state each feature's granularity.
+
 ---
 
-## 4. Why upstream work is required
+## 4. Why upstream work is required (for hard cancel)
 
 sherpa-onnx offline engines today are largely **synchronous batch calls** from the binding’s point of view:
 
@@ -96,16 +109,16 @@ Segmentation in `offlineOrchestrator` splits long inputs into **multiple** nativ
 
 | Mechanism | Where | Why it is **not** our target |
 |-----------|--------|------------------------------|
-| TTS `generateWithCallback` / progress callback return `0` | C / Kotlin / Java / … | Stops **between** sentence/batch chunks after a `Process`/`Run` finishes — not mid-ORT |
+| TTS `generateWithCallback` / progress callback return `0` | C / Kotlin / Java / … | Stops **between** sentence/batch chunks (or flow-matching steps) after a `Process`/`Run` finishes — not mid-ORT. The SDK uses it as the interim stop (§3.1) |
 | Diarization progress callback | Upstream return value often ignored; RN has its own between-phase `atomic` | Between phases only |
 | Online ASR “stop” | Stop feeding / `Reset` / pipeline `stop()` | App loop control, not ORT terminate |
-| Offline ASR `Decode` | Fully blocking, no cancel API | Must get hard ORT cancel |
+| Offline ASR `Decode` | Fully blocking, no cancel API | Needs hard ORT cancel |
 
-Wiring TTS callbacks in RN alone would restore a **half-solution** UX. We explicitly **reject** that as the shipped cancel story for offline inference.
+The callback-based stops of §3.1 are a **half-solution** by design: they bound the wait to one model step but never abort a running graph. They stay as the interim behaviour and are **not** the long-term cancel story for offline inference.
 
 ---
 
-## 5. Upstream decision: hard mid-ORT cancel, core-first
+## 5. Long-term goal: hard mid-ORT cancel, core-first (postponed)
 
 ### 5.1 Chosen approach
 
@@ -170,15 +183,15 @@ Pilot ≠ soft cancel. Every step still uses `SetTerminate`.
 
 **Risks:** C-API today often has no try/catch around Decode/Generate (terminate would escape); session reuse after cancel; formal data race on ORT’s terminate bool (documented cross-thread API nonetheless); multi-session models must all use the same options instance.
 
-### 5.6 Explicitly rejected for the product cancel path
+### 5.6 Explicitly rejected as the long-term cancel story
 
-- JS-only / orchestrator-only `abortSignal` (already removed).
-- TTS callback return `0` / progress-callback abort as the **shipped** offline cancel story.
-- Atomic flags checked only **between** sherpa loops without ORT terminate.
+- JS-only / orchestrator-only `abortSignal` that does not reach native code (already removed).
+- Callback return `0` / progress-callback stops as the **final** offline cancel story; they ship only as the interim behaviour of §3.1.
+- Atomic flags checked only **between** sherpa loops without ORT terminate, as the final story.
 - Process-kill / isolate kill as primary mobile UX.
 - Binding-only patches (Kotlin/Swift) without C++/C-API.
 
-Existing TTS callbacks may remain as optional streaming/progress APIs; they are **not** a substitute for §5.1.
+The callback-based stops of §3.1 stay in place; they are not a substitute for §5.1, and hard cancel does not replace them where they already end a run sooner than a segment.
 
 ---
 
@@ -216,7 +229,7 @@ Avoid duplicating the pre-2026 JS-only `'cancelled'` without native backing. Do 
 | Feature | Offline batch cancel (hard ORT) | Streaming stop (today) |
 |---------|----------------------------------|-------------------------|
 | STT | Future native | ✅ `pipeline.stop()` |
-| TTS | Future native (high UX priority; hard ORT, not callback-only) | ✅ streaming stop |
+| TTS | Interim: stop within one model step (§3.1); hard ORT cancel postponed (high UX priority) | ✅ streaming stop |
 | Separation | Future native | ✅ live overload stop |
 | Enhancement | Future native | ✅ streaming stop |
 | VAD | Future native | ✅ pipeline stop |
@@ -260,7 +273,7 @@ When native offline cancel ships:
 ## 8. Out of scope / non-goals
 
 - Re-adding JS-only `abortSignal` without native ORT terminate.
-- Shipping TTS callback / between-batch cancel as the primary offline cancel UX.
+- Presenting the cooperative stops of §3.1 as hard cancel (they end a run within one model step, not mid-graph).
 - Process-kill or isolate-based “cancel” as the primary mobile UX.
 - Binding-only or RN-only cancel without upstream C++/C-API.
 - Guaranteeing abort **inside** a single ORT kernel op (only between ORT steps).

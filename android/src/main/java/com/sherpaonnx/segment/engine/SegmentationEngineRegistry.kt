@@ -295,7 +295,7 @@ object SegmentationEngineRegistry {
         else ->
           ProviderErrors.rejectInitFromReport(promise, report, code, message, throwable, "VAD_PROVIDER_FAILED")
       }
-    } else if (code.endsWith("_PROVIDER_FAILED")) {
+    } else if (ProviderErrors.isProviderFailedCode(code)) {
       ProviderErrors.reject(promise, code, message, throwable)
     } else {
       promise.reject(code, message, throwable)

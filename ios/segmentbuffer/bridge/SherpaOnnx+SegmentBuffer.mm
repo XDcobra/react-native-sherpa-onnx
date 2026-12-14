@@ -268,15 +268,7 @@ static void seg_reject_engine(RCTPromiseRejectBlock reject, const std::string &c
     return;
   }
   if (code == "VAD_PROVIDER_FAILED") {
-    const std::string full = error;
-    const std::string key = "(execution provider ";
-    std::string provider = "cpu";
-    const size_t at = full.find(key);
-    if (at != std::string::npos) {
-      const size_t end = full.find(')', at + key.size());
-      if (end != std::string::npos) provider = full.substr(at + key.size(), end - at - key.size());
-    }
-    reject(nsCode, nsMsg, SherpaProviderError(nsCode, nsMsg, provider));
+    reject(nsCode, nsMsg, SherpaProviderError(nsCode, nsMsg, sherpaonnx::ProviderFailureProvider(error)));
     return;
   }
   reject(nsCode, nsMsg, nil);

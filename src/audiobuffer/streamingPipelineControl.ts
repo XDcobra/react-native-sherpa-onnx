@@ -1,4 +1,4 @@
-import { sdkError } from '../sdkError';
+import { isProviderFailedCode, sdkError } from '../sdkError';
 import type { StreamingPipelineCompletion } from './streamingPipelineTypes';
 
 /** Terminal state of the last pipelines, so a call on a finished handle can report why it ended. */
@@ -17,24 +17,10 @@ export function rememberFinishedPipeline(
 }
 
 /**
- * A worker that failed under an execution provider other than cpu reports
- * `<MODULE>_PROVIDER_FAILED: <detail> (execution provider <p>)`.
- * @internal
- */
-export function providerFailure(
-  message: string
-): { code: string; provider: string } | undefined {
-  const m = /^([A-Z][A-Z0-9_]*_PROVIDER_FAILED): /.exec(message);
-  if (!m) return undefined;
-  const p = /\(execution provider ([^)]+)\)\s*$/.exec(message);
-  return { code: m[1]!, provider: p ? p[1]! : 'unknown' };
-}
-
-/**
  * The error a failed pipeline reports: `code` is the module code, `completion`
  * the terminal state. A run that failed under a provider other than cpu has
- * `<MODULE>_PROVIDER_FAILED` and `userInfo.provider`; out of memory keeps its
- * `<MODULE>_OUT_OF_MEMORY` code on every provider; an output that went away has
+ * `<MODULE>_PROVIDER_FAILED` and `userInfo.provider` (the completion's `errorProvider`); out of
+ * memory keeps its `<MODULE>_OUT_OF_MEMORY` code on every provider; an output that went away has
  * the module's `<MODULE>_BUFFER_NOT_FOUND` and the buffer in `userInfo`.
  */
 export function pipelineFailureError(completion: StreamingPipelineCompletion) {
@@ -42,18 +28,11 @@ export function pipelineFailureError(completion: StreamingPipelineCompletion) {
     completion.error ??
     `Streaming pipeline ${completion.pipelineId} failed with unknown error`;
   const code = completion.errorCode ?? undefined;
-  const outOfMemory = code?.endsWith('_OUT_OF_MEMORY') === true;
-  const provider = outOfMemory
-    ? undefined
-    : providerFailure(message) ??
-      (code?.endsWith('_PROVIDER_FAILED')
-        ? {
-            code,
-            provider:
-              /\(execution provider ([^)]+)\)\s*$/.exec(message)?.[1] ??
-              'unknown',
-          }
-        : undefined);
+  // A provider failure is decided by the native code and named by the native `errorProvider`
+  // field; nothing is read out of the message text.
+  const provider = isProviderFailedCode(code)
+    ? { code, provider: completion.errorProvider ?? 'unknown' }
+    : undefined;
   const buffer = completion.errorBuffer ?? undefined;
   return Object.assign(new Error(message), {
     // The module code of the failure; PIPELINE_FAILED only when native sent none.
@@ -113,7 +92,23 @@ export async function runStreamingPipelineControl<T>(
 ): Promise<T> {
   const finished = finishedPipelines.get(pipelineId);
   if (finished) rejectFinishedPipeline(pipelineId, finished);
-  return call();
+  try {
+    return await call();
+  } catch (e) {
+    throw remapNativeControlFailure(pipelineId, e);
+  }
+}
+
+/**
+ * A control call that raced the completion: native answers with the failure of the finished
+ * pipeline (`code`, `userInfo`). When JS has seen the completion by then, the rejection is the
+ * same Error as the one of `completed` (with `completion`); otherwise native's own error stands
+ * (same `code` and `userInfo`, no `completion`).
+ */
+function remapNativeControlFailure(pipelineId: string, e: unknown): unknown {
+  const finished = finishedPipelines.get(pipelineId);
+  if (finished?.reason === 'error') return pipelineFailureError(finished);
+  return e;
 }
 
 /**
@@ -132,7 +127,11 @@ export async function runStreamingPipelineFlush(
     if (finished.reason === 'error') throw pipelineFailureError(finished);
     return;
   }
-  await call();
+  try {
+    await call();
+  } catch (e) {
+    throw remapNativeControlFailure(pipelineId, e);
+  }
 }
 
 /**

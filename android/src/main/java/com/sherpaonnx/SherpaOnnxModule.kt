@@ -9543,10 +9543,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
               is PipelineNotRunningException -> error.code
               else -> "PIPELINE_FLUSH_FAILED"
             }
-            // A failed pipeline that named a buffer (an output that went away) keeps it in userInfo.
-            val buffer = (error as? PipelineNotRunningException)?.errorBuffer
-            if (buffer != null) {
-              promise.reject(code, error.message, error, com.sherpaonnx.livePipeline.StreamingPipelineEvents.errorBufferMap(buffer))
+            // A failed pipeline keeps its provider (a provider failure) or the buffer it named in userInfo.
+            val info = (error as? PipelineNotRunningException)?.userInfo
+            if (info != null) {
+              promise.reject(code, error.message, error, info)
             } else {
               promise.reject(code, error.message, error)
             }
@@ -9570,10 +9570,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
               is PipelineNotRunningException -> error.code
               else -> "PIPELINE_RESET_FAILED"
             }
-            // A failed pipeline that named a buffer (an output that went away) keeps it in userInfo.
-            val buffer = (error as? PipelineNotRunningException)?.errorBuffer
-            if (buffer != null) {
-              promise.reject(code, error.message, error, com.sherpaonnx.livePipeline.StreamingPipelineEvents.errorBufferMap(buffer))
+            // A failed pipeline keeps its provider (a provider failure) or the buffer it named in userInfo.
+            val info = (error as? PipelineNotRunningException)?.userInfo
+            if (info != null) {
+              promise.reject(code, error.message, error, info)
             } else {
               promise.reject(code, error.message, error)
             }
@@ -9595,22 +9595,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         return
       }
       val map = Arguments.createMap().apply {
-        putString("pipelineId", pipelineId)
-        putBoolean("isRunning", status.isRunning)
-        putDouble("chunksProcessed", status.chunksProcessed.toDouble())
-        putDouble("unitsRead", status.unitsRead.toDouble())
-        putDouble("unitsWritten", status.unitsWritten.toDouble())
-        if (status.error != null) {
-          putString("error", status.error)
-        } else {
-          putNull("error")
-        }
-        if (status.errorCode != null) putString("errorCode", status.errorCode)
-        if (status.error != null) {
-          status.errorBuffer?.let {
-            putMap("errorBuffer", com.sherpaonnx.livePipeline.StreamingPipelineEvents.errorBufferMap(it))
-          }
-        }
+        com.sherpaonnx.livePipeline.StreamingPipelineEvents.putStatusFields(this, pipelineId, status)
       }
       promise.resolve(map)
     } catch (e: Exception) {

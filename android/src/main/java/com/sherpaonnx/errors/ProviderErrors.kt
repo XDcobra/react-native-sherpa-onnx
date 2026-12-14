@@ -24,7 +24,16 @@ import org.json.JSONObject
  *   (`<MODULE>_PROVIDER_FAILED`, `userInfo` { provider, phase: 'run' }).
  */
 object ProviderErrors {
-  private val PROVIDER_SUFFIX = Regex("\\(execution provider ([^)]+)\\)")
+  /** The provider of a failure that names none (every path uses this one value). */
+  const val UNKNOWN_PROVIDER = "unknown"
+
+  private const val PROVIDER_FAILED_SUFFIX = "_PROVIDER_FAILED"
+
+  /**
+   * Reads the provider out of a provider failure text: the shared C++ reader over JNI. A test
+   * replaces it, since a JVM unit test has no native library.
+   */
+  internal var providerReader: (String) -> String = { ProviderFailureNative.nativeProviderOf(it) }
 
   /** A run that failed under a provider other than cpu. */
   class ProviderFailedException(
@@ -77,9 +86,9 @@ object ProviderErrors {
     putProviderAttempts(target, reportOf(raw))
   }
 
-  /** The provider named in a wrapper message (`... (execution provider coreml)`), else `fallback`. */
-  fun providerOfMessage(message: String?, fallback: String = "cpu"): String =
-    message?.let { PROVIDER_SUFFIX.find(it)?.groupValues?.get(1) } ?: fallback
+  /** The provider named in a failure text (the shared C++ reader), [UNKNOWN_PROVIDER] without one. */
+  fun providerOfMessage(message: String?): String =
+    if (message.isNullOrEmpty()) UNKNOWN_PROVIDER else providerReader(message)
 
   /** `userInfo` of a provider failure: the provider, the phase (`init` or `run`) and, at init, the attempts. */
   fun userInfo(provider: String, phase: String = "run", attempts: WritableArray? = null): WritableMap {
@@ -122,7 +131,7 @@ object ProviderErrors {
     val parsed = parseReport(report)
     val attempts = attemptsOf(report)
     if (parsed?.optString("kind") == "provider_failed") {
-      val provider = parsed.optString("provider").ifEmpty { "unknown" }
+      val provider = parsed.optString("provider").ifEmpty { UNKNOWN_PROVIDER }
       val code = providerCode ?: (initCode.removeSuffix("_INIT_FAILED") + "_PROVIDER_FAILED")
       promise.reject(code, message, throwable, userInfo(provider, "init", attempts))
       return
@@ -172,7 +181,8 @@ object ProviderErrors {
   }
 
   /** True for a `<MODULE>_PROVIDER_FAILED` code. */
-  fun isProviderFailedCode(code: String?): Boolean = code != null && code.endsWith("_PROVIDER_FAILED")
+  fun isProviderFailedCode(code: String?): Boolean =
+    code != null && code.length > PROVIDER_FAILED_SUFFIX.length && code.endsWith(PROVIDER_FAILED_SUFFIX)
 
   /**
    * The provider failure `e` is or wraps: a [ProviderFailedException], or a coded native failure
@@ -194,9 +204,9 @@ object ProviderErrors {
 
   /**
    * The text a pipeline worker completes with for `e`: a provider failure starts
-   * with its code (`<MODULE>_PROVIDER_FAILED: ... (execution provider p)`), which
-   * the JS completion turns back into the code and `userInfo.provider`; anything
-   * else is the plain message.
+   * with its code (`<MODULE>_PROVIDER_FAILED: ... (execution provider p)`), like the text the
+   * native layer throws; anything else is the plain message. The completion sends the code and
+   * the provider as fields (`errorCode`, `errorProvider`); nothing reads this text for either.
    */
   fun completionError(e: Throwable, fallback: String): String {
     val provider = providerFailureOf(e) ?: return e.message ?: fallback

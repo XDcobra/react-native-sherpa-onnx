@@ -6,7 +6,6 @@ import {
   rememberFinishedPipeline,
 } from './streamingPipelineControl';
 
-export { providerFailure } from './streamingPipelineControl';
 import type {
   StreamingPipelineCompletion,
   StreamingPipelineCompletionReason,
@@ -89,6 +88,7 @@ function normalizeCompletionEvent(
       ? raw.errorCode
       : null;
 
+  const errorProvider = normalizeErrorProvider(raw.errorProvider);
   const errorBuffer = normalizeErrorBuffer(raw.errorBuffer);
   return {
     pipelineId,
@@ -98,12 +98,18 @@ function normalizeCompletionEvent(
     unitsWritten: toSafeNumber(raw.unitsWritten),
     error,
     errorCode,
+    ...(errorProvider ? { errorProvider } : {}),
     ...(errorBuffer ? { errorBuffer } : {}),
   };
 }
 
+/** The provider a native provider failure names (`errorProvider`), else undefined. */
+export function normalizeErrorProvider(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
 /** The buffer a native failure names (`{ bufferId, bufferRole, bufferKind }`), else null. */
-function normalizeErrorBuffer(
+export function normalizeErrorBuffer(
   value: unknown
 ): StreamingPipelineErrorBuffer | null {
   const raw = value as Record<string, unknown> | null | undefined;
@@ -129,6 +135,9 @@ function statusToCompletion(
     unitsWritten: status.unitsWritten,
     error: status.error,
     errorCode: status.errorCode ?? null,
+    ...(status.error && status.errorProvider
+      ? { errorProvider: status.errorProvider }
+      : {}),
     ...(status.error && status.errorBuffer
       ? { errorBuffer: normalizeErrorBuffer(status.errorBuffer) }
       : {}),

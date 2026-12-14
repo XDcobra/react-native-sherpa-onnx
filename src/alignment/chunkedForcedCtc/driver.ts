@@ -403,7 +403,7 @@ function mapNativeChunkedForcedCtcError(
     ) as ReturnType<typeof createChunkedForcedCtcError> & {
       userInfo?: { provider: string };
     };
-    failed.userInfo = providerUserInfoOf(error, messageFromError);
+    failed.userInfo = providerUserInfoOf(error);
     return failed;
   }
 

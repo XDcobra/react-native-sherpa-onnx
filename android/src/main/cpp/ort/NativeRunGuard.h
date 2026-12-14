@@ -74,6 +74,28 @@ inline std::string ProviderFailureCode(const std::string& message) {
   return message.substr(0, message.find(':'));
 }
 
+// True for a `<MODULE>_PROVIDER_FAILED` code: the suffix with a module prefix in front (a bare
+// `_PROVIDER_FAILED` is not a code). The one check every platform path uses.
+inline bool IsProviderFailedCode(const std::string& code) noexcept {
+  static const std::string kSuffix = "_PROVIDER_FAILED";
+  return code.size() > kSuffix.size() &&
+         code.compare(code.size() - kSuffix.size(), kSuffix.size(), kSuffix) == 0;
+}
+
+// The provider a `<MODULE>_PROVIDER_FAILED` text names (`... (execution provider <p>)`, the one
+// format ort/ProviderError.h RunEngine writes), "unknown" when it names none. The one reader
+// of that text: the pipeline completion and status bridges (`errorProvider`), every provider
+// rejection and the Kotlin side (a JNI call) use it; JS reads no text.
+inline std::string ProviderFailureProvider(const std::string& message) {
+  static const std::string kMarker = "(execution provider ";
+  const size_t begin = message.rfind(kMarker);
+  if (begin == std::string::npos) return "unknown";
+  const size_t from = begin + kMarker.size();
+  const size_t end = message.find(')', from);
+  if (end == std::string::npos || end == from) return "unknown";
+  return message.substr(from, end - from);
+}
+
 // ONE detector for "this exception text reports a failed PROCESS allocation",
 // used by every C++ path (and mirrored in Kotlin / Objective-C).
 //

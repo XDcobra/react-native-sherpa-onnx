@@ -1,4 +1,5 @@
 import type { FileSource } from '../fileio/types';
+import type { StreamingPipelineErrorBuffer } from '../audiobuffer/streamingPipelineTypes';
 import type {
   LiveAudioBufferIdSource,
   OfflineAudioBufferIdSource,
@@ -46,6 +47,10 @@ export type VadPipelineStatus = {
   error: string | null;
   /** Module error code of `error` (for example `VAD_OUT_OF_MEMORY`), when the failure has one. */
   errorCode?: string | null;
+  /** The execution provider of a `<MODULE>_PROVIDER_FAILED` failure; absent otherwise. */
+  errorProvider?: string | null;
+  /** The buffer `error` names (an output that went away), when it names one. */
+  errorBuffer?: StreamingPipelineErrorBuffer | null;
 };
 
 export type VadSummary = {

@@ -25,6 +25,10 @@ class PipelineNotRunningException(
   /** The code a rejected control promise carries. */
   val code: String
     get() = if (failure.isNullOrBlank()) "PIPELINE_NOT_RUNNING" else streamingPipelineFailureCode(errorCode, failure)
+  /** `userInfo` of the rejection: the provider of a provider failure, else the named buffer. */
+  val userInfo: com.facebook.react.bridge.WritableMap?
+    get() = if (failure.isNullOrBlank()) null
+    else com.sherpaonnx.livePipeline.StreamingPipelineEvents.failureUserInfo(errorCode, failure, errorBuffer)
 }
 
 /**

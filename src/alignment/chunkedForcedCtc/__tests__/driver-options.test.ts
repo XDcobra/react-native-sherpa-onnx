@@ -200,7 +200,10 @@ describe('chunkedForcedCtc/driver options', () => {
         new Error(
           'ALIGNMENT_PROVIDER_FAILED: Run failed (execution provider xnnpack)'
         ),
-        { code: 'ALIGNMENT_PROVIDER_FAILED' }
+        {
+          code: 'ALIGNMENT_PROVIDER_FAILED',
+          userInfo: { provider: 'xnnpack', phase: 'run' },
+        }
       )
     );
     const err = await runAccurateChunkedForcedCtc({
@@ -214,7 +217,7 @@ describe('chunkedForcedCtc/driver options', () => {
       },
       granularity: 'word',
     }).catch((e: unknown) => e);
-    // No userInfo on the native error: the provider comes from the message.
+    // The provider comes from the native userInfo, never from the message.
     expect(err).toMatchObject({
       code: 'ALIGNMENT_PROVIDER_FAILED',
       userInfo: { provider: 'xnnpack' },

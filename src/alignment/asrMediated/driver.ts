@@ -402,7 +402,7 @@ function mapNativeAsrMediatedError(error: unknown): AsrMediatedRuntimeError {
     ) as ReturnType<typeof createAsrMediatedError> & {
       userInfo?: { provider: string };
     };
-    failed.userInfo = providerUserInfoOf(error, messageFromError);
+    failed.userInfo = providerUserInfoOf(error);
     return failed;
   }
 

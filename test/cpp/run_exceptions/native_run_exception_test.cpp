@@ -1259,6 +1259,19 @@ TEST_F(NativeRunExceptionTest, GuardsKeepAProviderFailureText) {
   EXPECT_FALSE(sherpaonnx::IsProviderFailureMessage("_PROVIDER_FAILED: x"));
   EXPECT_FALSE(sherpaonnx::IsProviderFailureMessage("STT_PROVIDER_FAILED:x"));
   EXPECT_FALSE(sherpaonnx::IsProviderFailureMessage("Decode failed: STT_PROVIDER_FAILED: x"));
+  // The provider the pipeline completion sends as `errorProvider`.
+  EXPECT_EQ(sherpaonnx::ProviderFailureProvider(
+                "STT_PROVIDER_FAILED: boom (execution provider coreml)"),
+            "coreml");
+  EXPECT_EQ(sherpaonnx::ProviderFailureProvider("STT_PROVIDER_FAILED: boom"), "unknown");
+  EXPECT_EQ(sherpaonnx::ProviderFailureProvider("boom (execution provider )"), "unknown");
+  // The last match wins, and the code check needs a module prefix.
+  EXPECT_EQ(sherpaonnx::ProviderFailureProvider(
+                "X_PROVIDER_FAILED: a (execution provider nnapi) b (execution provider cpu)"),
+            "cpu");
+  EXPECT_TRUE(sherpaonnx::IsProviderFailedCode("STT_PROVIDER_FAILED"));
+  EXPECT_FALSE(sherpaonnx::IsProviderFailedCode("_PROVIDER_FAILED"));
+  EXPECT_FALSE(sherpaonnx::IsProviderFailedCode("STT_FAILED"));
   // An out-of-memory init failure inside the ladder's build is rethrown, not reported.
   EXPECT_THROW(sherpaonnx::GuardNativeRunRethrowOom("Create", &error,
                                                     [] { throw std::bad_alloc(); }),

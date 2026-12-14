@@ -148,8 +148,8 @@ StreamingPipelineStatus so_streaming_pipeline_final_status(
 	auto it = g_streaming_pipeline_stop_requests.find(pipelineId);
 	if (it != g_streaming_pipeline_stop_requests.end()) {
 		status.error = it->second.errorBeforeStop;
-		status.errorCode = status.error.empty() ? std::string() : it->second.errorCodeBeforeStop;
-		status.errorBuffer = status.error.empty() ? StreamingPipelineErrorBuffer{}
+		status.errorCode = !status.hasError() ? std::string() : it->second.errorCodeBeforeStop;
+		status.errorBuffer = !status.hasError() ? StreamingPipelineErrorBuffer{}
 		                                          : it->second.errorBufferBeforeStop;
 	}
 	return status;
@@ -175,7 +175,7 @@ void so_finished_streaming_pipeline_rejection(
     const StreamingPipelineStatus &finished,
     std::string *code,
     std::string *message) {
-	if (finished.error.empty()) {
+	if (!finished.hasError()) {
 		*code = "PIPELINE_NOT_RUNNING";
 		*message = "Streaming pipeline '" + pipelineId + "' already finished";
 		return;

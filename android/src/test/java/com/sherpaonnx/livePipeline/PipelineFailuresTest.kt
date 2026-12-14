@@ -14,6 +14,10 @@ import org.junit.Test
 
 /** How a failed pipeline run becomes a module error code: provider failure, out of memory, other. */
 class PipelineFailuresTest {
+  init {
+    com.sherpaonnx.errors.FakeProviderReader.install()
+  }
+
   private fun classify(e: Throwable) =
     PipelineFailures.classify(e, "X_OUT_OF_MEMORY", "X_FAILED", "probe")
 
@@ -105,5 +109,18 @@ class PipelineFailuresTest {
     val failure = classify(NativeCodedException("X_OUT_OF_MEMORY", "no memory"))
     assertEquals("X_OUT_OF_MEMORY", failure.code)
     assertTrue(failure.fatal)
+  }
+
+  @Test
+  fun completionNamesTheProviderOnlyForAProviderFailureCode() {
+    assertEquals(
+      "coreml",
+      StreamingPipelineEvents.errorProviderOf("X_PROVIDER_FAILED", "X_PROVIDER_FAILED: boom (execution provider coreml)"),
+    )
+    assertEquals("unknown", StreamingPipelineEvents.errorProviderOf("X_PROVIDER_FAILED", "boom"))
+    assertNull(StreamingPipelineEvents.errorProviderOf("X_FAILED", "boom (execution provider coreml)"))
+    assertNull(StreamingPipelineEvents.errorProviderOf(null, "boom (execution provider coreml)"))
+    // A bare suffix is not a module code.
+    assertNull(StreamingPipelineEvents.errorProviderOf("_PROVIDER_FAILED", "boom (execution provider coreml)"))
   }
 }

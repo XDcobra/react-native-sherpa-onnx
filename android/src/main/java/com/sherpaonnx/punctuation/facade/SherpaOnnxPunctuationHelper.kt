@@ -454,7 +454,7 @@ class SherpaOnnxPunctuationHelper(
       if (!success) {
         val err = raw["error"] as? String ?: "Punctuation failed"
         val providerCode = raw["errorCode"] as? String
-        if (providerCode != null && providerCode.endsWith("_PROVIDER_FAILED")) {
+        if (providerCode != null && ProviderErrors.isProviderFailedCode(providerCode)) {
           ProviderErrors.reject(promise, providerCode, err)
           return
         }
