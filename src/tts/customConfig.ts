@@ -39,6 +39,16 @@ export const TtsErrorCode = {
    * attempt list; `error.userInfo.attempts` lists what was tried.
    */
   OUT_OF_MEMORY: 'TTS_OUT_OF_MEMORY',
+  /**
+   * No usable engine for this instance id: it was never created, destroyed, or its re-create
+   * failed (the old engine is released before the new one loads). A create works again.
+   */
+  INSTANCE_NOT_FOUND: 'TTS_INSTANCE_NOT_FOUND',
+  /**
+   * Another create or destroy of the id runs, or a running use of its engine (a synthesis, a live
+   * pipeline) did not end within 10 s. The engine is left as it was.
+   */
+  INSTANCE_BUSY: 'TTS_INSTANCE_BUSY',
   AUDIO_OUT_ALREADY_POPULATED: 'TTS_AUDIO_OUT_ALREADY_POPULATED',
   CANCELLED: 'TTS_CANCELLED',
   DESTROY_FAILED: 'TTS_DESTROY_FAILED',
@@ -47,15 +57,12 @@ export const TtsErrorCode = {
   GENERATE_FAILED: 'TTS_GENERATE_FAILED',
   INTERNAL_ERROR: 'TTS_INTERNAL_ERROR',
   LEXICON_MISSING: 'TTS_LEXICON_MISSING',
-  NOT_INITIALIZED: 'TTS_NOT_INITIALIZED',
   NUM_STEPS_REQUIRES_VOICE_CLONE: 'TTS_NUM_STEPS_REQUIRES_VOICE_CLONE',
   NUM_STEPS_UNSUPPORTED: 'TTS_NUM_STEPS_UNSUPPORTED',
   OFFLINE_LIVE_PIPELINE_FAILED: 'TTS_OFFLINE_LIVE_PIPELINE_FAILED',
-  PIPELINE_INSTANCE_NOT_FOUND: 'TTS_PIPELINE_INSTANCE_NOT_FOUND',
   PIPELINE_VOICE_CLONE_REF_NOT_FOUND: 'TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND',
   PIPELINE_VOICE_CLONE_UNSUPPORTED: 'TTS_PIPELINE_VOICE_CLONE_UNSUPPORTED',
   QUERY_FAILED: 'TTS_QUERY_FAILED',
-  UPDATE_FAILED: 'TTS_UPDATE_FAILED',
 } as const;
 
 export type TtsCustomPathKey =

@@ -98,19 +98,19 @@ export function isTtsModelType(s: string): s is TtsModelType {
 
 /** Options for VITS models. Applied only when modelType is 'vits'. Kotlin OfflineTtsVitsModelConfig. */
 export interface TtsVitsModelOptions {
-  /** Noise scale. If omitted, model default (or model.json) is used. */
+  /** Noise scale (number >= 0). Default: 0.667 */
   noiseScale?: number;
-  /** Noise scale W. If omitted, model default is used. */
+  /** Noise scale W (number >= 0). Default: 0.8 */
   noiseScaleW?: number;
-  /** Length scale. If omitted, model default is used. */
+  /** Length scale (number >= 0). Default: 1.0 */
   lengthScale?: number;
 }
 
 /** Options for Matcha models. Applied only when modelType is 'matcha'. Kotlin OfflineTtsMatchaModelConfig. */
 export interface TtsMatchaModelOptions {
-  /** Noise scale. If omitted, model default is used. */
+  /** Noise scale (number >= 0). Default: 0.667 */
   noiseScale?: number;
-  /** Length scale. If omitted, model default is used. */
+  /** Length scale (number >= 0). Default: 1.0 */
   lengthScale?: number;
 }
 
@@ -166,15 +166,12 @@ export type TtsInitializeOptionsShared = {
   /**
    * Number of threads to use for inference.
    * More threads = faster processing but more CPU usage.
-   *
-   * @default 2
+   * A value below 1 takes the default; Zipvoice always runs with 1 thread. Default: 2
    */
   numThreads?: number;
 
   /**
-   * Enable debug logging from the TTS engine.
-   *
-   * @default false
+   * Enable debug logging from the TTS engine. Default: false
    */
   debug?: boolean;
 
@@ -192,13 +189,12 @@ export type TtsInitializeOptionsShared = {
 
   /**
    * Max number of sentences per streaming callback (OfflineTtsConfig.maxNumSentences).
-   * Default: 1.
+   * A value below 1 takes the default. Default: 1
    */
   maxNumSentences?: number;
 
   /**
-   * Silence scale on config level (OfflineTtsConfig.silenceScale).
-   * Default: 0.2.
+   * Silence scale on config level (OfflineTtsConfig.silenceScale), number >= 0. Default: 0.2
    */
   silenceScale?: number;
 };
@@ -679,7 +675,7 @@ export interface TtsEngine {
    * @throws {Error} `TTS_BUFFER_NOT_RECORDING` — the live text input or live audio output is not recording.
    * @throws {Error} `TTS_SAMPLE_RATE_MISMATCH` — the audio output sample rate differs from the model rate.
    * @throws {Error} `TTS_PIPELINE_ALREADY_RUNNING` — this instance already runs a live pipeline.
-   * @throws {Error} `TTS_PIPELINE_INSTANCE_NOT_FOUND` — engine was destroyed, or the engine has no sample rate.
+   * @throws {Error} `TTS_INSTANCE_NOT_FOUND` — the engine was destroyed, its re-init failed, or it has no sample rate.
    * @throws {Error} `TTS_INTERNAL_ERROR` — the segmentation engine gave no segment buffer for a speech-domain policy.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    * @throws {Error} `SEGMENTATION_BUFFER_NOT_RECORDING` — with `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches.
@@ -691,8 +687,10 @@ export interface TtsEngine {
   ): Promise<TtsPipelineHandle>;
   /**
    * Update runtime synthesis params.
-   * @throws {Error} `TTS_UPDATE_FAILED` — native rejected the new params.
-   * @throws {Error} `TTS_NOT_INITIALIZED` — no native engine for this instance (destroyed).
+   * @throws {Error} `TTS_INVALID_ARGUMENT` — a noise or length scale that is not usable (negative, not finite).
+   * @throws {Error} `TTS_INSTANCE_NOT_FOUND` — no usable engine for this instance (destroyed, or its re-init failed).
+   * @throws {Error} `TTS_INIT_FAILED` — the model did not load again (the instance has no engine until the next create).
+   * @throws {Error} `TTS_INSTANCE_BUSY` — another init or destroy of the instance runs, or a use of its engine did not end in 10 s.
    */
   updateParams(options: TtsUpdateOptions): Promise<{
     success: boolean;
@@ -702,13 +700,13 @@ export interface TtsEngine {
   /**
    * Model output sample rate.
    * @throws {Error} `TTS_QUERY_FAILED` — native query failed.
-   * @throws {Error} `TTS_NOT_INITIALIZED` — no native engine for this instance (destroyed).
+   * @throws {Error} `TTS_INSTANCE_NOT_FOUND` — no usable engine for this instance (destroyed, or its re-init failed).
    */
   getSampleRate(): Promise<number>;
   /**
    * Number of speakers in the loaded model.
    * @throws {Error} `TTS_QUERY_FAILED` — native query failed.
-   * @throws {Error} `TTS_NOT_INITIALIZED` — no native engine for this instance (destroyed).
+   * @throws {Error} `TTS_INSTANCE_NOT_FOUND` — no usable engine for this instance (destroyed, or its re-init failed).
    */
   getNumSpeakers(): Promise<number>;
   destroy(): Promise<void>;
