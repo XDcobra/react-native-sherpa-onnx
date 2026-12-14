@@ -1,6 +1,7 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 #include "jni/jni_utf8.h"
 #include "jni/jni_native_guard.h"
+#include "jni/jni_option_map.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-path-fill.h"
 
@@ -137,36 +138,38 @@ jobject InitResultMap(JNIEnv* env, const sherpaonnx::OnlineSttInitResult& result
 
 extern "C" {
 
+// Init options cross as one typed map of only the keys the caller set (String / Double / Boolean);
+// the defaults are applied once in C++ (OnlineSttInitDefaults.h).
+static jobject InitFailure(JNIEnv* env, const std::string& message) {
+  sherpaonnx::OnlineSttInitResult result;
+  result.error = message;
+  return InitResultMap(env, result);
+}
+
+static bool ReadInitRequest(JNIEnv* env, jobject options, sherpaonnx::OnlineSttInitRequest* request,
+                     std::string* error) {
+  sherpaonnx::OptionMap map;
+  if (!sherpaonnx::JavaMapToOptionMap(env, options, &map, error)) return false;
+  return sherpaonnx::ParseOnlineSttInitRequest(map, request, error);
+}
+
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitialize(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelDir,
-    jstring modelType, jboolean enableEndpoint, jstring decodingMethod,
-    jint maxActivePaths, jstring hotwordsFile, jfloat hotwordsScore,
-    jint numThreads, jstring provider, jstring ruleFsts, jstring ruleFars,
-    jfloat dither, jfloat blankPenalty, jboolean debug,
-    jboolean rule1MustContainNonSilence, jfloat rule1MinTrailingSilence,
-    jfloat rule1MinUtteranceLength, jboolean rule2MustContainNonSilence,
-    jfloat rule2MinTrailingSilence, jfloat rule2MinUtteranceLength,
-    jboolean rule3MustContainNonSilence, jfloat rule3MinTrailingSilence,
-    jfloat rule3MinUtteranceLength, jstring modelingUnit, jstring bpeVocab) {
+    jobject options) {
   const std::string id = CopyJstring(env, instanceId);
+  sherpaonnx::OnlineSttInitRequest request;
+  std::string error;
+  if (!ReadInitRequest(env, options, &request, &error)) {
+    LOGE("nativeInitialize bad options id=%s: %s", id.c_str(), error.c_str());
+    return InitFailure(env, error);
+  }
   sherpaonnx::OnlineSttInitResult result;
   {
     std::lock_guard<std::mutex> lock(g_online_stt_mutex);
     g_online_stt.erase(id);
     auto inst = std::make_shared<sherpaonnx::OnlineSttWrapper>();
-    result = inst->initialize(
-        CopyJstring(env, modelDir), CopyJstring(env, modelType),
-        enableEndpoint == JNI_TRUE, CopyJstring(env, decodingMethod),
-        maxActivePaths, CopyJstring(env, hotwordsFile), hotwordsScore,
-        numThreads, CopyJstring(env, provider), CopyJstring(env, ruleFsts),
-        CopyJstring(env, ruleFars), dither, blankPenalty, debug == JNI_TRUE,
-        rule1MustContainNonSilence == JNI_TRUE, rule1MinTrailingSilence,
-        rule1MinUtteranceLength, rule2MustContainNonSilence == JNI_TRUE,
-        rule2MinTrailingSilence, rule2MinUtteranceLength,
-        rule3MustContainNonSilence == JNI_TRUE, rule3MinTrailingSilence,
-        rule3MinUtteranceLength, CopyJstring(env, modelingUnit),
-        CopyJstring(env, bpeVocab));
+    result = inst->initialize(CopyJstring(env, modelDir), request);
     if (result.success) {
       g_online_stt[id] = std::move(inst);
       LOGI("nativeInitialize ok id=%s", id.c_str());
@@ -180,17 +183,15 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitialize(
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitializeCustom(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelType,
-    jobject pathsMap, jboolean enableEndpoint, jstring decodingMethod,
-    jint maxActivePaths, jstring hotwordsFile, jfloat hotwordsScore,
-    jint numThreads, jstring provider, jstring ruleFsts, jstring ruleFars,
-    jfloat dither, jfloat blankPenalty, jboolean debug,
-    jboolean rule1MustContainNonSilence, jfloat rule1MinTrailingSilence,
-    jfloat rule1MinUtteranceLength, jboolean rule2MustContainNonSilence,
-    jfloat rule2MinTrailingSilence, jfloat rule2MinUtteranceLength,
-    jboolean rule3MustContainNonSilence, jfloat rule3MinTrailingSilence,
-    jfloat rule3MinUtteranceLength, jstring modelingUnit, jstring bpeVocab) {
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject pathsMap,
+    jobject options) {
   const std::string id = CopyJstring(env, instanceId);
+  sherpaonnx::OnlineSttInitRequest request;
+  std::string error;
+  if (!ReadInitRequest(env, options, &request, &error)) {
+    LOGE("nativeInitializeCustom bad options id=%s: %s", id.c_str(), error.c_str());
+    return InitFailure(env, error);
+  }
   sherpaonnx::OnlineSttModelPaths paths;
   sherpaonnx::FillOnlineSttModelPathsFromStringMap(
       HashMapToStringMap(env, pathsMap), paths);
@@ -200,18 +201,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitializeCustom(
     std::lock_guard<std::mutex> lock(g_online_stt_mutex);
     g_online_stt.erase(id);
     auto inst = std::make_shared<sherpaonnx::OnlineSttWrapper>();
-    result = inst->initializeCustom(
-        CopyJstring(env, modelType), paths, enableEndpoint == JNI_TRUE,
-        CopyJstring(env, decodingMethod), maxActivePaths,
-        CopyJstring(env, hotwordsFile), hotwordsScore, numThreads,
-        CopyJstring(env, provider), CopyJstring(env, ruleFsts),
-        CopyJstring(env, ruleFars), dither, blankPenalty, debug == JNI_TRUE,
-        rule1MustContainNonSilence == JNI_TRUE, rule1MinTrailingSilence,
-        rule1MinUtteranceLength, rule2MustContainNonSilence == JNI_TRUE,
-        rule2MinTrailingSilence, rule2MinUtteranceLength,
-        rule3MustContainNonSilence == JNI_TRUE, rule3MinTrailingSilence,
-        rule3MinUtteranceLength, CopyJstring(env, modelingUnit),
-        CopyJstring(env, bpeVocab));
+    result = inst->initializeCustom(paths, request);
     if (result.success) {
       g_online_stt[id] = std::move(inst);
       LOGI("nativeInitializeCustom ok id=%s", id.c_str());
@@ -221,6 +211,13 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitializeCustom(
     }
   }
   return InitResultMap(env, result);
+}
+
+// The samples one pipeline worker drains per step: 0 (unset) or less gives the shared default.
+JNIEXPORT jint JNICALL
+Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeResolveChunkSize(
+    JNIEnv* /* env */, jclass /* clazz */, jint requested) {
+  return sherpaonnx::ResolveOnlineSttChunkSize(requested);
 }
 
 JNIEXPORT jboolean JNICALL

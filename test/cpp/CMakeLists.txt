@@ -2859,6 +2859,18 @@ target_include_directories(stt_online_tail_padding_host_test PRIVATE
 target_link_libraries(stt_online_tail_padding_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
 add_test(NAME stt_online_tail_padding_host_test COMMAND $<TARGET_FILE:stt_online_tail_padding_host_test>)
 
+# Online STT init defaults, unset rules and the chunk size defaults (header-only).
+add_executable(online_stt_init_defaults_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/online_stt_init_defaults_host_test.cpp"
+)
+target_include_directories(online_stt_init_defaults_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/kws"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(online_stt_init_defaults_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
+add_test(NAME online_stt_init_defaults_host_test COMMAND $<TARGET_FILE:online_stt_init_defaults_host_test>)
+
 # Which FFmpeg build is linked: a local prebuilt only when its version matches
 # the branch's (Android CMake), and an installed iOS framework only when its
 # stamp agrees with its content (setup-ios-framework.sh).

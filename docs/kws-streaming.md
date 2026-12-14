@@ -181,7 +181,7 @@ There is **no** separate `engine.reloadKeywords()` API in MVP; the patterns abov
 | `keywordsThreshold` | init | `0.25` | Global threshold when per-line `#threshold` is absent |
 | `numTrailingBlanks` | init | `2` | Lower → sooner fire, more false triggers |
 | `maxActivePaths` | init | `4` | Beam width |
-| `chunkSize` | `spot` | **1600** (~100 ms @ 16 kHz) | Samples per drain from the live ring; smaller → lower wake latency, more wakeups |
+| `chunkSize` | `spot` | **1600** (~100 ms @ 16 kHz) | Samples per drain from the live ring; smaller → lower wake latency, more wakeups; a value `<= 0` also gives 1600 |
 
 ## LiveTextBuffer spooling
 

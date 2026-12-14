@@ -31,12 +31,6 @@
 #include <unordered_map>
 #import "../../provider/SherpaProviderErrors.h"
 
-/** Endpoint rule times cross the bridge in ms; sherpa takes seconds. */
-static std::optional<double> SecondsFromMs(std::optional<double> ms) {
-  if (!ms.has_value()) return std::nullopt;
-  return ms.value() / 1000.0;
-}
-
 static std::unordered_map<std::string, std::unique_ptr<sherpaonnx::OnlineSttWrapper>> g_online_stt_instances;
 static std::unordered_map<std::string, std::string> g_online_stt_instance_to_pipeline;
 static std::mutex g_online_stt_mutex;
@@ -91,14 +85,14 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     auto blankPenalty = options.blankPenalty();
     auto debug = options.debug();
     auto rule1MustContainNonSilence = options.rule1MustContainNonSilence();
-    auto rule1MinTrailingSilence = SecondsFromMs(options.rule1MinTrailingSilenceMs());
-    auto rule1MinUtteranceLength = SecondsFromMs(options.rule1MinUtteranceLengthMs());
+    auto rule1MinTrailingSilenceMs = options.rule1MinTrailingSilenceMs();
+    auto rule1MinUtteranceLengthMs = options.rule1MinUtteranceLengthMs();
     auto rule2MustContainNonSilence = options.rule2MustContainNonSilence();
-    auto rule2MinTrailingSilence = SecondsFromMs(options.rule2MinTrailingSilenceMs());
-    auto rule2MinUtteranceLength = SecondsFromMs(options.rule2MinUtteranceLengthMs());
+    auto rule2MinTrailingSilenceMs = options.rule2MinTrailingSilenceMs();
+    auto rule2MinUtteranceLengthMs = options.rule2MinUtteranceLengthMs();
     auto rule3MustContainNonSilence = options.rule3MustContainNonSilence();
-    auto rule3MinTrailingSilence = SecondsFromMs(options.rule3MinTrailingSilenceMs());
-    auto rule3MinUtteranceLength = SecondsFromMs(options.rule3MinUtteranceLengthMs());
+    auto rule3MinTrailingSilenceMs = options.rule3MinTrailingSilenceMs();
+    auto rule3MinUtteranceLengthMs = options.rule3MinUtteranceLengthMs();
     NSString *modelingUnit = options.modelingUnit();
     NSString *bpeVocab = options.bpeVocab();
     id pathsRaw = options.modelPaths();
@@ -121,10 +115,33 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
 
     std::string instanceIdStr = [instanceId UTF8String];
     std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
-    std::string modelTypeStr = (modelType != nil && [modelType length] > 0) ? [modelType UTF8String] : "transducer";
 
-    std::string modelingUnitStr = modelingUnit != nil ? [modelingUnit UTF8String] : "";
-    std::string bpeVocabStr = bpeVocab != nil ? [bpeVocab UTF8String] : "";
+    // Only what the caller set goes down; the shared C++ applies every default (OnlineSttInitDefaults.h).
+    sherpaonnx::OnlineSttInitRequest request;
+    if (modelType != nil && [modelType length] > 0) request.modelType = std::string([modelType UTF8String]);
+    request.enableEndpoint = enableEndpoint;
+    if (decodingMethod != nil) request.decodingMethod = std::string([decodingMethod UTF8String]);
+    request.maxActivePaths = maxActivePaths;
+    request.hotwordsScore = hotwordsScore;
+    request.numThreads = numThreads;
+    if (provider != nil) request.provider = std::string([provider UTF8String]);
+    request.dither = dither;
+    request.blankPenalty = blankPenalty;
+    request.debug = debug;
+    request.rule1MustContainNonSilence = rule1MustContainNonSilence;
+    request.rule1MinTrailingSilenceMs = rule1MinTrailingSilenceMs;
+    request.rule1MinUtteranceLengthMs = rule1MinUtteranceLengthMs;
+    request.rule2MustContainNonSilence = rule2MustContainNonSilence;
+    request.rule2MinTrailingSilenceMs = rule2MinTrailingSilenceMs;
+    request.rule2MinUtteranceLengthMs = rule2MinUtteranceLengthMs;
+    request.rule3MustContainNonSilence = rule3MustContainNonSilence;
+    request.rule3MinTrailingSilenceMs = rule3MinTrailingSilenceMs;
+    request.rule3MinUtteranceLengthMs = rule3MinUtteranceLengthMs;
+    request.hotwordsFile = hotwordsFile != nil ? [hotwordsFile UTF8String] : "";
+    request.ruleFsts = ruleFsts != nil ? [ruleFsts UTF8String] : "";
+    request.ruleFars = ruleFars != nil ? [ruleFars UTF8String] : "";
+    request.modelingUnit = modelingUnit != nil ? [modelingUnit UTF8String] : "";
+    request.bpeVocab = bpeVocab != nil ? [bpeVocab UTF8String] : "";
 
     @try {
         // The model load below takes seconds; g_online_stt_mutex is held only for the
@@ -148,61 +165,9 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
             }
             sherpaonnx::OnlineSttModelPaths paths;
             FillOnlineSttModelPathsFromDict(pathsDict, paths);
-            result = wrapper->initializeCustom(
-                modelTypeStr,
-                paths,
-                enableEndpoint.has_value() && enableEndpoint.value(),
-                decodingMethod != nil ? [decodingMethod UTF8String] : "greedy_search",
-                maxActivePaths.has_value() ? (int32_t)maxActivePaths.value() : 4,
-                hotwordsFile != nil ? [hotwordsFile UTF8String] : "",
-                hotwordsScore.has_value() ? (float)hotwordsScore.value() : 1.5f,
-                numThreads.has_value() ? (int32_t)numThreads.value() : 1,
-                provider != nil ? [provider UTF8String] : "cpu",
-                ruleFsts != nil ? [ruleFsts UTF8String] : "",
-                ruleFars != nil ? [ruleFars UTF8String] : "",
-                dither.has_value() ? (float)dither.value() : 0.f,
-                blankPenalty.has_value() ? (float)blankPenalty.value() : 0.f,
-                debug.has_value() && debug.value(),
-                rule1MustContainNonSilence.has_value() && rule1MustContainNonSilence.value(),
-                rule1MinTrailingSilence.has_value() ? (float)rule1MinTrailingSilence.value() : 2.4f,
-                rule1MinUtteranceLength.has_value() ? (float)rule1MinUtteranceLength.value() : 0.f,
-                rule2MustContainNonSilence.has_value() && rule2MustContainNonSilence.value(),
-                rule2MinTrailingSilence.has_value() ? (float)rule2MinTrailingSilence.value() : 1.2f,
-                rule2MinUtteranceLength.has_value() ? (float)rule2MinUtteranceLength.value() : 0.f,
-                rule3MustContainNonSilence.has_value() && rule3MustContainNonSilence.value(),
-                rule3MinTrailingSilence.has_value() ? (float)rule3MinTrailingSilence.value() : 0.f,
-                rule3MinUtteranceLength.has_value() ? (float)rule3MinUtteranceLength.value() : 20.f,
-                modelingUnitStr,
-                bpeVocabStr
-            );
+            result = wrapper->initializeCustom(paths, request);
         } else {
-            result = wrapper->initialize(
-                modelDirStr,
-                modelTypeStr,
-                enableEndpoint.has_value() && enableEndpoint.value(),
-                decodingMethod != nil ? [decodingMethod UTF8String] : "greedy_search",
-                maxActivePaths.has_value() ? (int32_t)maxActivePaths.value() : 4,
-                hotwordsFile != nil ? [hotwordsFile UTF8String] : "",
-                hotwordsScore.has_value() ? (float)hotwordsScore.value() : 1.5f,
-                numThreads.has_value() ? (int32_t)numThreads.value() : 1,
-                provider != nil ? [provider UTF8String] : "cpu",
-                ruleFsts != nil ? [ruleFsts UTF8String] : "",
-                ruleFars != nil ? [ruleFars UTF8String] : "",
-                dither.has_value() ? (float)dither.value() : 0.f,
-                blankPenalty.has_value() ? (float)blankPenalty.value() : 0.f,
-                debug.has_value() && debug.value(),
-                rule1MustContainNonSilence.has_value() && rule1MustContainNonSilence.value(),
-                rule1MinTrailingSilence.has_value() ? (float)rule1MinTrailingSilence.value() : 2.4f,
-                rule1MinUtteranceLength.has_value() ? (float)rule1MinUtteranceLength.value() : 0.f,
-                rule2MustContainNonSilence.has_value() && rule2MustContainNonSilence.value(),
-                rule2MinTrailingSilence.has_value() ? (float)rule2MinTrailingSilence.value() : 1.2f,
-                rule2MinUtteranceLength.has_value() ? (float)rule2MinUtteranceLength.value() : 0.f,
-                rule3MustContainNonSilence.has_value() && rule3MustContainNonSilence.value(),
-                rule3MinTrailingSilence.has_value() ? (float)rule3MinTrailingSilence.value() : 0.f,
-                rule3MinUtteranceLength.has_value() ? (float)rule3MinUtteranceLength.value() : 20.f,
-                modelingUnitStr,
-                bpeVocabStr
-            );
+            result = wrapper->initialize(modelDirStr, request);
         }
 
         const std::string providerReport = result.providerReport;
@@ -334,10 +299,7 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         g_online_stt_instance_to_pipeline.erase(instanceKey);
     }
 
-    int safeChunkSize = 6400;
-    if (chunkSize != nil && [chunkSize intValue] > 0) {
-        safeChunkSize = [chunkSize intValue];
-    }
+    const int safeChunkSize = sherpaonnx::ResolveOnlineSttChunkSize(chunkSize != nil ? [chunkSize doubleValue] : 0);
 
     std::string streamId = std::string("stt_pipeline_stream_") +
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());

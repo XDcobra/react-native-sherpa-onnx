@@ -1,3 +1,4 @@
+#include "KwsInitDefaults.h"
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "jni/jni_utf8.h"
 #include "jni/jni_native_guard.h"
@@ -294,6 +295,13 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeReleaseStream(
   if (inst) {
     inst->releaseStream(CopyRequiredJstring(env, streamId));
   }
+}
+
+// The samples one pipeline worker drains per step: 0 (unset) or less gives the shared default.
+JNIEXPORT jint JNICALL
+Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeResolveChunkSize(
+    JNIEnv* /* env */, jclass /* clazz */, jint requested) {
+  return sherpaonnx::ResolveKwsChunkSize(requested);
 }
 
 JNIEXPORT jboolean JNICALL

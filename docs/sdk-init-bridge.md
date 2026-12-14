@@ -54,7 +54,7 @@ createStreamingStt({
 });
 
 // Bridge map (internal)
-{ modelDir, modelType, rule1MinTrailingSilence: 2.4, ... }
+{ modelDir, modelType, rule1MinTrailingSilenceMs: 2400, ... }  // only the keys the caller set; native applies the defaults (rule1 2.4 s, rule2 1.4 s + speech, rule3 20 s)
 ```
 
 **TTS — custom init:**

@@ -58,6 +58,7 @@ import {
   createOfflineTextBufferFromText,
   finalizeLiveTextBuffer,
   getOfflineTextBufferTextSlice,
+  getPipelineTextBufferInfo,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
@@ -4571,15 +4572,24 @@ async function providerChecks(): Promise<CaseResult[]> {
 const STREAMING_STT_TAIL_MODEL =
   'sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06';
 
-/** The text a streaming STT session writes for `pcm` (16 kHz mono). */
-async function streamingSttTextOfPcm(
-  modelPath: string,
-  pcm: Float32Array
-): Promise<string> {
+/** What a streaming STT session wrote for `pcm`. */
+type StreamingSttRun = { text: string; segmentCount: number };
+
+/**
+ * Runs a streaming STT session over `pcm` (16 kHz mono). `enableEndpoint` is passed only when the
+ * run sets it (omitted = the native default); `chunkSize` is the pipeline chunk (omitted = native).
+ */
+async function streamingSttRun(
+  modelSource: FileSource,
+  pcm: Float32Array,
+  opts: { enableEndpoint?: boolean; chunkSize?: number } = {}
+): Promise<StreamingSttRun> {
   const engine = await createStreamingStt({
-    modelSource: { kind: 'fs', path: modelPath },
+    modelSource,
     modelType: 'auto',
-    enableEndpoint: false,
+    ...(opts.enableEndpoint === undefined
+      ? {}
+      : { enableEndpoint: opts.enableEndpoint }),
   });
   let audioIn:
     | Awaited<ReturnType<typeof createEmptyLiveAudioBuffer>>
@@ -4596,9 +4606,11 @@ async function streamingSttTextOfPcm(
       channelCount: 1,
     });
     textOut = await createEmptyLiveTextBuffer({ maxSegments: 64 });
-    const pipeline = await engine.transcribe(audioIn, textOut, {
-      chunkSize: 3200,
-    });
+    const pipeline = await engine.transcribe(
+      audioIn,
+      textOut,
+      opts.chunkSize === undefined ? undefined : { chunkSize: opts.chunkSize }
+    );
     // 0.1 s pieces, as a recording would deliver them.
     for (let at = 0; at < pcm.length; at += 1600) {
       appendSamplesToLiveAudioBuffer(audioIn, pcm.slice(at, at + 1600), 16000);
@@ -4606,11 +4618,18 @@ async function streamingSttTextOfPcm(
     await finalizeLiveAudioBuffer(audioIn);
     await pipeline.completed;
     await finalizeLiveTextBuffer(textOut);
+    const liveInfo = await getPipelineTextBufferInfo(textOut);
+    const segmentCount =
+      liveInfo.kind === 'liveTextBuffer' ? liveInfo.segmentCount : 0;
     offline = await createOfflineTextBufferFromLive(textOut);
     const length = offline.info.utf16Length;
-    return length > 0
-      ? await getOfflineTextBufferTextSlice(offline, 0, length)
-      : '';
+    return {
+      text:
+        length > 0
+          ? await getOfflineTextBufferTextSlice(offline, 0, length)
+          : '',
+      segmentCount,
+    };
   } finally {
     if (offline)
       await releasePipelineTextBuffer(offline).catch(() => undefined);
@@ -4620,6 +4639,19 @@ async function streamingSttTextOfPcm(
       await releasePipelineAudioBuffer(audioIn).catch(() => undefined);
     await engine.destroy().catch(() => undefined);
   }
+}
+
+/** The text a streaming STT session writes for `pcm`: no endpoint detection, chunk 3200. */
+async function streamingSttTextOfPcm(
+  modelPath: string,
+  pcm: Float32Array
+): Promise<string> {
+  return (
+    await streamingSttRun({ kind: 'fs', path: modelPath }, pcm, {
+      enableEndpoint: false,
+      chunkSize: 3200,
+    })
+  ).text;
 }
 
 /**
@@ -4684,6 +4716,118 @@ async function streamingSttTailChecks(): Promise<CaseResult[]> {
   } finally {
     if (clip) await releasePipelineAudioBuffer(clip).catch(() => undefined);
   }
+}
+
+/** The streaming model of the default-endpoint rows: on the device as an asset and in `provider-models`. */
+const STREAMING_STT_DEFAULTS_MODEL =
+  'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile';
+
+/**
+ * Streaming defaults owned by the shared native code (the same values on both platforms):
+ * - a session created without `enableEndpoint` commits a segment at the pause between two
+ *   utterances (clip, 2 s of silence, clip: at least two segments), and the same input with
+ *   `enableEndpoint: false` stays one segment;
+ * - a pipeline `chunkSize` of 0 (and a negative one) uses the native default and still gives text;
+ * - a keyword spotting session started with `chunkSize: 0` runs to its end (it used to allocate a
+ *   zero-length drain buffer on Android).
+ */
+async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const providerPath = `${baseDir()}/../provider-models/${STREAMING_STT_DEFAULTS_MODEL}`;
+  const modelSource: FileSource = (await exists(providerPath).catch(
+    () => false
+  ))
+    ? { kind: 'fs', path: providerPath }
+    : getBundledModelFileSource(STREAMING_STT_DEFAULTS_MODEL);
+  let clip: OfflineAudioBufferRef | undefined;
+  try {
+    clip = await createOfflineAudioBufferFromFile(
+      fileSourceFromBundledPath(TEST_AUDIO_FILES.EN_1),
+      { targetSampleRateHz: 16000 }
+    );
+    const all = getOfflineAudioBufferSamplesSlice(
+      clip,
+      0,
+      clip.info.numSamples
+    );
+    const speech = all.slice(0, Math.min(Math.round(4 * 16000), all.length));
+    const twice = new Float32Array(speech.length * 2 + 2 * 16000);
+    twice.set(speech, 0);
+    twice.set(speech, speech.length + 2 * 16000);
+    const byDefault = await streamingSttRun(modelSource, twice);
+    const noEndpoint = await streamingSttRun(modelSource, twice, {
+      enableEndpoint: false,
+    });
+    cases.push({
+      name: 'stt_stream_default_endpoint_commits_at_the_pause',
+      ok: byDefault.segmentCount >= 2 && noEndpoint.segmentCount === 1,
+      model: STREAMING_STT_DEFAULTS_MODEL,
+      defaultSegments: byDefault.segmentCount,
+      noEndpointSegments: noEndpoint.segmentCount,
+      text: byDefault.text,
+    });
+    for (const chunkSize of [0, -1]) {
+      const run = await streamingSttRun(modelSource, speech, { chunkSize });
+      cases.push({
+        name: `stt_stream_chunk_size_${
+          chunkSize < 0 ? 'negative' : 'zero'
+        }_uses_the_default`,
+        ok: run.text.trim().length > 0,
+        model: STREAMING_STT_DEFAULTS_MODEL,
+        text: run.text,
+      });
+    }
+  } catch (e) {
+    cases.push({
+      name: 'stt_stream_defaults_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    if (clip) await releasePipelineAudioBuffer(clip).catch(() => undefined);
+  }
+
+  let kws: Awaited<ReturnType<typeof createKws>> | undefined;
+  let audioIn:
+    | Awaited<ReturnType<typeof createEmptyLiveAudioBuffer>>
+    | undefined;
+  let textOut:
+    | Awaited<ReturnType<typeof createEmptyLiveTextBuffer>>
+    | undefined;
+  try {
+    kws = await createKws({
+      modelSource: getBundledModelFileSource(
+        'sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'
+      ),
+    });
+    audioIn = await createEmptyLiveAudioBuffer({
+      sampleRate: 16000,
+      channelCount: 1,
+    });
+    textOut = await createEmptyLiveTextBuffer({ maxSegments: 16 });
+    const pipeline = await kws.spot(audioIn, textOut, { chunkSize: 0 });
+    for (let at = 0; at < 10; at++) {
+      appendSamplesToLiveAudioBuffer(audioIn, new Float32Array(1600), 16000);
+    }
+    await finalizeLiveAudioBuffer(audioIn);
+    await pipeline.completed;
+    cases.push({ name: 'kws_chunk_size_zero_runs_to_its_end', ok: true });
+  } catch (e) {
+    cases.push({
+      name: 'kws_chunk_size_zero_runs_to_its_end',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    if (textOut)
+      await releasePipelineTextBuffer(textOut).catch(() => undefined);
+    if (audioIn)
+      await releasePipelineAudioBuffer(audioIn).catch(() => undefined);
+    await kws?.destroy().catch(() => undefined);
+  }
+  return cases;
 }
 
 /**
@@ -5027,6 +5171,7 @@ export async function runReleaseChecks(): Promise<void> {
   };
   // Optional request fields: `only: 'providers'` runs just the execution provider checks,
   // `only: 'detect_smoke'` (with `params`) just the native detect of each category's model,
+  // `only: 'stt_defaults'` just the streaming STT / KWS default and chunkSize rows,
   // `only: 'live_start'` just the start contract of the cursor starters and the live-output rows,
   // `only: 'pocket_eos'` (with `params`) just the Pocket end-of-speech measurement,
   // `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
@@ -5103,6 +5248,23 @@ export async function runReleaseChecks(): Promise<void> {
       // The native detect of every category with a model on the device: see detectSmokeChecks.
       await step('detect_smoke', async () => {
         cases.push(...(await detectSmokeChecks(params)));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'stt_defaults') {
+      // The streaming STT / KWS defaults and the chunkSize guards: see onlineSttDefaultsChecks.
+      await step('stt_defaults', async () => {
+        cases.push(...(await onlineSttDefaultsChecks()));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
@@ -5227,6 +5389,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('stt_stream_tail', async () => {
       cases.push(...(await streamingSttTailChecks()));
+    });
+    await step('stt_defaults', async () => {
+      cases.push(...(await onlineSttDefaultsChecks()));
     });
     await step('pipeline_control_after_complete', async () => {
       cases.push(...(await pipelineControlAfterCompleteChecks()));

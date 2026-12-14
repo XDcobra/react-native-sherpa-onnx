@@ -114,6 +114,8 @@ All buffer parameters accept refs directly. Raw string ids are optional; malform
 
 ## Endpoint tuning
 
+Endpoint detection is **on by default on both platforms** (`enableEndpoint: true`); the rule defaults are rule 1 = 2.4 s trailing silence, rule 2 = 1.4 s trailing silence with speech, rule 3 = 20 s utterance cap. The defaults live in one native place, so Android and iOS cannot differ. An omitted, negative or non-finite rule time is unset and takes the default (a trailing silence or utterance cap of `0` also takes it). The native recognizer applies `enableEndpoint`, `rule1.minTrailingSilenceMs`, `rule2.minTrailingSilenceMs` and `rule3.minUtteranceLengthMs`; the other rule fields are accepted but have no runtime effect. A pipeline `chunkSize` of `0` or less uses the default 6400.
+
 ```ts
 const engine = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-zipformer-en' },

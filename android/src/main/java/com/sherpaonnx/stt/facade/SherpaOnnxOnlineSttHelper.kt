@@ -129,16 +129,21 @@ internal class SherpaOnnxOnlineSttHelper(
       return
     }
 
-    val modelType = parsed.modelType?.trim().orEmpty().ifEmpty { "transducer" }
-    val enableEndpoint = parsed.enableEndpoint ?: true
-    val decodingMethod = parsed.decodingMethod?.trim().orEmpty().ifEmpty { "greedy_search" }
-    val maxActivePaths = parsed.maxActivePaths ?: 4
+    // The shared C++ applies every default; only the caller's values and resolved paths go down.
     val (hotwordsFile, ruleFsts, ruleFars, bpeVocab) = resolveOptionalPaths(parsed)
+    val initOptions = HashMap<String, Any>(parsed.options).apply {
+      put("hotwordsFile", hotwordsFile)
+      put("ruleFsts", ruleFsts)
+      put("ruleFars", ruleFars)
+      put("modelingUnit", parsed.modelingUnit?.trim().orEmpty())
+      put("bpeVocab", bpeVocab)
+    }
 
     try {
       @Suppress("UNCHECKED_CAST")
       val raw = if (parsed.initMode == "custom") {
         val pathStrings = parsed.modelPaths.orEmpty()
+        val modelType = (parsed.options["modelType"] as? String)?.trim().orEmpty()
         ModelPathValidationNative.validate("stt_streaming", modelType, pathStrings)?.let { errorMsg ->
           Log.e(logTag, errorMsg)
           promise.reject(SttErrorCodes.INIT_FAILED, errorMsg)
@@ -147,61 +152,15 @@ internal class SherpaOnnxOnlineSttHelper(
         Log.i(logTag, "[SherpaOnnx:init] online-stt Create custom start")
         nativeInitializeCustom(
           instanceId = instanceId,
-          modelType = modelType,
           paths = HashMap(pathStrings),
-          enableEndpoint = enableEndpoint,
-          decodingMethod = decodingMethod,
-          maxActivePaths = maxActivePaths,
-          hotwordsFile = hotwordsFile,
-          hotwordsScore = parsed.hotwordsScore?.toFloat() ?: 1.5f,
-          numThreads = parsed.numThreads?.toInt() ?: 1,
-          provider = parsed.provider ?: "cpu",
-          ruleFsts = ruleFsts,
-          ruleFars = ruleFars,
-          dither = parsed.dither?.toFloat() ?: 0f,
-          blankPenalty = parsed.blankPenalty?.toFloat() ?: 0f,
-          debug = parsed.debug ?: false,
-          rule1MustContainNonSilence = parsed.rule1MustContainNonSilence ?: false,
-          rule1MinTrailingSilence = parsed.rule1MinTrailingSilence?.toFloat() ?: 2.4f,
-          rule1MinUtteranceLength = parsed.rule1MinUtteranceLength?.toFloat() ?: 0f,
-          rule2MustContainNonSilence = parsed.rule2MustContainNonSilence ?: true,
-          rule2MinTrailingSilence = parsed.rule2MinTrailingSilence?.toFloat() ?: 1.4f,
-          rule2MinUtteranceLength = parsed.rule2MinUtteranceLength?.toFloat() ?: 0f,
-          rule3MustContainNonSilence = parsed.rule3MustContainNonSilence ?: false,
-          rule3MinTrailingSilence = parsed.rule3MinTrailingSilence?.toFloat() ?: 0f,
-          rule3MinUtteranceLength = parsed.rule3MinUtteranceLength?.toFloat() ?: 20f,
-          modelingUnit = parsed.modelingUnit?.trim().orEmpty(),
-          bpeVocab = bpeVocab,
+          options = initOptions,
         ) as? HashMap<String, Any>
       } else {
         Log.i(logTag, "[SherpaOnnx:init] online-stt Create auto start")
         nativeInitialize(
           instanceId = instanceId,
           modelDir = parsed.modelDir.orEmpty(),
-          modelType = modelType,
-          enableEndpoint = enableEndpoint,
-          decodingMethod = decodingMethod,
-          maxActivePaths = maxActivePaths,
-          hotwordsFile = hotwordsFile,
-          hotwordsScore = parsed.hotwordsScore?.toFloat() ?: 1.5f,
-          numThreads = parsed.numThreads?.toInt() ?: 1,
-          provider = parsed.provider ?: "cpu",
-          ruleFsts = ruleFsts,
-          ruleFars = ruleFars,
-          dither = parsed.dither?.toFloat() ?: 0f,
-          blankPenalty = parsed.blankPenalty?.toFloat() ?: 0f,
-          debug = parsed.debug ?: false,
-          rule1MustContainNonSilence = parsed.rule1MustContainNonSilence ?: false,
-          rule1MinTrailingSilence = parsed.rule1MinTrailingSilence?.toFloat() ?: 2.4f,
-          rule1MinUtteranceLength = parsed.rule1MinUtteranceLength?.toFloat() ?: 0f,
-          rule2MustContainNonSilence = parsed.rule2MustContainNonSilence ?: true,
-          rule2MinTrailingSilence = parsed.rule2MinTrailingSilence?.toFloat() ?: 1.4f,
-          rule2MinUtteranceLength = parsed.rule2MinUtteranceLength?.toFloat() ?: 0f,
-          rule3MustContainNonSilence = parsed.rule3MustContainNonSilence ?: false,
-          rule3MinTrailingSilence = parsed.rule3MinTrailingSilence?.toFloat() ?: 0f,
-          rule3MinUtteranceLength = parsed.rule3MinUtteranceLength?.toFloat() ?: 20f,
-          modelingUnit = parsed.modelingUnit?.trim().orEmpty(),
-          bpeVocab = bpeVocab,
+          options = initOptions,
         ) as? HashMap<String, Any>
       }
 
@@ -317,7 +276,7 @@ internal class SherpaOnnxOnlineSttHelper(
           inputEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
           input = lease.liveAudioInput(0, audioInLiveBufferId),
           outputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
-          chunkSize = chunkSize ?: 6400,
+          chunkSize = nativeResolveChunkSize(chunkSize ?: 0),
           onSegmentCommitted = { segment, totalSegments ->
             emitLiveTextSegmentEvent(textOutLiveBufferId, segment, totalSegments)
           },
@@ -398,65 +357,28 @@ internal class SherpaOnnxOnlineSttHelper(
         ),
       )
 
+    /**
+     * `options` holds only the keys the caller set (String / Double / Boolean, TS names, rule times
+     * in ms) plus the resolved hotwordsFile / ruleFsts / ruleFars / modelingUnit / bpeVocab; the
+     * shared C++ applies every default.
+     */
     @JvmStatic
     private external fun nativeInitialize(
       instanceId: String,
       modelDir: String,
-      modelType: String,
-      enableEndpoint: Boolean,
-      decodingMethod: String,
-      maxActivePaths: Int,
-      hotwordsFile: String,
-      hotwordsScore: Float,
-      numThreads: Int,
-      provider: String,
-      ruleFsts: String,
-      ruleFars: String,
-      dither: Float,
-      blankPenalty: Float,
-      debug: Boolean,
-      rule1MustContainNonSilence: Boolean,
-      rule1MinTrailingSilence: Float,
-      rule1MinUtteranceLength: Float,
-      rule2MustContainNonSilence: Boolean,
-      rule2MinTrailingSilence: Float,
-      rule2MinUtteranceLength: Float,
-      rule3MustContainNonSilence: Boolean,
-      rule3MinTrailingSilence: Float,
-      rule3MinUtteranceLength: Float,
-      modelingUnit: String,
-      bpeVocab: String,
+      options: HashMap<String, Any>,
     ): HashMap<String, Any>?
 
     @JvmStatic
     private external fun nativeInitializeCustom(
       instanceId: String,
-      modelType: String,
       paths: HashMap<String, String>,
-      enableEndpoint: Boolean,
-      decodingMethod: String,
-      maxActivePaths: Int,
-      hotwordsFile: String,
-      hotwordsScore: Float,
-      numThreads: Int,
-      provider: String,
-      ruleFsts: String,
-      ruleFars: String,
-      dither: Float,
-      blankPenalty: Float,
-      debug: Boolean,
-      rule1MustContainNonSilence: Boolean,
-      rule1MinTrailingSilence: Float,
-      rule1MinUtteranceLength: Float,
-      rule2MustContainNonSilence: Boolean,
-      rule2MinTrailingSilence: Float,
-      rule2MinUtteranceLength: Float,
-      rule3MustContainNonSilence: Boolean,
-      rule3MinTrailingSilence: Float,
-      rule3MinUtteranceLength: Float,
-      modelingUnit: String,
-      bpeVocab: String,
+      options: HashMap<String, Any>,
     ): HashMap<String, Any>?
+
+    /** The samples a pipeline worker drains per step; unset (0) or less gives the shared default. */
+    @JvmStatic
+    private external fun nativeResolveChunkSize(requested: Int): Int
 
     @JvmStatic
     external fun nativeCreateStream(

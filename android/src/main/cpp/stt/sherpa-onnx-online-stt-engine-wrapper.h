@@ -9,6 +9,7 @@
 #ifndef SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 
+#include "OnlineSttInitDefaults.h"
 #include "sherpa-onnx-online-stt-tail-padding.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-validate-online-stt.h"
@@ -72,65 +73,15 @@ public:
     ~OnlineSttWrapper();
 
     /**
-     * `modelingUnit` ("cjkchar", "bpe", "cjkchar+bpe"; empty = sherpa-onnx default "cjkchar") and
-     * `bpeVocab` set how hotwords are tokenized. A non-empty `bpeVocab` wins over `paths.bpeVocab`
-     * (custom) and over a `bpe.vocab` found in `modelDir` (auto; used only for a BPE unit).
+     * `request.modelingUnit` ("cjkchar", "bpe", "cjkchar+bpe"; empty = sherpa-onnx default "cjkchar")
+     * and `request.bpeVocab` set how hotwords are tokenized. A non-empty `bpeVocab` wins over
+     * `paths.bpeVocab` (custom) and over a `bpe.vocab` found in `modelDir` (auto; used only for a
+     * BPE unit). Every unset field of `request` takes its OnlineSttInitDefaults value here.
      */
-    OnlineSttInitResult initialize(
-        const std::string& modelDir,
-        const std::string& modelType,
-        bool enableEndpoint,
-        const std::string& decodingMethod,
-        int32_t maxActivePaths,
-        const std::string& hotwordsFile,
-        float hotwordsScore,
-        int32_t numThreads,
-        const std::string& provider,
-        const std::string& ruleFsts,
-        const std::string& ruleFars,
-        float dither,
-        float blankPenalty,
-        bool debug,
-        bool rule1MustContainNonSilence,
-        float rule1MinTrailingSilence,
-        float rule1MinUtteranceLength,
-        bool rule2MustContainNonSilence,
-        float rule2MinTrailingSilence,
-        float rule2MinUtteranceLength,
-        bool rule3MustContainNonSilence,
-        float rule3MinTrailingSilence,
-        float rule3MinUtteranceLength,
-        const std::string& modelingUnit,
-        const std::string& bpeVocab
-    );
+    OnlineSttInitResult initialize(const std::string& modelDir, const OnlineSttInitRequest& request);
 
-    OnlineSttInitResult initializeCustom(
-        const std::string& modelType,
-        const OnlineSttModelPaths& paths,
-        bool enableEndpoint,
-        const std::string& decodingMethod,
-        int32_t maxActivePaths,
-        const std::string& hotwordsFile,
-        float hotwordsScore,
-        int32_t numThreads,
-        const std::string& provider,
-        const std::string& ruleFsts,
-        const std::string& ruleFars,
-        float dither,
-        float blankPenalty,
-        bool debug,
-        bool rule1MustContainNonSilence,
-        float rule1MinTrailingSilence,
-        float rule1MinUtteranceLength,
-        bool rule2MustContainNonSilence,
-        float rule2MinTrailingSilence,
-        float rule2MinUtteranceLength,
-        bool rule3MustContainNonSilence,
-        float rule3MinTrailingSilence,
-        float rule3MinUtteranceLength,
-        const std::string& modelingUnit,
-        const std::string& bpeVocab
-    );
+    OnlineSttInitResult initializeCustom(const OnlineSttModelPaths& paths,
+                                         const OnlineSttInitRequest& request);
 
     /**
      * Creates a stream. Returns false on failure; when `failure` is given it

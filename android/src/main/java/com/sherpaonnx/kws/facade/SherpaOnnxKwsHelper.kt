@@ -228,6 +228,8 @@ internal class SherpaOnnxKwsHelper(
           return
         }
         val labels = extractKeywordLabels(keywordsOverride)
+        // The shared native default applies when the caller gave none or a value <= 0.
+        val resolvedChunkSize = nativeResolveChunkSize(chunkSize ?: 0)
 
         val worker = KwsStreamingPipelineWorker(
           pipelineId = pipelineId,
@@ -237,7 +239,7 @@ internal class SherpaOnnxKwsHelper(
           input = lease.liveAudioInput(0, audioInLiveBufferId),
           outputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
           sampleRate = inst.sampleRate,
-          chunkSize = chunkSize ?: KwsStreamingPipelineWorker.DEFAULT_CHUNK_SIZE,
+          chunkSize = resolvedChunkSize,
         )
 
         var workerStarted = false
@@ -275,7 +277,7 @@ internal class SherpaOnnxKwsHelper(
         Log.i(
           TAG,
           "$PREFIX pipeline start instanceId=$instanceId pipelineId=$pipelineId " +
-            "chunkSize=${chunkSize ?: KwsStreamingPipelineWorker.DEFAULT_CHUNK_SIZE} " +
+            "chunkSize=$resolvedChunkSize " +
             "streamId=$streamId " +
             "keywordsOverrideChars=${keywordsOverride.length} " +
             "keywordsOverrideLines=$overrideLines " +
@@ -463,6 +465,10 @@ internal class SherpaOnnxKwsHelper(
 
     @JvmStatic
     external fun nativeReleaseStream(instanceId: String, streamId: String)
+
+    /** The samples a pipeline worker drains per step; unset (0) or less gives the shared default. */
+    @JvmStatic
+    private external fun nativeResolveChunkSize(requested: Int): Int
 
     @JvmStatic
     private external fun nativeHasInstance(instanceId: String): Boolean

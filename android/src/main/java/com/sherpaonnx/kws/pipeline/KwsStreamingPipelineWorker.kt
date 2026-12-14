@@ -43,8 +43,8 @@ class KwsStreamingPipelineWorker internal constructor(
   private val input: LiveAudioInput,
   private val outputEntry: LiveTextEntry,
   private val sampleRate: Int,
-  /** Samples per drain; default 1600 ≈ 100ms @ 16 kHz for lower wake latency. */
-  private val chunkSize: Int = DEFAULT_CHUNK_SIZE,
+  /** Samples per drain, already resolved by the native (KwsInitDefaults.h). */
+  private val chunkSize: Int,
 ) : StreamingPipelineWorker {
 
   companion object {
@@ -53,7 +53,6 @@ class KwsStreamingPipelineWorker internal constructor(
     private const val SOURCE = "kws_stream"
     /** Match sherpa-onnx python KWS examples: trailing silence before inputFinished. */
     private const val TAIL_PADDING_SECONDS = 0.66f
-    const val DEFAULT_CHUNK_SIZE = 1600
   }
 
   private val gateKey = "kws:$instanceId"

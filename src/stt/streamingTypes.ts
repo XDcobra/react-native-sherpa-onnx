@@ -37,7 +37,7 @@ export const STREAMING_STT_MODEL_TYPES: readonly StreamingSttModelType[] = [
 ] as const;
 
 /**
- * Single endpoint rule (Kotlin EndpointRule).
+ * Single endpoint rule.
  * Used to detect end of utterance in streaming recognition.
  */
 export interface EndpointRule {
@@ -50,7 +50,7 @@ export interface EndpointRule {
 }
 
 /**
- * Endpoint detection config (Kotlin EndpointConfig).
+ * Endpoint detection config.
  * Three rules; first match determines end of utterance.
  */
 export interface EndpointConfig {
@@ -68,7 +68,7 @@ export interface EndpointConfig {
 export interface StreamingSttInitializeOptionsBase {
   /** Enable endpoint detection. Default: true. */
   enableEndpoint?: boolean;
-  /** Endpoint rules. Defaults match Kotlin (rule1: 2.4s silence, rule2: 1.4s + speech, rule3: 20s max). */
+  /** Endpoint rules. Native defaults, the same on both platforms (rule1: 2.4s silence, rule2: 1.4s + speech, rule3: 20s max). A negative or non-finite time is unset. */
   endpointConfig?: EndpointConfig;
   /** Decoding method. Default: "greedy_search". */
   decodingMethod?: 'greedy_search' | 'modified_beam_search';
@@ -145,7 +145,7 @@ export type StreamingSttInitializeOptions =
 
 /** Options for starting a native **streaming (online)** STT pipeline worker. */
 export interface SttPipelineOptions {
-  /** Samples drained per worker loop. Default: 6400. Not used by offline live-overload STT. */
+  /** Samples drained per worker loop. Default: 6400; a value <= 0 also gives 6400. Not used by offline live-overload STT. */
   chunkSize?: number;
 }
 

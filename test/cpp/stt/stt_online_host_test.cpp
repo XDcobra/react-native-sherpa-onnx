@@ -13,6 +13,23 @@
 
 namespace {
 
+// A request that sets only what the old positional calls did; every other field is unset
+// (the wrapper applies the shared defaults).
+sherpaonnx::OnlineSttInitRequest TestInitRequest(const std::string& modelType,
+                                                 const std::string& decodingMethod,
+                                                 const std::string& provider,
+                                                 const std::string& modelingUnit,
+                                                 const std::string& bpeVocab) {
+  sherpaonnx::OnlineSttInitRequest q;
+  q.modelType = modelType;
+  q.decodingMethod = decodingMethod;
+  q.provider = provider;
+  q.modelingUnit = modelingUnit;
+  q.bpeVocab = bpeVocab;
+  return q;
+}
+
+
 bool FileExists(const std::string& path) {
   std::ifstream in(path);
   return in.good();
@@ -171,10 +188,7 @@ TEST(SttOnlineHost, CreateStreamBeforeInitFails) {
 TEST(SttOnlineHost, InitCustomRejectsUnknownType) {
   sherpaonnx::OnlineSttWrapper stt;
   sherpaonnx::OnlineSttModelPaths paths;
-  const auto r = stt.initializeCustom(
-      "not_a_real_model", paths, true, "greedy_search", 4, "", 1.5f, 1, "cpu",
-      "", "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f,
-      20.f, "", "");
+  const auto r = stt.initializeCustom(paths, TestInitRequest("not_a_real_model", "greedy_search", "cpu", "", ""));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(r.error.empty());
   EXPECT_FALSE(stt.isInitialized());
@@ -183,10 +197,7 @@ TEST(SttOnlineHost, InitCustomRejectsUnknownType) {
 TEST(SttOnlineHost, InitCustomRejectsMissingPaths) {
   sherpaonnx::OnlineSttWrapper stt;
   sherpaonnx::OnlineSttModelPaths paths;
-  const auto r = stt.initializeCustom(
-      "transducer", paths, true, "greedy_search", 4, "", 1.5f, 1, "cpu", "",
-      "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f, 20.f,
-      "", "");
+  const auto r = stt.initializeCustom(paths, TestInitRequest("transducer", "greedy_search", "cpu", "", ""));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(stt.isInitialized());
 }
@@ -204,10 +215,7 @@ sherpaonnx::OnlineSttInitResult InitFakeTransducer(
     sherpaonnx::OnlineSttWrapper& stt,
     const sherpaonnx::OnlineSttModelPaths& paths,
     const std::string& modelingUnit, const std::string& bpeVocab) {
-  return stt.initializeCustom(
-      "transducer", paths, true, "modified_beam_search", 4, "", 1.5f, 1,
-      "cpu", "", "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f,
-      false, 0.f, 20.f, modelingUnit, bpeVocab);
+  return stt.initializeCustom(paths, TestInitRequest("transducer", "modified_beam_search", "cpu", modelingUnit, bpeVocab));
 }
 
 TEST(SttOnlineHost, InitCustomRejectsBpeModelingUnitWithoutVocab) {
@@ -258,10 +266,7 @@ std::filesystem::path MakeFakeTransducerDir(const std::string& name,
 sherpaonnx::OnlineSttInitResult InitFakeTransducerDir(
     sherpaonnx::OnlineSttWrapper& stt, const std::filesystem::path& dir,
     const std::string& modelingUnit) {
-  return stt.initialize(
-      dir.string(), "transducer", true, "modified_beam_search", 4, "", 1.5f,
-      1, "cpu", "", "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f,
-      false, 0.f, 20.f, modelingUnit, "");
+  return stt.initialize(dir.string(), TestInitRequest("transducer", "modified_beam_search", "cpu", modelingUnit, ""));
 }
 
 TEST(SttOnlineHost, InitAutoUsesBpeVocabFoundInModelDir) {
@@ -605,10 +610,7 @@ TEST(SttOnlineHost, InitStreamDecodeWithRealModel) {
   paths.model = EnvOrEmpty("SHERPA_STT_ONLINE_MODEL");
 
   sherpaonnx::OnlineSttWrapper stt;
-  const auto init = stt.initializeCustom(
-      modelType, paths, true, "greedy_search", 4, "", 1.5f, 1, "cpu", "", "",
-      0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f, 20.f,
-      "", "");
+  const auto init = stt.initializeCustom(paths, TestInitRequest(modelType, "greedy_search", "cpu", "", ""));
   ASSERT_TRUE(init.success) << init.error;
   ASSERT_TRUE(stt.isInitialized());
   EXPECT_EQ(stt.getSampleRate(), 16000);
@@ -631,10 +633,7 @@ TEST(SttOnlineHost, InitStreamDecodeWithRealModel) {
 TEST(SttOnlineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
   sherpaonnx::SetOomInjectionOverride("stt:init");
   sherpaonnx::OnlineSttWrapper stt;
-  const auto r = stt.initializeCustom(
-      "paraformer", FakeTransducerPaths(), true, "greedy_search", 4, "", 1.5f, 1,
-      "cpu\ncpu", "", "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f,
-      20.f, "", "");
+  const auto r = stt.initializeCustom(FakeTransducerPaths(), TestInitRequest("paraformer", "greedy_search", "cpu\ncpu", "", ""));
   sherpaonnx::SetOomInjectionOverride(nullptr);
   EXPECT_FALSE(r.success);
   EXPECT_EQ(r.errorCode, "STT_OUT_OF_MEMORY") << r.error;
@@ -698,6 +697,35 @@ std::vector<sherpa_onnx::cxx::OnlineRecognizerConfig> CaptureOnline(
 }
 }  // namespace
 
+// An init that sets nothing reaches the recognizer with the shared defaults (endpoint detection
+// on, rule 2 at 1.4 s), the same on every bridge.
+TEST(SttOnlineHost, UnsetInitOptionsReachTheRecognizerWithTheSharedDefaults) {
+  OnlineQnnPack pack("rnso_online_defaults_pack", "chunk_size=160ms\n");
+  sherpaonnx::OnlineSttModelPaths paths;
+  paths.qnn.encoder = pack.P("encoder.bin");
+  paths.qnn.decoder = pack.P("decoder.bin");
+  paths.qnn.joiner = pack.P("joiner.bin");
+  paths.tokens = pack.P("tokens.txt");
+  sherpaonnx::OnlineSttInitResult result;
+  const auto seen = CaptureOnline([&] {
+    sherpaonnx::OnlineSttWrapper stt;
+    sherpaonnx::OnlineSttInitRequest request;
+    request.modelType = "transducer";
+    request.provider = "qnn";
+    return stt.initializeCustom(paths, request);
+  }, &result);
+  ASSERT_EQ(seen.size(), 1u) << result.error;
+  const auto& cfg = seen[0];
+  EXPECT_TRUE(cfg.enable_endpoint);
+  EXPECT_EQ(cfg.decoding_method, "greedy_search");
+  EXPECT_EQ(cfg.max_active_paths, 4);
+  EXPECT_FLOAT_EQ(cfg.rule1_min_trailing_silence, 2.4f);
+  EXPECT_FLOAT_EQ(cfg.rule2_min_trailing_silence, 1.4f);
+  EXPECT_FLOAT_EQ(cfg.rule3_min_utterance_length, 20.f);
+  EXPECT_FLOAT_EQ(cfg.hotwords_score, 1.5f);
+  EXPECT_EQ(cfg.model_config.num_threads, 1);
+}
+
 TEST(SttOnlineHost, QnnStreamingTransducerAutoAndCustomBuildTheSameConfig) {
   for (const char* type : {"transducer", "nemo_transducer"}) {
     OnlineQnnPack pack("rnso_online_qnn_pack", "chunk_size=160ms\n");
@@ -705,9 +733,7 @@ TEST(SttOnlineHost, QnnStreamingTransducerAutoAndCustomBuildTheSameConfig) {
     std::vector<int32_t> autoChunk, customChunk;
     const auto a = CaptureOnline([&] {
       sherpaonnx::OnlineSttWrapper stt;
-      return stt.initialize(pack.dir.string(), type, true, "greedy_search", 4, "", 1.5f, 1, "qnn", "",
-                            "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f,
-                            20.f, "", "");
+      return stt.initialize(pack.dir.string(), TestInitRequest(type, "greedy_search", "qnn", "", ""));
     }, &autoResult, &autoChunk);
     sherpaonnx::OnlineSttModelPaths paths;
     paths.qnn.encoder = pack.P("encoder.bin");
@@ -716,9 +742,7 @@ TEST(SttOnlineHost, QnnStreamingTransducerAutoAndCustomBuildTheSameConfig) {
     paths.tokens = pack.P("tokens.txt");
     const auto c = CaptureOnline([&] {
       sherpaonnx::OnlineSttWrapper stt;
-      return stt.initializeCustom(type, paths, true, "greedy_search", 4, "", 1.5f, 1, "qnn", "", "",
-                                  0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f,
-                                  20.f, "", "");
+      return stt.initializeCustom(paths, TestInitRequest(type, "greedy_search", "qnn", "", ""));
     }, &customResult, &customChunk);
     ASSERT_EQ(a.size(), 1u) << type << ": " << autoResult.error;
     ASSERT_EQ(c.size(), 1u) << type << ": " << customResult.error;
@@ -750,9 +774,7 @@ TEST(SttOnlineHost, QnnCustomSetNeedsExistingContextBinaries) {
   paths.qnn.joiner = pack.P("joiner.bin");
   paths.tokens = pack.P("tokens.txt");
   sherpaonnx::OnlineSttWrapper stt;
-  const auto r = stt.initializeCustom("transducer", paths, true, "greedy_search", 4, "", 1.5f, 1, "qnn",
-                                      "", "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f,
-                                      false, 0.f, 20.f, "", "");
+  const auto r = stt.initializeCustom(paths, TestInitRequest("transducer", "greedy_search", "qnn", "", ""));
   EXPECT_FALSE(r.success);
   EXPECT_EQ(r.errorCode, "STT_INVALID_ARGUMENT") << r.error;
   EXPECT_TRUE(r.providerReport.empty());
@@ -768,8 +790,7 @@ TEST(SttOnlineHost, QnnStreamingChunkComesFromTheInfoTxtOnBothPaths) {
     sherpaonnx::OnlineSttInitResult ra, rc;
     CaptureOnline([&] {
       sherpaonnx::OnlineSttWrapper stt;
-      return stt.initialize(pack.dir.string(), "transducer", true, "greedy_search", 4, "", 1.5f, 1, "qnn", "",
-                            "", 0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f, 20.f, "", "");
+      return stt.initialize(pack.dir.string(), TestInitRequest("transducer", "greedy_search", "qnn", "", ""));
     }, &ra, &autoChunk);
     sherpaonnx::OnlineSttModelPaths paths;
     paths.qnn.encoder = pack.P("encoder.bin");
@@ -778,8 +799,7 @@ TEST(SttOnlineHost, QnnStreamingChunkComesFromTheInfoTxtOnBothPaths) {
     paths.tokens = pack.P("tokens.txt");
     CaptureOnline([&] {
       sherpaonnx::OnlineSttWrapper stt;
-      return stt.initializeCustom("transducer", paths, true, "greedy_search", 4, "", 1.5f, 1, "qnn", "", "",
-                                  0.f, 0.f, false, false, 2.4f, 0.f, true, 1.4f, 0.f, false, 0.f, 20.f, "", "");
+      return stt.initializeCustom(paths, TestInitRequest("transducer", "greedy_search", "qnn", "", ""));
     }, &rc, &customChunk);
     ASSERT_EQ(autoChunk.size(), 1u) << info << ra.error;
     EXPECT_EQ(autoChunk[0], frames) << info;

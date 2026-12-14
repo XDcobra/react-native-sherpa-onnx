@@ -10,6 +10,7 @@
 #include "TextRegistry.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
+#include "KwsInitDefaults.h"
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "../pipeline/KwsStreamingPipelineWorker.h"
 
@@ -300,10 +301,7 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     g_kws_instance_to_pipeline.erase(instanceKey);
   }
 
-  int safeChunkSize = 1600;
-  if (chunkSize != nil && [chunkSize intValue] > 0) {
-    safeChunkSize = [chunkSize intValue];
-  }
+  const int safeChunkSize = sherpaonnx::ResolveKwsChunkSize(chunkSize != nil ? [chunkSize doubleValue] : 0);
 
   const std::string keywordsOverride = NormalizeCreateStreamKeywords(
       keywords != nil ? std::string([keywords UTF8String]) : "");

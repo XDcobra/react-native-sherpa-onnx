@@ -274,38 +274,30 @@ static bool applyOnlineModelPathsToConfig(
 
 static OnlineSttInitResult createOnlineRecognizerFromPaths(
     const std::unordered_map<std::string, std::string>& paths,
-    const std::string& modelType, bool enableEndpoint,
-    const std::string& decodingMethod, int32_t maxActivePaths,
-    const std::string& hotwordsFile, float hotwordsScore, int32_t numThreads,
-    const std::string& provider, const std::string& ruleFsts,
-    const std::string& ruleFars, float dither, float blankPenalty, bool debug,
-    float rule1MinTrailingSilence, float rule2MinTrailingSilence,
-    float rule3MinUtteranceLength, const std::string& modelingUnit,
-    const std::string& bpeVocab,
+    const OnlineSttInitSettings& settings,
     std::unique_ptr<sherpa_onnx::cxx::OnlineRecognizer>& recognizerOut,
     int32_t& sampleRateOut, int32_t& encoderChunkFramesOut) {
+  const std::string& modelType = settings.modelType;
+  const std::string& hotwordsFile = settings.hotwordsFile;
+  const std::string& provider = settings.provider;
   OnlineSttInitResult result;
   sherpa_onnx::cxx::OnlineRecognizerConfig config;
   config.feat_config.sample_rate = 16000;
   config.feat_config.feature_dim = 80;
-  (void)dither;
-  config.decoding_method =
-      decodingMethod.empty() ? "greedy_search" : decodingMethod;
-  config.max_active_paths = maxActivePaths;
-  config.enable_endpoint = enableEndpoint;
-  config.rule1_min_trailing_silence =
-      rule1MinTrailingSilence > 0 ? rule1MinTrailingSilence : 2.4f;
-  config.rule2_min_trailing_silence =
-      rule2MinTrailingSilence > 0 ? rule2MinTrailingSilence : 1.4f;
-  config.rule3_min_utterance_length =
-      rule3MinUtteranceLength > 0 ? rule3MinUtteranceLength : 20.f;
+  // dither is not on the CXX FeatureConfig; settings.dither is kept for the day it is.
+  config.decoding_method = settings.decodingMethod;
+  config.max_active_paths = settings.maxActivePaths;
+  config.enable_endpoint = settings.enableEndpoint;
+  config.rule1_min_trailing_silence = settings.rule1.minTrailingSilenceSeconds;
+  config.rule2_min_trailing_silence = settings.rule2.minTrailingSilenceSeconds;
+  config.rule3_min_utterance_length = settings.rule3.minUtteranceLengthSeconds;
   config.hotwords_file = hotwordsFile;
-  config.hotwords_score = hotwordsScore;
-  config.rule_fsts = ruleFsts;
-  config.rule_fars = ruleFars;
-  config.blank_penalty = blankPenalty;
-  config.model_config.num_threads = numThreads <= 0 ? 1 : numThreads;
-  config.model_config.debug = debug;
+  config.hotwords_score = settings.hotwordsScore;
+  config.rule_fsts = settings.ruleFsts;
+  config.rule_fars = settings.ruleFars;
+  config.blank_penalty = settings.blankPenalty;
+  config.model_config.num_threads = settings.numThreads;
+  config.model_config.debug = settings.debug;
   config.model_config.tokens =
       paths.count("tokens") ? paths.at("tokens") : "";
 
@@ -323,7 +315,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   if (!applyOnlineModelPathsToConfig(paths, modelType, config, result.error)) {
     return result;
   }
-  if (!applyHotwordsModelingUnit(paths, modelingUnit, bpeVocab,
+  if (!applyHotwordsModelingUnit(paths, settings.modelingUnit, settings.bpeVocab,
                                  !hotwordsFile.empty(), config.model_config,
                                  result.error)) {
     LOGE("%s", result.error.c_str());
@@ -351,7 +343,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   const OnlineSttModelKind onlineKind = ParseOnlineSttModelType(modelType);
   const bool qnnSet = !qnn.Empty();
   const auto ladder = sherpa_onnx::RunProviderLadder(
-      provider.empty() ? "cpu" : provider, "streaming stt",
+      provider, "streaming stt",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.model_config.provider = step.engine_provider;
         const bool qnnAttempt = qnnSet && step.engine_provider == "qnn";
@@ -433,23 +425,10 @@ OnlineSttWrapper::OnlineSttWrapper() : pImpl(std::make_unique<Impl>()) {}
 
 OnlineSttWrapper::~OnlineSttWrapper() { unload(); }
 
-OnlineSttInitResult OnlineSttWrapper::initialize(
-    const std::string& modelDir, const std::string& modelType,
-    bool enableEndpoint, const std::string& decodingMethod,
-    int32_t maxActivePaths, const std::string& hotwordsFile,
-    float hotwordsScore, int32_t numThreads, const std::string& provider,
-    const std::string& ruleFsts, const std::string& ruleFars, float dither,
-    float blankPenalty, bool debug,
-    // NOTE: rule*MustContainNonSilence, rule1/2MinUtteranceLength, and
-    // rule3MinTrailingSilence are not exposed by the sherpa-onnx C++ CXX API
-    // (cxx-api.h). Only rule1_min_trailing_silence, rule2_min_trailing_silence,
-    // and rule3_min_utterance_length are supported.
-    bool /* rule1MustContainNonSilence */, float rule1MinTrailingSilence,
-    float /* rule1MinUtteranceLength */, bool /* rule2MustContainNonSilence */,
-    float rule2MinTrailingSilence, float /* rule2MinUtteranceLength */,
-    bool /* rule3MustContainNonSilence */, float /* rule3MinTrailingSilence */,
-    float rule3MinUtteranceLength, const std::string& modelingUnit,
-    const std::string& bpeVocab) {
+OnlineSttInitResult OnlineSttWrapper::initialize(const std::string& modelDir,
+                                                 const OnlineSttInitRequest& request) {
+  const OnlineSttInitSettings settings = ResolveOnlineSttInit(request);
+  const std::string& modelType = settings.modelType;
   OnlineSttInitResult result;
   if (pImpl->initialized) {
     result.error = "Already initialized";
@@ -470,11 +449,7 @@ OnlineSttInitResult OnlineSttWrapper::initialize(
   }
 
   auto initResult = createOnlineRecognizerFromPaths(
-      paths, modelType, enableEndpoint, decodingMethod, maxActivePaths,
-      hotwordsFile, hotwordsScore, numThreads, provider, ruleFsts, ruleFars,
-      dither, blankPenalty, debug, rule1MinTrailingSilence,
-      rule2MinTrailingSilence, rule3MinUtteranceLength, modelingUnit, bpeVocab,
-      pImpl->recognizer, pImpl->sampleRate, pImpl->encoderChunkFrames);
+      paths, settings, pImpl->recognizer, pImpl->sampleRate, pImpl->encoderChunkFrames);
   if (initResult.success) {
     pImpl->initialized = true;
     pImpl->executionProvider = initResult.executionProvider;
@@ -482,18 +457,10 @@ OnlineSttInitResult OnlineSttWrapper::initialize(
   return initResult;
 }
 
-OnlineSttInitResult OnlineSttWrapper::initializeCustom(
-    const std::string& modelType, const OnlineSttModelPaths& paths,
-    bool enableEndpoint, const std::string& decodingMethod,
-    int32_t maxActivePaths, const std::string& hotwordsFile,
-    float hotwordsScore, int32_t numThreads, const std::string& provider,
-    const std::string& ruleFsts, const std::string& ruleFars, float dither,
-    float blankPenalty, bool debug, bool /* rule1MustContainNonSilence */,
-    float rule1MinTrailingSilence, float /* rule1MinUtteranceLength */,
-    bool /* rule2MustContainNonSilence */, float rule2MinTrailingSilence,
-    float /* rule2MinUtteranceLength */, bool /* rule3MustContainNonSilence */,
-    float /* rule3MinTrailingSilence */, float rule3MinUtteranceLength,
-    const std::string& modelingUnit, const std::string& bpeVocab) {
+OnlineSttInitResult OnlineSttWrapper::initializeCustom(const OnlineSttModelPaths& paths,
+                                                       const OnlineSttInitRequest& request) {
+  const OnlineSttInitSettings settings = ResolveOnlineSttInit(request);
+  const std::string& modelType = settings.modelType;
   OnlineSttInitResult result;
   if (pImpl->initialized) {
     result.error = "Already initialized";
@@ -513,11 +480,8 @@ OnlineSttInitResult OnlineSttWrapper::initializeCustom(
   }
 
   auto initResult = createOnlineRecognizerFromPaths(
-      onlinePathsToMap(paths), modelType, enableEndpoint, decodingMethod,
-      maxActivePaths, hotwordsFile, hotwordsScore, numThreads, provider,
-      ruleFsts, ruleFars, dither, blankPenalty, debug, rule1MinTrailingSilence,
-      rule2MinTrailingSilence, rule3MinUtteranceLength, modelingUnit, bpeVocab,
-      pImpl->recognizer, pImpl->sampleRate, pImpl->encoderChunkFrames);
+      onlinePathsToMap(paths), settings, pImpl->recognizer, pImpl->sampleRate,
+      pImpl->encoderChunkFrames);
   if (initResult.success) {
     pImpl->initialized = true;
     pImpl->executionProvider = initResult.executionProvider;

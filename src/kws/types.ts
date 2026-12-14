@@ -94,7 +94,7 @@ export interface KeywordDetection {
 
 /** Options for a single `spot(...)` streaming session. */
 export interface KwsPipelineOptions {
-  /** Samples per drain from the live audio ring. Native default is 1600 (~100ms @ 16 kHz). */
+  /** Samples per drain from the live audio ring. Native default is 1600 (~100ms @ 16 kHz); a value <= 0 also gives 1600. */
   chunkSize?: number;
   /**
    * Optional per-session keywords override (sherpa `createStream(keywords)`).
