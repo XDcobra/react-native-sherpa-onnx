@@ -357,7 +357,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `SEPARATION_OUT_OF_MEMORY` | Not enough memory for offline separation. Prefer `segmentation.mode: 'auto'` for long inputs. See [segmentation-engine.md](./segmentation-engine.md) · [memory-and-models.md](./memory-and-models.md). |
 | `SEPARATION_INVALID_ARGUMENT` | TypeScript-side validation (e.g. wrong stem count, unsupported offline segmentation mode); native: a missing `instanceId`, or no engine with that id (not created or already destroyed). |
 | `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
-| `SEPARATION_DESTROY_FAILED` | The native release (`destroy`) failed. |
+| `SEPARATION_DESTROY_FAILED` | The native release (`destroy`) failed (Android only: the iOS release always resolves). |
 
 Live-overload start codes (`SEPARATION_BUFFER_NOT_FOUND`, `SEPARATION_BUFFER_KIND_MISMATCH`, `SEPARATION_BUFFER_NOT_RECORDING`, `SEPARATION_SAMPLE_RATE_MISMATCH`, `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED`): [separation-live.md](separation-live.md#error-codes).
 

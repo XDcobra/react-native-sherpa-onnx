@@ -381,7 +381,7 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `STT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `STT_OUT_OF_MEMORY` | Not enough memory to load the model at `createStreamingStt`, or while a pipeline runs. At create it ends the attempt list. |
-| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values are incomplete or not file sources; iOS: `instanceId` missing on create |
+| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values are incomplete or not file sources; an empty or missing `instanceId` on create and on a pipeline start (both platforms; an unknown id is `STT_PIPELINE_INSTANCE_NOT_FOUND`) |
 | `STT_PIPELINE_INSTANCE_NOT_FOUND` | `transcribe` on an unknown or destroyed engine instance |
 | `STT_BUFFER_NOT_FOUND` | Input live audio or output live text buffer id is missing, unknown or released |
 | `STT_BUFFER_KIND_MISMATCH` | A buffer is not the required live kind |
@@ -394,7 +394,6 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `PIPELINE_STOP_FAILED`, `PIPELINE_FLUSH_FAILED`, `PIPELINE_RESET_FAILED`, `PIPELINE_STATUS_FAILED` | Stop, flush, reset or status of the pipeline failed natively (stop and status: Android) |
 | `STT_DESTROYED` | A method was called after `destroy()`. |
 | `STT_INTERNAL_ERROR` | The native destroy failed |
-| `STT_CHANNEL_COUNT_MISMATCH` | Live start: the live audio input has a channel count the pipeline does not accept. |
 
 ## Use case examples
 

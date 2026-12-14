@@ -491,7 +491,6 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
 | `DIARIZATION_FAILED` | Fatal pipeline worker exception; `completed` rejects with this `code`. `PIPELINE_FAILED` only when native sends no code. |
 | `DIARIZATION_OUT_OF_MEMORY` | A native allocation failed; the pipeline stops and `completed` rejects with this `code`. |
-| `DIARIZATION_CHANNEL_COUNT_MISMATCH` | Live start: the live audio input has a channel count the pipeline does not accept. |
 
 ---
 

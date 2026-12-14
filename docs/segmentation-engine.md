@@ -581,12 +581,10 @@ import {
 | `SEGMENTATION_ENGINE_ALREADY_ATTACHED` | `attachSegmentationEngine`: an engine is already attached to this buffer |
 | `SEGMENTATION_POLICY_INVALID` | Feature-level mode/policy combination is invalid |
 | `ENHANCEMENT_INVALID_SEGMENTATION` | Streaming enhancement segmentation config is invalid |
-| `SEGMENTATION_CHANNEL_COUNT_MISMATCH` | Attach: the live audio input has a channel count the engine does not accept. |
 | `SEGMENTATION_ENGINE_DETACHED` | The segmentation engine is not attached (it was not found or was detached). |
 | `SEGMENTATION_POLICY_INVALID_FOR_OFFLINE` | The policy evaluator is streaming-only and invalid for offline segmentation. |
 | `SEGMENTATION_POLICY_MODEL_UNAVAILABLE` | The model the policy needs is not available. |
 | `SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND` | The punctuation instance of the policy is unknown. |
-| `SEGMENTATION_SAMPLE_RATE_MISMATCH` | Attach: the live audio input has a sample rate the engine does not accept. |
 
 **`<MODULE>_OUT_OF_MEMORY` (cross-cutting):** Not emitted by the segmentation APIs themselves, but several **offline** features map native allocation failures to their module code (for example `STT_OUT_OF_MEMORY`, `SEPARATION_OUT_OF_MEMORY`). User-visible reject messages recommend streaming where available **and** point to **this document** (`docs/segmentation-engine.md`) as the guide for chunked offline processing.
 

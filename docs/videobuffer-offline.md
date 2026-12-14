@@ -1069,7 +1069,6 @@ Rejections are an `Error` whose `code` is the `VIDEO_…` code, from JS checks a
 | --- | --- |
 | `VIDEO_INVALID_ARGUMENT` | Malformed id, `FileSource`, `fromUs` / `toUs`, sampling fields, composition fields, colour string, text, LUT file. |
 | `VIDEO_BUFFER_NOT_FOUND` | Released or unknown id. |
-| `VIDEO_BUFFER_KIND_MISMATCH` | A recording live buffer passed where an offline / finished clip is required. |
 | `VIDEO_BUFFER_INVALID_STATE` | Extract / export / still / thumbnails on a **recording** live buffer, or a composition source that is still recording: finish the live buffer first. |
 | `VIDEO_FFMPEG_DISABLED` | File open, probe, audio extract, or `exportVideo` mux with FFmpeg compiled out. |
 | `VIDEO_DURATION_UNKNOWN` | The duration could not be read or estimated (`probeVideoFileDuration` resolves `null`). |

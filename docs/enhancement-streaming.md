@@ -310,7 +310,6 @@ Offline types (`EnhancementEngine`, `EnhancementInitializeOptions`, `EnhanceOpti
 | `PIPELINE_NOT_FOUND` | The id never belonged to a pipeline. On a pipeline that already completed or was stopped, stop, flush and status resolve (status with its final state), while reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed. |
 | `PIPELINE_FLUSH_FAILED` | `flush()` failed for the running pipeline. |
 | `PIPELINE_RESET_FAILED` | `reset()` failed for the running pipeline. |
-| `ENHANCEMENT_CHANNEL_COUNT_MISMATCH` | Live start: the live audio input has a channel count the pipeline does not accept. |
 
 ---
 

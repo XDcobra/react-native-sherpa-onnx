@@ -571,7 +571,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `SEGMENT_INVALID_STATE` | output segment buffer already populated |
 | `ALIGNMENT_MODEL_MISSING` | an `accurate` call on an engine created without `model`; also `createAlignment` when `model.modelSource` resolves to an empty folder |
 | `ALIGNMENT_DESTROYED` | a call after `engine.destroy()` |
-| `ALIGNMENT_DESTROY_FAILED` | `engine.destroy()`: releasing the native resources failed (Android: also when the module is shutting down) |
+| `ALIGNMENT_DESTROY_FAILED` | `engine.destroy()`: releasing the native resources failed (Android only: also when the module is shutting down; the iOS release always resolves) |
 | `ALIGNMENT_CHUNKS_MISSING` | estimated mode without `segmentSampleCounts` |
 | `ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS` | ASR-mediated strategy requires timestamped hypothesis tokens |
 | `ALIGNMENT_LINKER_NO_MAPPING` | `asrMediated` linker produced no usable mapping units |

@@ -42,14 +42,6 @@ static NSString *kOcrInternal = @"OCR_INTERNAL_ERROR";
 static NSString *kOcrCancelled = @"OCR_CANCELLED";
 static NSString *kOcrRecognizeFailed = @"OCR_RECOGNIZE_FAILED";
 static NSString *kOcrAlreadyPopulated = @"OCR_ALREADY_POPULATED";
-static NSString *kOcrInstructionModelTypeMismatch =
-    @"OCR_INSTRUCTION_MODEL_TYPE_MISMATCH";
-static NSString *kOcrInstructionUnsupported = @"OCR_INSTRUCTION_UNSUPPORTED";
-static NSString *kOcrInvalidRegion = @"OCR_INVALID_REGION";
-static NSString *kOcrUnsupportedGranularity = @"OCR_UNSUPPORTED_GRANULARITY";
-static NSString *kOcrInvalidRecognizeSpec = @"OCR_INVALID_RECOGNIZE_SPEC";
-static NSString *kOcrParseUnknownKind = @"OCR_PARSE_UNKNOWN_KIND";
-static NSString *kOcrCapabilitiesMismatch = @"OCR_CAPABILITIES_MISMATCH";
 
 static void EmitOcrProgress(SherpaOnnx *bridge, NSString *operationId, int done,
                             int total, NSString *phase, int frameIndex,

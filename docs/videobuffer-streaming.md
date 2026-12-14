@@ -389,7 +389,6 @@ The codes are the `VideoBufferErrorCode` constants (`VideoBufferErrorCode.BUFFER
 | --- | --- |
 | `VIDEO_INVALID_ARGUMENT` | Malformed id; bad `ringMs`, retention, pacing or tap rate; a string path. |
 | `VIDEO_BUFFER_NOT_FOUND` | Released or unknown id (also an ingest whose buffer was released). |
-| `VIDEO_BUFFER_KIND_MISMATCH` | Offline id passed to a live-only API. |
 | `VIDEO_BUFFER_INVALID_STATE` | Ingest or tap on a **finished** buffer; a second ingest while one runs; finalize twice; offline extract / export of a **recording** buffer. |
 | `VIDEO_FFMPEG_DISABLED` | File ingest or live audio tap with FFmpeg compiled out. |
 | `VIDEO_CONTAINER_UNSUPPORTED` | Ingest container not supported. |
