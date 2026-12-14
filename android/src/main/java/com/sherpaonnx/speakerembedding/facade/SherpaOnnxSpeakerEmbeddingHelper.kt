@@ -116,10 +116,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       promise.reject(INIT_FAILED, "custom init requires a concrete modelType")
       return
     }
-    if (modelTypeStr !in SUPPORTED_TYPES) {
-      promise.reject(INIT_FAILED, "Unsupported speaker embedding model type: $modelTypeStr")
-      return
-    }
     val pathStrings = parsed.modelPaths.orEmpty()
     if (pathStrings["model"].isNullOrBlank()) {
       promise.reject(INIT_FAILED, "custom init requires modelPaths.model")
@@ -1066,7 +1062,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     private const val INVALID_ARGUMENT = "SPEAKER_EMBEDDING_INVALID_ARGUMENT"
     private const val CANCELLED = "SPEAKER_EMBEDDING_CANCELLED"
     private const val OFFLINE_OOM = "SPEAKER_EMBEDDING_OUT_OF_MEMORY"
-    private val SUPPORTED_TYPES = setOf("wespeaker", "3d-speaker", "nemo")
 
     @JvmStatic
     private external fun nativeInitializeExtractorAuto(

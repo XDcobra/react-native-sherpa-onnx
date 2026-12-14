@@ -175,14 +175,6 @@ internal class SherpaOnnxEnhancementHelper(
       )
       return
     }
-    if (modelTypeStr != "gtcrn" && modelTypeStr != "dpdfnet" && modelTypeStr != "voxlock") {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
-        "Unsupported enhancement model type: $modelTypeStr",
-      )
-      return
-    }
-
     val pathStrings = parsed.modelPaths.orEmpty()
     ModelPathValidationNative.validate("enhancement", modelTypeStr, pathStrings)?.let { errorMsg ->
       promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, errorMsg)
@@ -556,14 +548,6 @@ internal class SherpaOnnxEnhancementHelper(
       )
       return
     }
-    if (modelTypeStr != "gtcrn" && modelTypeStr != "dpdfnet" && modelTypeStr != "voxlock") {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
-        "Unsupported enhancement model type: $modelTypeStr",
-      )
-      return
-    }
-
     val pathStrings = parsed.modelPaths.orEmpty()
     ModelPathValidationNative.validate("enhancement", modelTypeStr, pathStrings)?.let { errorMsg ->
       promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, errorMsg)

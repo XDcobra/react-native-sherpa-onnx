@@ -363,16 +363,11 @@ class SherpaOnnxVadHelper(
     parsed: VadInitOptionsParser.Parsed,
     promise: Promise,
   ) {
-    val modelTypeStr = parsed.modelType.trim()
+    // Same input rule as the native parser (trim, case-insensitive); the native validation below
+    // rejects types it does not know.
+    val modelTypeStr = parsed.modelType.trim().lowercase()
     if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
       promise.reject(VadErrorCodes.INIT_FAILED, "custom init requires a concrete modelType")
-      return
-    }
-    if (modelTypeStr != "silero_vad" && modelTypeStr != "ten_vad") {
-      promise.reject(
-        VadErrorCodes.INIT_FAILED,
-        "Unsupported VAD model type: $modelTypeStr",
-      )
       return
     }
 
@@ -407,13 +402,6 @@ class SherpaOnnxVadHelper(
       return
     }
     val resolvedModelType = (detect["modelType"] as? String)?.trim().orEmpty()
-    if (resolvedModelType != "silero_vad" && resolvedModelType != "ten_vad") {
-      promise.reject(
-        VadErrorCodes.INIT_FAILED,
-        "Unsupported VAD model type: $resolvedModelType",
-      )
-      return
-    }
     @Suppress("UNCHECKED_CAST")
     val detectedPaths = detect["paths"] as? HashMap<String, Any?>
     val modelPath = (detectedPaths?.get("model") as? String)?.takeIf { it.isNotBlank() } ?: modelDir

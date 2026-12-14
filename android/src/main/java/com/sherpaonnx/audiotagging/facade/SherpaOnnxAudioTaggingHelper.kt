@@ -240,17 +240,13 @@ internal class SherpaOnnxAudioTaggingHelper(
   }
 
   private fun resolveCustom(parsed: AudioTaggingInitOptionsParser.Parsed): ResolveResult {
-    val modelTypeStr = parsed.modelType.trim()
+    // Same input rule as the native parser (trim, case-insensitive); the native validation below
+    // rejects types it does not know.
+    val modelTypeStr = parsed.modelType.trim().lowercase()
     if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
       return ResolveResult.Err(
         AudioTaggingErrorCodes.INIT_FAILED,
         "custom init requires a concrete modelType (ced|zipformer)",
-      )
-    }
-    if (modelTypeStr != "ced" && modelTypeStr != "zipformer") {
-      return ResolveResult.Err(
-        AudioTaggingErrorCodes.INIT_FAILED,
-        "Unsupported audio tagging model type: $modelTypeStr",
       )
     }
     val pathStrings = parsed.modelPaths.orEmpty()
@@ -273,12 +269,6 @@ internal class SherpaOnnxAudioTaggingHelper(
       return ResolveResult.Err(AudioTaggingErrorCodes.INIT_FAILED, reason)
     }
     val modelTypeStr = AudioTaggingModelConfigFactory.extractModelType(result)
-    if (modelTypeStr != "ced" && modelTypeStr != "zipformer") {
-      return ResolveResult.Err(
-        AudioTaggingErrorCodes.INIT_FAILED,
-        "Detected unsupported audio tagging model type: $modelTypeStr",
-      )
-    }
     val paths = AudioTaggingModelConfigFactory.extractPaths(result)
     return ResolveResult.Ok(modelTypeStr, paths)
   }

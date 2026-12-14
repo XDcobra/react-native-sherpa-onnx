@@ -164,7 +164,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     parsed: PunctuationInitOptionsParser.Parsed,
     promise: Promise
   ) {
-    val modelTypeStr = parsed.modelType.trim()
+    val modelTypeStr = parsed.modelType.trim().lowercase()
     if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
       promise.reject(
         PunctuationErrorCodes.INIT_FAILED,

@@ -87,11 +87,8 @@ class SherpaOnnxOcrHelper(
       var pathOverrides: HashMap<String, String>? = null
 
       if (core.initMode == "custom") {
-        if (modelType == "auto" ||
-          (modelType != "ppocr" && modelType != "doctr" &&
-            modelType != "doc_vlm" && modelType != "nemotron_parse" &&
-            modelType != "paddleocr_vl")
-        ) {
+        // The native validation below rejects types it does not know.
+        if (modelType.equals("auto", ignoreCase = true)) {
           promise.reject(
             OcrErrorCodes.INVALID_ARGUMENT,
             "custom init requires a concrete modelType (ppocr|doctr|doc_vlm|nemotron_parse|paddleocr_vl)",
