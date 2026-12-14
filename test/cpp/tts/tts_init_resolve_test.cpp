@@ -310,6 +310,35 @@ TEST(TtsInitResolve, AutoDetectFailuresAreDetectErrors) {
   EXPECT_EQ(e.kind, SoInitErrorKind::kDetect);
 }
 
+// A ZipVoice distill pack (encoder and decoder, no vocoder) is decided from the files before any
+// engine is built, with its specific message: by the detection of an auto init (TTS_INIT_FAILED)
+// and for custom paths (an invalid option, TTS_INVALID_ARGUMENT).
+TEST(TtsInitResolve, ZipvoiceDistillWithoutVocoderNamesTheCause) {
+  const char* cause = "Zipvoice distill variant (no vocoder) is not supported";
+  ModelDir dir("sherpa-onnx-zipvoice-distill-int8-zh-en-emilia", {"encoder.onnx", "decoder.onnx", "tokens.txt"});
+  for (const char* type : {"auto", "zipvoice"}) {
+    SCOPED_TRACE(type);
+    TtsEngineConfig c;
+    const SoInitError e = ResolveTtsInit(Auto(dir, {}, type), {}, &c);
+    ASSERT_TRUE(e.failed());
+    EXPECT_NE(e.message.find(cause), std::string::npos) << e.message;
+    EXPECT_STREQ(kTtsCodes.codeFor(e.kind), "TTS_INIT_FAILED");
+  }
+  TtsEngineConfig c;
+  const SoInitError custom = ResolveTtsInit(
+      Custom("zipvoice"),
+      Opts({{"encoder", S("/m/e.onnx")}, {"decoder", S("/m/d.onnx")}, {"tokens", S("/m/tokens.txt")}}), &c);
+  ASSERT_TRUE(custom.failed());
+  EXPECT_NE(custom.message.find(cause), std::string::npos) << custom.message;
+  EXPECT_EQ(custom.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(custom.key, "modelPaths");
+  EXPECT_STREQ(kTtsCodes.codeFor(custom.kind), "TTS_INVALID_ARGUMENT");
+  // Without encoder and decoder either, it is the plain missing-keys message.
+  const SoInitError bare = ResolveTtsInit(Custom("zipvoice"), Opts({{"tokens", S("/m/tokens.txt")}}), &c);
+  ASSERT_TRUE(bare.failed());
+  EXPECT_EQ(bare.message.find(cause), std::string::npos) << bare.message;
+}
+
 // The quantization of an auto init reaches the detection: the int8 file of the pack is chosen.
 TEST(TtsInitResolve, QuantizationReachesTheDetection) {
   ModelDir dir("vits-quant", {"model.onnx", "model.int8.onnx", "tokens.txt"});

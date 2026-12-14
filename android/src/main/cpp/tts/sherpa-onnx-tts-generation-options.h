@@ -8,8 +8,10 @@
  * - sid, speed, silenceScale, numSteps: unset takes the default (sherpa-onnx-tts-init-defaults.h);
  *   a value of the wrong type, not finite, not whole (sid, numSteps) or outside its range
  *   (speed > 0, silenceScale in [0.01, 10], numSteps >= 1) is TTS_INVALID_ARGUMENT naming the key.
+ *   sid is any whole number (no range here: a speaker id the model does not have is the engine's
+ *   decision at run time, not an option rule).
  * - lang: the top-level `lang` wins over `extra.lang`, on every path (clone or not).
- * - extra: strings stay, numbers and booleans become their text ("5", "0.5", "true"), any
+ * - extra: strings stay, numbers and booleans become their text ("5", "0.5", "1" / "0"), any
  *   other type is TTS_INVALID_ARGUMENT naming `extra.<key>`.
  * - silenceScale applies to every path: a caller that sets it gets it (a clone path and the
  *   GenerationConfig path); one that does not gets the init level of the engine.

@@ -109,7 +109,7 @@ TtsGenerationError ResolveTtsGenerationOptions(const OptionMap& options, const O
         g.extra[entry.first] = TtsExtraNumberText(v.n);
         break;
       case OptionValue::Kind::kBool:
-        g.extra[entry.first] = v.b ? "true" : "false";
+        g.extra[entry.first] = v.b ? "1" : "0";
         break;
       case OptionValue::Kind::kUnsupported:
         return Invalid(option_rule::Named(key) + " must be a string, a number or a boolean");

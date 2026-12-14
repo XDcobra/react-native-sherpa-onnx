@@ -72,6 +72,8 @@ struct TtsEngineConfig {
     std::string lexiconLanguageId;
     /** TtsAcceptsText() of the resolved lexicon and model (see sherpa-onnx-tts-accepts-text.h). */
     bool acceptsText = true;
+    /** Why the VITS metadata could not be read ("" when it could): logged at init, the model then has no character frontend. */
+    std::string acceptsTextReadError;
     /** What the init found: one entry for an auto init, the model type for a custom one. */
     std::vector<DetectedModel> detectedModels;
     /**
@@ -84,7 +86,7 @@ struct TtsEngineConfig {
 
 /**
  * True when `config` holds every invariant initialize() needs (a known kind with its required
- * model paths, numThreads / maxNumSentences >= 1, finite scales >= 0, a provider); else false
+ * model paths, numThreads / maxNumSentences >= 1, a silenceScale in [0.01, 10], a lengthScale > 0, finite noise scales >= 0, a provider); else false
  * with `*error` naming the broken one.
  */
 bool TtsEngineConfigInvariants(const TtsEngineConfig& config, std::string* error);

@@ -15,6 +15,11 @@
 namespace sherpaonnx {
 namespace {
 
+// The message of a ZipVoice pack without a vocoder (the detection says the same for an auto init).
+constexpr const char* kZipvoiceDistillMessage =
+    "TTS: Zipvoice distill variant (no vocoder) is not supported. Use a full Zipvoice model with vocoder or add "
+    "vocos_24khz.onnx separately (modelPaths.vocoder).";
+
 constexpr const char* kUpdateKeys[] = {"noiseScale", "noiseScaleW", "lengthScale"};
 
 /** The path validation of a resolved config: the missing keys as the shared message (a custom init's paths are an option: invalid). */
@@ -63,6 +68,10 @@ SoInitError ResolveTtsInit(const OptionMap& options, const OptionMap& modelPaths
     }
     TtsModelPaths paths;
     FillTtsModelPathsFromStringMap(envelope.modelPaths, paths);
+    // A distill pack has no vocoder: said before the generic missing-keys message.
+    if (kind == TtsModelKind::kZipvoice && !paths.encoder.empty() && !paths.decoder.empty() && paths.vocoder.empty()) {
+      return SoInitError::Invalid("modelPaths", kZipvoiceDistillMessage);
+    }
     if (SoInitError e = MissingPaths(kind, paths, "modelPaths", "modelPaths", SoInitErrorKind::kInvalidOption); e.failed()) return e;
     config.paths = std::move(paths);
     config.modelDir = "custom";
@@ -87,9 +96,12 @@ SoInitError ResolveTtsInit(const OptionMap& options, const OptionMap& modelPaths
     kind = detect.selectedKind;
     TtsModelPaths paths = detect.paths;
     if (hasLexicon) {
-      // An explicit lexicon replaces what the pack ships: no detection, no language id.
-      const std::string invalid = ValidateExplicitTtsLexicon(kind, config.lexicon);
-      if (!invalid.empty()) return SoInitError::Invalid("lexicon", invalid);
+      // An explicit lexicon replaces what the pack ships: no detection, no language id. A given
+      // modelType was checked against it above, before any file was read; only a detected kind is checked here.
+      if (autoType) {
+        const std::string invalid = ValidateExplicitTtsLexicon(kind, config.lexicon);
+        if (!invalid.empty()) return SoInitError::Invalid("lexicon", invalid);
+      }
       paths.lexicon = config.lexicon;
     } else {
       const std::string resolved = ResolveTtsLexiconPaths(kind, detect.lexiconLanguages, config.lexiconLanguageId);
@@ -109,8 +121,11 @@ SoInitError ResolveTtsInit(const OptionMap& options, const OptionMap& modelPaths
   config.kind = kind;
   // Zipvoice runs with one thread: its three models next to each other set the peak memory.
   if (kind == TtsModelKind::kZipvoice) config.numThreads = TtsInitDefaults::kZipvoiceNumThreads;
-  // An unreadable VITS model counts as having no character frontend (the wrapper does not retry).
-  config.acceptsText = TtsAcceptsText(kind, config.paths.lexicon, config.paths.ttsModel);
+  // acceptsText is decided here, once: it reads the ONNX metadata of a VITS model without a lexicon
+  // (file I/O, no ONNX Runtime session), which is intentional (the same call decides it on both
+  // platforms before any engine is released). An unreadable model counts as having no character
+  // frontend; the wrapper logs why at init and does not retry.
+  config.acceptsText = TtsAcceptsText(kind, config.paths.lexicon, config.paths.ttsModel, &config.acceptsTextReadError);
   config.requestOptions = options;
   config.requestModelPaths = modelPaths;
   *out = std::move(config);

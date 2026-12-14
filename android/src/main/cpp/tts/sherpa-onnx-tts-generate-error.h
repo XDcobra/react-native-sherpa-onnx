@@ -10,6 +10,7 @@
 #define SHERPA_ONNX_TTS_GENERATE_ERROR_H
 
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-tts-codes.h"
 #include "../ort/NativeRunGuard.h"
 
 #include <exception>
@@ -22,8 +23,6 @@ namespace sherpaonnx {
 inline constexpr const char* kTtsErrorOom = "TTS_OUT_OF_MEMORY";
 /** Generation threw, or the engine was not ready. */
 inline constexpr const char* kTtsErrorGenerate = "TTS_GENERATE_FAILED";
-/** The engine handle is gone or was never loaded (the instance code of kTtsCodes). */
-inline constexpr const char* kTtsErrorInstanceNotFound = "TTS_INSTANCE_NOT_FOUND";
 /** The model ran without an error but returned no audio for non-empty input. */
 inline constexpr const char* kTtsErrorEmptyOutput = "TTS_EMPTY_OUTPUT";
 inline constexpr const char* kTtsErrorLexiconMissing = "TTS_LEXICON_MISSING";
@@ -62,7 +61,7 @@ inline TtsGenerateError TtsErrorFromUnknownException() {
 }
 
 inline TtsGenerateError TtsErrorInstanceNotFound() {
-    return {kTtsErrorInstanceNotFound, "no usable TTS engine: not loaded, released, or its init failed"};
+    return {kTtsCodes.instanceNotFound, "no usable TTS engine: not loaded, released, or its init failed"};
 }
 
 inline TtsGenerateError TtsErrorEmptyText() {

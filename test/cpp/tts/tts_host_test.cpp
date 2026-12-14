@@ -1,4 +1,5 @@
 #include "init/SoEngineRegistry.h"
+#include "sherpa-onnx-tts-codes.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-lexicon.h"
@@ -64,7 +65,7 @@ TEST(TtsHost, GenerateBeforeInitReturnsEmpty) {
 TEST(TtsHost, GenerateBeforeInitSaysWhy) {
   sherpaonnx::TtsWrapper tts;
   const auto audio = tts.generate("hello", 0, 1.0f);
-  EXPECT_EQ(audio.errorCode, sherpaonnx::kTtsErrorInstanceNotFound);
+  EXPECT_EQ(audio.errorCode, sherpaonnx::kTtsCodes.instanceNotFound);
   EXPECT_FALSE(audio.errorMessage.empty());
 
   sherpaonnx::VoiceCloneOptions clone;
@@ -72,7 +73,7 @@ TEST(TtsHost, GenerateBeforeInitSaysWhy) {
   clone.reference_sample_rate = 16000;
   clone.reference_text = "hi";
   const auto cloned = tts.generate("hello", 0, 1.0f, clone);
-  EXPECT_EQ(cloned.errorCode, sherpaonnx::kTtsErrorInstanceNotFound);
+  EXPECT_EQ(cloned.errorCode, sherpaonnx::kTtsCodes.instanceNotFound);
 
   sherpaonnx::TtsWrapper::AudioResult finalAudio;
   finalAudio.sampleRate = 0;
@@ -81,7 +82,7 @@ TEST(TtsHost, GenerateBeforeInitSaysWhy) {
       [](const float*, int32_t, float) -> int32_t { return 1; }, clone,
       &finalAudio);
   EXPECT_FALSE(ok);
-  EXPECT_EQ(finalAudio.errorCode, sherpaonnx::kTtsErrorInstanceNotFound);
+  EXPECT_EQ(finalAudio.errorCode, sherpaonnx::kTtsCodes.instanceNotFound);
 }
 
 TEST(TtsGenerateError, MapsAllocationFailuresToOom) {

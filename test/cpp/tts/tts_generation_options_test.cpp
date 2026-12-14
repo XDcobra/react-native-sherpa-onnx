@@ -162,8 +162,8 @@ TEST(TtsGenerationOptions, ExtraValuesAsText) {
   EXPECT_EQ(g.extra.at("big"), "1234567890");
   EXPECT_EQ(g.extra.at("neg"), "-2.5");
   EXPECT_EQ(g.extra.at("zero"), "0");
-  EXPECT_EQ(g.extra.at("on"), "true");
-  EXPECT_EQ(g.extra.at("off"), "false");
+  EXPECT_EQ(g.extra.at("on"), "1");
+  EXPECT_EQ(g.extra.at("off"), "0");
   EXPECT_EQ(g.extra.at("text"), "a b");
   EXPECT_EQ(sherpaonnx::TtsExtraNumberText(0.1), "0.1");
   EXPECT_EQ(sherpaonnx::TtsExtraNumberText(1.0 / 3.0), "0.3333333333333333");

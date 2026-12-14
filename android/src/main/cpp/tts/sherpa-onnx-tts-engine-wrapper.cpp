@@ -325,6 +325,9 @@ TtsInitializeResult TtsWrapper::initialize(const TtsEngineConfig& config) {
         pImpl->config = config;
         pImpl->modelKind = config.kind;
         pImpl->acceptsText = config.acceptsText;
+        if (!config.acceptsTextReadError.empty()) {
+            LOGE("TTS: %s; treating the model as having no character frontend", config.acceptsTextReadError.c_str());
+        }
         result.acceptsText = pImpl->acceptsText;
 
         LOGI("TTS: Initialization successful (acceptsText=%d)", pImpl->acceptsText ? 1 : 0);
