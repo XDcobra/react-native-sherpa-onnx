@@ -255,3 +255,4 @@ export type {
   MixMuteRange,
   MixPlan,
 } from './types';
+export { AudioMixErrorCode } from './types';

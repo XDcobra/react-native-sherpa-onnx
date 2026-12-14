@@ -7,6 +7,8 @@ export {
   LiveOfflinePipelineError,
 } from './livePipeline';
 
+export { PipelineErrorCode } from './errors/commonErrorCodes';
+
 export function testSherpaInit(): Promise<string> {
   return SherpaOnnx.testSherpaInit();
 }

@@ -496,7 +496,6 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | Error code | Explanation |
 | --- | --- |
 | `OCR_DETECT_FAILED` | `detectOcrModel` failed (native validation / layout). |
-| `OCR_MODEL_NOT_FOUND` | Pack / ONNX paths missing at init. |
 | `OCR_NOT_INITIALIZED` | Native engine not ready. |
 | `OCR_INSTANCE_NOT_FOUND` | `instanceId` missing or already **destroyed**. |
 | `OCR_INVALID_ARGUMENT` | Bad options (e.g. invalid frame index, a non-integer / negative `maxNewTokens` or `paddleocrVl.maxPixels`). |
@@ -520,6 +519,7 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_OUT_OF_MEMORY` | `createOcr`: the process ran out of memory while loading the model. It ends the attempt list. |
 | `PROVIDER_INVALID_REQUEST` | `createOcr`: the `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `FILEIO_*` | File / URI resolution for **`FileSource`** before or during model init. |
+| `OCR_DESTROY_FAILED` | The native release (`destroy`) failed. |
 
 ---
 

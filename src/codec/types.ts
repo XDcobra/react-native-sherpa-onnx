@@ -92,3 +92,8 @@ export const CODEC_RESOURCES: readonly CodecResource[] = [
   'swVideoEncode',
   'platformImageDecode',
 ];
+
+/** Error codes of the codec API. */
+export const CodecErrorCode = {
+  INVALID_ARGUMENT: 'CODEC_INVALID_ARGUMENT',
+} as const;

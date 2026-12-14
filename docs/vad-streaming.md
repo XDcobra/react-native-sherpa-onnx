@@ -548,6 +548,11 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_INTERNAL_ERROR` | Unexpected native/runtime failure |
 | `VAD_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model, during an offline run, or while running a live pipeline; for a running pipeline it stops and `getStatus()` carries it as `errorCode` |
 | `ORCHESTRATION_CANCELLED` | Offline `signal` aborted; `name` is `'AbortError'` |
+| `VAD_CHANNEL_COUNT_MISMATCH` | Live start: the live audio input has a channel count the pipeline does not accept. |
+| `VAD_DESTROY_FAILED` | The native release (`destroy`) failed. |
+| `VAD_DETECT_FAILED` | `detectVadModel`: native model detection failed. |
+| `VAD_FAILED` | Native voice activity detection failed in a way no more specific code covers. |
+| `VAD_INVALID_OPTIONS` | An option of the VAD run is invalid (for example `onProgress` is not a function). |
 
 ## Deterministic lifecycle contract
 

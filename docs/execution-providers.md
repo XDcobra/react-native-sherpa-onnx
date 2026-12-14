@@ -678,3 +678,16 @@ The monorepo example exposes **Settings** (provider diagnostics) as a developer 
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
+
+## Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call. |
+| `PROVIDER_LIST_FAILED` | Reading the available providers failed. |
+| `PROVIDER_QNN_DEVICE_INFO_FAILED` | Reading the QNN device facts failed. |
+| `PROVIDER_QNN_RUNTIME_FAILED` | Preparing the QNN runtime failed. |
+| `PROVIDER_COREML_PROBE_FAILED` | The Core ML probe run failed. |
+| `PROVIDER_NNAPI_PROBE_FAILED` | The NNAPI probe run failed. |
+| `PROVIDER_QNN_PROBE_FAILED` | The QNN probe run failed. |
+| `PROVIDER_XNNPACK_PROBE_FAILED` | The XNNPACK probe run failed. |

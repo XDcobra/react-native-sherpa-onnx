@@ -947,6 +947,7 @@ import type {
 | `READER_SIDECAR_INVALID` | `loadReaderRecognition`: not a reader OCR sidecar, or a corrupt one. |
 | `READER_SIDECAR_MISMATCH` | `loadReaderRecognition`: the sidecar is for another book or model, or has pages this document does not have. |
 | `READER_INVALID_ARGUMENT` | Invalid app section ID or block key, a highlight with an unknown block ID (`onError`), or OCR text without an OCR layout or from another image buffer (`attachReaderPageText`). |
+| `READER_SIDECAR_WRITE` | Writing the reader sidecar file failed. |
 
 Errors from extraction (`DOCUMENT_*`, for example `DOCUMENT_DRM`) and file access (`FILEIO_*`) surface unchanged from `loadReaderDocument`.
 

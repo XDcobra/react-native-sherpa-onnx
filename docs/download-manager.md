@@ -993,6 +993,16 @@ type ChecksumMismatchInfo = {
 | `DOWNLOAD_CANCELLED`                   | Explicit cancellation/abort                      |
 | `DOWNLOAD_PAUSED`                      | Explicit pause state                             |
 | `DOWNLOAD_INVALID_LAYOUT`              | Source returned invalid layout/assets contract   |
+| `DOWNLOAD_CANCEL_FAILED` | Cancelling a foreground download failed. |
+| `DOWNLOAD_CHECKSUM_FAILED` | The checksum of a downloaded file could not be computed. |
+| `DOWNLOAD_CHECKSUM_MISMATCH` | The checksum of a downloaded file differs from the expected one. |
+| `DOWNLOAD_FILES_MISSING` | Files the model needs are missing after the download. |
+| `DOWNLOAD_INTERNAL_ERROR` | An unexpected native failure of the download or extraction. |
+| `DOWNLOAD_INVALID_ARGUMENT` | The download needs an id, a URL and a destination. |
+| `DOWNLOAD_INVALID_URL` | The download URL is not valid. |
+| `DOWNLOAD_PAUSE_FAILED` | Pausing a foreground download failed. |
+| `DOWNLOAD_RESUME_FAILED` | Resuming a foreground download failed. |
+| `DOWNLOAD_START_FAILED` | The foreground download could not be started. |
 
 When handling failures, branch on `isPauseError(error)` / `isPauseCompatibleError(error)` first, then `isDownloadError(error)` and `error.code`.
 

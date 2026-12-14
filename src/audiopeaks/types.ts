@@ -134,3 +134,12 @@ export interface AudioPeaksStats {
   count: number;
   bytes: number;
 }
+
+/** Error codes of the audio peaks API. */
+export const AudioPeaksErrorCode = {
+  CANCELLED: 'AUDIO_PEAKS_CANCELLED',
+  INVALID_ARGUMENT: 'AUDIO_PEAKS_INVALID_ARGUMENT',
+  NOT_FOUND: 'AUDIO_PEAKS_NOT_FOUND',
+  SOURCE_FAILED: 'AUDIO_PEAKS_SOURCE_FAILED',
+  TOO_LARGE: 'AUDIO_PEAKS_TOO_LARGE',
+} as const;

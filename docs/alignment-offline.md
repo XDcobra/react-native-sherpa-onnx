@@ -579,6 +579,19 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `ALIGNMENT_NATIVE_UNKNOWN` | native bridge returned unknown error shape |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |
 | `ALIGNMENT_OUT_OF_MEMORY` | Not enough memory for offline alignment (a call), or for the model (`createAlignment`, with `error.userInfo.attempts`); native message suggests smaller chunks / streaming-friendly pipelines and points to [segmentation-engine.md](./segmentation-engine.md). |
+| `ALIGNMENT_ANCHOR_OUT_OF_RANGE` | An anchor segment points outside the audio buffer (the PCM slice cannot be resolved). |
+| `ALIGNMENT_ASR_HYPOTHESIS_MISSING` | `mappingStrategy: asr_mediated` without `segmentation.asr.hypothesisTextBuffer`. |
+| `ALIGNMENT_DETECT_FAILED` | `detectAlignmentModel`: native model detection failed. |
+| `ALIGNMENT_FAILED` | A run failed in a way no more specific code covers (also an invalid option reported by the native parser). |
+| `ALIGNMENT_FORCED_CTC_FAILED` | The native forced-CTC pass failed (for example an empty window text). |
+| `ALIGNMENT_GRANULARITY_INVALID` | `granularity` is not one of the supported values. |
+| `ALIGNMENT_INVALID_ARGUMENT` | Custom config or a native argument is invalid. |
+| `ALIGNMENT_LINKER_FAILED` | Building the segment link map of an accurate alignment failed. |
+| `ALIGNMENT_LINKER_INPUT_INVALID` | The linker input is invalid (for example an anchor segment buffer without a speech segment). |
+| `ALIGNMENT_MODEL_LOAD_FAILED` | The alignment model path is missing after validation or the model did not load. |
+| `ALIGNMENT_MODEL_PATH_INVALID` | The custom model path or `modelType` is invalid (a custom model needs `modelType: 'wav2vec2'`). |
+| `ALIGNMENT_NATIVE_ACCURATE_FAILED` | The native accurate-alignment call failed (for example a null argument). |
+| `ALIGNMENT_OPTIONS_INVALID` | An option is out of range or inconsistent (for example `numThreads < 1`). |
 
 ## Use case examples
 

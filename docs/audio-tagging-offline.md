@@ -343,6 +343,9 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `AUDIO_TAGGING_OUT_OF_MEMORY` | Offline compute ran out of memory (native). |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `SEGMENT_*` / `FILEIO_*` | Segment buffers / `FileSource` resolution (same as other offline features). |
+| `AUDIO_TAGGING_DESTROY_FAILED` | The native release (`destroy`) failed. |
+| `AUDIO_TAGGING_DETECT_FAILED` | `detectAudioTaggingModel`: native model detection failed. |
+| `AUDIO_TAGGING_FAILED` | Native tagging failed in a way no more specific code covers. |
 
 ## Use case examples
 

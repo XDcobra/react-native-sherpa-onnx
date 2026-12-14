@@ -387,6 +387,9 @@ import type {
 | `AUDIO_BUFFER_SOURCE_MODIFIED` | The offline buffer maps your file and it was changed in place. |
 | `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` | Finished live buffer whose spool write failed (`info.spoolFailed`): the file does not hold the whole recording. |
 | `AUDIO_VISUALIZATION_INTERNAL_ERROR` | Native processing failed unexpectedly. |
+| `AUDIO_VISUALIZATION_INVALID_TRANSFER_ID` | `transferId` is not a non-empty string. |
+| `AUDIO_VISUALIZATION_SIDECAR_ENCODE_FAILED` | Encoding the visualization sidecar failed. |
+| `AUDIO_VISUALIZATION_TRANSFER_NOT_FOUND` | The visualization frame transfer does not exist or was already consumed. |
 
 Other `AUDIO_*`, `DECODE_*`, and file-resolution errors may still surface from dependent paths.
 

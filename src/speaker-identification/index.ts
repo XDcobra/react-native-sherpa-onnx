@@ -853,3 +853,4 @@ export async function createSpeakerIdentification(
     },
   };
 }
+export { SpeakerIdentificationErrorCode } from './types';

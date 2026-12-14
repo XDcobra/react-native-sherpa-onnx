@@ -394,6 +394,7 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `PIPELINE_STOP_FAILED`, `PIPELINE_FLUSH_FAILED`, `PIPELINE_RESET_FAILED`, `PIPELINE_STATUS_FAILED` | Stop, flush, reset or status of the pipeline failed natively (stop and status: Android) |
 | `STT_DESTROYED` | A method was called after `destroy()`. |
 | `STT_INTERNAL_ERROR` | The native destroy failed |
+| `STT_CHANNEL_COUNT_MISMATCH` | Live start: the live audio input has a channel count the pipeline does not accept. |
 
 ## Use case examples
 

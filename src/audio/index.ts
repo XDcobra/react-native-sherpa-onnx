@@ -337,3 +337,8 @@ export {
   type AudioFileDurationProbe,
   type AudioFileContainerProbe,
 } from './probe';
+export {
+  AudioSessionErrorCode,
+  EncodeErrorCode,
+  ProbeErrorCode,
+} from './types';

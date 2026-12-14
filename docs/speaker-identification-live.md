@@ -388,3 +388,12 @@ The monorepo example exposes **Speaker identification** (`example/src/screens/sp
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
+
+## Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `SPEAKER_IDENTIFICATION_CHANNEL_COUNT_MISMATCH` | Live start: the live audio input has a channel count the pipeline does not accept. |
+| `SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND` | Live start: the embedding extractor is not initialized (both platforms). |
+| `SPEAKER_IDENTIFICATION_MANAGER_NOT_FOUND` | Live start: the embedding manager does not exist (both platforms). |
+| `SPEAKER_IDENTIFICATION_SAMPLE_RATE_MISMATCH` | Live start: the live audio input has a sample rate the extractor does not accept. |

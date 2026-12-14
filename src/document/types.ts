@@ -20,6 +20,7 @@ export const DocumentErrorCode = {
   INVALID_ARGUMENT: 'DOCUMENT_INVALID_ARGUMENT',
   CANCELLED: 'DOCUMENT_CANCELLED',
   PARSE_FAILED: 'DOCUMENT_PARSE_FAILED',
+  DETECT_FAILED: 'DOCUMENT_DETECT_FAILED',
 } as const;
 
 export type DocumentErrorCodeValue =

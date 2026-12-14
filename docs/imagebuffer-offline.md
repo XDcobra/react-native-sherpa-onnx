@@ -497,6 +497,9 @@ import { ImageErrorCode } from 'react-native-sherpa-onnx/imagebuffer';
 | `IMAGE_BUFFER_NOT_FOUND` | Unknown buffer id or frame |
 | `IMAGE_CANCELLED` | Create cancelled via `AbortSignal` |
 | `IMAGE_INTERNAL_ERROR` | Generic failure |
+| `IMAGE_ENCODE_FAILED` | Encoding an image failed. |
+| `IMAGE_HW_DECODER_UNAVAILABLE` | The hardware image decoder is not available. |
+| `IMAGE_SW_DECODER_UNAVAILABLE` | The software image decoder is not available. |
 
 ---
 

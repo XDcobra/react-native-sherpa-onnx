@@ -1,3 +1,4 @@
+import { ProviderErrorCode } from './errors/commonErrorCodes';
 import SherpaOnnx from './NativeSherpaOnnx';
 import { isProviderFailedCode, sdkError, type SdkError } from './sdkError';
 
@@ -130,7 +131,7 @@ export type ExecutionProvider =
  * Error code of an invalid `provider` option (an empty string, an empty list, an entry that
  * is not a non-empty single-line string).
  */
-export const PROVIDER_INVALID_REQUEST = 'PROVIDER_INVALID_REQUEST';
+export const PROVIDER_INVALID_REQUEST = ProviderErrorCode.INVALID_REQUEST;
 
 /**
  * @internal `<name>:file:///a/b.cfg` becomes `<name>:/a/b.cfg` (percent-escapes decoded),
@@ -464,3 +465,4 @@ export function getCoreMlSupport(
     SherpaOnnx.getCoreMlSupport(model, entry)
   );
 }
+export { ProviderErrorCode } from './errors/commonErrorCodes';

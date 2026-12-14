@@ -530,7 +530,6 @@ export const OcrErrorCode = {
   INSTANCE_NOT_FOUND: 'OCR_INSTANCE_NOT_FOUND',
   NOT_INITIALIZED: 'OCR_NOT_INITIALIZED',
   INVALID_ARGUMENT: 'OCR_INVALID_ARGUMENT',
-  MODEL_NOT_FOUND: 'OCR_MODEL_NOT_FOUND',
   DETECT_FAILED: 'OCR_DETECT_FAILED',
   IMAGE_BUFFER_NOT_FOUND: 'OCR_IMAGE_BUFFER_NOT_FOUND',
   IMAGE_BUFFER_EMPTY: 'OCR_IMAGE_BUFFER_EMPTY',
@@ -559,6 +558,7 @@ export const OcrErrorCode = {
    * run failed (re-create the engine with `provider: 'cpu'` to continue).
    */
   PROVIDER_FAILED: 'OCR_PROVIDER_FAILED',
+  DESTROY_FAILED: 'OCR_DESTROY_FAILED',
 } as const;
 
 export type OcrErrorCodeValue =

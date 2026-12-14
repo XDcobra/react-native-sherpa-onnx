@@ -466,6 +466,8 @@ See [textbuffer-offline.md](textbuffer-offline.md).
 | `TEXT_ALREADY_POPULATED` | `textOut` was already populated; output must be **empty**. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `FILEIO_*` | File / URI resolution for **`FileSource`** before or during model init. |
+| `PUNCTUATION_DESTROY_FAILED` | The native release (`destroy`) failed. |
+| `PUNCTUATION_INTERNAL_ERROR` | A segmented run produced a text output that is not an offline buffer. |
 
 ---
 

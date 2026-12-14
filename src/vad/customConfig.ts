@@ -36,6 +36,14 @@ export const VadErrorCode = {
    * attempt list; `error.userInfo.attempts` lists what was tried.
    */
   OUT_OF_MEMORY: 'VAD_OUT_OF_MEMORY',
+  DESTROY_FAILED: 'VAD_DESTROY_FAILED',
+  DETECT_FAILED: 'VAD_DETECT_FAILED',
+  FAILED: 'VAD_FAILED',
+  INTERNAL_ERROR: 'VAD_INTERNAL_ERROR',
+  INVALID_OPTIONS: 'VAD_INVALID_OPTIONS',
+  INVALID_STATE: 'VAD_INVALID_STATE',
+  PIPELINE_NOT_FOUND: 'VAD_PIPELINE_NOT_FOUND',
+  CHANNEL_COUNT_MISMATCH: 'VAD_CHANNEL_COUNT_MISMATCH',
 } as const;
 
 export type VadCustomPathKey = 'model';

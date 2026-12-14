@@ -1420,3 +1420,4 @@ export {
   segmentToJson,
 } from './segment-serialization';
 export { validateSegment, validateSegmentLink } from './segment-validation';
+export { SegmentLinkErrorCode } from './segment-link';

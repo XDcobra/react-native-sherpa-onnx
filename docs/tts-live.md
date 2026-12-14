@@ -238,6 +238,7 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 | `TTS_INTERNAL_ERROR` | The segmentation engine gave no segment buffer for a speech-domain policy (a bug: report it). |
 | `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal error when native sends no module code. |
 | Other `TTS_*` / `TTS_OUT_OF_MEMORY` | Same codes as [offline TTS](tts-offline.md#error-codes) where applicable. |
+| `TTS_CHANNEL_COUNT_MISMATCH` | Live start: the live audio output has a channel count the pipeline does not accept. |
 
 ## Use case examples
 

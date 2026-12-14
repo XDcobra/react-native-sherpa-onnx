@@ -49,6 +49,7 @@ export const ReaderErrorCode = {
   SIDECAR_INVALID: 'READER_SIDECAR_INVALID',
   /** A sidecar of another document or model, or with pages this document does not have. */
   SIDECAR_MISMATCH: 'READER_SIDECAR_MISMATCH',
+  SIDECAR_WRITE: 'READER_SIDECAR_WRITE',
 } as const;
 
 export type ReaderErrorCodeValue =

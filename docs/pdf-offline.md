@@ -260,6 +260,7 @@ The text keeps PDFium's order, which is the order the PDF draws its text in. Col
 | `PDF_NO_TEXT_LAYER` | No extractable text (extract with `layout: 'lines'` only) |
 | `PDF_RENDER_FAILED` | Page raster failed |
 | `PDF_CANCELLED` | AbortSignal / cancel |
+| `PDF_INTERNAL_ERROR` | An unexpected native failure. |
 
 ## Use case examples
 

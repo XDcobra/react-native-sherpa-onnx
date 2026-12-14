@@ -19,6 +19,23 @@ export const DOWNLOAD_ERROR_CODES = {
   INVALID_LAYOUT: 'DOWNLOAD_INVALID_LAYOUT',
 } as const;
 
+/**
+ * Codes of the download task, the native downloader and the asset download that are not
+ * source-contract codes (`DOWNLOAD_ERROR_CODES` above stays the frozen set of `DownloadError`).
+ */
+export const DownloadTaskErrorCode = {
+  CANCEL_FAILED: 'DOWNLOAD_CANCEL_FAILED',
+  CHECKSUM_FAILED: 'DOWNLOAD_CHECKSUM_FAILED',
+  CHECKSUM_MISMATCH: 'DOWNLOAD_CHECKSUM_MISMATCH',
+  FILES_MISSING: 'DOWNLOAD_FILES_MISSING',
+  INTERNAL_ERROR: 'DOWNLOAD_INTERNAL_ERROR',
+  INVALID_ARGUMENT: 'DOWNLOAD_INVALID_ARGUMENT',
+  INVALID_URL: 'DOWNLOAD_INVALID_URL',
+  PAUSE_FAILED: 'DOWNLOAD_PAUSE_FAILED',
+  RESUME_FAILED: 'DOWNLOAD_RESUME_FAILED',
+  START_FAILED: 'DOWNLOAD_START_FAILED',
+} as const;
+
 export type DownloadErrorCode =
   (typeof DOWNLOAD_ERROR_CODES)[keyof typeof DOWNLOAD_ERROR_CODES];
 

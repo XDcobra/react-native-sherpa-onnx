@@ -594,3 +594,10 @@ The download module uses unified batch detection internally. App catalog code sh
 - [Memory & models](memory-and-models.md) — detect before heavy init
 - [Execution providers](execution-providers.md) — running QNN packs, the pre-check reasons, the QNN runtime
 - [File I/O](fileio.md) — `FileSource` type reference
+
+## Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `DETECT_FAILED` | `detectModel`: native model detection failed. |
+| `DETECT_VALIDATE_FAILED` | Native custom model path validation failed. |

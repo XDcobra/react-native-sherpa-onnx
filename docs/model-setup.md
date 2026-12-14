@@ -401,3 +401,13 @@ Fetch workflow: [model-delivery-pad-odr.md](model-delivery-pad-odr.md).
 - [Download Manager](download-manager.md) — runtime model downloads
 - [File I/O](fileio.md) — `FileSource` shapes, copy/share
 - [SDK init bridge](sdk-init-bridge.md) — `create*` vs native `initialize*` maps
+
+## Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `ASSETS_LIST_FAILED` | Listing the bundled asset models failed. |
+| `ASSETS_LIST_MODELS_FAILED` | Listing the model folders of a bundled or filesystem path failed. |
+| `ASSETS_PATH_REQUIRED` | A relative asset path is required. |
+| `ASSETS_PATH_RESOLVE_FAILED` | The asset path could not be resolved to a filesystem path. |
+| `ASSETS_READ_FAILED` | Reading a bundled asset failed (for example an invalid asset path). |

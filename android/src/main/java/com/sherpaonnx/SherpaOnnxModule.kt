@@ -9650,7 +9650,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * Scans the platform-specific model directory and returns folder names.
    */
   override fun listAssetModels(promise: Promise) {
-    runDetect(promise, "LIST_MODELS_FAILED") {
+    runDetect(promise, "ASSETS_LIST_MODELS_FAILED") {
       assetHelper.listAssetModels(promise)
     }
   }
@@ -9659,7 +9659,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * List model folders under a specific filesystem path.
    */
   override fun listModelsAtPath(path: String, recursive: Boolean, promise: Promise) {
-    runDetect(promise, "LIST_MODELS_FAILED") {
+    runDetect(promise, "ASSETS_LIST_MODELS_FAILED") {
       assetHelper.listModelsAtPath(path, recursive, promise)
     }
   }

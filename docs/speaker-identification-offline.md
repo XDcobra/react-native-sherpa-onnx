@@ -491,6 +491,10 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `SEGMENT_INVALID_ARGUMENT` | Bad segment buffer id or invalid speech payload during staging. |
 | `SEGMENT_BUFFER_NOT_FOUND` | Segment In/Out or staging live buffer id missing from the segment registry. |
 | `FILEIO_*` | File / URI resolution for `FileSource` before or during detect/init. |
+| `SPEAKER_EMBEDDING_CANCELLED` | The embedding computation was cancelled with `cancelSpeakerEmbedding`. |
+| `SPEAKER_EMBEDDING_DESTROY_FAILED` | The native release (`destroy`) failed. |
+| `SPEAKER_EMBEDDING_INTERNAL_ERROR` | An unexpected native failure. |
+| `SPEAKER_EMBEDDING_NOT_INITIALIZED` | The extractor is not initialized. |
 
 JS-side SID guards (message match, not always a native `code`): empty speaker name, name-list length mismatch / empty list entries, no audio buffers for `enroll`, no speech spans for `enrollOfflineSegments` / `verifyOfflineSegments`, enroll/import when the name already exists, enrollment bundle validation, and calls after `destroy()`.
 

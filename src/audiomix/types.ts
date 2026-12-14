@@ -236,3 +236,11 @@ export interface AudioMixer {
   /** Stops playback and frees the native mixer and its sources. Idempotent. */
   destroy(): Promise<void>;
 }
+
+/** Error codes of the audio mix API. */
+export const AudioMixErrorCode = {
+  INVALID_PLAN: 'AUDIO_MIX_INVALID_PLAN',
+  NOT_FOUND: 'AUDIO_MIX_NOT_FOUND',
+  OUTPUT_FAILED: 'AUDIO_MIX_OUTPUT_FAILED',
+  SOURCE_FAILED: 'AUDIO_MIX_SOURCE_FAILED',
+} as const;

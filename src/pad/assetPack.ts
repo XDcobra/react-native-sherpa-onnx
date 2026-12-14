@@ -504,3 +504,26 @@ function normalizeAssetPackDeliveryError(
   }
   return new Error(`On-demand delivery failed for "${packName}"`);
 }
+
+/** Error codes of iOS On-Demand Resources delivery. */
+export const OdrErrorCode = {
+  FETCH_FAILED: 'ODR_FETCH_FAILED',
+  INVALID_TAG: 'ODR_INVALID_TAG',
+  PATH_NOT_FOUND: 'ODR_PATH_NOT_FOUND',
+  REMOVED: 'ODR_REMOVED',
+  STALLED: 'ODR_STALLED',
+} as const;
+
+/** Error codes of Play Asset Delivery. */
+export const PadErrorCode = {
+  ACCESS_DENIED: 'PAD_ACCESS_DENIED',
+  ENSURE_FAILED: 'PAD_ENSURE_FAILED',
+  INSUFFICIENT_STORAGE: 'PAD_INSUFFICIENT_STORAGE',
+  NETWORK_FAILED: 'PAD_NETWORK_FAILED',
+  PACK_UNAVAILABLE: 'PAD_PACK_UNAVAILABLE',
+  PLAY_UNAVAILABLE: 'PAD_PLAY_UNAVAILABLE',
+  REMOVE_FAILED: 'PAD_REMOVE_FAILED',
+  STALLED: 'PAD_STALLED',
+  DELIVERY_CANCELED: 'PAD_DELIVERY_CANCELED',
+  DELIVERY_FAILED: 'PAD_DELIVERY_FAILED',
+} as const;

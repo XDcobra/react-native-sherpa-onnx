@@ -35,6 +35,11 @@ export const KwsErrorCode = {
    * attempt list; `error.userInfo.attempts` lists what was tried.
    */
   OUT_OF_MEMORY: 'KWS_OUT_OF_MEMORY',
+  DESTROY_FAILED: 'KWS_DESTROY_FAILED',
+  DETECT_FAILED: 'KWS_DETECT_FAILED',
+  INTERNAL_ERROR: 'KWS_INTERNAL_ERROR',
+  PIPELINE_INSTANCE_NOT_FOUND: 'KWS_PIPELINE_INSTANCE_NOT_FOUND',
+  CHANNEL_COUNT_MISMATCH: 'KWS_CHANNEL_COUNT_MISMATCH',
 } as const;
 
 export type KwsCustomPathKey =

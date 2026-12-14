@@ -620,7 +620,6 @@ Asynchronous functions reject with an `Error` that has a `code` string property.
 | --- | --- |
 | `AUDIO_BUFFER_NOT_FOUND` | Referenced pipeline audio buffer id does not exist |
 | `AUDIO_BUFFER_KIND_MISMATCH` | Buffer kind does not match the called API (offline vs live) |
-| `AUDIO_BUFFER_EMPTY` | Buffer has no samples for the requested operation |
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API; for `createOfflineAudioBufferFromRanges` also a multi-channel source or no range left inside the source |
 | `AUDIO_SAMPLE_RATE_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different sample rates |
 | `AUDIO_CHANNEL_COUNT_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different channel counts |
@@ -639,8 +638,27 @@ Asynchronous functions reject with an `Error` that has a `code` string property.
 | `DECODE_FAILED` | Decode loop failed while reading audio frames |
 | `DECODE_RESAMPLE_FAILED` | Resample/downmix stage failed |
 | `DECODE_CANCELLED` | Decode cancelled via `AbortSignal` or cancel call |
-| `DECODE_PERMISSION_DENIED` | Platform denied permission to read source |
 | `DECODE_INTERNAL_ERROR` | Generic native decode failure |
+| `DECODE_EMPTY` | Decoding produced no samples. |
+| `DECODE_FORMAT_UNSUPPORTED` | This FFmpeg build has no demuxer for the container format of the source. |
+| `DECODE_INVALID_SOURCE` | The source cannot be decoded (for example a non-seekable file descriptor). |
+| `DECODE_UNSUPPORTED` | Decoding is not available in this build (FFmpeg is disabled). |
+| `AUDIO_APPEND_CANCELLED` | An append that waited for room in the live buffer was cancelled. |
+| `AUDIO_CURSOR_LAG_EXCEEDED` | A cursor fell behind the data the live buffer still retains. |
+| `AUDIO_FILE_NOT_FOUND` | The file to ingest does not exist. |
+| `AUDIO_FILE_READ_FAILED` | The file to ingest could not be read. |
+| `AUDIO_INTERNAL_ERROR` | An unexpected native failure (for example when the microphone capture starts). |
+| `AUDIO_JSI_NOT_INSTALLED` | The JSI bindings are not available (the native module is not installed). |
+| `AUDIO_SPOOL_CREATE_FAILED` | The temporary spool for a file ingest could not be created. |
+| `PROBE_DURATION_UNKNOWN` | The container does not report a duration. |
+| `PROBE_FORMAT_UNSUPPORTED` | This FFmpeg build has no demuxer for the container format of the source. |
+| `PROBE_INTERNAL_ERROR` | The native container probe failed unexpectedly. |
+| `PROBE_INVALID_SOURCE` | The source cannot be probed (for example a non-seekable file descriptor). |
+| `PROBE_NOT_FOUND` | No file path or file descriptor was given, or the file does not exist. |
+| `PROBE_NO_AUDIO_STREAM` | The container has no audio stream. |
+| `PROBE_OPEN_FAILED` | The container could not be opened. |
+| `PROBE_STREAM_INFO_FAILED` | The stream information of the container could not be read. |
+| `PROBE_UNSUPPORTED` | Probing is not available in this build (FFmpeg is disabled). |
 
 ---
 

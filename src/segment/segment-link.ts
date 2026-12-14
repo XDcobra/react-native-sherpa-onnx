@@ -37,3 +37,10 @@ export interface SegmentLinkMapInfo {
   textBufferId?: string;
   audioBufferId?: string;
 }
+
+/** Error codes of the segment link map API. */
+export const SegmentLinkErrorCode = {
+  INTERNAL_ERROR: 'SEGMENT_LINK_INTERNAL_ERROR',
+  INVALID: 'SEGMENT_LINK_INVALID',
+  MAP_NOT_FOUND: 'SEGMENT_LINK_MAP_NOT_FOUND',
+} as const;

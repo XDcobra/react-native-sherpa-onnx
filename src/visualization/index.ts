@@ -608,3 +608,4 @@ export {
   isOrchestrationCancelledError,
 } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
+export { VisualizationErrorCode } from './types';

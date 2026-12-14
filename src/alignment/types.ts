@@ -6,6 +6,7 @@ import type { SegmentLinkMapRef } from '../segment/segment-link';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 import type { ProviderRequest } from '../provider';
+import type { AlignmentErrorCode as AlignmentErrorCodeTable } from './customConfig';
 
 /** Concrete alignment model type (custom init). Currently only char-CTC wav2vec2-family packs. */
 export type AlignmentConcreteModelType = 'wav2vec2';
@@ -304,26 +305,6 @@ export interface AlignTextToAudioFn {
   ): Promise<AlignTextToAudioWriteResult>;
 }
 
+/** Every error code of the alignment API (values of the `AlignmentErrorCode` table). */
 export type AlignmentErrorCode =
-  | 'ALIGNMENT_OUT_OF_MEMORY'
-  | 'ALIGNMENT_OPTIONS_INVALID'
-  | 'ALIGNMENT_MODEL_PATH_INVALID'
-  | 'ALIGNMENT_MODEL_LOAD_FAILED'
-  | 'ALIGNMENT_MODEL_MISSING'
-  | 'ALIGNMENT_INIT_FAILED'
-  | 'ALIGNMENT_GRANULARITY_INVALID'
-  | 'ALIGNMENT_ASR_HYPOTHESIS_MISSING'
-  | 'ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS'
-  | 'ALIGNMENT_LINKER_INPUT_INVALID'
-  | 'ALIGNMENT_LINKER_NO_MAPPING'
-  | 'ALIGNMENT_LINKER_FAILED'
-  | 'ALIGNMENT_ANCHOR_OUT_OF_RANGE'
-  | 'ALIGNMENT_NATIVE_ACCURATE_FAILED'
-  | 'ALIGNMENT_NATIVE_UNKNOWN'
-  | 'ALIGNMENT_PROVIDER_FAILED'
-  | 'ALIGNMENT_FORCED_CTC_FAILED'
-  | 'ALIGNMENT_FORCED_CTC_STUCK'
-  | 'ALIGNMENT_NOT_IMPLEMENTED'
-  | 'ALIGNMENT_DESTROYED'
-  | 'ALIGNMENT_DESTROY_FAILED'
-  | 'ALIGNMENT_INVALID_ARGUMENT';
+  (typeof AlignmentErrorCodeTable)[keyof typeof AlignmentErrorCodeTable];

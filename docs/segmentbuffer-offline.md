@@ -208,6 +208,13 @@ The following codes are the relevant runtime outcomes for offline reads and live
 | `SEGMENT_SPOOL_READ_FAILED` | Spool read failed |
 | `SEGMENT_SPOOL_CORRUPTED` | Spool content is corrupted |
 | `SEGMENT_INTERNAL_ERROR` | Generic native failure |
+| `SEGMENT_COMMIT_FAILED` | There is no partial text to commit. |
+| `SEGMENT_INDEX_OUT_OF_RANGE` | `startIndex` is outside the segment count. |
+| `SEGMENT_INVALID` | A segment is malformed (empty id, unknown domain or invalid reason). |
+| `SEGMENT_LINK_INTERNAL_ERROR` | An unexpected native failure of the link map. |
+| `SEGMENT_LINK_INVALID` | A link map or one of its links is malformed. |
+| `SEGMENT_LINK_MAP_NOT_FOUND` | The link map id is unknown. |
+| `SEGMENT_NOT_AVAILABLE` | Segmentation is disabled for this live audio buffer. |
 
 ---
 

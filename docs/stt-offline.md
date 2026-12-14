@@ -457,8 +457,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `STT_CONFIG_FAILED` | `setConfig` failed (hotwords unsupported or invalid, rule FST/FAR paths could not be applied) |
 | `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live overload started natively without `attachedSegmentationEngineId` / `segmentLiveBufferId` |
 | `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |
-| `STT_INSTANCE_NOT_FOUND` | Unknown or destroyed engine instance (iOS also reports an uninitialized engine with this code) |
-| `STT_NOT_INITIALIZED` | Android: engine not ready, or released during the call |
+| `STT_INSTANCE_NOT_FOUND` | Unknown or destroyed engine instance, or an engine that is not ready (uninitialized, or released during the call); the same on both platforms |
 | `STT_DESTROYED` | The engine was used after `destroy()` |
 | `STT_TRANSCRIBE_FAILED` | Native decode / recognizer failure |
 | `STT_BUFFER_NOT_FOUND` | Invalid or released audio buffer id or offline text buffer id. Live overload: a live audio, text or segment buffer id is unknown or released |
@@ -474,6 +473,13 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `AUDIO_BUFFER_SOURCE_MODIFIED` | The offline audio buffer maps a file that was changed in place |
 | `STT_INTERNAL_ERROR` | The native release (`destroy`) failed |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |
+| `ORCHESTRATION_CONSUMER_FAILED` | A consumer of the offline orchestration cannot write to its output buffer. |
+| `ORCHESTRATION_INTERNAL_ERROR` | An unexpected internal failure of the offline orchestration. |
+| `ORCHESTRATION_INVALID_ARGUMENT` | An orchestration option is invalid. |
+| `ORCHESTRATION_INVALID_SEGMENT` | The orchestration received a segment of the wrong domain. |
+| `ORCHESTRATION_INVALID_STATE` | The orchestration was used in the wrong state. |
+| `ORCHESTRATION_TRANSFER_FAILED` | Moving the finished accumulator into the offline buffer failed. |
+| `STT_DESTROY_FAILED` | The native release (`destroy`) failed. |
 
 Text slice / validation errors are reported via the **textbuffer** pipeline; see **`PipelineTextErrorCode`** in [`src/textbuffer/types.ts`](../src/textbuffer/types.ts).
 

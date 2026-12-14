@@ -720,7 +720,6 @@ import {
 | --- | --- |
 | `AUDIO_BUFFER_NOT_FOUND` | Referenced pipeline audio buffer id does not exist |
 | `AUDIO_BUFFER_KIND_MISMATCH` | Buffer kind does not match the called API (offline vs live) |
-| `AUDIO_BUFFER_EMPTY` | Buffer has no samples for the requested operation |
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API |
 | `AUDIO_CAPTURE_FAILED` | Microphone capture failed to start or continue. On iOS the message names the failing step and its OSStatus (number and four-char code, for example `AudioQueueStart failed (OSStatus -66681 ...)`); transient session statuses get one start retry after re-activating the audio session |
 | `AUDIO_MIC_INPUT_LOST` | Delivered through `onError` after the capture had started: no input is available any more, or the recorder died / delivered no audio and one rebuild did not help. The capture is paused (`input_lost`), the audio so far is kept, and a preferred input is cleared (the message says which) |
@@ -734,7 +733,6 @@ import {
 | `DECODE_FAILED` | Ingest decode loop failed while reading frames |
 | `DECODE_RESAMPLE_FAILED` | Ingest resample/downmix stage failed |
 | `DECODE_CANCELLED` | Ingest/decode cancelled via signal or cancel call |
-| `DECODE_PERMISSION_DENIED` | Platform denied permission to read source |
 | `DECODE_INTERNAL_ERROR` | Generic native decode/ingest failure |
 
 ---

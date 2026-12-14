@@ -586,3 +586,23 @@ Also ensure ship archives exist under `sherpa_models/models/` **before** Xcode�
 - [extraction.md](./extraction.md) — `listBundledArchives`, `listBundledArchivesFromApkAssets`, `extractArchive`
 - [fileio.md](./fileio.md) — Android `pad` FileSource
 - [download-manager.md](./download-manager.md) — runtime downloads (not PAD/ODR)
+
+## Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `ODR_FETCH_FAILED` | iOS On-Demand Resources could not fetch the tag. |
+| `ODR_INVALID_TAG` | The ODR tag is empty. |
+| `ODR_PATH_NOT_FOUND` | The fetched ODR tag has no models folder. |
+| `ODR_REMOVED` | Access to the tag ended while the ensure was pending. |
+| `ODR_STALLED` | The fetch made no progress for the stall timeout. |
+| `PAD_ACCESS_DENIED` | Play Asset Delivery denied access to the pack. |
+| `PAD_ENSURE_FAILED` | Ensuring the pack failed for a reason no more specific code covers. |
+| `PAD_INSUFFICIENT_STORAGE` | Not enough free storage to deliver the pack. |
+| `PAD_NETWORK_FAILED` | The pack could not be delivered because of the network. |
+| `PAD_PACK_UNAVAILABLE` | Play does not know this pack (for example a sideloaded build). |
+| `PAD_PLAY_UNAVAILABLE` | Google Play (or its asset delivery API) is not available on this device or install. |
+| `PAD_REMOVE_FAILED` | Removing the pack failed. |
+| `PAD_STALLED` | The delivery made no progress for the stall timeout. |
+| `PAD_DELIVERY_CANCELED` | The pack delivery was cancelled (and a second attempt did not help). |
+| `PAD_DELIVERY_FAILED` | The pack delivery failed for a reason Play does not name (and a second attempt did not help). |

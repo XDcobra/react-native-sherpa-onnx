@@ -53,3 +53,4 @@ export {
   isFileSource,
   resolveCustomModelConfigPaths,
 } from './customConfigResolver';
+export { DetectErrorCode } from './errorCodes';

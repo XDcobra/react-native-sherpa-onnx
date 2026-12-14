@@ -334,7 +334,6 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | Error code | Explanation |
 | --- | --- |
 | `LANGUAGE_ID_NOT_INITIALIZED` | Engine not created / native instance missing. |
-| `LANGUAGE_ID_ALREADY_INITIALIZED` | Duplicate init for the same instance path. |
 | `LANGUAGE_ID_INVALID_ARGUMENT` | Bad options / buffer kind / missing required fields. |
 | `LANGUAGE_ID_BUFFER_NOT_FOUND` | Audio buffer id missing from the registry. |
 | `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` | Offline audio has no samples. |
@@ -346,6 +345,9 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `LANGUAGE_ID_DESTROYED` | Call after `destroy()`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `SEGMENT_*` / `FILEIO_*` | Segment buffers / `FileSource` resolution (same as other offline features). |
+| `LANGUAGE_ID_DESTROY_FAILED` | The native release (`destroy`) failed. |
+| `LANGUAGE_ID_DETECT_FAILED` | `detectLanguageIdModel`: native model detection failed. |
+| `LANGUAGE_ID_FAILED` | Native identification failed in a way no more specific code covers. |
 
 ## Use case examples
 
