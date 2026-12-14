@@ -193,7 +193,7 @@ describe('live pipeline starters require recording buffers', () => {
     ).toContain('intArrayOf(modelRate, 0)');
     expect(
       iosSpecs(read('ios/vad/bridge/SherpaOnnx+VAD.mm'), 'kVad')
-    ).toContain('{cfg.sampleRate, 0}');
+    ).toContain('{sampleRate, 0}');
     expect(
       iosSpecs(
         read('ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm'),

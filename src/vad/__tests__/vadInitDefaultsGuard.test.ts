@@ -6,88 +6,85 @@
  */
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import {
+  expectInitBridgeKeysMatch,
+  expectInitDefaultsMatch,
+} from '../../../test/jest/initDefaultsGuard';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 
-const HEADER = read('android/src/main/cpp/vad/sherpa-onnx-vad-init-defaults.h');
-const TYPES = read('src/vad/types.ts');
-const DOC = read('docs/vad-streaming.md');
-
-function headerConst(name: string): string {
-  const m = HEADER.match(new RegExp(`${name}\\s*=\\s*([^;]+);`));
-  expect(m).not.toBeNull();
-  return (m as RegExpMatchArray)[1]!.trim().replace(/f$/, '').replace(/"/g, '');
-}
-
-/** The doc comment right above `name?:` in a TS source. */
-function docOf(source: string, name: string): string {
-  const at = source.search(new RegExp(`^\\s+${name}\\??:`, 'm'));
-  expect(at).toBeGreaterThan(-1);
-  const start = source.lastIndexOf('/**', at);
-  return source.slice(start, at);
-}
-
-function docDefault(name: string): string {
-  const m = docOf(TYPES, name).match(/Default:\s*([\w.]+)/);
-  expect(m).not.toBeNull();
-  return (m as RegExpMatchArray)[1]!;
-}
-
 describe('VAD init defaults: TS docs equal the C++ defaults', () => {
-  it('the scalar defaults', () => {
-    expect(docDefault('sampleRate')).toBe(headerConst('kSampleRate'));
-    expect(docDefault('numThreads')).toBe(headerConst('kNumThreads'));
-    expect(docDefault('debug')).toBe(headerConst('kDebug'));
-    expect(docDefault('scoreThreshold')).toBe(headerConst('kThreshold'));
-    expect(docDefault('minSpeechDurationMs')).toBe(
-      headerConst('kMinSpeechDurationMs')
-    );
-    expect(docDefault('minSilenceDurationMs')).toBe(
-      headerConst('kMinSilenceDurationMs')
-    );
-    expect(docDefault('maxSpeechDurationMs')).toBe(
-      headerConst('kMaxSpeechDurationMs')
-    );
-    expect(docOf(TYPES, 'provider')).toContain(
-      `(default \`'${headerConst('kProvider')}'\``
-    );
+  it('the TS option docs and the docs page state the native defaults', () => {
+    expectInitDefaultsMatch({
+      header: 'android/src/main/cpp/vad/sherpa-onnx-vad-init-defaults.h',
+      types: 'src/vad/types.ts',
+      docSection: {
+        path: 'docs/vad-streaming.md',
+        heading: '### `createStreamingVad(options)`',
+      },
+      keyMap: {
+        sampleRate: 'kSampleRate',
+        numThreads: 'kNumThreads',
+        provider: 'kProvider',
+        debug: 'kDebug',
+        scoreThreshold: 'kScoreThreshold',
+        minSpeechDurationMs: 'kMinSpeechDurationMs',
+        minSilenceDurationMs: 'kMinSilenceDurationMs',
+        maxSpeechDurationMs: 'kMaxSpeechDurationMs',
+        windowSize: [
+          { constant: 'kWindowSizeSilero', kind: 'silero_vad' },
+          { constant: 'kWindowSizeTen', kind: 'ten_vad' },
+        ],
+      },
+    });
   });
 
-  it('the window default of each model type', () => {
-    const doc = docOf(TYPES, 'windowSize');
-    expect(doc).toContain(`${headerConst('kWindowSizeSilero')} for silero_vad`);
-    expect(doc).toContain(`${headerConst('kWindowSizeTen')} for ten_vad`);
+  it('the codegen spec, the iOS put-list and the native option keys are one set', () => {
+    expectInitBridgeKeysMatch({
+      codegenSpec: {
+        path: 'src/NativeSherpaOnnx.ts',
+        typeName: 'VadInitBridgeOptions',
+      },
+      rows: {
+        path: 'android/src/main/cpp/vad/sherpa-onnx-vad-init.h',
+        tableName: 'kVadInitRows',
+      },
+      ios: {
+        path: 'ios/vad/bridge/SherpaOnnx+VAD.mm',
+        method: 'initializeVad',
+      },
+    });
   });
 
-  it('the docs page states the same defaults', () => {
-    const section = DOC.slice(DOC.indexOf('### `createStreamingVad(options)`'));
-    const row = (re: RegExp) => {
-      const m = section.match(re);
-      expect(m).not.toBeNull();
-      return (m as RegExpMatchArray)[1]!;
-    };
-    expect(row(/`sampleRate`[^\n]*?default (\d+)/i)).toBe(
-      headerConst('kSampleRate')
-    );
-    expect(row(/`scoreThreshold`[^\n]*?default ([\d.]+)/i)).toBe(
-      headerConst('kThreshold')
-    );
-    expect(row(/`minSpeechDurationMs`[^\n]*?default (\d+)/i)).toBe(
-      headerConst('kMinSpeechDurationMs')
-    );
-    expect(row(/`minSilenceDurationMs`[^\n]*?default (\d+)/i)).toBe(
-      headerConst('kMinSilenceDurationMs')
-    );
-    expect(row(/`maxSpeechDurationMs`[^\n]*?default (\d+)/i)).toBe(
-      headerConst('kMaxSpeechDurationMs')
-    );
-    expect(row(/`windowSize`[^\n]*?\b(\d+) for `silero_vad`/i)).toBe(
-      headerConst('kWindowSizeSilero')
-    );
-    expect(row(/`windowSize`[^\n]*?\b(\d+) for `ten_vad`/i)).toBe(
-      headerConst('kWindowSizeTen')
-    );
+  it('the guards report a drift', () => {
+    expect(() =>
+      expectInitBridgeKeysMatch({
+        codegenSpec: {
+          path: 'src/NativeSherpaOnnx.ts',
+          typeName: 'StreamingSttInitBridgeOptions',
+        },
+        rows: {
+          path: 'android/src/main/cpp/vad/sherpa-onnx-vad-init.h',
+          tableName: 'kVadInitRows',
+        },
+        ios: {
+          path: 'ios/vad/bridge/SherpaOnnx+VAD.mm',
+          method: 'initializeVad',
+        },
+      })
+    ).toThrow(/codegen StreamingSttInitBridgeOptions/);
+    expect(() =>
+      expectInitDefaultsMatch({
+        header: 'android/src/main/cpp/vad/sherpa-onnx-vad-init-defaults.h',
+        types: 'src/vad/types.ts',
+        docSection: {
+          path: 'docs/vad-streaming.md',
+          heading: '### `createStreamingVad(options)`',
+        },
+        keyMap: { sampleRate: 'kMaxSpeechDurationMs' },
+      })
+    ).toThrow(/sampleRate: Default 16000 != 5000/);
   });
 });
 
@@ -138,7 +135,7 @@ describe('VAD init: the bridges only convert', () => {
   it('Kotlin forwards the options through typedOptionMap in one native call', () => {
     expect(kotlin).toContain('typedOptionMap(options)');
     expect(kotlin).toMatch(
-      /private external fun nativeInitialize\(\s*instanceId: String,\s*options: HashMap<String, Any>,\s*modelPaths: HashMap<String, Any>\?,\s*\)/
+      /private external fun nativeInitialize\(\s*instanceId: String,\s*options: HashMap<String, Any>,\s*modelPaths: HashMap<String, Any>\?,\s*quiesce: Runnable,\s*\)/
     );
     // One init call: the detection is not a separate native call of the init.
     expect(kotlin).not.toMatch(/initializeVadAuto|initializeVadCustom/);
@@ -151,10 +148,40 @@ describe('VAD init: the bridges only convert', () => {
     ).toContain('ResolveVadInit(');
   });
 
-  it('re-init releases first and leaves the id uninitialized (one registry helper)', () => {
+  it('every use goes through the native lease registry; no Kotlin gate, no Kotlin instance map', () => {
+    const jni = read('android/src/main/cpp/jni/vad/sherpa-onnx-vad-jni.cpp');
     expect(ios).toContain('g_vad_engines.reinit(');
-    expect(
-      read('android/src/main/cpp/jni/vad/sherpa-onnx-vad-jni.cpp')
-    ).toContain('g_vad.reinit(');
+    expect(ios).toContain('g_vad_engines.remove(');
+    expect(jni).toContain('g_vad.reinit(');
+    expect(jni).toContain('g_vad.remove(');
+    // No engine pointer is handed out without a lease.
+    expect(`${ios}\n${jni}`).not.toMatch(/g_vad(_engines)?\.get\(/);
+    const worker = read(
+      'android/src/main/java/com/sherpaonnx/vad/pipeline/VadPipelineWorker.kt'
+    );
+    expect(`${kotlin}\n${worker}\n${models}`).not.toMatch(
+      /NativeInstanceGate|gateKey|releaseWhenIdle/
+    );
+    expect(kotlin).not.toMatch(
+      /instances\[|ConcurrentHashMap<String, VadInstanceConfig>/
+    );
+  });
+
+  it('the bridges write no init or instance code of their own (the C++ code row does)', () => {
+    const jni = read('android/src/main/cpp/jni/vad/sherpa-onnx-vad-jni.cpp');
+    const codes =
+      /VAD_(INVALID_ARGUMENT|INIT_FAILED|PROVIDER_FAILED|INSTANCE_BUSY|INSTANCE_NOT_FOUND)/;
+    const strip = (src: string) =>
+      src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '');
+    expect(strip(kotlin)).not.toMatch(codes);
+    expect(strip(jni)).not.toMatch(codes);
+    const iosInit = ios.slice(
+      ios.indexOf('- (void)initializeVad:'),
+      ios.indexOf('- (void)startVadPipeline:')
+    );
+    expect(strip(iosInit)).not.toMatch(codes);
+    expect(read('android/src/main/cpp/vad/sherpa-onnx-vad-init.h')).toMatch(
+      /kVadCodes\{/
+    );
   });
 });
