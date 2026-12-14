@@ -12,7 +12,6 @@
 #include <string>
 #include <vector>
 
-NSString *TtsModelKindToNSString(sherpaonnx::TtsModelKind kind);
 
 /** When options omit numSteps, matches Android / upstream GenerationConfig default. */
 extern const int32_t kDefaultVoiceCloneNumSteps;

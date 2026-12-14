@@ -331,7 +331,7 @@ static NSString *TtsTrimmedString(NSString *value) {
             }];
         }
         resultDict[@"detectedModels"] = detectedModelsArray;
-        resultDict[@"modelType"] = TtsModelKindToNSString(result.selectedKind);
+        resultDict[@"modelType"] = @(sherpaonnx::TtsModelKindToString(result.selectedKind));
         if (!result.lexiconLanguages.empty()) {
             NSMutableArray *lexiconLanguages = [NSMutableArray array];
             for (const auto& lang : result.lexiconLanguages) {

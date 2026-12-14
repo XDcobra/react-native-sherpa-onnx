@@ -178,17 +178,16 @@ static OcrGranularity ParseGranularity(NSString *raw) {
 
       const BOOL isCustom = [initMode isEqualToString:@"custom"];
       if (isCustom) {
-        if (modelType.length == 0 || [modelType isEqualToString:@"auto"] ||
-            (!([modelType isEqualToString:@"ppocr"] ||
-               [modelType isEqualToString:@"doctr"] ||
-               [modelType isEqualToString:@"doc_vlm"] ||
-               [modelType isEqualToString:@"nemotron_parse"] ||
-               [modelType isEqualToString:@"paddleocr_vl"]))) {
+        // Unknown, empty and "auto" types all parse to kUnknown; the native parser is the one list.
+        const sherpaonnx::OcrModelKind customKind =
+            sherpaonnx::ParseOcrModelType([modelType UTF8String]);
+        if (customKind == sherpaonnx::OcrModelKind::kUnknown) {
           reject(kOcrInvalidArg,
                  @"custom init requires a concrete modelType (ppocr|doctr|doc_vlm|nemotron_parse|paddleocr_vl)",
                  nil);
           return;
         }
+        modelType = @(sherpaonnx::OcrModelKindToString(customKind));
         if (modelPaths == nil || modelPaths.count == 0) {
           reject(kOcrInvalidArg, @"modelPaths is required for initMode custom",
                  nil);

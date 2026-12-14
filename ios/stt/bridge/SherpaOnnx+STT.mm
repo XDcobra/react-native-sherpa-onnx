@@ -68,32 +68,6 @@ struct SttInstanceState {
 static std::unordered_map<std::string, std::unique_ptr<SttInstanceState>> g_stt_instances;
 static std::mutex g_stt_mutex;
 
-static NSString *sttModelKindToNSString(sherpaonnx::SttModelKind kind) {
-    using K = sherpaonnx::SttModelKind;
-    switch (kind) {
-        case K::kTransducer: return @"transducer";
-        case K::kNemoTransducer: return @"nemo_transducer";
-        case K::kParaformer: return @"paraformer";
-        case K::kNemoCtc: return @"nemo_ctc";
-        case K::kWenetCtc: return @"wenet_ctc";
-        case K::kSenseVoice: return @"sense_voice";
-        case K::kZipformerCtc: return @"zipformer_ctc";
-        case K::kWhisper: return @"whisper";
-        case K::kFunAsrNano: return @"funasr_nano";
-        case K::kQwen3Asr: return @"qwen3_asr";
-        case K::kCohereTranscribe: return @"cohere_transcribe";
-        case K::kFireRedAsr: return @"fire_red_asr";
-        case K::kMoonshine: return @"moonshine";
-        case K::kMoonshineV2: return @"moonshine_v2";
-        case K::kDolphin: return @"dolphin";
-        case K::kCanary: return @"canary";
-        case K::kOmnilingual: return @"omnilingual";
-        case K::kMedAsr: return @"medasr";
-        case K::kTeleSpeechCtc: return @"telespeech_ctc";
-        default: return @"unknown";
-    }
-}
-
 static void FillSttModelPathsFromDict(
     NSDictionary *dict,
     sherpaonnx::SttModelPaths &paths
@@ -421,7 +395,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
             [detectedModelsArray addObject:modelDict];
         }
         resultDict[@"detectedModels"] = detectedModelsArray;
-        resultDict[@"modelType"] = sttModelKindToNSString(result.selectedKind);
+        resultDict[@"modelType"] = @(sherpaonnx::SttModelKindToString(result.selectedKind));
         if (!result.derivedLanguages.empty()) {
             resultDict[@"languages"] =
                 sherpaonnx::detect::bridge::PublicLanguageRowsToNSArray(result.derivedLanguages);

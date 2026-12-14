@@ -7,20 +7,6 @@ namespace sherpaonnx {
 namespace speaker_embedding {
 namespace bridge {
 
-NSString *SpeakerEmbeddingKindToNSString(sherpaonnx::SpeakerEmbeddingModelKind kind) {
-  using K = sherpaonnx::SpeakerEmbeddingModelKind;
-  switch (kind) {
-    case K::kWespeaker:
-      return @"wespeaker";
-    case K::k3dSpeaker:
-      return @"3d-speaker";
-    case K::kNemo:
-      return @"nemo";
-    default:
-      return @"unknown";
-  }
-}
-
 NSDictionary *SpeakerEmbeddingDetectResultToDict(
     const sherpaonnx::SpeakerEmbeddingDetectResult &result
 ) {
@@ -36,7 +22,7 @@ NSDictionary *SpeakerEmbeddingDetectResultToDict(
     @"success": @(result.ok),
     @"isStreaming": @(result.isStreaming),
     @"detectedModels": detectedModelsArray,
-    @"modelType": SpeakerEmbeddingKindToNSString(result.selectedKind),
+    @"modelType": @(sherpaonnx::SpeakerEmbeddingModelKindToString(result.selectedKind)),
   } mutableCopy];
 
   if (!result.detectionSources.empty()) {

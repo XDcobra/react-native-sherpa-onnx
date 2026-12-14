@@ -11,7 +11,6 @@ namespace sherpaonnx {
 namespace speaker_embedding {
 namespace bridge {
 
-NSString *SpeakerEmbeddingKindToNSString(sherpaonnx::SpeakerEmbeddingModelKind kind);
 
 NSDictionary *SpeakerEmbeddingDetectResultToDict(
     const sherpaonnx::SpeakerEmbeddingDetectResult &result

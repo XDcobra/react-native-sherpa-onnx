@@ -280,7 +280,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
                 reject(@"TTS_NUM_STEPS_UNSUPPORTED",
                        [NSString stringWithFormat:
                         @"numSteps is not supported for model type \"%@\". Supported: supertonic, zipvoice, pocket.",
-                        TtsModelKindToNSString(kind)],
+                        @(sherpaonnx::TtsModelKindToString(kind))],
                        nil);
                 return;
             }
@@ -289,7 +289,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
                 reject(@"TTS_NUM_STEPS_REQUIRES_VOICE_CLONE",
                        [NSString stringWithFormat:
                         @"numSteps for \"%@\" requires voiceClone.referenceAudio (referenceAudioBufferId).",
-                        TtsModelKindToNSString(kind)],
+                        @(sherpaonnx::TtsModelKindToString(kind))],
                        nil);
                 return;
             }

@@ -34,23 +34,6 @@ std::optional<std::string> OptionalUtf8(NSString *value) {
   return std::string([value UTF8String]);
 }
 
-NSString *KindToNSString(sherpaonnx::AudioTaggingModelKind kind) {
-  switch (kind) {
-    case sherpaonnx::AudioTaggingModelKind::kCed:
-      return @"ced";
-    case sherpaonnx::AudioTaggingModelKind::kZipformer:
-      return @"zipformer";
-    default:
-      return @"unknown";
-  }
-}
-
-sherpaonnx::AudioTaggingModelKind ParseKind(const std::string &modelType) {
-  if (modelType == "ced") return sherpaonnx::AudioTaggingModelKind::kCed;
-  if (modelType == "zipformer") return sherpaonnx::AudioTaggingModelKind::kZipformer;
-  return sherpaonnx::AudioTaggingModelKind::kUnknown;
-}
-
 void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &paths) {
   if (![dict isKindOfClass:[NSDictionary class]]) return;
   const auto pathMap = StringMapFromDictionary(dict);
@@ -106,7 +89,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
              @"custom init requires a concrete modelType (ced|zipformer)", nil);
       return;
     }
-    const auto kind = ParseKind(modelTypeStr);
+    const auto kind = sherpaonnx::ParseAudioTaggingModelType(modelTypeStr);
     if (kind == sherpaonnx::AudioTaggingModelKind::kUnknown) {
       reject(@"AUDIO_TAGGING_INIT_FAILED",
              [NSString stringWithFormat:@"Unsupported audio tagging model type: %s",
@@ -133,7 +116,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
     }
     modelPath = paths.model;
     labelsPath = paths.labels;
-    resolvedModelType = modelTypeStr;
+    resolvedModelType = sherpaonnx::AudioTaggingModelKindToString(kind);
   } else {
     NSString *modelDir = options.modelDir();
     if (modelDir == nil || [modelDir length] == 0) {
@@ -162,7 +145,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
     }
     modelPath = detect.paths.model;
     labelsPath = detect.paths.labels;
-    resolvedModelType = [KindToNSString(detect.selectedKind) UTF8String];
+    resolvedModelType = sherpaonnx::AudioTaggingModelKindToString(detect.selectedKind);
   }
 
   if (modelPath.empty() || labelsPath.empty()) {

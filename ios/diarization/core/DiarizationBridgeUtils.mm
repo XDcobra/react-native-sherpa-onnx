@@ -7,20 +7,6 @@ namespace sherpaonnx {
 namespace diarization {
 namespace bridge {
 
-NSString *DiarizationKindToNSString(sherpaonnx::DiarizationModelKind kind) {
-  using K = sherpaonnx::DiarizationModelKind;
-  switch (kind) {
-    case K::kPyannote:
-      return @"pyannote";
-    case K::kReverb:
-      return @"reverb";
-    case K::kSortformer:
-      return @"sortformer";
-    default:
-      return @"unknown";
-  }
-}
-
 NSDictionary *DiarizationDetectResultToDict(
     const sherpaonnx::DiarizationDetectResult &result
 ) {
@@ -36,7 +22,7 @@ NSDictionary *DiarizationDetectResultToDict(
     @"success": @(result.ok),
     @"isStreaming": @(result.isStreaming),
     @"detectedModels": detectedModelsArray,
-    @"modelType": DiarizationKindToNSString(result.selectedKind),
+    @"modelType": @(sherpaonnx::DiarizationModelKindToString(result.selectedKind)),
   } mutableCopy];
 
   if (!result.detectionSources.empty()) {

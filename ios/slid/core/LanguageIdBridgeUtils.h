@@ -11,7 +11,6 @@ namespace sherpaonnx {
 namespace language_id {
 namespace bridge {
 
-NSString *LanguageIdKindToNSString(sherpaonnx::LanguageIdModelKind kind);
 
 NSDictionary *LanguageIdDetectResultToDict(
     const sherpaonnx::LanguageIdDetectResult &result

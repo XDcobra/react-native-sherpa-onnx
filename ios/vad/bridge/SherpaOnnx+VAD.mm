@@ -34,23 +34,6 @@
 #include "SoObjC.h"
 
 namespace {
-NSString *VadModelKindToNSString(sherpaonnx::VadModelKind kind) {
-  switch (kind) {
-    case sherpaonnx::VadModelKind::kSileroVad:
-      return @"silero_vad";
-    case sherpaonnx::VadModelKind::kTenVad:
-      return @"ten_vad";
-    default:
-      return @"unknown";
-  }
-}
-
-sherpaonnx::VadModelKind ParseVadModelTypeFromString(const std::string &modelType) {
-  if (modelType == "silero_vad") return sherpaonnx::VadModelKind::kSileroVad;
-  if (modelType == "ten_vad") return sherpaonnx::VadModelKind::kTenVad;
-  return sherpaonnx::VadModelKind::kUnknown;
-}
-
 void FillVadModelPathsFromDict(NSDictionary *dict, sherpaonnx::VadModelPaths &paths) {
   if (![dict isKindOfClass:[NSDictionary class]]) {
     return;
@@ -273,7 +256,7 @@ void RejectFinishedVadControl(
     if (!result.error.empty()) {
       resultDict[@"error"] = [NSString stringWithUTF8String:result.error.c_str()];
     }
-    resultDict[@"modelType"] = VadModelKindToNSString(result.selectedKind);
+    resultDict[@"modelType"] = @(sherpaonnx::VadModelKindToString(result.selectedKind));
 
     NSMutableArray *detectedModels = [NSMutableArray array];
     for (const auto &model : result.detectedModels) {
@@ -361,7 +344,7 @@ void RejectFinishedVadControl(
     }
 
     const std::string modelTypeStr = [modelType UTF8String];
-    const sherpaonnx::VadModelKind selectedKind = ParseVadModelTypeFromString(modelTypeStr);
+    const sherpaonnx::VadModelKind selectedKind = sherpaonnx::ParseVadModelType(modelTypeStr);
     if (selectedKind == sherpaonnx::VadModelKind::kUnknown) {
       reject(@"VAD_INIT_FAILED", @"Unsupported custom VAD model type", nil);
       return;
@@ -376,9 +359,11 @@ void RejectFinishedVadControl(
     }
 
     VadInstanceState state;
-    state.modelType = modelTypeStr;
+    // The canonical literal of the parsed kind (the input may differ in case or spacing).
+    NSString *canonicalModelType = @(sherpaonnx::VadModelKindToString(selectedKind));
+    state.modelType = [canonicalModelType UTF8String];
     state.modelPath = paths.model;
-    ApplyVadInitScalars(state, scalars, modelType);
+    ApplyVadInitScalars(state, scalars, canonicalModelType);
     FinishVadInitialize(instanceIdStr, state, resolve, reject);
     return;
   }
@@ -402,9 +387,8 @@ void RejectFinishedVadControl(
     reject(@"VAD_INIT_FAILED", [NSString stringWithUTF8String:reason.c_str()], nil);
     return;
   }
-  NSString *resolvedModelType = VadModelKindToNSString(detect.selectedKind);
-  if (![resolvedModelType isEqualToString:@"silero_vad"] &&
-      ![resolvedModelType isEqualToString:@"ten_vad"]) {
+  NSString *resolvedModelType = @(sherpaonnx::VadModelKindToString(detect.selectedKind));
+  if (detect.selectedKind == sherpaonnx::VadModelKind::kUnknown) {
     reject(@"VAD_INIT_FAILED", @"Unsupported VAD model type", nil);
     return;
   }

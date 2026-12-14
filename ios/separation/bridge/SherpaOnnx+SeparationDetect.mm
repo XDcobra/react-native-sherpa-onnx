@@ -12,18 +12,6 @@
 
 namespace {
 
-NSString *SeparationKindToNSString(sherpaonnx::SeparationModelKind kind) {
-  using K = sherpaonnx::SeparationModelKind;
-  switch (kind) {
-    case K::kSpleeter:
-      return @"spleeter";
-    case K::kUvr:
-      return @"uvr";
-    default:
-      return @"unknown";
-  }
-}
-
 NSDictionary *SeparationDetectResultToDict(const sherpaonnx::SeparationDetectResult &result) {
   NSMutableArray *detectedModelsArray = [NSMutableArray array];
   for (const auto &model : result.detectedModels) {
@@ -36,7 +24,7 @@ NSDictionary *SeparationDetectResultToDict(const sherpaonnx::SeparationDetectRes
   NSMutableDictionary *dict = [@{
     @"success": @(result.ok),
     @"detectedModels": detectedModelsArray,
-    @"modelType": SeparationKindToNSString(result.selectedKind),
+    @"modelType": @(sherpaonnx::SeparationModelKindToString(result.selectedKind)),
   } mutableCopy];
 
   if (!result.detectionSources.empty()) {

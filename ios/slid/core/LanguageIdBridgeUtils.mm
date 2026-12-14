@@ -7,16 +7,6 @@ namespace sherpaonnx {
 namespace language_id {
 namespace bridge {
 
-NSString *LanguageIdKindToNSString(sherpaonnx::LanguageIdModelKind kind) {
-  using K = sherpaonnx::LanguageIdModelKind;
-  switch (kind) {
-    case K::kWhisper:
-      return @"whisper";
-    default:
-      return @"unknown";
-  }
-}
-
 NSDictionary *LanguageIdDetectResultToDict(
     const sherpaonnx::LanguageIdDetectResult &result
 ) {
@@ -32,7 +22,7 @@ NSDictionary *LanguageIdDetectResultToDict(
     @"success": @(result.ok),
     @"isStreaming": @(result.isStreaming),
     @"detectedModels": detectedModelsArray,
-    @"modelType": LanguageIdKindToNSString(result.selectedKind),
+    @"modelType": @(sherpaonnx::LanguageIdModelKindToString(result.selectedKind)),
   } mutableCopy];
 
   if (!result.detectionSources.empty()) {

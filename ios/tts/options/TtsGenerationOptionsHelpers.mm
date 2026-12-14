@@ -6,20 +6,6 @@
 
 const int32_t kDefaultVoiceCloneNumSteps = 5;
 
-NSString *TtsModelKindToNSString(sherpaonnx::TtsModelKind kind) {
-    using K = sherpaonnx::TtsModelKind;
-    switch (kind) {
-        case K::kVits: return @"vits";
-        case K::kMatcha: return @"matcha";
-        case K::kKokoro: return @"kokoro";
-        case K::kKitten: return @"kitten";
-        case K::kPocket: return @"pocket";
-        case K::kZipvoice: return @"zipvoice";
-        case K::kSupertonic: return @"supertonic";
-        default: return @"unknown";
-    }
-}
-
 BOOL NSDictionaryHasVoiceCloneBuffer(NSDictionary *options) {
     if (options == nil) return NO;
     NSString *refId = options[@"referenceAudioBufferId"];

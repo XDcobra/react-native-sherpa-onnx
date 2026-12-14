@@ -238,7 +238,7 @@ static std::mutex g_tts_pipeline_mutex;
             reject(@"TTS_NUM_STEPS_UNSUPPORTED",
                    [NSString stringWithFormat:
                     @"numSteps is not supported for model type \"%@\". Supported: supertonic, zipvoice, pocket.",
-                    TtsModelKindToNSString(modelKind)],
+                    @(sherpaonnx::TtsModelKindToString(modelKind))],
                    nil);
             return;
         }
@@ -246,7 +246,7 @@ static std::mutex g_tts_pipeline_mutex;
             reject(@"TTS_NUM_STEPS_REQUIRES_VOICE_CLONE",
                    [NSString stringWithFormat:
                     @"numSteps for \"%@\" requires voiceClone.referenceAudio (referenceAudioBufferId).",
-                    TtsModelKindToNSString(modelKind)],
+                    @(sherpaonnx::TtsModelKindToString(modelKind))],
                    nil);
             return;
         }

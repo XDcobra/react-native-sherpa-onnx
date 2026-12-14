@@ -65,16 +65,6 @@ static SherpaAlignmentModuleState *SherpaAlignmentStateOf(SherpaOnnx *module) {
 
 namespace {
 
-static NSString *alignmentKindToNSString(sherpaonnx::AlignmentModelKind kind) {
-  using K = sherpaonnx::AlignmentModelKind;
-  switch (kind) {
-    case K::kWav2Vec2:
-      return @"wav2vec2";
-    default:
-      return @"unknown";
-  }
-}
-
 static NSDictionary *alignmentDetectResultToDict(
     const sherpaonnx::AlignmentDetectResult &result) {
   NSMutableArray *detectedModelsArray = [NSMutableArray array];
@@ -88,7 +78,7 @@ static NSDictionary *alignmentDetectResultToDict(
   NSMutableDictionary *dict = [@{
     @"success": @(result.ok),
     @"detectedModels": detectedModelsArray,
-    @"modelType": alignmentKindToNSString(result.selectedKind),
+    @"modelType": @(sherpaonnx::AlignmentModelKindToString(result.selectedKind)),
   } mutableCopy];
   if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
           sherpaonnx::AlignmentModelPathsToStringMap(result.paths))) {

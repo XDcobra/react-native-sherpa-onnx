@@ -20,17 +20,6 @@ NSString *String(const std::string &value) {
   return [NSString stringWithUTF8String:value.c_str()] ?: @"";
 }
 
-NSString *AudioTaggingKindToNSString(sherpaonnx::AudioTaggingModelKind kind) {
-  switch (kind) {
-    case sherpaonnx::AudioTaggingModelKind::kCed:
-      return @"ced";
-    case sherpaonnx::AudioTaggingModelKind::kZipformer:
-      return @"zipformer";
-    default:
-      return @"unknown";
-  }
-}
-
 }  // namespace
 
 @implementation SherpaOnnx (AudioTaggingDetect)
@@ -59,7 +48,7 @@ NSString *AudioTaggingKindToNSString(sherpaonnx::AudioTaggingModelKind kind) {
       @"success": @(result.ok),
       @"isStreaming": @(false),
       @"detectedModels": models,
-      @"modelType": AudioTaggingKindToNSString(result.selectedKind)
+      @"modelType": @(sherpaonnx::AudioTaggingModelKindToString(result.selectedKind))
     } mutableCopy];
     if (!result.error.empty()) dict[@"error"] = String(result.error);
     if (!result.quantization.empty()) dict[@"quantization"] = String(result.quantization);
