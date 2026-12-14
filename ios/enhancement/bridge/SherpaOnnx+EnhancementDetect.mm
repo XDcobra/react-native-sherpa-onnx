@@ -14,15 +14,9 @@
 #include <optional>
 #include <string>
 #import "../../provider/SherpaProviderErrors.h"
+#include "SoObjC.h"
 
 namespace {
-
-std::optional<std::string> OptionalUtf8String(NSString *value) {
-  if (value == nil || [value length] == 0) {
-    return std::nullopt;
-  }
-  return std::string([value UTF8String]);
-}
 
 void FillEnhancementModelPathsFromDict(
     NSDictionary *dict,
@@ -31,13 +25,7 @@ void FillEnhancementModelPathsFromDict(
   if (![dict isKindOfClass:[NSDictionary class]]) {
     return;
   }
-  std::map<std::string, std::string> pathMap;
-  for (NSString *key in dict) {
-    id value = dict[key];
-    if ([value isKindOfClass:[NSString class]] && [(NSString *)value length] > 0) {
-      pathMap[std::string([key UTF8String])] = std::string([(NSString *)value UTF8String]);
-    }
-  }
+  const auto pathMap = StringMapFromDictionary(dict);
   sherpaonnx::FillEnhancementModelPathsFromStringMap(pathMap, paths);
 }
 

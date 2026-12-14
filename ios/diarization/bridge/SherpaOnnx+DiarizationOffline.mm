@@ -16,15 +16,9 @@
 #include <string>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "SoObjC.h"
 
 namespace {
-
-std::optional<std::string> OptionalUtf8String(NSString *value) {
-  if (value == nil || [value length] == 0) {
-    return std::nullopt;
-  }
-  return std::string([value UTF8String]);
-}
 
 float OptFloat(std::optional<double> value, float fallback) {
   if (!value.has_value()) return fallback;

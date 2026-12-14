@@ -30,6 +30,7 @@
 #include <string>
 #include <unordered_map>
 #import "../../provider/SherpaProviderErrors.h"
+#include "SoObjC.h"
 
 static std::unordered_map<std::string, std::unique_ptr<sherpaonnx::OnlineSttWrapper>> g_online_stt_instances;
 static std::unordered_map<std::string, std::string> g_online_stt_instance_to_pipeline;
@@ -39,15 +40,8 @@ static void FillOnlineSttModelPathsFromDict(
     NSDictionary *dict,
     sherpaonnx::OnlineSttModelPaths &out
 ) {
-    if (dict == nil) return;
-    std::map<std::string, std::string> paths;
-    for (NSString *key in dict) {
-        id value = dict[key];
-        if (![value isKindOfClass:[NSString class]]) continue;
-        NSString *str = (NSString *)value;
-        if ([str length] == 0) continue;
-        paths[[key UTF8String]] = [str UTF8String];
-    }
+    if (![dict isKindOfClass:[NSDictionary class]]) return;
+    const auto paths = StringMapFromDictionary(dict);
     sherpaonnx::FillOnlineSttModelPathsFromStringMap(paths, out);
 }
 

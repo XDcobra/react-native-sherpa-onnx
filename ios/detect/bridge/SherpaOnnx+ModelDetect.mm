@@ -10,15 +10,9 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "SoObjC.h"
 
 namespace {
-
-std::optional<std::string> OptionalUtf8String(NSString *value) {
-    if (value == nil || [value length] == 0) {
-        return std::nullopt;
-    }
-    return std::string([value UTF8String]);
-}
 
 std::vector<sherpaonnx::UnifiedModelDetectInput> InputsFromNSArray(NSArray *inputs) {
     std::vector<sherpaonnx::UnifiedModelDetectInput> out;

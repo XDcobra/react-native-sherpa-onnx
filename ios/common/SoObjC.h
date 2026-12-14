@@ -1,0 +1,60 @@
+/**
+ * SoObjC.h
+ *
+ * Small NSString / NSDictionary <-> C++ string helpers shared by the iOS bridges (header only).
+ * StringMapFromDictionary trims values and drops empty ones, matching the Android reader of the
+ * same maps (InitModeModelPathsParser.readStringMap). The map -> NSDictionary direction for detect
+ * results lives in detect/native/sherpa-onnx-paths-dict-bridge.h; typed option maps in SoOptionMap.h.
+ */
+
+#pragma once
+
+#import <Foundation/Foundation.h>
+
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+
+/** nil or empty -> nullopt, else the UTF-8 bytes. */
+static inline std::optional<std::string> OptionalUtf8String(NSString *value) {
+  if (value == nil || [value length] == 0) {
+    return std::nullopt;
+  }
+  return std::string([value UTF8String]);
+}
+
+/** Null-safe std::string -> NSString (an empty or invalid UTF-8 string gives @""). */
+static inline NSString *NSStringFromUtf8(std::string_view value) {
+  if (value.empty()) return @"";
+  NSString *s = [[NSString alloc] initWithBytes:value.data()
+                                         length:value.size()
+                                       encoding:NSUTF8StringEncoding];
+  return s != nil ? s : @"";
+}
+
+/** Null-safe NSString -> std::string (nil gives an empty string). */
+static inline std::string Utf8FromNSString(NSString *value) {
+  if (value == nil) return std::string();
+  const char *utf8 = [value UTF8String];
+  return utf8 != nullptr ? std::string(utf8) : std::string();
+}
+
+/**
+ * NSDictionary of string -> string into a std::map. Non-string keys and values are skipped, values
+ * are trimmed (whitespace and newlines) and dropped when empty afterwards.
+ */
+static inline std::map<std::string, std::string> StringMapFromDictionary(NSDictionary *dict) {
+  std::map<std::string, std::string> out;
+  if (![dict isKindOfClass:[NSDictionary class]]) return out;
+  NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+  for (id key in dict) {
+    if (![key isKindOfClass:[NSString class]]) continue;
+    id value = dict[key];
+    if (![value isKindOfClass:[NSString class]]) continue;
+    NSString *trimmed = [(NSString *)value stringByTrimmingCharactersInSet:ws];
+    if ([trimmed length] == 0) continue;
+    out[Utf8FromNSString((NSString *)key)] = Utf8FromNSString(trimmed);
+  }
+  return out;
+}

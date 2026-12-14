@@ -40,6 +40,7 @@
 #include <unordered_map>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "SoObjC.h"
 
 // ==================== Error Code Constants ====================
 static NSString *const kSttErrInvalidArgument = @"STT_INVALID_ARGUMENT";
@@ -99,13 +100,7 @@ static void FillSttModelPathsFromDict(
     if (![dict isKindOfClass:[NSDictionary class]]) {
         return;
     }
-    std::map<std::string, std::string> pathMap;
-    for (NSString *key in dict) {
-        id value = dict[key];
-        if ([value isKindOfClass:[NSString class]] && [(NSString *)value length] > 0) {
-            pathMap[std::string([key UTF8String])] = std::string([(NSString *)value UTF8String]);
-        }
-    }
+    const auto pathMap = StringMapFromDictionary(dict);
     sherpaonnx::FillSttModelPathsFromStringMap(pathMap, paths);
 }
 

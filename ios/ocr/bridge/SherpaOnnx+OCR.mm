@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "SoObjC.h"
 
 using sherpa_onnx::image::ImageRegistry;
 using sherpa_onnx::ocr::CapabilitiesForFamily;
@@ -199,15 +200,7 @@ static OcrGranularity ParseGranularity(NSString *raw) {
                  nil);
           return;
         }
-        std::map<std::string, std::string> pathMap;
-        for (NSString *key in modelPaths) {
-          id val = modelPaths[key];
-          if (![val isKindOfClass:[NSString class]]) continue;
-          NSString *s = [(NSString *)val stringByTrimmingCharactersInSet:
-                                             [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-          if (s.length == 0) continue;
-          pathMap[[key UTF8String]] = [s UTF8String];
-        }
+        const auto pathMap = StringMapFromDictionary(modelPaths);
         auto validation = sherpaonnx::ValidateCustomModelPaths(
             "ocr", [modelType UTF8String], pathMap, "custom");
         if (!validation.ok) {

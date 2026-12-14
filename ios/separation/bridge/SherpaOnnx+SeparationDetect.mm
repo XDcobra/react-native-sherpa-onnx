@@ -8,15 +8,9 @@
 
 #include <optional>
 #include <string>
+#include "SoObjC.h"
 
 namespace {
-
-std::optional<std::string> OptionalUtf8String(NSString *value) {
-  if (value == nil || [value length] == 0) {
-    return std::nullopt;
-  }
-  return std::string([value UTF8String]);
-}
 
 NSString *SeparationKindToNSString(sherpaonnx::SeparationModelKind kind) {
   using K = sherpaonnx::SeparationModelKind;

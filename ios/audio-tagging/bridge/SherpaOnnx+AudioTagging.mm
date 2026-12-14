@@ -25,6 +25,7 @@
 #include <thread>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "SoObjC.h"
 
 namespace {
 
@@ -52,13 +53,7 @@ sherpaonnx::AudioTaggingModelKind ParseKind(const std::string &modelType) {
 
 void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &paths) {
   if (![dict isKindOfClass:[NSDictionary class]]) return;
-  std::map<std::string, std::string> pathMap;
-  for (NSString *key in dict) {
-    id value = dict[key];
-    if ([value isKindOfClass:[NSString class]] && [(NSString *)value length] > 0) {
-      pathMap[std::string([key UTF8String])] = std::string([(NSString *)value UTF8String]);
-    }
-  }
+  const auto pathMap = StringMapFromDictionary(dict);
   sherpaonnx::FillAudioTaggingModelPathsFromStringMap(pathMap, paths);
 }
 
