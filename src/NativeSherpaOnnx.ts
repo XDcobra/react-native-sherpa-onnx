@@ -3733,8 +3733,26 @@ export interface Spec extends TurboModule {
     modelBase64?: string,
     provider?: string
   ): Promise<AccelerationSupport>;
-  /** Device SoC model string (e.g. SM8850 on Android 12+). Null if not available. isSupported: true when SoC is SM8xxx (supported for QNN). */
-  getDeviceQnnSoc(): Promise<{ soc: string | null; isSupported: boolean }>;
+  /**
+   * What the device reports for QNN: the SoC manufacturer and model (Android 12+), the API level.
+   * Raw facts; `getQnnDeviceInfo` (provider.ts) judges them.
+   */
+  getQnnDeviceFacts(): Promise<{
+    platform: string;
+    androidApi: number;
+    socManufacturer: string | null;
+    socModel: string | null;
+    simulated: boolean;
+  }>;
+
+  /**
+   * Debug-only QNN simulation (`null` clears): `soc=SM8650;manufacturer=QTI;api=34;runtime=ok`.
+   * Resolves whether it is available (a debuggable Android app); false (and a no-op) elsewhere.
+   */
+  setDebugQnnSimulation(spec: string | null): Promise<boolean>;
+
+  /** The QNN simulation in effect; empty when off. */
+  getDebugQnnSimulation(): Promise<string>;
   getNnapiSupport(
     modelBase64?: string,
     provider?: string

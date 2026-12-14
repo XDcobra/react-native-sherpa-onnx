@@ -1,5 +1,16 @@
 import SherpaOnnx from './NativeSherpaOnnx';
 import { sdkError, type SdkError } from './sdkError';
+import { evaluateQnnDevice, type QnnDeviceInfo } from './qnn/qnnDevice';
+
+export {
+  QNN_SOCS,
+  evaluateQnnDevice,
+  normalizeQnnSoc,
+  type QnnDeviceFacts,
+  type QnnDeviceInfo,
+  type QnnDeviceReason,
+  type QnnHtpArch,
+} from './qnn/qnnDevice';
 
 /**
  * Execution-provider probes and related types. Import from `react-native-sherpa-onnx/provider`.
@@ -355,13 +366,23 @@ export function getQnnSupport(
   );
 }
 
-export type DeviceQnnSocResult = {
-  soc: string | null;
-  isSupported: boolean;
-};
-
-export function getDeviceQnnSoc(): Promise<DeviceQnnSocResult> {
-  return SherpaOnnx.getDeviceQnnSoc();
+/**
+ * What this device is for QNN: the SoC it reports, whether it is a Qualcomm Snapdragon the SDK
+ * knows, its HTP generation, and why QNN can or cannot be tried. It reads the device only (the
+ * `Build.SOC_MANUFACTURER` and `Build.SOC_MODEL` fields of Android 12+), never a file name. It
+ * does not say that the QNN runtime libraries are present: see `probeQnnRuntime`.
+ *
+ * @throws {Error} `QNN_DEVICE_INFO_FAILED` - the native read failed.
+ */
+export async function getQnnDeviceInfo(): Promise<QnnDeviceInfo> {
+  const facts = await SherpaOnnx.getQnnDeviceFacts();
+  return evaluateQnnDevice({
+    platform: facts.platform === 'android' ? 'android' : 'ios',
+    androidApi: typeof facts.androidApi === 'number' ? facts.androidApi : 0,
+    socManufacturer: facts.socManufacturer ?? null,
+    socModel: facts.socModel ?? null,
+    simulated: facts.simulated === true,
+  });
 }
 
 /**

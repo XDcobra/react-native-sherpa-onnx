@@ -1,0 +1,83 @@
+package com.sherpaonnx.provider
+
+/**
+ * What the device reports for QNN (Qualcomm SoC manufacturer and model), with an optional
+ * test-only simulation. The judgement ("is this a Snapdragon with an HTP?") is made in JS from
+ * these facts; this file only reads and shapes them.
+ */
+object QnnDevice {
+  /** The raw facts; `null` for a value the device does not provide (Android below 12). */
+  data class Facts(
+    val androidApi: Int,
+    val socManufacturer: String?,
+    val socModel: String?,
+    val simulated: Boolean,
+  )
+
+  /**
+   * Test-only simulation, set with `setDebugQnnSimulation(spec)`. `spec` is `key=value` pairs
+   * separated by `;`: `soc` (SoC model), `manufacturer`, `api`, `runtime` (the simulated outcome of
+   * the QNN runtime probe: `ok`, `library_missing`, `symbol_missing`, `no_provider`,
+   * `backend_create_failed`, `device_create_failed`). A key that is absent keeps the real value.
+   */
+  data class Simulation(
+    val socManufacturer: String?,
+    val socModel: String?,
+    val androidApi: Int?,
+    val runtime: String?,
+  ) {
+    companion object {
+      val RUNTIME_STAGES = setOf(
+        "ok", "library_missing", "symbol_missing", "no_provider", "backend_create_failed", "device_create_failed",
+      )
+
+      /** `null` for an empty spec (no simulation). Throws [IllegalArgumentException] for a bad one. */
+      fun parse(spec: String?): Simulation? {
+        val text = spec?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        var manufacturer: String? = null
+        var soc: String? = null
+        var api: Int? = null
+        var runtime: String? = null
+        for (part in text.split(';')) {
+          val p = part.trim()
+          if (p.isEmpty()) continue
+          val eq = p.indexOf('=')
+          require(eq > 0) { "Bad QNN simulation entry '$p' (expected key=value)" }
+          val key = p.substring(0, eq).trim().lowercase()
+          val value = p.substring(eq + 1).trim()
+          when (key) {
+            "soc" -> soc = value
+            "manufacturer" -> manufacturer = value
+            "api" -> api = value.toIntOrNull() ?: throw IllegalArgumentException("Bad api '$value'")
+            "runtime" -> {
+              require(value in RUNTIME_STAGES) { "Bad runtime '$value'" }
+              runtime = value
+            }
+            else -> throw IllegalArgumentException("Unknown QNN simulation key '$key'")
+          }
+        }
+        return Simulation(manufacturer, soc, api, runtime)
+      }
+    }
+  }
+
+  /** Trimmed, or `null` when empty. */
+  private fun clean(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() }
+
+  /**
+   * The facts for this device: the real values, with the simulation's values laid over them.
+   * `sdkInt` below 31 has no SoC fields (`Build.SOC_MODEL` is API 31+).
+   */
+  fun read(sdkInt: Int, socManufacturer: String?, socModel: String?, simulation: Simulation?): Facts {
+    val realManufacturer = if (sdkInt >= 31) clean(socManufacturer) else null
+    val realModel = if (sdkInt >= 31) clean(socModel) else null
+    if (simulation == null) return Facts(sdkInt, realManufacturer, realModel, false)
+    return Facts(
+      androidApi = simulation.androidApi ?: sdkInt,
+      socManufacturer = clean(simulation.socManufacturer) ?: realManufacturer,
+      socModel = clean(simulation.socModel) ?: realModel,
+      simulated = true,
+    )
+  }
+}

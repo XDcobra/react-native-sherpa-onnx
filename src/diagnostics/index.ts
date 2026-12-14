@@ -13,3 +13,10 @@ export {
   type DebugOomInjectionPhase,
   type DebugOomInjectionTarget,
 } from './debugOomInjection';
+export {
+  DEBUG_QNN_SIMULATION_RUNTIME,
+  getDebugQnnSimulation,
+  setDebugQnnSimulation,
+  type DebugQnnSimulation,
+  type DebugQnnSimulationRuntime,
+} from './debugQnnSimulation';

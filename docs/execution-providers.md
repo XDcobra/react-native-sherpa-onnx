@@ -20,7 +20,7 @@ Hardware acceleration for ONNX Runtime: Core ML (iOS), NNAPI and XNNPACK (Androi
   - [getNnapiSupport()](#getnnapisupportmodelbase64-provider)
   - [getXnnpackSupport()](#getxnnpacksupportmodelbase64-provider)
   - [getQnnSupport()](#getqnnsupportmodelbase64-provider)
-  - [getDeviceQnnSoc()](#getdeviceqnnsoc)
+  - [getQnnDeviceInfo()](#getqnndeviceinfo)
   - [getAvailableProviders()](#getavailableproviders)
   - [AccelerationSupport](#accelerationsupport)
 - [Limits](#limits)
@@ -337,17 +337,40 @@ Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'plat
 
 ---
 
-### `getDeviceQnnSoc()`
+### `getQnnDeviceInfo()`
 
 ```ts
-function getDeviceQnnSoc(): Promise<{ soc: string | null; isSupported: boolean }>;
+function getQnnDeviceInfo(): Promise<QnnDeviceInfo>;
 ```
 
 ```ts
-const { soc, isSupported } = await getDeviceQnnSoc(); // e.g. { soc: 'SM8850', isSupported: true }
+const info = await getQnnDeviceInfo(); // e.g. { soc: 'SM8650', htpArch: 'V75', eligible: true, reason: 'ok', ... }
 ```
 
-Returns the raw SoC model string (`Build.SOC_MODEL`) on Android 12+. `isSupported` is only a name check (`SM8` plus three digits): it does not look at the manufacturer, does not know which Hexagon generation the chip has and can be wrong for chips without an HTP or without model packs. iOS and older Android return `{ soc: null, isSupported: false }`. Use `soc` for display only; do not use `isSupported` to choose QNN models.
+Reads what the device reports (Android 12+: `Build.SOC_MANUFACTURER` and `Build.SOC_MODEL`) and judges it. It reads the device only, never a file name, and it does not look for the QNN runtime libraries.
+
+| Field | Meaning |
+| --- | --- |
+| `eligible` | QNN can be tried here: a Qualcomm SoC from the SDK's table (`reason: 'ok'`) |
+| `reason` | `ok`, `platform` (iOS), `soc_unknown` (Android below 12, or the fields are empty), `not_qualcomm` (Unisoc, MediaTek, Samsung, Google, ...), `unsupported_soc` (a Qualcomm part outside the table: no known HTP or no model packs) |
+| `soc` | normalized SoC name (`'SM8650'`; a suffix such as `-AB` is dropped), `null` unless eligible |
+| `htpArch` | Hexagon generation (`'V68'` ... `'V81'`), `null` when unknown |
+| `socManufacturer`, `socModel` | the raw fields |
+| `androidApi` | Android API level, `null` on iOS |
+| `simulated` | `true` when a [test simulation](#qnn-test-simulation) replaced the values |
+
+The table (`QNN_SOCS`, exported) follows the SoCs upstream sherpa-onnx publishes QNN model packs for. The SDK has no manufacturer allow-list beyond Qualcomm (`QTI`, `Qualcomm`).
+
+---
+
+### QNN test simulation
+
+```ts
+import { setDebugQnnSimulation } from 'react-native-sherpa-onnx/diagnostics';
+await setDebugQnnSimulation({ soc: 'SM8650', manufacturer: 'QTI', api: 34 }); // null clears
+```
+
+Test-only, in a debuggable Android app (it resolves `false` and does nothing in release builds and on iOS). It replaces the SoC facts `getQnnDeviceInfo` reads, so the Snapdragon paths of your own code run on any phone. A field you leave out keeps the real value. `getDebugQnnSimulation()` returns the spec in effect.
 
 ---
 
@@ -483,13 +506,13 @@ for (const a of stt.providerAttempts) {
 }
 ```
 
-### Check the QNN SoC name
+### Is QNN worth trying on this device
 
 ```typescript
-import { getDeviceQnnSoc } from 'react-native-sherpa-onnx/provider';
+import { getQnnDeviceInfo } from 'react-native-sherpa-onnx/provider';
 
-const { soc } = await getDeviceQnnSoc();
-console.log(`SoC model: ${soc ?? 'unknown'}`); // display only
+const info = await getQnnDeviceInfo();
+console.log(info.eligible ? `Snapdragon ${info.soc} (HTP ${info.htpArch})` : `no QNN: ${info.reason}`);
 ```
 
 ---

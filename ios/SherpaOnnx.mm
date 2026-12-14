@@ -217,10 +217,28 @@ static void SherpaProbeProvider(NSString *name,
     SherpaProbeProvider(@"qnn", @"QNN", modelBase64, provider, -1, resolve, reject);
 }
 
-- (void)getDeviceQnnSoc:(RCTPromiseResolveBlock)resolve
-                  reject:(RCTPromiseRejectBlock)reject
+- (void)getQnnDeviceFacts:(RCTPromiseResolveBlock)resolve
+                   reject:(RCTPromiseRejectBlock)reject
 {
-    resolve(@{ @"soc": [NSNull null], @"isSupported": @NO });
+    resolve(@{ @"platform": @"ios",
+               @"androidApi": @0,
+               @"socManufacturer": [NSNull null],
+               @"socModel": [NSNull null],
+               @"simulated": @NO });
+}
+
+// The QNN simulation is Android only: not available here.
+- (void)setDebugQnnSimulation:(NSString *)spec
+                      resolve:(RCTPromiseResolveBlock)resolve
+                       reject:(RCTPromiseRejectBlock)reject
+{
+    resolve(@NO);
+}
+
+- (void)getDebugQnnSimulation:(RCTPromiseResolveBlock)resolve
+                       reject:(RCTPromiseRejectBlock)reject
+{
+    resolve(@"");
 }
 
 // NNAPI is Android-only: the probe answers `platform` here.

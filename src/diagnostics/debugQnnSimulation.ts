@@ -1,0 +1,91 @@
+import SherpaOnnx from '../NativeSherpaOnnx';
+import { sdkError } from '../sdkError';
+
+/** The runtime-probe outcomes a QNN simulation can force. */
+export const DEBUG_QNN_SIMULATION_RUNTIME = [
+  'ok',
+  'library_missing',
+  'symbol_missing',
+  'no_provider',
+  'backend_create_failed',
+  'device_create_failed',
+] as const;
+
+export type DebugQnnSimulationRuntime =
+  (typeof DEBUG_QNN_SIMULATION_RUNTIME)[number];
+
+/**
+ * What a QNN test simulation replaces. An absent field keeps the device's real value. Test-only:
+ * it makes `getQnnDeviceInfo` and the QNN runtime probes answer as if the device were a
+ * Snapdragon, so the code paths behind them run on any phone.
+ */
+export type DebugQnnSimulation = {
+  /** `Build.SOC_MODEL`, e.g. `'SM8650'`. */
+  soc?: string;
+  /** `Build.SOC_MANUFACTURER`, e.g. `'QTI'`. */
+  manufacturer?: string;
+  /** Android API level. */
+  api?: number;
+  /** The outcome `probeQnnRuntime` and `prepareQnnRuntime` report, without touching any library. */
+  runtime?: DebugQnnSimulationRuntime;
+};
+
+/** Spec string for the native side (`soc=SM8650;manufacturer=QTI;api=34;runtime=ok`). @internal */
+export function buildDebugQnnSimulationSpec(
+  simulation: DebugQnnSimulation
+): string {
+  const parts: string[] = [];
+  const bad = (what: string) =>
+    sdkError('DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT', what);
+  if (simulation.soc !== undefined) {
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(simulation.soc)) throw bad('invalid soc');
+    parts.push(`soc=${simulation.soc}`);
+  }
+  if (simulation.manufacturer !== undefined) {
+    if (!/^[A-Za-z0-9_ .-]{1,32}$/.test(simulation.manufacturer)) {
+      throw bad('invalid manufacturer');
+    }
+    parts.push(`manufacturer=${simulation.manufacturer}`);
+  }
+  if (simulation.api !== undefined) {
+    if (!Number.isInteger(simulation.api) || simulation.api < 1) {
+      throw bad('invalid api');
+    }
+    parts.push(`api=${simulation.api}`);
+  }
+  if (simulation.runtime !== undefined) {
+    if (!DEBUG_QNN_SIMULATION_RUNTIME.includes(simulation.runtime)) {
+      throw bad(
+        `unknown runtime ${JSON.stringify(
+          simulation.runtime
+        )}; expected one of ${DEBUG_QNN_SIMULATION_RUNTIME.join(', ')}`
+      );
+    }
+    parts.push(`runtime=${simulation.runtime}`);
+  }
+  return parts.join(';');
+}
+
+/**
+ * Switch the debug-only QNN simulation on (`DebugQnnSimulation`) or off (`null`). Resolves
+ * whether it is available: only in a debuggable Android app; elsewhere (release builds, iOS) it
+ * is a no-op that resolves `false`.
+ *
+ * @throws {Error} `DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT` - a bad field.
+ */
+export function setDebugQnnSimulation(
+  simulation: DebugQnnSimulation | null
+): Promise<boolean> {
+  try {
+    const spec =
+      simulation === null ? null : buildDebugQnnSimulationSpec(simulation);
+    return SherpaOnnx.setDebugQnnSimulation(spec);
+  } catch (e) {
+    return Promise.reject(e);
+  }
+}
+
+/** The simulation spec in effect (`''` when off). */
+export function getDebugQnnSimulation(): Promise<string> {
+  return SherpaOnnx.getDebugQnnSimulation();
+}

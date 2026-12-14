@@ -709,27 +709,62 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun getDeviceQnnSoc(promise: Promise) {
+  /** True in a debuggable app (a debug build): the only place the QNN test simulation works. */
+  private fun isDebuggableApp(): Boolean =
+    (reactApplicationContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+  @Volatile
+  private var qnnSimulation: com.sherpaonnx.provider.QnnDevice.Simulation? = null
+
+  /** The device's QNN facts (SoC manufacturer and model); the judgement is made in JS. */
+  override fun getQnnDeviceFacts(promise: Promise) {
     try {
-      var soc: String? = null
-      if (android.os.Build.VERSION.SDK_INT >= 31) {
-        val buildClass = Class.forName("android.os.Build")
-        val field = buildClass.getDeclaredField("SOC_MODEL")
-        val value = field.get(null) as? String
-        soc = value?.trim()?.takeIf { it.isNotEmpty() }
-      }
-      val isSupported = soc != null && soc.matches(Regex("^SM8\\d{3}$", RegexOption.IGNORE_CASE))
+      val facts = com.sherpaonnx.provider.QnnDevice.read(
+        android.os.Build.VERSION.SDK_INT,
+        if (android.os.Build.VERSION.SDK_INT >= 31) android.os.Build.SOC_MANUFACTURER else null,
+        if (android.os.Build.VERSION.SDK_INT >= 31) android.os.Build.SOC_MODEL else null,
+        qnnSimulation,
+      )
       val map = Arguments.createMap()
-      map.putString("soc", soc)
-      map.putBoolean("isSupported", isSupported)
+      map.putString("platform", "android")
+      map.putInt("androidApi", facts.androidApi)
+      if (facts.socManufacturer != null) map.putString("socManufacturer", facts.socManufacturer) else map.putNull("socManufacturer")
+      if (facts.socModel != null) map.putString("socModel", facts.socModel) else map.putNull("socModel")
+      map.putBoolean("simulated", facts.simulated)
       promise.resolve(map)
     } catch (e: Exception) {
-      android.util.Log.w(NAME, "getDeviceQnnSoc: ${e.message}")
-      val map = Arguments.createMap()
-      map.putNull("soc")
-      map.putBoolean("isSupported", false)
-      promise.resolve(map)
+      android.util.Log.e(NAME, "getQnnDeviceFacts failed", e)
+      promise.reject("QNN_DEVICE_INFO_FAILED", "Failed to read the QNN device facts: ${e.message}", e)
     }
+  }
+
+  /** Debug-only QNN simulation (see QnnDevice.Simulation); `null` clears. Resolves whether it is available. */
+  override fun setDebugQnnSimulation(spec: String?, promise: Promise) {
+    try {
+      if (!isDebuggableApp()) {
+        qnnSimulation = null
+        promise.resolve(false)
+        return
+      }
+      qnnSimulation = com.sherpaonnx.provider.QnnDevice.Simulation.parse(spec)
+      promise.resolve(true)
+    } catch (e: IllegalArgumentException) {
+      promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
+    } catch (e: Exception) {
+      promise.reject("QNN_SIMULATION_FAILED", e.message, e)
+    }
+  }
+
+  override fun getDebugQnnSimulation(promise: Promise) {
+    val sim = qnnSimulation
+    promise.resolve(
+      if (sim == null) "" else listOfNotNull(
+        sim.socModel?.let { "soc=$it" },
+        sim.socManufacturer?.let { "manufacturer=$it" },
+        sim.androidApi?.let { "api=$it" },
+        sim.runtime?.let { "runtime=$it" },
+      ).joinToString(";")
+    )
   }
 
   /** NNAPI support through the shared native probe (see [probeProvider]); below API 27 canInit is false. */
@@ -9996,6 +10031,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           if (!value.isNullOrBlank()) arr.pushString(value)
         }
         map.putArray("detectionSources", arr)
+      }
+
+      (result["qnn"] as? HashMap<*, *>)?.let { values ->
+        val qnn = Arguments.createMap()
+        for ((k, v) in values) {
+          if (k is String && v is String && v.isNotBlank()) qnn.putString(k, v)
+        }
+        map.putMap("qnn", qnn)
       }
 
       return map
