@@ -2309,14 +2309,14 @@ set_tests_properties(compose_shaders_current PROPERTIES
 # --- SLID SpokenLanguageIdWrapper host tests (shared C API) ---
 # The sherpa-dependent host tests (slid, audio tagging, punctuation, vad, kws, stt, tts) link a
 # libsherpa-onnx-c-api built from the submodule's commit (third_party/sherpa-onnx) with the patches of
-# third_party/sherpa-onnx-prebuilt/patches; they include the submodule's headers, so a library of
-# another commit skews header and library. There is no default: without SHERPA_ONNX_HOST_LIBDIR
+# third_party/sherpa-onnx-prebuilt/patches; they include the headers of that same patched build
+# (<out-dir>/include), so a library of another commit or patch set cannot skew header and library. There is no default: without SHERPA_ONNX_HOST_LIBDIR
 # (cache variable or environment variable) these tests are not built. Build the library with
 # third_party/sherpa-onnx-prebuilt/build_sherpa_onnx_host.sh <out-dir> and pass <out-dir>/lib.
 # When the variable is set, test/cpp/cmake/verify_sherpa_host_lib.cmake checks at configure time (it
 # fails, never skips) and again on every ctest run (fixture sherpa_host_lib_verify, required by all
 # sherpa-dependent tests): the submodule checkout is at the recorded commit, libsherpa-onnx-c-api and
-# libsherpa-onnx-cxx-api are present, a libonnxruntime directory is known, and the BUILD_INFO.txt of the
+# libsherpa-onnx-cxx-api and the patched headers (<out-dir>/include, first on the include path of the tests) are present, a libonnxruntime directory is known, and the BUILD_INFO.txt of the
 # build script records platform=host, this commit, the sha256 of every patch file and the ORT version.
 # At run time each executable additionally compares SherpaOnnxGetVersionStr / GetGitSha1 / GetGitDate
 # with the strings of the submodule's version.cc (sherpa_lib_guard.cpp) and fails on a mismatch.
@@ -2369,7 +2369,12 @@ if(NOT "${_SLID_HOST_LIBDIR}" STREQUAL "")
     ${_SHERPA_PATCH_DEPENDS}
     "${_SHERPA_VERIFY_SCRIPT}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/sherpa-onnx/sherpa-onnx/csrc/version.cc"
-    "${_SLID_HOST_LIBDIR}/BUILD_INFO.txt")
+    "${_SLID_HOST_LIBDIR}/BUILD_INFO.txt"
+    "${_SLID_HOST_LIBDIR}/../include/sherpa-onnx/c-api/c-api.h")
+  # The headers of the patched build (build_sherpa_onnx_host.sh installs them next to lib/): every
+  # target puts this directory before the submodule, whose headers lack the patched config structs.
+  set(_SHERPA_HOST_INCLUDE "${_SLID_HOST_LIBDIR}/../include")
+  get_filename_component(_SHERPA_HOST_INCLUDE "${_SHERPA_HOST_INCLUDE}" ABSOLUTE)
   set(_SLID_HAS_C_API TRUE)
 
   # The same verification on every ctest run.
@@ -2400,6 +2405,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(slid_host_test PRIVATE
     "${SLID_CPP_ROOT}"
+    "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT}"
   )
   target_link_directories(slid_host_test PRIVATE
@@ -2444,6 +2450,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(audio_tagging_host_test PRIVATE
     "${AUDIO_TAGGING_CPP_ROOT}"
+    "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_AT}"
   )
   target_link_directories(audio_tagging_host_test PRIVATE
@@ -2490,6 +2497,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(punctuation_host_test PRIVATE
     "${PUNCTUATION_CPP_ROOT}"
+    "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_PUNCT}"
   )
   target_link_directories(punctuation_host_test PRIVATE
@@ -2536,6 +2544,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(vad_host_test PRIVATE
     "${VAD_CPP_ROOT}"
+    "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_VAD}"
   )
   target_link_directories(vad_host_test PRIVATE
@@ -2580,6 +2589,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(kws_host_test PRIVATE
     "${KWS_CPP_ROOT}"
+    "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_KWS}"
   )
   target_link_directories(kws_host_test PRIVATE
@@ -2633,6 +2643,7 @@ if(_SLID_HAS_C_API)
     "${STT_CPP_ROOT}"
     "${STT_DETECT_ROOT}/common"
     "${STT_DETECT_ROOT}/stt"
+    "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_STT}"
     "${_ORT_HOST_INCLUDE}"
   )
@@ -2693,6 +2704,7 @@ if(_SLID_HAS_C_API)
     "${STT_ONLINE_CPP_ROOT}"
     "${STT_ONLINE_DETECT_ROOT}/common"
     "${STT_ONLINE_DETECT_ROOT}/stt"
+    "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_STT_ONLINE}"
     "${_ORT_HOST_INCLUDE}"
   )
@@ -2753,6 +2765,7 @@ if(_SLID_HAS_C_API)
     "${TTS_DETECT_ROOT}/common"
     "${TTS_DETECT_ROOT}/tts"
     "${TTS_DETECT_ROOT}/stt"
+    "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_TTS}"
   )
   target_link_directories(tts_host_test PRIVATE

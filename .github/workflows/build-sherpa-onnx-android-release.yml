@@ -179,7 +179,8 @@ jobs:
               if [ -f "$SRC" ]; then cp "$SRC" "$LAYOUT/$abi/"; fi
             done
           done
-          SHERPA_CAPI=third_party/sherpa-onnx/sherpa-onnx/c-api
+          # The headers of the patched build (build_sherpa_onnx.sh installs them), not the submodule's.
+          SHERPA_CAPI="$PREBUILT/include/sherpa-onnx/c-api"
           mkdir -p "$LAYOUT/c-api"
           cp "$SHERPA_CAPI/c-api.h" "$SHERPA_CAPI/cxx-api.h" "$LAYOUT/c-api/"
           if [ -f "$PREBUILT/java/classes.jar" ] || [ -f "$PREBUILT/java/classes-java.jar" ]; then
@@ -230,8 +231,9 @@ jobs:
 
       - name: Add C-API headers to prebuilt layout (for AAR; Maven consumers get libs + headers)
         run: |
-          SHERPA_CAPI=third_party/sherpa-onnx/sherpa-onnx/c-api
           PREBUILT=third_party/sherpa-onnx-prebuilt/android
+          # The headers of the patched build (build_sherpa_onnx.sh installs them), not the submodule's.
+          SHERPA_CAPI="$PREBUILT/include/sherpa-onnx/c-api"
           mkdir -p "$PREBUILT/c-api"
           cp "$SHERPA_CAPI/c-api.h" "$SHERPA_CAPI/cxx-api.h" "$PREBUILT/c-api/"
 

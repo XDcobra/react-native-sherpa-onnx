@@ -8,6 +8,8 @@
 # The source is the submodule commit with every file of patches/ applied (prepare_sherpa_source.sh, in a
 # scratch copy; the submodule is never modified). Output:
 #   <out-dir>/lib/libsherpa-onnx-c-api.{dylib,so}, libsherpa-onnx-cxx-api.{dylib,so}
+#   <out-dir>/include/sherpa-onnx/c-api/c-api.h, cxx-api.h   the headers of the patched source (the host tests
+#                                  put this directory before the submodule's headers; the patches change the config structs)
 #   <out-dir>/lib/BUILD_INFO.txt   commit + patch sha256s + platform=host + onnxruntime=<version>,
 #                                  checked by test/cpp/CMakeLists.txt at configure time
 #   <out-dir>/source, <out-dir>/build   scratch source and build trees (incremental rebuilds)
@@ -143,6 +145,11 @@ for name in sherpa-onnx-c-api sherpa-onnx-cxx-api; do
     echo "Warning: patchelf not found; $lib keeps the build-time run path to $ORT_ROOT/lib (install patchelf, or run with the same ORT)." >&2
   fi
 done
+
+# The headers of the patched source: the tests must compile against the structs the library was built with.
+rm -rf "$OUT_DIR/include"
+mkdir -p "$OUT_DIR/include/sherpa-onnx/c-api"
+cp -f "$SRC_DIR/sherpa-onnx/c-api/c-api.h" "$SRC_DIR/sherpa-onnx/c-api/cxx-api.h" "$OUT_DIR/include/sherpa-onnx/c-api/"
 
 write_sherpa_build_info "$LIB_OUT/BUILD_INFO.txt" "platform=host" "onnxruntime=$ORT_VERSION"
 echo "Build complete: $LIB_OUT"

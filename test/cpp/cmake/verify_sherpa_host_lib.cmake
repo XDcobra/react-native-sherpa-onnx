@@ -9,7 +9,7 @@
 #   SHERPA_VERIFY_ORT_LIBDIR  directory with the libonnxruntime the library is run against
 #   SHERPA_VERIFY_ORT_VERSION the ONNX Runtime version BUILD_INFO.txt must record; empty skips that
 #                             check (an ORT override is in use)
-# Checks: the submodule checkout is at the commit this SDK commit records (the headers come from it);
+# Checks: the patched headers exist in <libdir>/../include; the submodule checkout is at the commit this SDK commit records (the headers come from it);
 # BUILD_INFO.txt records the same commit, platform=host, the sha256 of every file of
 # third_party/sherpa-onnx-prebuilt/patches and the ONNX Runtime version. Sets
 # SHERPA_VERIFIED_VERSION / SHERPA_VERIFIED_GIT_SHA1 / SHERPA_VERIFIED_GIT_DATE (from the submodule's
@@ -28,6 +28,12 @@ set(_SHERPA_LIBDIR "${SHERPA_VERIFY_LIBDIR}")
 foreach(_name sherpa-onnx-c-api sherpa-onnx-cxx-api)
   if(NOT EXISTS "${_SHERPA_LIBDIR}/lib${_name}.dylib" AND NOT EXISTS "${_SHERPA_LIBDIR}/lib${_name}.so")
     message(FATAL_ERROR "SHERPA_ONNX_HOST_LIBDIR=${_SHERPA_LIBDIR} has no lib${_name} (.dylib/.so). ${_SHERPA_REBUILD_HINT}")
+  endif()
+endforeach()
+# The patched headers the tests compile against (build_sherpa_onnx_host.sh installs them next to lib/).
+foreach(_h c-api.h cxx-api.h)
+  if(NOT EXISTS "${_SHERPA_LIBDIR}/../include/sherpa-onnx/c-api/${_h}")
+    message(FATAL_ERROR "${_SHERPA_LIBDIR}/../include/sherpa-onnx/c-api/${_h} is missing: the patched headers of the host build are needed so the tests do not compile against the submodule's unpatched structs. ${_SHERPA_REBUILD_HINT}")
   endif()
 endforeach()
 file(GLOB _SHERPA_ORT_LIBS "${SHERPA_VERIFY_ORT_LIBDIR}/libonnxruntime*")

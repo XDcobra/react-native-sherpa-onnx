@@ -99,7 +99,7 @@ if [ -d "$PREBUILT_DIR/c-api" ]; then
   mkdir -p "$AAR_DIR/c-api"
   cp -v "$PREBUILT_DIR/c-api/"*.h "$AAR_DIR/c-api/" 2>/dev/null || true
 else
-  SHERPA_CAPI="$SCRIPT_DIR/../sherpa-onnx/sherpa-onnx/c-api"
+  SHERPA_CAPI="$PREBUILT_DIR/include/sherpa-onnx/c-api"
   if [ -d "$SHERPA_CAPI" ]; then
     mkdir -p "$AAR_DIR/c-api"
     cp -v "$SHERPA_CAPI/"*.h "$AAR_DIR/c-api/" 2>/dev/null || true
