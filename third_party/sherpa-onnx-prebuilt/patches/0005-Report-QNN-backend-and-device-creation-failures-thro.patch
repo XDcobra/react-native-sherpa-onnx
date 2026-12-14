@@ -1,0 +1,94 @@
+From 5e6d48f05456144972d230d4e56d8628ef406b64 Mon Sep 17 00:00:00 2001
+From: XDcobra <xdcobra11@gmail.com>
+Date: Mon, 14 Dec 2026 15:33:05 +0700
+Subject: [PATCH 5/5] Report QNN backend and device creation failures through
+ IsInitialized()
+
+logCreate, backendCreate, deviceCreate and the interface provider query
+now return false on failure, as the other failures of InitQnnInterface
+already do, instead of ending the process. The constructor then returns
+with IsInitialized() false, which SHERPA_ONNX_QNN_CHECK_BACKEND reports,
+and the destructor frees the handles that were created before the
+failure.
+---
+ sherpa-onnx/csrc/qnn/qnn-backend.cc | 44 ++++++++++++++++++++++-------
+ 1 file changed, 34 insertions(+), 10 deletions(-)
+
+diff --git a/sherpa-onnx/csrc/qnn/qnn-backend.cc b/sherpa-onnx/csrc/qnn/qnn-backend.cc
+index 173e4ce..d21f1bb 100644
+--- a/sherpa-onnx/csrc/qnn/qnn-backend.cc
++++ b/sherpa-onnx/csrc/qnn/qnn-backend.cc
+@@ -33,9 +33,10 @@ class QnnBackend::Impl {
+       return;
+     }
+ 
+-    InitLog();
+-    InitBackend();
+-    InitDevice();
++    // On a failure, the destructor frees what was created so far.
++    if (!InitLog() || !InitBackend() || !InitDevice()) {
++      return;
++    }
+ 
+     if (opts_.htp_perf_mode) {
+       InitHtpPerfMode();
+@@ -147,7 +148,12 @@ class QnnBackend::Impl {
+     uint32_t num_providers = 0;
+ 
+     auto ret = get_interface_providers(&interface_providers, &num_providers);
+-    SHERPA_ONNX_QNN_CHECK(ret, "Failed to call get_interface_providers");
++    if (ret != QNN_SUCCESS) {
++      SHERPA_ONNX_LOGE(
++          "Failed to call get_interface_providers. Return code is: %d",
++          static_cast<int32_t>(ret));
++      return false;
++    }
+ 
+     if (!interface_providers) {
+       SHERPA_ONNX_LOGE("interface_providers is nullptr");
+@@ -211,21 +217,39 @@ class QnnBackend::Impl {
+     return true;
+   }
+ 
+-  void InitLog() {
++  bool InitLog() {
+     auto ret = qnn_interface_.logCreate(LogCallback, log_level_, &log_handle_);
+-    SHERPA_ONNX_QNN_CHECK(ret, "Failed to call logCreate");
++    if (ret != QNN_SUCCESS) {
++      SHERPA_ONNX_LOGE("Failed to call logCreate. Return code is: %d",
++                       static_cast<int32_t>(ret));
++      return false;
++    }
++
++    return true;
+   }
+ 
+-  void InitBackend() {
++  bool InitBackend() {
+     auto ret = qnn_interface_.backendCreate(log_handle_, backend_config_,
+                                             &backend_handle_);
+-    SHERPA_ONNX_QNN_CHECK(ret, "Failed to call backendCreate");
++    if (ret != QNN_SUCCESS) {
++      SHERPA_ONNX_LOGE("Failed to call backendCreate. Return code is: %d",
++                       static_cast<int32_t>(ret));
++      return false;
++    }
++
++    return true;
+   }
+ 
+-  void InitDevice() {
++  bool InitDevice() {
+     auto ret =
+         qnn_interface_.deviceCreate(log_handle_, nullptr, &device_handle_);
+-    SHERPA_ONNX_QNN_CHECK(ret, "Failed to call deviceCreate");
++    if (ret != QNN_SUCCESS) {
++      SHERPA_ONNX_LOGE("Failed to call deviceCreate. Return code is: %d",
++                       static_cast<int32_t>(ret));
++      return false;
++    }
++
++    return true;
+   }
+ 
+   // Pin the HTP (NPU DSP) to max clocks for the lifetime of this backend.

@@ -1,0 +1,64 @@
+From fdd02b393623f5286f5068a71bf8c760a238fb6b Mon Sep 17 00:00:00 2001
+From: XDcobra <xdcobra11@gmail.com>
+Date: Mon, 14 Dec 2026 15:32:48 +0700
+Subject: [PATCH 4/5] Log instead of exiting when freeing QNN handles fails
+
+A destructor cannot report an error, and destroyPowerConfigId in the
+same destructor already only logs a failure (#4117). Ending the process
+while a recognizer is being released turns a QNN cleanup failure into a
+crash of the host app. Nothing changes when the frees succeed.
+---
+ sherpa-onnx/csrc/qnn/qnn-backend.cc | 22 ++++++++++++++++++----
+ 1 file changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/sherpa-onnx/csrc/qnn/qnn-backend.cc b/sherpa-onnx/csrc/qnn/qnn-backend.cc
+index 1ef6afc..173e4ce 100644
+--- a/sherpa-onnx/csrc/qnn/qnn-backend.cc
++++ b/sherpa-onnx/csrc/qnn/qnn-backend.cc
+@@ -44,10 +44,15 @@ class QnnBackend::Impl {
+     is_initialized_ = true;
+   }
+ 
++  // A destructor cannot report an error, so a failed free is only logged,
++  // as for destroyPowerConfigId below.
+   ~Impl() {
+     if (context_handle_) {
+       auto ret = qnn_interface_.contextFree(context_handle_, nullptr);
+-      SHERPA_ONNX_QNN_CHECK(ret, "Failed to call contextFree");
++      if (ret != QNN_SUCCESS) {
++        SHERPA_ONNX_LOGE("Failed to call contextFree. Return code is: %d",
++                         static_cast<int32_t>(ret));
++      }
+     }
+ 
+     if (htp_perf_infra_ && htp_power_config_id_ != 0) {
+@@ -60,17 +65,26 @@ class QnnBackend::Impl {
+ 
+     if (device_handle_) {
+       auto ret = qnn_interface_.deviceFree(device_handle_);
+-      SHERPA_ONNX_QNN_CHECK(ret, "Failed to call deviceFree");
++      if (ret != QNN_SUCCESS) {
++        SHERPA_ONNX_LOGE("Failed to call deviceFree. Return code is: %d",
++                         static_cast<int32_t>(ret));
++      }
+     }
+ 
+     if (backend_handle_) {
+       auto ret = qnn_interface_.backendFree(backend_handle_);
+-      SHERPA_ONNX_QNN_CHECK(ret, "Failed to call backendFree");
++      if (ret != QNN_SUCCESS) {
++        SHERPA_ONNX_LOGE("Failed to call backendFree. Return code is: %d",
++                         static_cast<int32_t>(ret));
++      }
+     }
+ 
+     if (log_handle_) {
+       auto ret = qnn_interface_.logFree(log_handle_);
+-      SHERPA_ONNX_QNN_CHECK(ret, "Failed to call logFree");
++      if (ret != QNN_SUCCESS) {
++        SHERPA_ONNX_LOGE("Failed to call logFree. Return code is: %d",
++                         static_cast<int32_t>(ret));
++      }
+     }
+   }
+ 
