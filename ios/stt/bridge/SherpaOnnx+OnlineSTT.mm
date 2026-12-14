@@ -220,7 +220,7 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
     int32_t resolvedChunkSize = 0;
     if (!sherpaonnx::ResolveOnlineSttChunkSize(chunkSize != nil ? [chunkSize doubleValue] : 0,
                                                modelSampleRate, &resolvedChunkSize)) {
-        reject(@"STT_INVALID_ARGUMENT",
+        reject([NSString stringWithUTF8String:sherpaonnx::kSttCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption)],
                [NSString stringWithUTF8String:sherpaonnx::StreamingChunkSizeMessage(modelSampleRate).c_str()],
                nil);
         return;
