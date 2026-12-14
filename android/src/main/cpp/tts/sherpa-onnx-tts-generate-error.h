@@ -22,8 +22,8 @@ namespace sherpaonnx {
 inline constexpr const char* kTtsErrorOom = "TTS_OUT_OF_MEMORY";
 /** Generation threw, or the engine was not ready. */
 inline constexpr const char* kTtsErrorGenerate = "TTS_GENERATE_FAILED";
-/** The engine handle is gone or was never created (same code as the Kotlin/TS `TTS_NOT_INITIALIZED`). */
-inline constexpr const char* kTtsErrorNotInitialized = "TTS_NOT_INITIALIZED";
+/** The engine handle is gone or was never loaded (the instance code of kTtsCodes). */
+inline constexpr const char* kTtsErrorInstanceNotFound = "TTS_INSTANCE_NOT_FOUND";
 /** The model ran without an error but returned no audio for non-empty input. */
 inline constexpr const char* kTtsErrorEmptyOutput = "TTS_EMPTY_OUTPUT";
 inline constexpr const char* kTtsErrorLexiconMissing = "TTS_LEXICON_MISSING";
@@ -61,8 +61,8 @@ inline TtsGenerateError TtsErrorFromUnknownException() {
     return {kTtsErrorGenerate, "TTS generation failed with an unknown native error"};
 }
 
-inline TtsGenerateError TtsErrorNotInitialized() {
-    return {kTtsErrorNotInitialized, "TTS not initialized. Call initialize() first."};
+inline TtsGenerateError TtsErrorInstanceNotFound() {
+    return {kTtsErrorInstanceNotFound, "no usable TTS engine: not loaded, released, or its init failed"};
 }
 
 inline TtsGenerateError TtsErrorEmptyText() {

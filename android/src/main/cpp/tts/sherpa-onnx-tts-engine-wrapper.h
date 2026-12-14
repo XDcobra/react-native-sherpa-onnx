@@ -8,8 +8,10 @@
 #ifndef SHERPA_ONNX_TTS_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_TTS_ENGINE_WRAPPER_H
 
+#include "OptionMap.h"
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-tts-init-defaults.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -29,25 +31,74 @@ struct VoiceCloneOptions {
     std::shared_ptr<void> reference_keepalive;
     int32_t reference_sample_rate = 0;
     std::string reference_text;
-    int32_t num_steps = 5;
+    int32_t num_steps = TtsInitDefaults::kNumSteps;
     /** When true, non-clone GenerationConfig path must set `num_steps` (even if extra is empty). */
     bool apply_num_steps = false;
-    float silence_scale = 0.2f;
+    float silence_scale = TtsInitDefaults::kSilenceScale;
+    /**
+     * When true, the non-clone GenerationConfig path sets `silence_scale` (a caller that sets
+     * it gets it applied on every path; a clone path always applies it).
+     */
+    bool apply_silence_scale = false;
     std::unordered_map<std::string, std::string> extra;
     std::vector<std::vector<int32_t>> phoneme_codepoints;
     std::vector<std::vector<std::string>> tokens;
 };
 
 /**
+ * The resolved engine config (ResolveTtsInit fills it; the defaults are the single source,
+ * sherpa-onnx-tts-init-defaults.h). initialize() checks its invariants and rejects a config that
+ * breaks one instead of clamping it.
+ */
+struct TtsEngineConfig {
+    TtsModelKind kind = TtsModelKind::kUnknown;
+    /** The model files, the resolved lexicon included. */
+    TtsModelPaths paths;
+    /** The model directory of an auto init; "custom" for a custom one. */
+    std::string modelDir;
+    int32_t numThreads = TtsInitDefaults::kNumThreads;
+    std::string provider = TtsInitDefaults::kProvider;
+    bool debug = TtsInitDefaults::kDebug;
+    int32_t maxNumSentences = TtsInitDefaults::kMaxNumSentences;
+    float silenceScale = TtsInitDefaults::kSilenceScale;
+    float noiseScale = TtsInitDefaults::kNoiseScale;
+    float noiseScaleW = TtsInitDefaults::kNoiseScaleW;
+    float lengthScale = TtsInitDefaults::kLengthScale;
+    std::string ruleFsts;
+    std::string ruleFars;
+    /** The options as the caller sent them (an explicit lexicon, a lexicon language): kept for the update. */
+    std::string lexicon;
+    std::string lexiconLanguageId;
+    /** TtsAcceptsText() of the resolved lexicon and model (see sherpa-onnx-tts-accepts-text.h). */
+    bool acceptsText = true;
+    /** What the init found: one entry for an auto init, the model type for a custom one. */
+    std::vector<DetectedModel> detectedModels;
+    /**
+     * The request that produced this config (the envelope and the option rows, the path map),
+     * kept so updateTtsParams resolves the same request again with other noise / length scales.
+     */
+    OptionMap requestOptions;
+    OptionMap requestModelPaths;
+};
+
+/**
+ * True when `config` holds every invariant initialize() needs (a known kind with its required
+ * model paths, numThreads / maxNumSentences >= 1, finite scales >= 0, a provider); else false
+ * with `*error` naming the broken one.
+ */
+bool TtsEngineConfigInvariants(const TtsEngineConfig& config, std::string* error);
+
+/**
  * Result of TTS initialization.
  */
 struct TtsInitializeResult {
-    bool success;
-    std::vector<DetectedModel> detectedModels;  // List of detected models with type and path
-    /** When success is false, optional error message (e.g. from DetectTtsModel or OfflineTts::Create). */
+    bool success = false;
+    /** When success is false, a readable message. */
     std::string error;
-    /** When success is false: TTS_OUT_OF_MEMORY when the model did not fit in memory, else empty. */
-    std::string errorCode;
+    /** The engine failed with an out of memory error (SoInitErrorKind::kOutOfMemory). */
+    bool outOfMemory = false;
+    /** Every provider attempt failed and the last one was not cpu (SoInitErrorKind::kProvider). */
+    bool providerFailed = false;
     /** The execution provider that runs: the bare name of the attempt that created the engine. */
     std::string executionProvider = "cpu";
     /**
@@ -71,38 +122,14 @@ public:
     TtsWrapper();
     ~TtsWrapper();
 
-    TtsInitializeResult initialize(
-        const std::string& modelDir,
-        const std::string& modelType = "auto",
-        int32_t numThreads = 2,
-        bool debug = false,
-        const std::optional<float>& noiseScale = std::nullopt,
-        const std::optional<float>& noiseScaleW = std::nullopt,
-        const std::optional<float>& lengthScale = std::nullopt,
-        const std::optional<std::string>& ruleFsts = std::nullopt,
-        const std::optional<std::string>& ruleFars = std::nullopt,
-        const std::optional<int32_t>& maxNumSentences = std::nullopt,
-        const std::optional<float>& silenceScale = std::nullopt,
-        const std::optional<std::string>& provider = std::nullopt,
-        const std::optional<std::string>& lexiconLanguageId = std::nullopt,
-        /** Explicit lexicon file(s), ',' joined; replaces the lexicons found in modelDir. */
-        const std::optional<std::string>& lexicon = std::nullopt
-    );
+    TtsWrapper(const TtsWrapper&) = delete;
+    TtsWrapper& operator=(const TtsWrapper&) = delete;
 
-    TtsInitializeResult initializeCustom(
-        const std::string& modelType,
-        const TtsModelPaths& paths,
-        int32_t numThreads = 2,
-        bool debug = false,
-        const std::optional<float>& noiseScale = std::nullopt,
-        const std::optional<float>& noiseScaleW = std::nullopt,
-        const std::optional<float>& lengthScale = std::nullopt,
-        const std::optional<std::string>& ruleFsts = std::nullopt,
-        const std::optional<std::string>& ruleFars = std::nullopt,
-        const std::optional<int32_t>& maxNumSentences = std::nullopt,
-        const std::optional<float>& silenceScale = std::nullopt,
-        const std::optional<std::string>& provider = std::nullopt
-    );
+    /** Loads the engine of a resolved config (ResolveTtsInit); release-before-load is the registry's job. */
+    TtsInitializeResult initialize(const TtsEngineConfig& config);
+
+    /** The config of the loaded engine (an empty config before a successful initialize). */
+    const TtsEngineConfig& config() const;
 
     /** The execution provider that runs (cpu after a fallback). */
     const std::string& executionProvider() const;

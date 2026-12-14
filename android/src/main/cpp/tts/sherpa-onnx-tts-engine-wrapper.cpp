@@ -14,12 +14,15 @@
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-tts.h"
+#include "init/SoRequiredPaths.h"
 #include "ort/ProviderLadder.h"
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <optional>
 #include <sstream>
+#include <string>
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -102,7 +105,7 @@ void SetGenerateError(TtsWrapper::AudioResult* out, const TtsGenerateError& erro
 class TtsWrapper::Impl {
 public:
     bool initialized = false;
-    std::string modelDir;
+    TtsEngineConfig config;
     TtsModelKind modelKind = TtsModelKind::kUnknown;
     /** TtsAcceptsText() of the loaded engine (see sherpa-onnx-tts-accepts-text.h). */
     bool acceptsText = true;
@@ -120,189 +123,180 @@ TtsWrapper::~TtsWrapper() {
     LOGI("TtsWrapper destroyed");
 }
 
-TtsInitializeResult TtsWrapper::initialize(
-    const std::string& modelDir,
-    const std::string& modelType,
-    int32_t numThreads,
-    bool debug,
-    const std::optional<float>& noiseScale,
-    const std::optional<float>& noiseScaleW,
-    const std::optional<float>& lengthScale,
-    const std::optional<std::string>& ruleFsts,
-    const std::optional<std::string>& ruleFars,
-    const std::optional<int32_t>& maxNumSentences,
-    const std::optional<float>& silenceScale,
-    const std::optional<std::string>& provider,
-    const std::optional<std::string>& lexiconLanguageId,
-    const std::optional<std::string>& lexicon
-) {
+const TtsEngineConfig& TtsWrapper::config() const {
+    return pImpl->config;
+}
+
+bool TtsEngineConfigInvariants(const TtsEngineConfig& config, std::string* error) {
+    if (config.kind == TtsModelKind::kUnknown) {
+        *error = "TTS engine config: kind must be " + TtsModelKindChoices();
+        return false;
+    }
+    const TtsValidationResult validation = ValidateTtsPaths(config.kind, config.paths, "the engine config");
+    if (!validation.ok) {
+        *error = FormatMissingRequiredKeys(
+            TtsModelKindDisplayName(config.kind), "the engine config", validation.missingRequired);
+        return false;
+    }
+    const char* broken = nullptr;
+    if (config.numThreads < 1) broken = "numThreads >= 1";
+    else if (config.maxNumSentences < 1) broken = "maxNumSentences >= 1";
+    else if (!std::isfinite(config.silenceScale) || config.silenceScale < 0.f) broken = "silenceScale >= 0";
+    else if (!std::isfinite(config.noiseScale) || config.noiseScale < 0.f) broken = "noiseScale >= 0";
+    else if (!std::isfinite(config.noiseScaleW) || config.noiseScaleW < 0.f) broken = "noiseScaleW >= 0";
+    else if (!std::isfinite(config.lengthScale) || config.lengthScale < 0.f) broken = "lengthScale >= 0";
+    else if (config.provider.empty()) broken = "a provider";
+    if (broken != nullptr) {
+        *error = std::string("TTS engine config: needs ") + broken;
+        return false;
+    }
+    return true;
+}
+
+namespace {
+
+/** Free memory in bytes the system reports (Linux / Android MemAvailable); -1 when unknown. */
+int64_t AvailableMemoryBytes() {
+#if defined(__ANDROID__) || defined(__linux__)
+    std::FILE* f = std::fopen("/proc/meminfo", "r");
+    if (f == nullptr) return -1;
+    char line[256];
+    int64_t result = -1;
+    while (std::fgets(line, sizeof(line), f) != nullptr) {
+        long long kb = 0;
+        if (std::sscanf(line, "MemAvailable: %lld kB", &kb) == 1) {
+            result = static_cast<int64_t>(kb) * 1024;
+            break;
+        }
+    }
+    std::fclose(f);
+    return result;
+#else
+    return -1;
+#endif
+}
+
+/** Free memory Zipvoice needs at load (encoder, decoder and vocoder next to each other). */
+constexpr int64_t kZipvoiceMinFreeBytes = 800LL * 1024 * 1024;
+
+/** Writes the model of `config` into the sherpa config. One switch for every model kind. */
+void FillOfflineTtsConfig(const TtsEngineConfig& c, sherpa_onnx::cxx::OfflineTtsConfig* out) {
+    const TtsModelPaths& p = c.paths;
+    auto& m = out->model;
+    m.num_threads = c.numThreads;
+    m.debug = c.debug;
+    switch (c.kind) {
+        case TtsModelKind::kVits:
+            m.vits.model = p.ttsModel;
+            m.vits.tokens = p.tokens;
+            if (!p.lexicon.empty()) m.vits.lexicon = p.lexicon;
+            m.vits.noise_scale = c.noiseScale;
+            m.vits.noise_scale_w = c.noiseScaleW;
+            m.vits.length_scale = c.lengthScale;
+            break;
+        case TtsModelKind::kMatcha:
+            m.matcha.acoustic_model = p.acousticModel;
+            m.matcha.vocoder = p.vocoder;
+            m.matcha.tokens = p.tokens;
+            if (!p.lexicon.empty()) m.matcha.lexicon = p.lexicon;
+            m.matcha.noise_scale = c.noiseScale;
+            m.matcha.length_scale = c.lengthScale;
+            break;
+        case TtsModelKind::kKokoro:
+            m.kokoro.model = p.ttsModel;
+            m.kokoro.tokens = p.tokens;
+            m.kokoro.voices = p.voices;
+            if (!p.lexicon.empty()) m.kokoro.lexicon = p.lexicon;
+            m.kokoro.length_scale = c.lengthScale;
+            break;
+        case TtsModelKind::kKitten:
+            m.kitten.model = p.ttsModel;
+            m.kitten.tokens = p.tokens;
+            m.kitten.voices = p.voices;
+            if (!p.lexicon.empty()) m.kitten.lexicon = p.lexicon;
+            m.kitten.length_scale = c.lengthScale;
+            break;
+        case TtsModelKind::kZipvoice:
+            m.zipvoice.encoder = p.encoder;
+            m.zipvoice.decoder = p.decoder;
+            m.zipvoice.vocoder = p.vocoder;
+            m.zipvoice.tokens = p.tokens;
+            if (!p.lexicon.empty()) m.zipvoice.lexicon = p.lexicon;
+            break;
+        case TtsModelKind::kPocket:
+            m.pocket.lm_flow = p.lmFlow;
+            m.pocket.lm_main = p.lmMain;
+            m.pocket.encoder = p.encoder;
+            m.pocket.decoder = p.decoder;
+            m.pocket.text_conditioner = p.textConditioner;
+            m.pocket.vocab_json = p.vocabJson;
+            m.pocket.token_scores_json = p.tokenScoresJson;
+            break;
+        case TtsModelKind::kSupertonic:
+            m.supertonic.duration_predictor = p.durationPredictor;
+            m.supertonic.text_encoder = p.textEncoder;
+            m.supertonic.vector_estimator = p.vectorEstimator;
+            m.supertonic.vocoder = p.vocoder;
+            m.supertonic.tts_json = p.ttsJson;
+            m.supertonic.unicode_indexer = p.unicodeIndexer;
+            m.supertonic.voice_style = p.voiceStyle;
+            break;
+        case TtsModelKind::kUnknown:
+            break;
+    }
+    if (!c.ruleFsts.empty()) out->rule_fsts = c.ruleFsts;
+    if (!c.ruleFars.empty()) out->rule_fars = c.ruleFars;
+    out->max_num_sentences = c.maxNumSentences;
+    out->silence_scale = c.silenceScale;
+}
+
+}  // namespace
+
+TtsInitializeResult TtsWrapper::initialize(const TtsEngineConfig& config) {
     TtsInitializeResult result;
-    result.success = false;
 
     if (pImpl->initialized) {
         release();
     }
 
-    if (modelDir.empty()) {
-        LOGE("TTS: Model directory is empty");
+    // The resolved config is checked, never clamped, so a wrong value is named instead of
+    // silently changed.
+    std::string invalid;
+    if (!TtsEngineConfigInvariants(config, &invalid)) {
+        result.error = invalid;
+        LOGE("TTS init fail: %s", invalid.c_str());
         return result;
     }
 
     try {
-        sherpa_onnx::cxx::OfflineTtsConfig config;
-        config.model.num_threads = numThreads;
-        config.model.debug = debug;
-        const std::string requestedProvider =
-            (provider.has_value() && !provider->empty()) ? *provider : "cpu";
-
-        auto detect = DetectTtsModel(
-            std::optional<std::string>(modelDir), std::nullopt, modelType);
-        if (!detect.ok) {
-            result.error = detect.error;
-            LOGE("%s", detect.error.c_str());
-            return result;
-        }
-
-        const bool explicitLexicon = lexicon.has_value() && !lexicon->empty();
-        if (explicitLexicon) {
-            // An explicit lexicon replaces what the pack ships: no detection, no language id.
-            if (lexiconLanguageId.has_value() && !lexiconLanguageId->empty()) {
-                result.error = "lexicon and lexiconLanguageId cannot be combined";
-                LOGE("%s", result.error.c_str());
-                return result;
-            }
-            const std::string invalid = ValidateExplicitTtsLexicon(detect.selectedKind, *lexicon);
-            if (!invalid.empty()) {
-                result.error = invalid;
-                LOGE("%s", result.error.c_str());
-                return result;
-            }
-            detect.paths.lexicon = *lexicon;
-        } else {
-            std::string lexiconPath = ResolveTtsLexiconPaths(
-                detect.selectedKind,
-                detect.lexiconLanguages,
-                lexiconLanguageId.value_or(""));
-            if (!lexiconPath.empty()) {
-                detect.paths.lexicon = lexiconPath;
-            } else if (lexiconLanguageId.has_value() && !lexiconLanguageId->empty()) {
-                result.error = "lexiconLanguageId '" + *lexiconLanguageId + "' not found in detected lexiconLanguages";
+        if (config.kind == TtsModelKind::kZipvoice) {
+            // The three Zipvoice models next to each other need free memory: say so before the
+            // load runs the device out of it.
+            const int64_t available = AvailableMemoryBytes();
+            if (available >= 0 && available < kZipvoiceMinFreeBytes) {
+                result.outOfMemory = true;
+                result.error =
+                    "Not enough free memory to load the Zipvoice model (available: " +
+                    std::to_string(available / (1024 * 1024)) +
+                    " MB). Close other apps to free memory or use a smaller Zipvoice model that includes all "
+                    "required components (encoder, decoder, and vocoder).";
                 LOGE("%s", result.error.c_str());
                 return result;
             }
         }
 
-        switch (detect.selectedKind) {
-            case TtsModelKind::kVits:
-                config.model.vits.model = detect.paths.ttsModel;
-                config.model.vits.tokens = detect.paths.tokens;
-                if (!detect.paths.lexicon.empty()) {
-                    config.model.vits.lexicon = detect.paths.lexicon;
-                }
-                if (noiseScale.has_value()) {
-                    config.model.vits.noise_scale = *noiseScale;
-                }
-                if (noiseScaleW.has_value()) {
-                    config.model.vits.noise_scale_w = *noiseScaleW;
-                }
-                if (lengthScale.has_value()) {
-                    config.model.vits.length_scale = *lengthScale;
-                }
-                break;
-            case TtsModelKind::kMatcha:
-                config.model.matcha.acoustic_model = detect.paths.acousticModel;
-                config.model.matcha.vocoder = detect.paths.vocoder;
-                config.model.matcha.tokens = detect.paths.tokens;
-                if (!detect.paths.lexicon.empty()) {
-                    config.model.matcha.lexicon = detect.paths.lexicon;
-                }
-                if (noiseScale.has_value()) {
-                    config.model.matcha.noise_scale = *noiseScale;
-                }
-                if (lengthScale.has_value()) {
-                    config.model.matcha.length_scale = *lengthScale;
-                }
-                break;
-            case TtsModelKind::kKokoro:
-                config.model.kokoro.model = detect.paths.ttsModel;
-                config.model.kokoro.tokens = detect.paths.tokens;
-                config.model.kokoro.voices = detect.paths.voices;
-                if (!detect.paths.lexicon.empty()) {
-                    config.model.kokoro.lexicon = detect.paths.lexicon;
-                }
-                if (lengthScale.has_value()) {
-                    config.model.kokoro.length_scale = *lengthScale;
-                }
-                break;
-            case TtsModelKind::kKitten:
-                config.model.kitten.model = detect.paths.ttsModel;
-                config.model.kitten.tokens = detect.paths.tokens;
-                config.model.kitten.voices = detect.paths.voices;
-                if (!detect.paths.lexicon.empty()) {
-                    config.model.kitten.lexicon = detect.paths.lexicon;
-                }
-                if (lengthScale.has_value()) {
-                    config.model.kitten.length_scale = *lengthScale;
-                }
-                break;
-            case TtsModelKind::kZipvoice:
-                config.model.zipvoice.encoder = detect.paths.encoder;
-                config.model.zipvoice.decoder = detect.paths.decoder;
-                config.model.zipvoice.vocoder = detect.paths.vocoder;
-                config.model.zipvoice.tokens = detect.paths.tokens;
-                if (!detect.paths.lexicon.empty()) {
-                    config.model.zipvoice.lexicon = detect.paths.lexicon;
-                }
-                // Limit peak RAM (same idea as Android Zipvoice init).
-                config.model.num_threads = 1;
-                break;
-            case TtsModelKind::kPocket:
-                config.model.pocket.lm_flow = detect.paths.lmFlow;
-                config.model.pocket.lm_main = detect.paths.lmMain;
-                config.model.pocket.encoder = detect.paths.encoder;
-                config.model.pocket.decoder = detect.paths.decoder;
-                config.model.pocket.text_conditioner = detect.paths.textConditioner;
-                config.model.pocket.vocab_json = detect.paths.vocabJson;
-                config.model.pocket.token_scores_json = detect.paths.tokenScoresJson;
-                break;
-            case TtsModelKind::kSupertonic:
-                config.model.supertonic.duration_predictor = detect.paths.durationPredictor;
-                config.model.supertonic.text_encoder = detect.paths.textEncoder;
-                config.model.supertonic.vector_estimator = detect.paths.vectorEstimator;
-                config.model.supertonic.vocoder = detect.paths.vocoder;
-                config.model.supertonic.tts_json = detect.paths.ttsJson;
-                config.model.supertonic.unicode_indexer = detect.paths.unicodeIndexer;
-                config.model.supertonic.voice_style = detect.paths.voiceStyle;
-                break;
-            case TtsModelKind::kUnknown:
-            default:
-                result.error = "TTS: Unknown model type: " + modelType;
-                LOGE("TTS: Unknown model type: %s", modelType.c_str());
-                return result;
-        }
+        sherpa_onnx::cxx::OfflineTtsConfig sherpaConfig;
+        FillOfflineTtsConfig(config, &sherpaConfig);
 
-        if (ruleFsts.has_value() && !ruleFsts->empty()) {
-            config.rule_fsts = *ruleFsts;
-        }
-        if (ruleFars.has_value() && !ruleFars->empty()) {
-            config.rule_fars = *ruleFars;
-        }
-        if (maxNumSentences.has_value() && *maxNumSentences >= 1) {
-            config.max_num_sentences = *maxNumSentences;
-        }
-        if (silenceScale.has_value()) {
-            config.silence_scale = *silenceScale;
-        }
-
-        LOGI("TTS: modelDir=%s lexicon=%s", modelDir.c_str(),
-             detect.paths.lexicon.empty() ? "(empty)" : detect.paths.lexicon.c_str());
+        LOGI("TTS: kind=%s dir=%s lexicon=%s", TtsModelKindToString(config.kind), config.modelDir.c_str(),
+             config.paths.lexicon.empty() ? "(empty)" : config.paths.lexicon.c_str());
         LOGI("TTS: Creating OfflineTts instance...");
         const auto ladder = sherpa_onnx::RunProviderLadder(
-            requestedProvider, "tts",
+            config.provider, "tts",
             [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
-                config.model.provider = step.engine_provider;
+                sherpaConfig.model.provider = step.engine_provider;
                 SHERPAONNX_INJECT_OOM("tts", kInit);
-                auto created = sherpa_onnx::cxx::OfflineTts::Create(config);
+                auto created = sherpa_onnx::cxx::OfflineTts::Create(sherpaConfig);
                 if (created.Get() == nullptr) {
                     *error = sherpaonnx::NativeCreateNullMessage("OfflineTts::Create");
                     return false;
@@ -310,14 +304,15 @@ TtsInitializeResult TtsWrapper::initialize(
                 pImpl->tts = std::move(created);
                 return true;
             },
-                sherpa_onnx::EngineKind::kSherpa);
+            sherpa_onnx::EngineKind::kSherpa);
         result.providerReport = ladder.ReportJson();
         if (!ladder.ok) {
-            // Out of memory ends the attempt list and keeps its code.
+            // Out of memory ends the attempt list and keeps its kind.
+            result.outOfMemory = ladder.out_of_memory;
+            result.providerFailed = ladder.provider_failed;
             result.error = ladder.out_of_memory
                 ? std::string("Not enough memory to load the TTS model: ") + ladder.error
                 : ladder.error;
-            if (ladder.out_of_memory) result.errorCode = kTtsErrorOom;
             LOGE("[SherpaOnnx:init] tts Create Get()==null branch=reject");
             return result;
         }
@@ -326,14 +321,9 @@ TtsInitializeResult TtsWrapper::initialize(
         LOGI("[SherpaOnnx:init] tts Create Get() ok");
 
         pImpl->initialized = true;
-        pImpl->modelDir = modelDir;
-        pImpl->modelKind = detect.selectedKind;
-        {
-            std::string readError;
-            pImpl->acceptsText = TtsAcceptsText(
-                detect.selectedKind, detect.paths.lexicon, detect.paths.ttsModel, &readError);
-            if (!readError.empty()) LOGE("TTS: %s; treating the model as having no character frontend", readError.c_str());
-        }
+        pImpl->config = config;
+        pImpl->modelKind = config.kind;
+        pImpl->acceptsText = config.acceptsText;
         result.acceptsText = pImpl->acceptsText;
 
         LOGI("TTS: Initialization successful (acceptsText=%d)", pImpl->acceptsText ? 1 : 0);
@@ -341,221 +331,18 @@ TtsInitializeResult TtsWrapper::initialize(
         LOGI("TTS: Number of speakers: %d", pImpl->tts.value().NumSpeakers());
 
         result.success = true;
-        result.detectedModels = detect.detectedModels;
         return result;
     } catch (const std::exception& e) {
         const TtsGenerateError oom = TtsErrorFromException(e);
-        result.error = oom.code == kTtsErrorOom
+        result.outOfMemory = oom.code == kTtsErrorOom;
+        result.error = result.outOfMemory
             ? std::string("Not enough memory to load the TTS model: ") + e.what()
             : std::string("TTS init exception: ") + e.what();
-        if (oom.code == kTtsErrorOom) result.errorCode = kTtsErrorOom;
         LOGE("TTS: Exception during initialization: %s", e.what());
         return result;
     } catch (...) {
         result.error = "TTS: Unknown exception during initialization";
         LOGE("TTS: Unknown exception during initialization");
-        return result;
-    }
-}
-
-TtsInitializeResult TtsWrapper::initializeCustom(
-    const std::string& modelType,
-    const TtsModelPaths& paths,
-    int32_t numThreads,
-    bool debug,
-    const std::optional<float>& noiseScale,
-    const std::optional<float>& noiseScaleW,
-    const std::optional<float>& lengthScale,
-    const std::optional<std::string>& ruleFsts,
-    const std::optional<std::string>& ruleFars,
-    const std::optional<int32_t>& maxNumSentences,
-    const std::optional<float>& silenceScale,
-    const std::optional<std::string>& provider
-) {
-    TtsInitializeResult result;
-    result.success = false;
-
-    if (pImpl->initialized) {
-        release();
-    }
-
-    const TtsModelKind selectedKind = ParseTtsModelType(modelType);
-    if (selectedKind == TtsModelKind::kUnknown) {
-        result.error = "Unsupported custom TTS model type: " + modelType;
-        LOGE("%s", result.error.c_str());
-        return result;
-    }
-
-    auto validation = ValidateTtsPaths(selectedKind, paths, "custom");
-    if (!validation.ok) {
-        result.error = validation.error;
-        LOGE("%s", result.error.c_str());
-        return result;
-    }
-
-    try {
-        sherpa_onnx::cxx::OfflineTtsConfig config;
-        config.model.num_threads = numThreads;
-        config.model.debug = debug;
-        const std::string requestedProvider =
-            (provider.has_value() && !provider->empty()) ? *provider : "cpu";
-
-        switch (selectedKind) {
-            case TtsModelKind::kVits:
-                config.model.vits.model = paths.ttsModel;
-                config.model.vits.tokens = paths.tokens;
-                if (!paths.lexicon.empty()) {
-                    config.model.vits.lexicon = paths.lexicon;
-                }
-                if (noiseScale.has_value()) {
-                    config.model.vits.noise_scale = *noiseScale;
-                }
-                if (noiseScaleW.has_value()) {
-                    config.model.vits.noise_scale_w = *noiseScaleW;
-                }
-                if (lengthScale.has_value()) {
-                    config.model.vits.length_scale = *lengthScale;
-                }
-                break;
-            case TtsModelKind::kMatcha:
-                config.model.matcha.acoustic_model = paths.acousticModel;
-                config.model.matcha.vocoder = paths.vocoder;
-                config.model.matcha.tokens = paths.tokens;
-                if (!paths.lexicon.empty()) {
-                    config.model.matcha.lexicon = paths.lexicon;
-                }
-                if (noiseScale.has_value()) {
-                    config.model.matcha.noise_scale = *noiseScale;
-                }
-                if (lengthScale.has_value()) {
-                    config.model.matcha.length_scale = *lengthScale;
-                }
-                break;
-            case TtsModelKind::kKokoro:
-                config.model.kokoro.model = paths.ttsModel;
-                config.model.kokoro.tokens = paths.tokens;
-                config.model.kokoro.voices = paths.voices;
-                if (!paths.lexicon.empty()) {
-                    config.model.kokoro.lexicon = paths.lexicon;
-                }
-                if (lengthScale.has_value()) {
-                    config.model.kokoro.length_scale = *lengthScale;
-                }
-                break;
-            case TtsModelKind::kKitten:
-                config.model.kitten.model = paths.ttsModel;
-                config.model.kitten.tokens = paths.tokens;
-                config.model.kitten.voices = paths.voices;
-                if (!paths.lexicon.empty()) {
-                    config.model.kitten.lexicon = paths.lexicon;
-                }
-                if (lengthScale.has_value()) {
-                    config.model.kitten.length_scale = *lengthScale;
-                }
-                break;
-            case TtsModelKind::kZipvoice:
-                config.model.zipvoice.encoder = paths.encoder;
-                config.model.zipvoice.decoder = paths.decoder;
-                config.model.zipvoice.vocoder = paths.vocoder;
-                config.model.zipvoice.tokens = paths.tokens;
-                if (!paths.lexicon.empty()) {
-                    config.model.zipvoice.lexicon = paths.lexicon;
-                }
-                config.model.num_threads = 1;
-                break;
-            case TtsModelKind::kPocket:
-                config.model.pocket.lm_flow = paths.lmFlow;
-                config.model.pocket.lm_main = paths.lmMain;
-                config.model.pocket.encoder = paths.encoder;
-                config.model.pocket.decoder = paths.decoder;
-                config.model.pocket.text_conditioner = paths.textConditioner;
-                config.model.pocket.vocab_json = paths.vocabJson;
-                config.model.pocket.token_scores_json = paths.tokenScoresJson;
-                break;
-            case TtsModelKind::kSupertonic:
-                config.model.supertonic.duration_predictor = paths.durationPredictor;
-                config.model.supertonic.text_encoder = paths.textEncoder;
-                config.model.supertonic.vector_estimator = paths.vectorEstimator;
-                config.model.supertonic.vocoder = paths.vocoder;
-                config.model.supertonic.tts_json = paths.ttsJson;
-                config.model.supertonic.unicode_indexer = paths.unicodeIndexer;
-                config.model.supertonic.voice_style = paths.voiceStyle;
-                break;
-            case TtsModelKind::kUnknown:
-            default:
-                result.error = "TTS: Unknown model type: " + modelType;
-                LOGE("TTS: Unknown model type: %s", modelType.c_str());
-                return result;
-        }
-
-        if (ruleFsts.has_value() && !ruleFsts->empty()) {
-            config.rule_fsts = *ruleFsts;
-        }
-        if (ruleFars.has_value() && !ruleFars->empty()) {
-            config.rule_fars = *ruleFars;
-        }
-        if (maxNumSentences.has_value() && *maxNumSentences >= 1) {
-            config.max_num_sentences = *maxNumSentences;
-        }
-        if (silenceScale.has_value()) {
-            config.silence_scale = *silenceScale;
-        }
-
-        LOGI("TTS: Creating OfflineTts instance (custom init)...");
-        const auto ladder = sherpa_onnx::RunProviderLadder(
-            requestedProvider, "tts",
-            [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
-                config.model.provider = step.engine_provider;
-                SHERPAONNX_INJECT_OOM("tts", kInit);
-                auto created = sherpa_onnx::cxx::OfflineTts::Create(config);
-                if (created.Get() == nullptr) {
-                    *error = sherpaonnx::NativeCreateNullMessage("OfflineTts::Create");
-                    return false;
-                }
-                pImpl->tts = std::move(created);
-                return true;
-            },
-                sherpa_onnx::EngineKind::kSherpa);
-        result.providerReport = ladder.ReportJson();
-        if (!ladder.ok) {
-            // Out of memory ends the attempt list and keeps its code.
-            result.error = ladder.out_of_memory
-                ? std::string("Not enough memory to load the TTS model: ") + ladder.error
-                : ladder.error;
-            if (ladder.out_of_memory) result.errorCode = kTtsErrorOom;
-            LOGE("[SherpaOnnx:init] tts custom Create Get()==null branch=reject");
-            return result;
-        }
-        pImpl->executionProvider = ladder.execution_provider;
-        result.executionProvider = ladder.execution_provider;
-        LOGI("[SherpaOnnx:init] tts custom Create Get() ok");
-
-        pImpl->initialized = true;
-        pImpl->modelDir = "custom";
-        pImpl->modelKind = selectedKind;
-        {
-            std::string readError;
-            pImpl->acceptsText = TtsAcceptsText(
-                selectedKind, paths.lexicon, paths.ttsModel, &readError);
-            if (!readError.empty()) LOGE("TTS: %s; treating the model as having no character frontend", readError.c_str());
-        }
-        result.acceptsText = pImpl->acceptsText;
-
-        LOGI("TTS: Custom initialization successful (acceptsText=%d)", pImpl->acceptsText ? 1 : 0);
-        result.success = true;
-        result.detectedModels.push_back({modelType, "custom"});
-        return result;
-    } catch (const std::exception& e) {
-        const TtsGenerateError oom = TtsErrorFromException(e);
-        result.error = oom.code == kTtsErrorOom
-            ? std::string("Not enough memory to load the TTS model: ") + e.what()
-            : std::string("TTS custom init exception: ") + e.what();
-        if (oom.code == kTtsErrorOom) result.errorCode = kTtsErrorOom;
-        LOGE("TTS: Exception during custom initialization: %s", e.what());
-        return result;
-    } catch (...) {
-        result.error = "TTS: Unknown exception during custom initialization";
-        LOGE("TTS: Unknown exception during custom initialization");
         return result;
     }
 }
@@ -573,8 +360,8 @@ TtsWrapper::AudioResult TtsWrapper::generate(
     result.sampleRate = 0;
 
     if (!pImpl->initialized || !HasLiveTtsHandle(pImpl->tts)) {
-        LOGE("TTS: Not initialized. Call initialize() first.");
-        SetGenerateError(&result, TtsErrorNotInitialized());
+        LOGE("TTS: No usable engine.");
+        SetGenerateError(&result, TtsErrorInstanceNotFound());
         return result;
     }
 
@@ -628,8 +415,8 @@ TtsWrapper::AudioResult TtsWrapper::generate(
     result.sampleRate = 0;
 
     if (!pImpl->initialized || !HasLiveTtsHandle(pImpl->tts)) {
-        LOGE("TTS: Not initialized. Call initialize() first.");
-        SetGenerateError(&result, TtsErrorNotInitialized());
+        LOGE("TTS: No usable engine.");
+        SetGenerateError(&result, TtsErrorInstanceNotFound());
         return result;
     }
 
@@ -686,14 +473,14 @@ TtsWrapper::AudioResult TtsWrapper::generate(
 ) {
     if (cloning.has_value() &&
         !VoiceCloneHasReferencePcm(*cloning) &&
-        (!cloning->extra.empty() || cloning->apply_num_steps ||
+        (!cloning->extra.empty() || cloning->apply_num_steps || cloning->apply_silence_scale ||
          !cloning->phoneme_codepoints.empty() || !cloning->tokens.empty())) {
         AudioResult result;
         result.sampleRate = 0;
 
         if (!pImpl->initialized || !HasLiveTtsHandle(pImpl->tts)) {
-            LOGE("TTS: Not initialized. Call initialize() first.");
-            SetGenerateError(&result, TtsErrorNotInitialized());
+            LOGE("TTS: No usable engine.");
+            SetGenerateError(&result, TtsErrorInstanceNotFound());
             return result;
         }
 
@@ -711,6 +498,9 @@ TtsWrapper::AudioResult TtsWrapper::generate(
             sherpa_onnx::cxx::GenerationConfig gc;
             gc.speed = speed;
             gc.sid = sid;
+            if (cloning->apply_silence_scale) {
+                gc.silence_scale = cloning->silence_scale;
+            }
             if (cloning->apply_num_steps) {
                 gc.num_steps = cloning->num_steps;
             }
@@ -744,8 +534,8 @@ TtsWrapper::AudioResult TtsWrapper::generate(
     result.sampleRate = 0;
 
     if (!pImpl->initialized || !HasLiveTtsHandle(pImpl->tts)) {
-        LOGE("TTS: Not initialized. Call initialize() first.");
-        SetGenerateError(&result, TtsErrorNotInitialized());
+        LOGE("TTS: No usable engine.");
+        SetGenerateError(&result, TtsErrorInstanceNotFound());
         return result;
     }
 
@@ -827,8 +617,8 @@ bool TtsWrapper::generateStream(
     AudioResult* finalAudio
 ) {
     if (!pImpl->initialized || !HasLiveTtsHandle(pImpl->tts)) {
-        LOGE("TTS: Not initialized. Call initialize() first.");
-        SetGenerateError(finalAudio, TtsErrorNotInitialized());
+        LOGE("TTS: No usable engine.");
+        SetGenerateError(finalAudio, TtsErrorInstanceNotFound());
         return false;
     }
 
@@ -885,8 +675,8 @@ bool TtsWrapper::generateStream(
     AudioResult* finalAudio
 ) {
     if (!pImpl->initialized || !HasLiveTtsHandle(pImpl->tts)) {
-        LOGE("TTS: Not initialized. Call initialize() first.");
-        SetGenerateError(finalAudio, TtsErrorNotInitialized());
+        LOGE("TTS: No usable engine.");
+        SetGenerateError(finalAudio, TtsErrorInstanceNotFound());
         return false;
     }
 
@@ -948,11 +738,11 @@ bool TtsWrapper::generateStream(
 ) {
     if (cloning.has_value() &&
         !VoiceCloneHasReferencePcm(*cloning) &&
-        (cloning->apply_num_steps || !cloning->phoneme_codepoints.empty() ||
+        (cloning->apply_num_steps || cloning->apply_silence_scale || !cloning->phoneme_codepoints.empty() ||
          !cloning->tokens.empty() || !cloning->extra.empty())) {
         if (!pImpl->initialized || !HasLiveTtsHandle(pImpl->tts)) {
-            LOGE("TTS: Not initialized. Call initialize() first.");
-            SetGenerateError(finalAudio, TtsErrorNotInitialized());
+            LOGE("TTS: No usable engine.");
+            SetGenerateError(finalAudio, TtsErrorInstanceNotFound());
             return false;
         }
         if (ShouldRejectEmptyText(text, HasPhonemeOrTokenInput(cloning))) {
@@ -974,6 +764,9 @@ bool TtsWrapper::generateStream(
             sherpa_onnx::cxx::GenerationConfig gc;
             gc.speed = speed;
             gc.sid = sid;
+            if (cloning->apply_silence_scale) {
+                gc.silence_scale = cloning->silence_scale;
+            }
             if (cloning->apply_num_steps) {
                 gc.num_steps = cloning->num_steps;
             }
@@ -1006,8 +799,8 @@ bool TtsWrapper::generateStream(
     }
 
     if (!pImpl->initialized || !HasLiveTtsHandle(pImpl->tts)) {
-        LOGE("TTS: Not initialized. Call initialize() first.");
-        SetGenerateError(finalAudio, TtsErrorNotInitialized());
+        LOGE("TTS: No usable engine.");
+        SetGenerateError(finalAudio, TtsErrorInstanceNotFound());
         return false;
     }
 
@@ -1063,7 +856,7 @@ bool TtsWrapper::generateStream(
 
 int32_t TtsWrapper::getSampleRate() const {
     if (!pImpl->initialized || !HasLiveTtsHandle(pImpl->tts)) {
-        LOGE("TTS: Not initialized. Call initialize() first.");
+        LOGE("TTS: No usable engine.");
         return 0;
     }
     return pImpl->tts.value().SampleRate();
@@ -1071,7 +864,7 @@ int32_t TtsWrapper::getSampleRate() const {
 
 int32_t TtsWrapper::getNumSpeakers() const {
     if (!pImpl->initialized || !HasLiveTtsHandle(pImpl->tts)) {
-        LOGE("TTS: Not initialized. Call initialize() first.");
+        LOGE("TTS: No usable engine.");
         return 0;
     }
     return pImpl->tts.value().NumSpeakers();
@@ -1089,7 +882,7 @@ void TtsWrapper::release() {
     if (pImpl->initialized) {
         pImpl->tts.reset();
         pImpl->initialized = false;
-        pImpl->modelDir.clear();
+        pImpl->config = TtsEngineConfig();
         pImpl->modelKind = TtsModelKind::kUnknown;
         pImpl->acceptsText = true;
         LOGI("TTS: Resources released");

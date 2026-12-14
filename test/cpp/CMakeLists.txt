@@ -92,6 +92,10 @@ add_executable(model_detect_test
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-init.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-online-stt-init.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-model-options.cpp"
+  # The shared TTS init (rows, envelope, detect + lexicon + acceptsText per model family) and the
+  # per-call generation options (scalars, lang / extra, silence scale, model type policy).
+  "${CMAKE_CURRENT_SOURCE_DIR}/tts/tts_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/tts/sherpa-onnx-tts-init.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -2879,6 +2883,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(tts_host_test PRIVATE
     "${TTS_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${TTS_DETECT_ROOT}/common"
     "${TTS_DETECT_ROOT}/tts"
     "${TTS_DETECT_ROOT}/stt"

@@ -257,6 +257,8 @@ set(SOURCES
     stt/sherpa-onnx-online-stt-init.cpp
     jni/stt/sherpa-onnx-online-stt-jni.cpp
     tts/sherpa-onnx-tts-engine-wrapper.cpp
+    tts/sherpa-onnx-tts-init.cpp
+    tts/sherpa-onnx-tts-generation-options.cpp
     jni/tts/sherpa-onnx-tts-jni.cpp
     audiobuffer/AudioRegistry.cpp
     audiobuffer/ByteBufferPool.cpp
