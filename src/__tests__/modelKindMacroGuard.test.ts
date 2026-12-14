@@ -31,7 +31,16 @@ const KINDS_HEADER = join(
   'android/src/main/cpp/jni/model_detect/common/sherpa-onnx-model-kinds.inc.h'
 );
 
-type Table = { canonical: string[]; aliases: string[] };
+type Table = {
+  canonical: string[];
+  aliases: string[];
+  /** Enumerators of the KINDS rows and the target enumerator of each ALIASES row. */
+  kindEnumerators: string[];
+  aliasTargets: string[];
+  /** Number of `X(E, ...` rows in the #define bodies, whatever their shape. */
+  kindRows: number;
+  aliasRows: number;
+};
 
 function parseTables(): Map<string, Table> {
   const text = readFileSync(KINDS_HEADER, 'utf8');
@@ -48,14 +57,26 @@ function parseTables(): Map<string, Table> {
       i++;
       body += '\n' + lines[i]!;
     }
-    const table = tables.get(head[1]!) ?? { canonical: [], aliases: [] };
+    const table = tables.get(head[1]!) ?? {
+      canonical: [],
+      aliases: [],
+      kindEnumerators: [],
+      aliasTargets: [],
+      kindRows: 0,
+      aliasRows: 0,
+    };
+    const rows = (body.match(/\bX\(E,/g) ?? []).length;
     if (head[2] === 'KINDS') {
-      for (const m of body.matchAll(/X\(E, \w+, "([^"]+)", "[^"]+"\)/g)) {
-        table.canonical.push(m[1]!);
+      table.kindRows += rows;
+      for (const m of body.matchAll(/X\(E, (\w+), "([^"]+)", "[^"]+"\)/g)) {
+        table.kindEnumerators.push(m[1]!);
+        table.canonical.push(m[2]!);
       }
     } else {
-      for (const m of body.matchAll(/X\(E, "([^"]+)", \w+\)/g)) {
+      table.aliasRows += rows;
+      for (const m of body.matchAll(/X\(E, "([^"]+)", (\w+)\)/g)) {
         table.aliases.push(m[1]!);
+        table.aliasTargets.push(m[2]!);
       }
     }
     tables.set(head[1]!, table);
@@ -107,6 +128,42 @@ describe('native model-kind table vs TypeScript *_MODEL_TYPES', () => {
       expect(t.canonical.every((c) => c === c.toLowerCase())).toBe(true);
       expect(t.aliases.every((a) => a === a.toLowerCase())).toBe(true);
     }
+  });
+
+  it('the row parser sees every X( row of every table (a reformatted row cannot slip by)', () => {
+    for (const [name, t] of tables) {
+      expect([name, t.canonical.length]).toEqual([name, t.kindRows]);
+      expect([name, t.aliases.length]).toEqual([name, t.aliasRows]);
+    }
+  });
+
+  it('every alias targets an enumerator of its own table and is no canonical string', () => {
+    for (const [name, t] of tables) {
+      for (const target of t.aliasTargets) {
+        expect([name, t.kindEnumerators.includes(target)]).toEqual([
+          name,
+          true,
+        ]);
+      }
+      for (const alias of t.aliases) {
+        expect([name, t.canonical.includes(alias)]).toEqual([name, false]);
+      }
+      expect(new Set(t.aliases).size).toBe(t.aliases.length);
+    }
+  });
+
+  it('the OCR aliases of the table are the ones the docs promise', () => {
+    // Native init and detect read every alias; the TS types list canonical strings only.
+    expect(tables.get('OCR')!.aliases).toEqual(
+      expect.arrayContaining([
+        'docvlm',
+        'doc-vlm',
+        'granite-docling',
+        'docling',
+        'nemotron-parse',
+        'paddleocr-vl',
+      ])
+    );
   });
 
   for (const group of GROUPS) {
