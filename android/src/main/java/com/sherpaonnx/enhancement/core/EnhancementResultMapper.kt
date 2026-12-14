@@ -50,7 +50,7 @@ internal object EnhancementResultMapper {
           putArray("languages", arr)
         }
 
-      DetectPaths.putInto(this, result, omitEmpty = true)
+      DetectPaths.putInto(this, result)
     }
   }
 

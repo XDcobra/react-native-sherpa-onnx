@@ -109,12 +109,16 @@ jobject BuildStringList(JNIEnv* env, const std::vector<std::string>& strings) {
 
 bool PutPathsMap(JNIEnv* env, jobject map, jmethodID putId,
                  const std::map<std::string, std::string>& paths) {
+  // No path set: no `paths` key (iOS PathsMapToNSDictionary returns nil, so the platforms agree).
+  if (paths.empty()) return true;
   jclass mapClass = env->FindClass("java/util/HashMap");
   if (!mapClass) return false;
   jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
   jobject pathsMap = mapInit ? env->NewObject(mapClass, mapInit) : nullptr;
   env->DeleteLocalRef(mapClass);
   if (!pathsMap) return false;
+  // `putId` is the java.util.Map.put id the caller resolved on its own HashMap; it is the same
+  // virtual method on the HashMap built here, so it is reused instead of looked up again.
   for (const auto& entry : paths) PutString(env, pathsMap, putId, entry.first.c_str(), entry.second);
   jstring keyPaths = env->NewStringUTF("paths");
   env->CallObjectMethod(map, putId, keyPaths, pathsMap);

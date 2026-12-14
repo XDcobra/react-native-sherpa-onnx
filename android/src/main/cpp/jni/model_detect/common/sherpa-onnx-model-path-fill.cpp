@@ -298,6 +298,21 @@ std::map<std::string, std::string> OcrModelPathsToStringMap(const OcrModelPaths&
     return ModelPathsToStringMap(paths);
 }
 
+std::string OcrModelDirFromPaths(const OcrModelPaths& paths) {
+    const auto parentOf = [](const std::string& path) {
+        const size_t slash = path.find_last_of('/');
+        return slash == std::string::npos ? std::string() : path.substr(0, slash);
+    };
+    const std::map<std::string, std::string> map = OcrModelPathsToStringMap(paths);
+    for (const char* anchor : {"det", "vision_encoder", "manifest", "rec", "tokenizer"}) {
+        const auto it = map.find(anchor);
+        if (it == map.end()) continue;
+        const std::string dir = parentOf(it->second);
+        if (!dir.empty()) return dir;
+    }
+    return map.empty() ? std::string() : parentOf(map.begin()->second);
+}
+
 std::map<std::string, std::string> LanguageIdModelPathsToStringMap(const LanguageIdModelPaths& paths) {
     return ModelPathsToStringMap(paths);
 }
@@ -307,10 +322,6 @@ std::map<std::string, std::string> KwsModelPathsToStringMap(const KwsModelPaths&
 }
 
 std::map<std::string, std::string> AudioTaggingModelPathsToStringMap(const AudioTaggingModelPaths& paths) {
-    return ModelPathsToStringMap(paths);
-}
-
-std::map<std::string, std::string> OnlineSttModelPathsToStringMap(const OnlineSttModelPaths& paths) {
     return ModelPathsToStringMap(paths);
 }
 

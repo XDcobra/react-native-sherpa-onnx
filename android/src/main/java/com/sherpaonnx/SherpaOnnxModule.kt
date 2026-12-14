@@ -9041,7 +9041,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         if (modelTypeStr != null) {
           resultMap.putString("modelType", modelTypeStr)
         }
-        DetectPaths.putInto(resultMap, result, omitEmpty = true)
+        DetectPaths.putInto(resultMap, result)
         if (!success) {
           val error = result["error"] as? String
           if (!error.isNullOrBlank()) {
@@ -10050,6 +10050,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         }
         map.putMap("qnn", qnn)
       }
+
+      DetectPaths.putInto(map, result)
 
       return map
     }

@@ -313,8 +313,10 @@ void RejectFinishedVadControl(
       resultDict[@"quantization"] = [NSString stringWithUTF8String:result.quantization.c_str()];
     }
 
-    resultDict[@"paths"] = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
-        sherpaonnx::VadModelPathsToStringMap(result.paths)) ?: @{};
+    if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+            sherpaonnx::VadModelPathsToStringMap(result.paths))) {
+      resultDict[@"paths"] = paths;
+    }
 
     resolve(resultDict);
   } @catch (NSException *exception) {

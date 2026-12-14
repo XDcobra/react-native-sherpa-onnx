@@ -13,7 +13,9 @@
 #include <android/log.h>
 #include <jni.h>
 
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define TAG "SherpaOnnx:ocr"
@@ -150,23 +152,13 @@ void ApplyPathOverrides(JNIEnv* env, jobject pathOverrides,
     env->DeleteLocalRef(val);
     return out;
   };
-  opts.path_det = readKey("det");
-  opts.path_rec = readKey("rec");
-  opts.path_cls = readKey("cls");
-  opts.path_rec_dict = readKey("rec_dict");
-  opts.path_manifest = readKey("manifest");
-  opts.path_vision_encoder = readKey("vision_encoder");
-  opts.path_vision_encoder_data = readKey("vision_encoder_data");
-  opts.path_embed_tokens = readKey("embed_tokens");
-  opts.path_embed_tokens_data = readKey("embed_tokens_data");
-  opts.path_embedding = readKey("embedding");
-  opts.path_embedding_data = readKey("embedding_data");
-  opts.path_decoder = readKey("decoder");
-  opts.path_decoder_data = readKey("decoder_data");
-  opts.path_tokenizer = readKey("tokenizer");
-  opts.path_patch_embed = readKey("patch_embed");
-  opts.path_patch_embed_data = readKey("patch_embed_data");
-  opts.path_pos_embed = readKey("pos_embed");
+  // The keys come from the one OcrModelPaths key list, the same one detect and custom validation use.
+  std::map<std::string, std::string> pathMap;
+  for (const auto& field : sherpaonnx::ModelPathFields<sherpaonnx::OcrModelPaths>()) {
+    std::string value = readKey(field.key);
+    if (!value.empty()) pathMap[field.key] = std::move(value);
+  }
+  sherpaonnx::FillOcrModelPathsFromStringMap(pathMap, opts.paths);
   env->DeleteLocalRef(mapClass);
 }
 

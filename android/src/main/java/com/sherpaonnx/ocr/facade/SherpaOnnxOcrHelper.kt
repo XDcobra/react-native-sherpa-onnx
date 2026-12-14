@@ -82,7 +82,8 @@ class SherpaOnnxOcrHelper(
       }
 
       val modelType = core.modelType?.trim().orEmpty().ifEmpty { "auto" }
-      var modelDir = core.modelDir.orEmpty()
+      // A custom init without a modelDir works from the folder of its paths (decided natively).
+      val modelDir = core.modelDir.orEmpty()
       var pathOverrides: HashMap<String, String>? = null
 
       if (core.initMode == "custom") {
@@ -103,9 +104,6 @@ class SherpaOnnxOcrHelper(
           return
         }
         pathOverrides = HashMap(pathStrings)
-        if (modelDir.isEmpty()) {
-          modelDir = parentDirOfFirstPath(pathStrings).orEmpty()
-        }
       }
 
       val numThreads =
@@ -202,22 +200,6 @@ class SherpaOnnxOcrHelper(
         e,
       )
     }
-  }
-
-  private fun parentDirOfFirstPath(paths: Map<String, String>): String? {
-    for (key in listOf(
-      "det",
-      "vision_encoder",
-      "manifest",
-      "rec",
-      "tokenizer",
-    )) {
-      val p = paths[key] ?: continue
-      val parent = File(p).parent
-      if (!parent.isNullOrBlank()) return parent
-    }
-    val first = paths.values.firstOrNull() ?: return null
-    return File(first).parent
   }
 
   fun destroyOcr(instanceId: String, promise: Promise) {
@@ -464,7 +446,7 @@ class SherpaOnnxOcrHelper(
       map.putString("error", errMsg)
     }
 
-    DetectPaths.putInto(map, raw, omitEmpty = true)
+    DetectPaths.putInto(map, raw)
 
     val sourcesArr = Arguments.createArray()
     @Suppress("UNCHECKED_CAST")

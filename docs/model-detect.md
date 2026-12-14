@@ -409,7 +409,7 @@ const r = await detectModel({ kind: 'fs', path: '/path/to/model' });
 if (r.matched) console.log(r.category, r.modelType);
 ```
 
-Single unified detect call after input resolution. On folder scans, matched results may include `paths`, `detectionSources`, and `detectedModels` when native file-based detection resolves them.
+Single unified detect call after input resolution. On folder scans, matched results may include `paths`, `detectionSources`, and `detectedModels` when native file-based detection resolves them. `paths` holds only the non-empty entries and is left out when a detect resolves none, the same on Android and iOS, for the unified and every per-feature detect.
 
 ---
 

@@ -161,7 +161,7 @@ class SherpaOnnxPunctuationHelper(
         }
         map.putArray("detectionSources", arr)
       }
-      DetectPaths.putInto(map, result, omitEmpty = true)
+      DetectPaths.putInto(map, result)
       promise.resolve(map)
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "Punctuation detection failed", e)

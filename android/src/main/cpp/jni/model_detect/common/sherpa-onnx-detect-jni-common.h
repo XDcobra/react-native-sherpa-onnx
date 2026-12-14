@@ -27,7 +27,7 @@ jobject BuildStringStringMap(
     const std::map<std::string, std::string>& strings);
 /**
  * Puts the paths of a detect result as the `paths` entry (a HashMap<String,String> of the non-empty
- * paths, present even when there are none) of a result map. The string map comes from the one
+ * paths) of a result map; no key when there is no path (the same on iOS). The string map comes from the one
  * ...ModelPathsToStringMap conversion of the result type (sherpa-onnx-model-path-fill.h), never
  * from a key list of the wrapper.
  */

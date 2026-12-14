@@ -23,6 +23,7 @@
 #include "../pipeline/SttOfflineLivePipelineWorker.h"
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx-stt-native-guard.h"
+#include "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -469,6 +470,10 @@ SoInstancePipelines &SttOfflineLivePipelines() {
                 [sources addObject:[NSString stringWithUTF8String:sherpaonnx::DetectionSourceToLiteral(s)]];
             }
             resultDict[@"detectionSources"] = sources;
+        }
+        if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
+                sherpaonnx::SttModelPathsToStringMap(result.paths))) {
+            resultDict[@"paths"] = paths;
         }
         resolve(resultDict);
     } @catch (NSException *exception) {

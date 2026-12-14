@@ -119,7 +119,7 @@ internal class TtsLifecycleService(
       if (modelTypeStr != null) {
         resultMap.putString("modelType", modelTypeStr)
       }
-      DetectPaths.putInto(resultMap, result, omitEmpty = true)
+      DetectPaths.putInto(resultMap, result)
       if (!success) {
         val error = result["error"] as? String
         if (!error.isNullOrBlank()) {

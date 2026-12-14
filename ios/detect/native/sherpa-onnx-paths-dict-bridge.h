@@ -27,6 +27,24 @@ inline NSDictionary *PathsMapToNSDictionary(const std::map<std::string, std::str
   return paths.count > 0 ? paths : nil;
 }
 
+/**
+ * The string map of a `modelPaths` dictionary coming from JS (the input side of PathsMapToNSDictionary):
+ * the non-blank string entries (trimmed), for the Fill...ModelPathsFromStringMap of the model-paths type.
+ */
+inline std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict) {
+  std::map<std::string, std::string> out;
+  if (![dict isKindOfClass:[NSDictionary class]]) return out;
+  for (id key in dict) {
+    id value = dict[key];
+    if (![key isKindOfClass:[NSString class]] || ![value isKindOfClass:[NSString class]]) continue;
+    NSString *trimmed = [(NSString *)value stringByTrimmingCharactersInSet:
+                                               [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0) continue;
+    out[[(NSString *)key UTF8String]] = [trimmed UTF8String];
+  }
+  return out;
+}
+
 }  // namespace bridge
 }  // namespace detect
 }  // namespace sherpaonnx
