@@ -132,6 +132,9 @@ TEST(QnnPackInfo, DetectPutsModelBinIntoTheSlotAndReportsFacts) {
   CopyTo(Fixture("info-num-frames.txt"), dir / "info.txt");
   std::ofstream(dir / "tokens.txt") << "<blk> 0\na 1\n";
   const SttDetectResult r = DetectSttModel(std::optional<std::string>(dir.string()), std::optional<std::string>(), std::string("auto"), std::string(""));
+  EXPECT_TRUE(r.ok) << r.error;
+  EXPECT_FALSE(r.paths.ctcModel.empty());
+  EXPECT_NE(r.paths.ctcModel.find("model.bin"), std::string::npos);
   EXPECT_EQ(r.qnn.at("socModel"), "SM8650");
   EXPECT_EQ(r.qnn.at("htpArch"), "V75");
   EXPECT_EQ(r.qnn.at("inputFrames"), "100");
