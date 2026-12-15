@@ -15,7 +15,11 @@ import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.speakerembedding.core.SpeakerEmbeddingErrorCodes
 import com.facebook.react.bridge.ReadableType
+import com.sherpaonnx.bridge.JniWritables
+import com.sherpaonnx.bridge.computePayload
 import com.sherpaonnx.bridge.typedOptionMap
+import com.sherpaonnx.speakerembedding.core.BufferEmbedding
+import com.sherpaonnx.speakerembedding.core.flattenEnrollment
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import com.sherpaonnx.errors.NativeCodedException
@@ -186,20 +190,14 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       computeExecutor.execute {
         try {
           // A range without a sample (native clamps it) is an empty embedding, not an error.
-          val embedding = computeEmbeddingFromBuffer(
+          val result = computeEmbeddingFromBuffer(
             instanceId,
             audioBufferId,
             startSample,
             endSample,
             operationId,
-          ).embedding ?: FloatArray(0)
-          val arr = Arguments.createArray()
-          for (v in embedding) {
-            arr.pushDouble(v.toDouble())
-          }
-          val out = Arguments.createMap()
-          out.putArray("embedding", arr)
-          promise.resolve(out)
+          )
+          promise.resolve(JniWritables.soValueMap(result.payload, COMPUTE_FAILED))
         } catch (e: Exception) {
           if ((e as? NativeCodedException)?.code == CANCELLED) {
             promise.reject(CANCELLED, "Speaker embedding cancelled", e)
@@ -431,36 +429,11 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
           ?.let { embeddings.add(it) }
       }
 
-      if (embeddings.isEmpty()) {
-        val out = Arguments.createMap()
-        out.putBoolean("ok", false)
-        out.putArray("embeddings", Arguments.createArray())
-        promise.resolve(out)
-        return
-      }
-
-      val dim = embeddings[0].size
-      val flat = FloatArray(dim * embeddings.size)
-      var offset = 0
-      for (emb in embeddings) {
-        if (emb.size != dim) {
-          promise.reject(COMPUTE_FAILED, "Speaker embedding dimension mismatch during enroll")
-          return
-        }
-        System.arraycopy(emb, 0, flat, offset, dim)
-        offset += dim
-      }
-
-      val addResult = nativeManagerAdd(managerId, name, flat, embeddings.size)
-      val ok = addResult?.get("ok") as? Boolean == true
-      val embArr = Arguments.createArray()
-      for (v in flat) {
-        embArr.pushDouble(v.toDouble())
-      }
-      val out = Arguments.createMap()
-      out.putBoolean("ok", ok)
-      out.putArray("embeddings", embArr)
-      promise.resolve(out)
+      val flat = flattenEnrollment(embeddings)
+      val result = checkNotNull(
+        nativeManagerAdd(managerId, name, flat, embeddings.size, includeEmbeddings = true),
+      ) { "Speaker enrollment returned null" }
+      promise.resolve(JniWritables.soValueMap(result, COMPUTE_FAILED))
     } catch (e: Exception) {
       Log.e(TAG, "Speaker enroll offline failed", e)
       rejectRunFailure(promise, e, "Speaker enroll offline failed")
@@ -544,8 +517,10 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     }
     try {
       val flat = FloatArray(embeddings.size()) { i -> embeddings.getDouble(i).toFloat() }
-      val result = nativeManagerAdd(managerId, name, flat, countInt)
-      promise.resolve(okMap(result?.get("ok") as? Boolean == true))
+      val result = checkNotNull(
+        nativeManagerAdd(managerId, name, flat, countInt, includeEmbeddings = false),
+      ) { "Speaker manager add returned null" }
+      promise.resolve(JniWritables.soValueMap(result, MANAGER_FAILED))
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
     } catch (e: Exception) {
@@ -660,19 +635,10 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       return
     }
     try {
-      val result = nativeManagerGetEmbedding(managerId, name)
-      val embedding = result?.get("embedding") as? FloatArray
-      val out = Arguments.createMap()
-      if (embedding == null) {
-        out.putNull("embedding")
-      } else {
-        val arr = Arguments.createArray()
-        for (v in embedding) {
-          arr.pushDouble(v.toDouble())
-        }
-        out.putArray("embedding", arr)
+      val result = checkNotNull(nativeManagerGetEmbedding(managerId, name)) {
+        "Speaker embedding lookup returned null"
       }
-      promise.resolve(out)
+      promise.resolve(JniWritables.soValueMap(result, MANAGER_FAILED))
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
     } catch (e: Exception) {
@@ -853,8 +819,9 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       rejectCoded(promise, e)
       return
     }
+    if (ProviderErrors.rejectIfProviderFailure(promise, e)) return
     val detail = e.message?.takeIf { it.isNotBlank() } ?: fallbackMessage
-    ProviderErrors.reject(promise, (e as? NativeCodedException)?.code ?: COMPUTE_FAILED, detail, e)
+    promise.reject(COMPUTE_FAILED, detail, e)
   }
 
   /**
@@ -878,24 +845,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       endSample ?: 0.0,
       operationId,
     ) ?: throw IllegalStateException("Speaker embedding compute returned null")
-    if (result["success"] as? Boolean != true) {
-      val code =
-        (result["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: COMPUTE_FAILED
-      val error =
-        (result["error"] as? String)?.takeIf { it.isNotBlank() }
-          ?: "Speaker embedding compute failed"
-      throw NativeCodedException(code, error)
-    }
-    val sampleRate = (result["sampleRate"] as? Number)?.toInt() ?: 0
-    // A range that clamps to no sample answers success without an embedding.
-    if (result["rangeEmpty"] as? Boolean == true) return BufferEmbedding(null, sampleRate)
-    val embedding = result["embedding"] as? FloatArray
-      ?: throw IllegalStateException("Speaker embedding compute missing embedding")
-    return BufferEmbedding(embedding, sampleRate)
+    return BufferEmbedding(result)
   }
-
-  /** An offline buffer compute: the embedding (null for a range without a sample) and the buffer's rate. */
-  class BufferEmbedding(val embedding: FloatArray?, val sampleRate: Int)
 
   /**
    * Synchronous compute for offline-live workers (worker thread; not Promise/TM). One native lease
@@ -906,16 +857,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     samples: FloatArray,
     sampleRate: Int,
   ): FloatArray {
-    val result = nativeComputeEmbedding(instanceId, samples, sampleRate)
-      ?: throw IllegalStateException("Speaker embedding compute returned null")
-    if (result["success"] as? Boolean != true) {
-      val code =
-        (result["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: COMPUTE_FAILED
-      val error =
-        (result["error"] as? String)?.takeIf { it.isNotBlank() }
-          ?: "Speaker embedding compute failed"
-      throw NativeCodedException(code, error)
-    }
+    val result = computePayload(nativeComputeEmbedding(instanceId, samples, sampleRate))
     return result["embedding"] as? FloatArray
       ?: throw IllegalStateException("Speaker embedding compute missing embedding")
   }
@@ -1083,6 +1025,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       name: String,
       embeddings: FloatArray,
       count: Int,
+      includeEmbeddings: Boolean,
     ): HashMap<String, Any>?
 
     @JvmStatic
