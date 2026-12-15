@@ -5,7 +5,9 @@
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
-#include "sherpa-onnx-validate-punctuation.h"
+#include "sherpa-onnx-punctuation-init.h"
+#include "init/SoEngineRegistry.h"
+#include "SoOptionMap.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "TextRegistry.h"
@@ -15,7 +17,6 @@
 #include "../../livePipeline/SoOutputState.h"
 #include "LiveInputState.h"
 #include "TxtMetaBridge.h"
-#include "../../punctuation/core/PunctuationBridgeState.h"
 #include "../../punctuation/core/PunctuationTextInputNormalization.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -36,43 +37,30 @@
 
 namespace {
 
-static NSString *kInitErr = @"PUNCTUATION_INIT_FAILED";
 static NSString *kPunctErr = @"PUNCTUATION_FAILED";
 static NSString *kOomErr = @"PUNCTUATION_OUT_OF_MEMORY";
-static NSString *kNotFound = @"PUNCTUATION_INSTANCE_NOT_FOUND";
 
-static void FillPunctuationModelPathsFromDict(
-    NSDictionary *dict,
-    sherpaonnx::PunctuationModelPaths &paths) {
-  if (![dict isKindOfClass:[NSDictionary class]]) {
-    return;
-  }
-  const auto pathMap = StringMapFromDictionary(dict);
-  sherpaonnx::FillPunctuationModelPathsFromStringMap(pathMap, paths);
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every use below holds a
+// lease while it touches the engine; a live pipeline holds one for its run.
+sherpaonnx::SoEngineRegistry<sherpaonnx::OnlinePunctuationWrapper> g_punct_online_engines;
+using OnlineLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlinePunctuationWrapper>;
+
+std::string PunctuationInstanceIdOf(NSString *instanceId) {
+  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
 }
 
-struct PunctuationInitScalars {
-  int32_t numThreads = 1;
-  bool debug = false;
-  std::string provider = "cpu";
-};
+/** Rejects with the code of `error` (the punctuation code row of the shared C++). */
+void RejectPunctuation(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
+  reject([NSString stringWithUTF8String:sherpaonnx::kPunctuationCodes.codeFor(error.kind)],
+         [NSString stringWithUTF8String:error.message.c_str()], nil);
+}
 
-static PunctuationInitScalars ParsePunctuationInitScalars(
-    const JS::NativeSherpaOnnx::PunctuationInitBridgeOptions &options) {
-  PunctuationInitScalars scalars;
-  auto numThreads = options.numThreads();
-  if (numThreads.has_value()) {
-    scalars.numThreads = MAX(1, (int32_t)numThreads.value());
-  }
-  auto debug = options.debug();
-  if (debug.has_value()) {
-    scalars.debug = debug.value();
-  }
-  NSString *provider = options.provider();
-  if (provider != nil && provider.length > 0) {
-    scalars.provider = std::string([provider UTF8String]);
-  }
-  return scalars;
+/** The lease of `iid`, or none after rejecting PUNCTUATION_INVALID_ARGUMENT / PUNCTUATION_INSTANCE_NOT_FOUND. */
+OnlineLease AcquirePunctuationOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  OnlineLease lease = g_punct_online_engines.acquire(iid, &status);
+  if (!lease) RejectPunctuation(reject, sherpaonnx::SoRegistryError(status, "punctuation", iid));
+  return lease;
 }
 
 std::string punct_uuid() {
@@ -92,7 +80,7 @@ std::string punct_uuid() {
 class PunctuationPipelineWorker final : public StreamingPipelineWorker {
  public:
   PunctuationPipelineWorker(
-      std::shared_ptr<sherpaonnx::OnlinePunctuationWrapper> engine,
+      OnlineLease engine,
       std::shared_ptr<TxtLiveEntry> input,
       int inputCursorId,
       std::shared_ptr<TxtLiveEntry> output,
@@ -254,6 +242,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       }
       input_.reset();
     }
+    // The run is over: the engine lease ends, so a re-init or destroy waiting for it goes on.
+    engine_.reset();
     running.store(false);
     failPendingCommands();
   }
@@ -353,7 +343,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     }
   }
 
-  std::shared_ptr<sherpaonnx::OnlinePunctuationWrapper> engine_;
+  /** The engine, leased from the registry for the whole run (ended with it, in runLoop). */
+  OnlineLease engine_;
   std::shared_ptr<TxtLiveEntry> input_;
   std::shared_ptr<TxtLiveEntry> output_;
   std::string textInputNormalization_;
@@ -383,24 +374,21 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
 }  // namespace
 
 extern "C" void sherpaonnx_punct_online_invalidate_all(void) {
-  std::lock_guard<std::mutex> lock(
-      sherpaonnx::punctuation::bridge::g_punct_online_mutex);
-  sherpaonnx::punctuation::bridge::g_punct_online_instances.clear();
+  g_punct_online_engines.removeAll();
 }
 
 extern "C" bool sherpaonnx_punct_online_add_punctuation_if_exists(
     const std::string &instanceId,
     const std::string &text,
     std::string *outText) {
-  auto state =
-      sherpaonnx::punctuation::bridge::LookupOnlinePunctuation(instanceId);
-  if (!state || !state->isReady()) {
+  OnlineLease engine = g_punct_online_engines.acquire(instanceId);
+  if (!engine) {
     return false;
   }
   if (outText != nullptr) {
     // The text is fed as given: the segmentation engine caller lowercases ASCII itself so its
     // byte offsets stay aligned with the punctuated output (same as the Android JNI function).
-    const auto result = state->wrapper->addPunctuation(text);
+    const auto result = engine->addPunctuation(text);
     if (!result.success) {
       return false;
     }
@@ -411,9 +399,7 @@ extern "C" bool sherpaonnx_punct_online_add_punctuation_if_exists(
 
 extern "C" bool sherpaonnx_punct_online_has_instance(
     const std::string &instanceId) {
-  auto state =
-      sherpaonnx::punctuation::bridge::LookupOnlinePunctuation(instanceId);
-  return state && state->isReady();
+  return static_cast<bool>(g_punct_online_engines.acquire(instanceId));
 }
 
 namespace {
@@ -432,150 +418,76 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
                              reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-    // The codegen options struct only lives for the duration of this call, so
-    // copy every field into an owned local before the block runs on another queue.
-    NSString *initModeValue = options.initMode();
-    NSString *modelType = options.modelType();
-    id pathsRaw = options.modelPaths();
-    NSString *modelDir = options.modelDir();
-    const PunctuationInitScalars scalars = ParsePunctuationInitScalars(options);
-
-    SherpaOnnxRunModelLifecycle(@"streamingPunctuation", ^{
-  if (instanceId == nil || instanceId.length == 0) {
-    reject(@"PUNCTUATION_INVALID_ARGUMENT", @"instanceId is required", nil);
+  const std::string iid = PunctuationInstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kPunctuationCodes.codeFor(invalid.kind), invalid.message, "");
+    return;
+  }
+  // The codegen options struct only lives for the duration of this call, so it is converted into
+  // owned typed maps here, before the block runs on another queue (a converter only, see
+  // initializePunctuation).
+  sherpaonnx::OptionMap optionMap;
+  const auto putString = [&](const char *key, NSString *value) {
+    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
+  };
+  const auto putNumber = [&](const char *key, std::optional<double> value) {
+    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
+  };
+  putString("initMode", options.initMode());
+  putString("modelDir", options.modelDir());
+  putString("modelType", options.modelType());
+  putString("quantization", options.quantization());
+  putNumber("numThreads", options.numThreads());
+  putString("provider", options.provider());
+  if (const auto debug = options.debug(); debug.has_value()) {
+    optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
+  }
+  sherpaonnx::OptionMap pathMap;
+  std::string pathError;
+  id pathsRaw = options.modelPaths();
+  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
+      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &pathError)) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kPunctuationCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
+                            "modelPaths: " + pathError, "");
     return;
   }
 
-  NSString *initMode = initModeValue;
-  if (initMode == nil || initMode.length == 0) {
-    initMode = @"auto";
+  SherpaOnnxRunModelLifecycle(@"streamingPunctuation", ^{
+  // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
+  // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
+  sherpaonnx::PunctuationOnlineEngineConfig config;
+  sherpaonnx::SoInitError error = sherpaonnx::ResolvePunctuationOnlineInit(optionMap, pathMap, &config);
+  sherpaonnx::PunctuationInitializeResult load;
+  if (!error.failed()) {
+    const sherpaonnx::SoRegistryStatus status = g_punct_online_engines.reinit(
+        iid,
+        [&](sherpaonnx::OnlinePunctuationWrapper &engine) {
+          load = engine.initialize(config);
+          return load.success;
+        },
+        [&] { StreamingPunctuationPipelines().stopActive(iid); });
+    error = sherpaonnx::SoRegistryError(status, "punctuation", iid, sherpaonnx::PunctuationLoadError(load));
   }
-  const bool isCustomInit = [initMode isEqualToString:@"custom"];
-
-  @try {
-    std::string cnnPath;
-    std::string vocabPath;
-    NSMutableArray *models = [NSMutableArray array];
-
-    if (isCustomInit) {
-      if (SoIsAutoModelType(modelType)) {
-        reject(kInitErr, @"modelType is required for initMode custom", nil);
-        return;
-      }
-      NSString *req = [[modelType stringByTrimmingCharactersInSet:
-          [NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
-      if (![req isEqualToString:@"cnn_bilstm"]) {
-        reject(kInitErr, @"Streaming punctuation requires cnn_bilstm", nil);
-        return;
-      }
-      NSDictionary *pathsDict =
-          [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
-      if (pathsDict == nil || pathsDict.count == 0) {
-        reject(kInitErr, @"modelPaths is required for initMode custom", nil);
-        return;
-      }
-
-      sherpaonnx::PunctuationModelPaths paths;
-      FillPunctuationModelPathsFromDict(pathsDict, paths);
-      auto validation = sherpaonnx::ValidatePunctuationPaths(
-          sherpaonnx::PunctuationModelKind::kCnnBilstm,
-          paths,
-          "custom");
-      if (!validation.ok) {
-        NSString *msg = validation.error.empty()
-            ? @"Punctuation: custom path validation failed"
-            : [NSString stringWithUTF8String:validation.error.c_str()];
-        reject(kInitErr, msg, nil);
-        return;
-      }
-      cnnPath = paths.cnn_bilstm;
-      vocabPath = paths.bpe_vocab;
-      [models addObject:@{@"type": @"cnn_bilstm", @"modelDir": @"custom"}];
-    } else {
-      if (modelDir == nil || modelDir.length == 0) {
-        reject(kInitErr, @"modelDir is required for initMode auto", nil);
-        return;
-      }
-      NSString *req = modelType == nil ? @"auto" : [[modelType stringByTrimmingCharactersInSet:
-          [NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
-      if (!(SoIsAutoModelType(req) || [req isEqualToString:@"cnn_bilstm"])) {
-        reject(kInitErr, @"Streaming punctuation requires cnn_bilstm or auto", nil);
-        return;
-      }
-
-      std::string idStr = instanceId.UTF8String ?: "";
-      std::string dirStr = modelDir.UTF8String ?: "";
-      auto det = sherpaonnx::DetectPunctuationModel(
-          std::optional<std::string>(dirStr),
-          std::nullopt,
-          "cnn_bilstm");
-      if (!det.ok || det.selectedKind != sherpaonnx::PunctuationModelKind::kCnnBilstm || !det.isStreaming) {
-        NSString *msg = det.error.empty()
-            ? @"Punctuation: model is not a valid online CNN-BiLSTM layout"
-            : [NSString stringWithUTF8String:det.error.c_str()];
-        reject(kInitErr, msg, nil);
-        return;
-      }
-      if (det.paths.cnn_bilstm.empty() || det.paths.bpe_vocab.empty()) {
-        reject(kInitErr, @"Punctuation: missing cnn_bilstm or bpe.vocab path", nil);
-        return;
-      }
-      cnnPath = det.paths.cnn_bilstm;
-      vocabPath = det.paths.bpe_vocab;
-      for (const auto &m : det.detectedModels) {
-        [models addObject:@{
-          @"type": [NSString stringWithUTF8String:m.type.c_str()] ?: @"",
-          @"modelDir": [NSString stringWithUTF8String:m.modelDir.c_str()] ?: @""
-        }];
-      }
-      (void)idStr;
-    }
-
-    if (cnnPath.empty() || vocabPath.empty()) {
-      reject(kInitErr, @"Punctuation: missing cnn_bilstm or bpe.vocab path", nil);
-      return;
-    }
-
-    std::string idStr = instanceId.UTF8String ?: "";
-    auto wrapper = std::make_shared<sherpaonnx::OnlinePunctuationWrapper>();
-    const auto init = wrapper->initialize(
-        cnnPath, vocabPath, scalars.numThreads, scalars.provider, scalars.debug);
-    if (!init.success) {
-      NSLog(@"[SherpaOnnx:init] punctuation-online wrapper init failed: %s",
-            init.error.c_str());
-      NSString *msg = init.error.empty()
-          ? @"OnlinePunctuationWrapper::initialize failed"
-          : [NSString stringWithUTF8String:init.error.c_str()];
-      if (init.outOfMemory) {
-        SherpaRejectOutOfMemory(reject, kOomErr, msg, init.providerReport);
-      } else {
-        SherpaRejectInit(reject, kInitErr, msg, init.providerReport);
-      }
-      return;
-    }
-    auto state =
-        std::make_shared<sherpaonnx::punctuation::bridge::OnlinePunctuationInstanceState>();
-    state->wrapper = wrapper;
-    sherpaonnx::punctuation::bridge::RemoveOnlinePunctuation(idStr);
-    {
-      std::lock_guard<std::mutex> lock(
-          sherpaonnx::punctuation::bridge::g_punct_online_mutex);
-      sherpaonnx::punctuation::bridge::g_punct_online_instances[idStr] = state;
-    }
-    NSLog(@"[SherpaOnnx:init] punctuation-online wrapper init ok");
-
-    resolve(@{
-      @"success": @YES,
-      @"modelType": @"cnn_bilstm",
-      @"detectedModels": models,
-      @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(init.providerReport),
-    });
-  } @catch (NSException *exception) {
-    reject(kInitErr, [NSString stringWithFormat:@"Online punctuation init: %@", exception.reason], nil);
-  } @catch (...) {
-    reject(kInitErr, [NSString stringWithFormat:@"Online punctuation init: %@", @"unexpected native error"], nil);
+  if (error.failed()) {
+    NSLog(@"[SherpaOnnx:init] punctuation-online init failed: %s", error.message.c_str());
+    SherpaRejectInitFailure(reject, sherpaonnx::kPunctuationCodes.codeFor(error.kind), error.message, load.providerReport);
+    return;
   }
+  NSLog(@"[SherpaOnnx:init] punctuation-online init ok");
+  NSMutableArray *models = [NSMutableArray array];
+  for (const auto &m : config.detectedModels) {
+    [models addObject:@{
+      @"type": [NSString stringWithUTF8String:m.type.c_str()] ?: @"",
+      @"modelDir": [NSString stringWithUTF8String:m.modelDir.c_str()] ?: @""
+    }];
+  }
+  resolve(@{
+    @"success": @YES,
+    @"modelType": [NSString stringWithUTF8String:config.modelType.c_str()] ?: @"",
+    @"detectedModels": models,
+    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
+    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
+  });
     });
 }
 
@@ -585,26 +497,24 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
                               resolve:(RCTPromiseResolveBlock)resolve
                                reject:(RCTPromiseRejectBlock)reject
 {
-  auto state = sherpaonnx::punctuation::bridge::LookupOnlinePunctuation(
-      instanceId.UTF8String ?: "");
-  if (!state || !state->isReady()) {
-    reject(kNotFound, @"Online punctuation instance not found", nil);
-    return;
-  }
-  // Looked up above, on the module queue, so a destroy that follows this call cannot pull the
-  // instance away; our reference keeps the engine alive during the run, which is off the module queue.
+  // Leased here, on the module queue: a re-init that follows waits for the run (or answers busy),
+  // so the run below, off the module queue, keeps its engine; a destroy resolves at once and the
+  // engine is released when this run ends.
+  OnlineLease lease = AcquirePunctuationOrReject(PunctuationInstanceIdOf(instanceId), reject);
+  if (!lease) return;
+  auto engine = std::make_shared<OnlineLease>(std::move(lease));
   SherpaOnnxRunInference(@"streamingPunctuation", instanceId, ^{
   const std::string mode = punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOnline);
   const std::string normalized =
       punct_text_input_normalization::normalize(text.UTF8String ?: "", mode);
   CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
-  const auto result = state->wrapper->addPunctuation(normalized);
+  const auto result = (*engine)->addPunctuation(normalized);
   if (!result.success) {
     NSString *msg = result.error.empty()
         ? @"Punctuation failed"
         : [NSString stringWithUTF8String:result.error.c_str()];
     SherpaRejectRun(reject, result.outOfMemory ? kOomErr : kPunctErr, result.errorCode, msg,
-                    state->wrapper->executionProvider());
+                    (*engine)->executionProvider());
     return;
   }
   CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();
@@ -620,8 +530,16 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
                           reject:(RCTPromiseRejectBlock)reject
 {
     SherpaOnnxRunModelLifecycle(@"streamingPunctuation", ^{
-  sherpaonnx::punctuation::bridge::RemoveOnlinePunctuation(
-      instanceId.UTF8String ?: "");
+  // Deferred-free: the id is gone at once (a new use is PUNCTUATION_INSTANCE_NOT_FOUND), the live
+  // pipeline stops, and the engine is released when its last running use ends. Never waits, never
+  // busy; an unknown id resolves, a blank id is PUNCTUATION_INVALID_ARGUMENT.
+  const std::string iid = PunctuationInstanceIdOf(instanceId);
+  const sherpaonnx::SoRegistryStatus status =
+      g_punct_online_engines.remove(iid, [&] { StreamingPunctuationPipelines().stopActive(iid); });
+  if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
+    RejectPunctuation(reject, sherpaonnx::SoRegistryError(status, "punctuation", iid));
+    return;
+  }
   resolve(nil);
     });
 }
@@ -634,13 +552,12 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
                           reject:(RCTPromiseRejectBlock)reject
 {
   SherpaOnnxRunPipelineStart(@"streamingPunctuation", @"PUNCTUATION_PIPELINE_FAILED", reject, ^{
-  auto state = sherpaonnx::punctuation::bridge::LookupOnlinePunctuation(
-      instanceId.UTF8String ?: "");
-  if (!state || !state->isReady()) {
-    reject(kNotFound, @"Online punctuation instance not found", nil);
-    return;
-  }
-  auto engine = state->wrapper;
+  // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run
+  // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
+  // step) and the engine is released when it ended.
+  const std::string instanceIdStr = PunctuationInstanceIdOf(instanceId);
+  OnlineLease engine = AcquirePunctuationOrReject(instanceIdStr, reject);
+  if (!engine) return;
 
   // Buffers, in one shared check (lookup, state) that also opens the input segment cursor. It
   // holds no lock when it returns.
@@ -655,7 +572,6 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
     return;
   }
 
-  const std::string instanceIdStr = instanceId.UTF8String ?: "";
   if (!StreamingPunctuationPipelines().stopActive(instanceIdStr)) {
     // The old pipeline still runs after the wait: do not run a second one on the same engine.
     reject(@"PUNCTUATION_PIPELINE_ALREADY_RUNNING",
@@ -666,7 +582,7 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
   const std::string normalization =
       punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOnline);
   auto worker = std::make_shared<PunctuationPipelineWorker>(
-      engine, lease.liveText(0), lease.cursor(0), lease.liveText(1), normalization);
+      std::move(engine), lease.liveText(0), lease.cursor(0), lease.liveText(1), normalization);
   // The worker owns the cursor from here on (it releases it even if it never runs).
   lease.claimCursor(0);
   std::string pid = worker->pipelineId;

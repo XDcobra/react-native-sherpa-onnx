@@ -3,11 +3,7 @@
 #include "TxtMetaBridge.h"
 #include "../core/PunctuationTextInputNormalization.hpp"
 #include <stdexcept>
-
-extern "C" bool sherpaonnx_punct_offline_add_punctuation_if_exists(
-    const std::string &instanceId,
-    const std::string &text,
-    std::string *outText);
+#include "ort/ProviderError.h"
 
 PunctuationOfflineLivePipelineWorker::PunctuationOfflineLivePipelineWorker(
   std::string pipelineId,
@@ -15,7 +11,7 @@ PunctuationOfflineLivePipelineWorker::PunctuationOfflineLivePipelineWorker(
   std::shared_ptr<TxtLiveEntry> textInput,
   std::string textSegmentInputBufferId,
   std::shared_ptr<TxtLiveEntry> textOutput,
-  std::string punctuationInstanceId,
+  sherpaonnx::SoEngineLease<sherpaonnx::OfflinePunctuationWrapper> engine,
   std::string textInputNormalization
 )
   : OfflineLivePipelineWorker(
@@ -26,32 +22,37 @@ PunctuationOfflineLivePipelineWorker::PunctuationOfflineLivePipelineWorker(
       textInput
     ),
     textOutput_(std::move(textOutput)),
-    punctuationInstanceId_(std::move(punctuationInstanceId)),
+    engine_(std::move(engine)),
     textInputNormalization_(std::move(textInputNormalization))
 {
   setLiveOutputs(SoLiveOutputs(StartCodesId::Punctuation)
                      .add(SoInputKind::Text, textOutput_ ? textOutput_->bufferId : std::string()));
 }
 
+void PunctuationOfflineLivePipelineWorker::onRunEnded() {
+  engine_.reset();
+}
+
 void PunctuationOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment
 ) {
   if (!std::holds_alternative<CommittedSegmentText>(segment)) return;
-  if (!textOutput_) {
+  if (!textOutput_ || !engine_) {
     throw std::runtime_error("Invalid punctuation live pipeline worker state");
   }
 
   const auto &textSeg = std::get<CommittedSegmentText>(segment);
   if (textSeg.text.empty()) return;
 
-  std::string punctuated;
-  if (!sherpaonnx_punct_offline_add_punctuation_if_exists(
-        punctuationInstanceId_,
-        punct_text_input_normalization::normalize(textSeg.text, textInputNormalization_),
-        &punctuated
-      )) {
-    throw std::runtime_error("Offline punctuation instance not found during live pipeline processing");
+  const auto result = engine_->addPunctuation(
+      punct_text_input_normalization::normalize(textSeg.text, textInputNormalization_));
+  if (!result.success) {
+    const std::string error = result.error.empty() ? "Offline punctuation failed" : result.error;
+    if (result.outOfMemory) throw SoCodedError("PUNCTUATION_OUT_OF_MEMORY", error);
+    // Off cpu the pipeline ends with PUNCTUATION_PROVIDER_FAILED.
+    throw std::runtime_error(sherpa_onnx::RunErrorText(result.errorCode, error));
   }
+  const std::string &punctuated = result.text;
 
   NSMutableDictionary *meta = [NSMutableDictionary dictionaryWithDictionary:@{
     @"__segmentReason": @"punctuation",
