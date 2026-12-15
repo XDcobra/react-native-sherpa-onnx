@@ -2,7 +2,6 @@ import SherpaOnnx from '../NativeSherpaOnnx';
 import { runOfflineTextToAudioPipeline } from '../pipeline/offlineOrchestrator';
 import type { TextToAudioOrchestrationResult } from '../pipeline/offlineOrchestrator';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
-import type { SegmentationPolicy } from '../segment/engine-types';
 import { validateSegmentationConfig } from '../segment/validation';
 import { toNativeSynthesisOptions } from './ttsNativeBridge';
 import {
@@ -10,12 +9,7 @@ import {
   synthesizeTtsWithProgress,
 } from './synthesizeWithProgress';
 import type { TtsSynthesisOptions } from './types';
-
-const DEFAULT_TTS_SEGMENTATION_POLICY: SegmentationPolicy = {
-  evaluator: 'text_synthetic_auto',
-  sentenceBoundary: true,
-  maxLengthChars: 500,
-};
+import { DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 export async function runOfflineTtsPipeline(
   textIn: OfflineTextBufferIdSource,
@@ -28,7 +22,7 @@ export async function runOfflineTtsPipeline(
     featureName: 'offline TTS',
     domain: 'text',
     supportsManual: false,
-    defaultPolicy: DEFAULT_TTS_SEGMENTATION_POLICY,
+    defaultPolicy: DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY,
   });
 
   const sampleRate = await SherpaOnnx.getTtsSampleRate(instanceId);

@@ -85,6 +85,7 @@ import {
   sdkInitError,
 } from '../provider';
 import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
+import { DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 const nextTtsInstanceId = createInstanceIdFactory('tts');
 
@@ -541,11 +542,7 @@ export async function createTts(
         featureName: 'offline TTS',
         domain: 'text',
         supportsManual: false,
-        defaultPolicy: {
-          evaluator: 'text_synthetic_auto',
-          sentenceBoundary: true,
-          maxLengthChars: 500,
-        },
+        defaultPolicy: DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY,
         errorCode: 'SEGMENTATION_POLICY_INVALID',
       });
 

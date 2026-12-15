@@ -83,6 +83,7 @@ import {
 } from '../provider';
 import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 import { samplesToUs } from '../pipeline/time';
+import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 const nextSttInstanceId = createInstanceIdFactory('stt');
 
@@ -427,14 +428,7 @@ export async function createStt(
         featureName: 'offline STT',
         domain: 'speech',
         supportsManual: false,
-        defaultPolicy: {
-          evaluator: 'speech_energy_silence',
-          silenceThresholdMs: 500,
-          energyThresholdDb: -40,
-          minSegmentMs: 1000,
-          maxSegmentMs: 120000,
-          hangoverMs: 300,
-        },
+        defaultPolicy: DEFAULT_SPEECH_SEGMENTATION_POLICY,
       });
 
       const segmentationEnabled = segmentation.mode !== 'off';

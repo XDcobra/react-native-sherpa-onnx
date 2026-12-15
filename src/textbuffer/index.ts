@@ -57,12 +57,7 @@ import type {
   TextSpatialSpanOrigin,
 } from './types';
 import { sdkError } from '../sdkError';
-
-const DEFAULT_TEXT_SEGMENTATION_POLICY = {
-  evaluator: 'text_synthetic_auto' as const,
-  sentenceBoundary: true,
-  maxLengthChars: 500,
-};
+import { DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -480,7 +475,7 @@ export async function createEmptyLiveTextBuffer(
       const attached = await getNative().attachSegmentationEngine(
         liveBufferId,
         'text',
-        options.segmentation?.policy ?? DEFAULT_TEXT_SEGMENTATION_POLICY
+        options.segmentation?.policy ?? DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY
       );
       registerAttachedSegmentationEngine(
         liveBufferId,

@@ -20,20 +20,12 @@ import type {
   LiveAudioBufferRef,
   LiveBufferHandleRecording,
 } from './types';
+import { DEFAULT_LIVE_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
 
 export const DEFAULT_PIPELINE_SAMPLE_RATE_HZ = 16000;
-
-const DEFAULT_SPEECH_SEGMENTATION_POLICY = {
-  evaluator: 'speech_energy_silence' as const,
-  silenceThresholdMs: 500,
-  energyThresholdDb: -40,
-  minSegmentMs: 1000,
-  maxSegmentMs: 30000,
-  hangoverMs: 300,
-};
 
 /** A retention cap is a finite number of milliseconds > 0. */
 function assertRetentionCap(maxMs: unknown, label: string): void {
@@ -165,7 +157,7 @@ export async function createLiveAudioBuffer(
       const attached = await getNative().attachSegmentationEngine(
         info.bufferId,
         'speech',
-        options.segmentation?.policy ?? DEFAULT_SPEECH_SEGMENTATION_POLICY
+        options.segmentation?.policy ?? DEFAULT_LIVE_SPEECH_SEGMENTATION_POLICY
       );
       registerAttachedSegmentationEngine(
         info.bufferId,

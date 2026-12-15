@@ -62,6 +62,7 @@ import { isDetectionSource } from './types';
 import { sdkError } from '../sdkError';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
 import { samplesToUs } from '../pipeline/time';
+import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 const nextVadInstanceId = createInstanceIdFactory('vad');
 const SEGMENT_PAGE_SIZE = 4096;
@@ -560,14 +561,7 @@ export async function createStreamingVad(
         featureName: 'offline VAD',
         domain: 'speech',
         supportsManual: false,
-        defaultPolicy: {
-          evaluator: 'speech_energy_silence',
-          silenceThresholdMs: 500,
-          energyThresholdDb: -40,
-          minSegmentMs: 1000,
-          maxSegmentMs: 120000,
-          hangoverMs: 300,
-        },
+        defaultPolicy: DEFAULT_SPEECH_SEGMENTATION_POLICY,
       });
 
       const signal = offlineOptions.signal;

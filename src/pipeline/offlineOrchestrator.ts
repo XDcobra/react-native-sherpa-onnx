@@ -50,6 +50,10 @@ import { AudioTimelineWriter } from './audioTimeline';
 import type { AudioTimelineFill } from './audioTimeline';
 import { sdkError } from '../sdkError';
 import { framesToUs, usToFrames } from './time';
+import {
+  DEFAULT_LIVE_SPEECH_SEGMENTATION_POLICY,
+  DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY,
+} from '../segment/defaultPolicies';
 
 export {
   OrchestrationErrorCode,
@@ -322,21 +326,6 @@ type SessionState =
   | 'failed';
 
 let sessionCounter = 0;
-
-const DEFAULT_TEXT_SEGMENTATION_POLICY: SegmentationPolicy = {
-  evaluator: 'text_synthetic_auto',
-  sentenceBoundary: true,
-  maxLengthChars: 500,
-};
-
-const DEFAULT_SPEECH_SEGMENTATION_POLICY: SegmentationPolicy = {
-  evaluator: 'speech_energy_silence',
-  silenceThresholdMs: 500,
-  energyThresholdDb: -40,
-  minSegmentMs: 1000,
-  maxSegmentMs: 30000,
-  hangoverMs: 300,
-};
 
 function nextSessionId(prefix: string): string {
   sessionCounter += 1;
@@ -627,7 +616,7 @@ async function collectSpeechSegments(
 
   await segmentOfflineBuffer(
     input,
-    config.segmentation?.policy ?? DEFAULT_SPEECH_SEGMENTATION_POLICY
+    config.segmentation?.policy ?? DEFAULT_LIVE_SPEECH_SEGMENTATION_POLICY
   );
 
   const segments = await getSegments(input);
@@ -666,7 +655,7 @@ async function collectTextSegments(
 
   await segmentOfflineBuffer(
     input,
-    config.segmentation?.policy ?? DEFAULT_TEXT_SEGMENTATION_POLICY
+    config.segmentation?.policy ?? DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY
   );
 
   const segments = await getSegments(input);

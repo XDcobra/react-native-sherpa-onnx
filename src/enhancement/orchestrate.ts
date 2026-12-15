@@ -5,18 +5,9 @@ import type {
   OfflineAudioBufferIdSource,
   OfflineAudioBufferRef,
 } from '../audiobuffer/types';
-import type { SegmentationPolicy } from '../segment/engine-types';
 import { validateSegmentationConfig } from '../segment/validation';
 import type { EnhanceOptions } from './types';
-
-const DEFAULT_ENHANCEMENT_SEGMENTATION_POLICY: SegmentationPolicy = {
-  evaluator: 'speech_energy_silence',
-  silenceThresholdMs: 500,
-  energyThresholdDb: -40,
-  minSegmentMs: 1000,
-  maxSegmentMs: 120000,
-  hangoverMs: 300,
-};
+import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 export async function runOfflineEnhancementPipeline(
   input: OfflineAudioBufferIdSource,
@@ -29,7 +20,7 @@ export async function runOfflineEnhancementPipeline(
     featureName: 'offline enhancement',
     domain: 'speech',
     supportsManual: false,
-    defaultPolicy: DEFAULT_ENHANCEMENT_SEGMENTATION_POLICY,
+    defaultPolicy: DEFAULT_SPEECH_SEGMENTATION_POLICY,
   });
 
   return runOfflineAudioPipeline(
