@@ -10,27 +10,39 @@
 #include "TextRegistry.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
-#include "sherpa-onnx-kws-init-defaults.h"
+#include "sherpa-onnx-kws-init.h"
 #include "sherpa-onnx-kws-engine-wrapper.h"
+#include "init/SoEngineRegistry.h"
+#include "SoOptionMap.h"
+#include "../core/KwsBridgeState.h"
 #include "../pipeline/KwsStreamingPipelineWorker.h"
 
 #include <algorithm>
 #include <chrono>
 #include <memory>
-#include <mutex>
 #include <sstream>
 #include <string>
-#include <thread>
-#include <unordered_map>
+#include <optional>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
 
 namespace {
 
-std::unordered_map<std::string, std::unique_ptr<sherpaonnx::KwsEngineWrapper>>
-    g_kws_instances;
-std::unordered_map<std::string, std::string> g_kws_instance_to_pipeline;
-std::mutex g_kws_mutex;
+using KwsLease = sherpaonnx::SoEngineLease<sherpaonnx::KwsEngineWrapper>;
+
+/** Rejects with the code of `error` (the KWS code row of the shared C++). */
+void RejectKws(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
+  reject([NSString stringWithUTF8String:sherpaonnx::kKwsCodes.codeFor(error.kind)],
+         [NSString stringWithUTF8String:error.message.c_str()], nil);
+}
+
+/** The lease of `iid`, or none after rejecting KWS_INVALID_ARGUMENT / KWS_INSTANCE_NOT_FOUND. */
+KwsLease AcquireKwsOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  KwsLease lease = KwsEngines().acquire(iid, &status);
+  if (!lease) RejectKws(reject, sherpaonnx::SoRegistryError(status, "keyword spotting", iid));
+  return lease;
+}
 
 std::string NormalizeCreateStreamKeywords(const std::string &raw) {
   if (raw.empty()) {
@@ -60,32 +72,6 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
   return joined.str();
 }
 
-bool ReadRequiredPath(
-    NSString *value,
-    const char *name,
-    std::string &output,
-    RCTPromiseRejectBlock reject) {
-  if (value == nil || [value length] == 0) {
-    reject(@"KWS_INIT_FAILED",
-           [NSString stringWithFormat:@"%s path is required", name], nil);
-    return false;
-  }
-  output = [value UTF8String];
-  return true;
-}
-
-sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
-  if (instanceId == nil || [instanceId length] == 0) {
-    return nullptr;
-  }
-  const std::string key = [instanceId UTF8String];
-  std::lock_guard<std::mutex> lock(g_kws_mutex);
-  auto it = g_kws_instances.find(key);
-  return (it != g_kws_instances.end() && it->second != nullptr)
-      ? it->second.get()
-      : nullptr;
-}
-
 }  // namespace
 
 @implementation SherpaOnnx (KeywordSpotting)
@@ -96,101 +82,67 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                            reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-    // The codegen options struct only lives for the duration of this call, so
-    // copy every field into an owned local before the block runs on another queue.
-    NSString *encoderValue = options.encoder();
-    NSString *decoderValue = options.decoder();
-    NSString *joinerValue = options.joiner();
-    NSString *tokensValue = options.tokens();
-    NSString *keywordsValue = options.keywords();
-    const auto keywordsScore = options.keywordsScore();
-    const auto keywordsThreshold = options.keywordsThreshold();
-    const auto numTrailingBlanks = options.numTrailingBlanks();
-    const auto maxActivePaths = options.maxActivePaths();
-    const auto numThreads = options.numThreads();
-    const auto debug = options.debug();
-    NSString *providerValue = options.provider();
-
-    SherpaOnnxRunModelLifecycle(@"kws", ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"KWS_INVALID_ARGUMENT", @"instanceId is required", nil);
+  const std::string iid = KwsInstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kKwsCodes.codeFor(invalid.kind), invalid.message, "");
     return;
   }
+  // The codegen options struct only lives for the duration of this call, so it is converted into
+  // an owned typed map here, before the block runs on another queue. A converter only: the keys are
+  // the public option names (the rows of kws/sherpa-onnx-kws-init.h, guarded by jest against the
+  // codegen spec); an option the caller did not set is not in the map.
+  sherpaonnx::OptionMap optionMap;
+  const auto putString = [&](const char *key, NSString *value) {
+    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
+  };
+  const auto putNumber = [&](const char *key, std::optional<double> value) {
+    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
+  };
+  putString("encoder", options.encoder());
+  putString("decoder", options.decoder());
+  putString("joiner", options.joiner());
+  putString("tokens", options.tokens());
+  putString("keywords", options.keywords());
+  putNumber("keywordsScore", options.keywordsScore());
+  putNumber("keywordsThreshold", options.keywordsThreshold());
+  putNumber("numTrailingBlanks", options.numTrailingBlanks());
+  putNumber("maxActivePaths", options.maxActivePaths());
+  putNumber("numThreads", options.numThreads());
+  putString("provider", options.provider());
+  if (const auto debug = options.debug(); debug.has_value()) {
+    optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
+  }
 
-  std::string encoder;
-  std::string decoder;
-  std::string joiner;
-  std::string tokens;
-  std::string keywords;
-  if (!ReadRequiredPath(encoderValue, "encoder", encoder, reject) ||
-      !ReadRequiredPath(decoderValue, "decoder", decoder, reject) ||
-      !ReadRequiredPath(joinerValue, "joiner", joiner, reject) ||
-      !ReadRequiredPath(tokensValue, "tokens", tokens, reject) ||
-      !ReadRequiredPath(keywordsValue, "keywords", keywords, reject)) {
+  SherpaOnnxRunModelLifecycle(@"kws", ^{
+  // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
+  // busy check, close, stop the streaming pipeline, drain, release, load (common/init/SoEngineRegistry.h).
+  sherpaonnx::KwsEngineConfig config;
+  sherpaonnx::SoInitError error = sherpaonnx::ResolveKwsInit(optionMap, {}, &config);
+  sherpaonnx::KwsEngineInitResult load;
+  if (!error.failed()) {
+    const sherpaonnx::SoRegistryStatus status = KwsEngines().reinit(
+        iid,
+        [&](sherpaonnx::KwsEngineWrapper &engine) {
+          load = engine.initialize(config);
+          return load.success;
+        },
+        [&] { KwsPipelines().stopActive(iid); });
+    error = sherpaonnx::SoRegistryError(
+        status, "keyword spotting", iid,
+        sherpaonnx::KwsLoadError(load.outOfMemory, load.providerFailed, load.error));
+  }
+  if (error.failed()) {
+    RCTLogWarn(@"[SherpaOnnx:kws] initializeKws failed: %s", error.message.c_str());
+    SherpaRejectInitFailure(reject, sherpaonnx::kKwsCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-
-  const std::string key = [instanceId UTF8String];
-  try {
-    // The model load below takes seconds; g_kws_mutex is held only for the lookup before
-    // and the insert after it, so other instances stay reachable.
-    {
-      std::lock_guard<std::mutex> lock(g_kws_mutex);
-      if (g_kws_instances.find(key) != g_kws_instances.end()) {
-        reject(@"KWS_INIT_FAILED",
-               [NSString stringWithFormat:
-                   @"Keyword spotting instance already exists: %@", instanceId],
-               nil);
-        return;
-      }
-    }
-
-    auto wrapper = std::make_unique<sherpaonnx::KwsEngineWrapper>();
-    // Only what the caller set goes down; the shared C++ applies every default
-    // (sherpa-onnx-kws-init-defaults.h).
-    sherpaonnx::KwsInitRequest request;
-    request.keywordsScore = keywordsScore;
-    request.keywordsThreshold = keywordsThreshold;
-    request.numTrailingBlanks = numTrailingBlanks;
-    request.maxActivePaths = maxActivePaths;
-    request.numThreads = numThreads;
-    if (providerValue != nil) request.provider = std::string([providerValue UTF8String]);
-    request.debug = debug;
-    const auto result = wrapper->initialize(encoder, decoder, joiner, tokens, keywords, request);
-    if (!result.success) {
-      NSString *message = [NSString stringWithUTF8String:result.error.c_str()];
-      if (result.outOfMemory) {
-        SherpaRejectOutOfMemory(reject, @"KWS_OUT_OF_MEMORY", message, result.providerReport);
-      } else {
-        SherpaRejectInit(reject, @"KWS_INIT_FAILED", message, result.providerReport);
-      }
-      return;
-    }
-
-    {
-      std::lock_guard<std::mutex> lock(g_kws_mutex);
-      if (g_kws_instances.find(key) != g_kws_instances.end()) {
-        wrapper->unload();
-        reject(@"KWS_INIT_FAILED",
-               [NSString stringWithFormat:
-                   @"Keyword spotting instance already exists: %@", instanceId],
-               nil);
-        return;
-      }
-      g_kws_instances.emplace(key, std::move(wrapper));
-    }
-    RCTLogInfo(@"[SherpaOnnx:kws] initialized instanceId=%@", instanceId);
-    resolve(@{
-      @"success" : @YES,
-      @"executionProvider" : SherpaExecutionProviderString(result.executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(result.providerReport),
-    });
-  } catch (const std::exception &e) {
-    reject(@"KWS_INIT_FAILED", [NSString stringWithUTF8String:e.what()], nil);
-  } catch (...) {
-    reject(@"KWS_INIT_FAILED", @"Unknown keyword spotting init error", nil);
-  }
-    });
+  RCTLogInfo(@"[SherpaOnnx:kws] initialized instanceId=%@", instanceId);
+  resolve(@{
+    @"success" : @YES,
+    @"executionProvider" : SherpaExecutionProviderString(load.executionProvider),
+    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
+  });
+  });
 }
 
 - (void)startKwsPipeline:(NSString *)instanceId
@@ -202,11 +154,15 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                               reject:(RCTPromiseRejectBlock)reject
 {
   SherpaOnnxRunPipelineStart(@"kws", @"KWS_INTERNAL_ERROR", reject, ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"KWS_PIPELINE_INSTANCE_NOT_FOUND",
-           @"Keyword spotting instance not found", nil);
-    return;
-  }
+  const std::string instanceKey = KwsInstanceIdOf(instanceId);
+  // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so it
+  // can never miss the pipeline (common/SoStartReservations.h).
+  auto reservation = KwsPipelines().reserve(instanceKey);
+  // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run of
+  // the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce step) and
+  // the engine is released when it ended.
+  KwsLease wrapper = AcquireKwsOrReject(instanceKey, reject);
+  if (!wrapper) return;
   if (audioInLiveBufferId == nil || [audioInLiveBufferId length] == 0) {
     reject(@"KWS_BUFFER_NOT_FOUND",
            @"Input live audio buffer id is required", nil);
@@ -218,22 +174,14 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     return;
   }
 
-  const std::string instanceKey = [instanceId UTF8String];
   const std::string inputBufferKey = [audioInLiveBufferId UTF8String];
   const std::string outputBufferKey = [textOutLiveBufferId UTF8String];
-
-  sherpaonnx::KwsEngineWrapper *wrapper = GetKwsInstance(instanceId);
-  if (!wrapper) {
-    reject(@"KWS_PIPELINE_INSTANCE_NOT_FOUND",
-           @"Keyword spotting instance not found", nil);
-    return;
-  }
 
   // A rate of 0 must not turn into "any rate" in the check below.
   const int modelSampleRate = wrapper->getSampleRate();
   if (modelSampleRate <= 0) {
-    reject(@"KWS_PIPELINE_INSTANCE_NOT_FOUND",
-           @"Keyword spotting instance not found", nil);
+    RejectKws(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "keyword spotting",
+                                                  instanceKey));
     return;
   }
 
@@ -262,47 +210,17 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     return;
   }
 
-  // Busy, after the buffers: a running pipeline rejects, a finished one is dropped.
-  std::string existingPipelineId;
-  {
-    std::lock_guard<std::mutex> lock(g_kws_mutex);
-    auto pit = g_kws_instance_to_pipeline.find(instanceKey);
-    if (pit != g_kws_instance_to_pipeline.end()) {
-      existingPipelineId = pit->second;
-    }
+  // Busy, after the buffers: a running pipeline rejects (one stream per instance), a finished one
+  // is dropped from the registry.
+  if (KwsPipelines().isRunning(instanceKey)) {
+    reject(@"KWS_PIPELINE_ALREADY_RUNNING",
+           [NSString stringWithFormat:
+               @"Keyword spotting pipeline already running for instance %@",
+               instanceId],
+           nil);
+    return;
   }
-
-  if (!existingPipelineId.empty()) {
-    std::shared_ptr<StreamingPipelineWorker> staleWorker;
-    bool alreadyRunning = false;
-    {
-      std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-      auto it = g_streaming_pipelines.find(existingPipelineId);
-      if (it != g_streaming_pipelines.end()) {
-        if (it->second && it->second->isRunning()) {
-          alreadyRunning = true;
-        } else {
-          staleWorker = it->second;
-          g_streaming_pipelines.erase(it);
-        }
-      }
-    }
-    // The reject runs after the lock is gone: its callback may re-enter the module.
-    if (alreadyRunning) {
-      reject(@"KWS_PIPELINE_ALREADY_RUNNING",
-             [NSString stringWithFormat:
-                 @"Keyword spotting pipeline already running for instance %@",
-                 instanceId],
-             nil);
-      return;
-    }
-    if (staleWorker) {
-      so_record_stopped_streaming_pipeline(existingPipelineId, staleWorker);
-      staleWorker->release();
-    }
-    std::lock_guard<std::mutex> lock(g_kws_mutex);
-    g_kws_instance_to_pipeline.erase(instanceKey);
-  }
+  KwsPipelines().replaceActive(instanceKey);
 
   const std::string keywordsOverride = NormalizeCreateStreamKeywords(
       keywords != nil ? std::string([keywords UTF8String]) : "");
@@ -330,68 +248,23 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
     return;
   }
 
-  // Set once the worker's thread runs: from then on the worker owns the stream and the cursor.
-  std::shared_ptr<StreamingPipelineWorker> startedWorker;
-  auto stopStartedWorker = [&]() {
-    // A worker that runs but cannot be watched: stop it and let its own cleanup free the stream
-    // and the cursor (releasing the stream here would free it under a running thread).
-    if (!startedWorker) return;
-    try {
-      startedWorker->stop();
-      so_record_stopped_streaming_pipeline(startedWorker->pipelineId, startedWorker);
-    } catch (...) {
-    }
-    so_drop_streaming_pipeline(startedWorker->pipelineId, startedWorker);
-    std::lock_guard<std::mutex> lock(g_kws_mutex);
-    auto it = g_kws_instance_to_pipeline.find(instanceKey);
-    if (it != g_kws_instance_to_pipeline.end() && it->second == startedWorker->pipelineId) {
-      g_kws_instance_to_pipeline.erase(it);
-    }
-  };
-
   try {
+    // The worker owns the engine lease, the stream and the cursor from here on (it releases them
+    // even if it never runs).
     auto worker = std::make_shared<KwsStreamingPipelineWorker>(
-        wrapper, streamId, lease.liveAudio(0), lease.cursor(0), lease.liveText(1),
+        std::move(wrapper), streamId, lease.liveAudio(0), lease.cursor(0), lease.liveText(1),
         safeChunkSize);
-    // The worker owns the cursor from here on (it releases it even if it never runs).
     lease.claimCursor(0);
 
-    {
-      std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-      g_streaming_pipelines[worker->pipelineId] = worker;
+    // Registered, started and watched in one step: a watcher that cannot start stops the worker again.
+    so_register_and_start_streaming_pipeline(self, worker->pipelineId, worker);
+    if (!reservation.commit(worker->pipelineId)) {
+      // A destroy or re-init of the id ran since the start began and may have missed the worker.
+      so_stop_pipeline_for_replace(worker->pipelineId, worker);
+      RejectKws(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "keyword spotting",
+                                                    instanceKey));
+      return;
     }
-    try {
-      worker->start();
-    } catch (...) {
-      // A worker that did not start leaves no pipeline behind.
-      std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-      g_streaming_pipelines.erase(worker->pipelineId);
-      throw;
-    }
-    startedWorker = worker;
-    so_start_streaming_pipeline_completion_watcher(
-        self, worker->pipelineId, worker);
-
-    {
-      std::lock_guard<std::mutex> lock(g_kws_mutex);
-      g_kws_instance_to_pipeline[instanceKey] = worker->pipelineId;
-    }
-
-    // Mirror Android: clear instance→pipeline when the worker finishes naturally
-    // (completion watcher only removes the registry entry, not this map).
-    const std::string pipelineIdCopy = worker->pipelineId;
-    std::thread([instanceKey, pipelineIdCopy, worker]() {
-      using namespace std::chrono_literals;
-      while (worker->isRunning()) {
-        std::this_thread::sleep_for(20ms);
-      }
-      std::lock_guard<std::mutex> lock(g_kws_mutex);
-      auto it = g_kws_instance_to_pipeline.find(instanceKey);
-      if (it != g_kws_instance_to_pipeline.end() &&
-          it->second == pipelineIdCopy) {
-        g_kws_instance_to_pipeline.erase(it);
-      }
-    }).detach();
 
     RCTLogInfo(@"[SherpaOnnx:kws] pipeline start instanceId=%@ pipelineId=%@",
                instanceId,
@@ -401,11 +274,9 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
           [NSString stringWithUTF8String:worker->pipelineId.c_str()]
     });
   } catch (const std::exception &e) {
-    if (startedWorker) stopStartedWorker(); else wrapper->releaseStream(streamId);
     reject(@"PIPELINE_FAILED",
            [NSString stringWithUTF8String:e.what()], nil);
   } catch (...) {
-    if (startedWorker) stopStartedWorker(); else wrapper->releaseStream(streamId);
     reject(@"PIPELINE_FAILED",
            @"Failed to start keyword spotting pipeline", nil);
   }
@@ -416,54 +287,20 @@ sherpaonnx::KwsEngineWrapper *GetKwsInstance(NSString *instanceId) {
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"kws", ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    resolve(nil);
+  SherpaOnnxRunModelLifecycle(@"kws", ^{
+  // Deferred-free: the id is gone at once (a new use is KWS_INSTANCE_NOT_FOUND), the streaming
+  // pipeline stops, and the engine is released when its last running use ends. Never waits, never
+  // busy; an unknown id resolves, a blank id is KWS_INVALID_ARGUMENT.
+  const std::string iid = KwsInstanceIdOf(instanceId);
+  const sherpaonnx::SoRegistryStatus status =
+      KwsEngines().remove(iid, [&] { KwsPipelines().stopActive(iid); });
+  if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
+    RejectKws(reject, sherpaonnx::SoRegistryError(status, "keyword spotting", iid));
     return;
   }
-
-  try {
-    const std::string key = [instanceId UTF8String];
-    std::string pipelineId;
-    {
-      std::lock_guard<std::mutex> lock(g_kws_mutex);
-      auto pit = g_kws_instance_to_pipeline.find(key);
-      if (pit != g_kws_instance_to_pipeline.end()) {
-        pipelineId = pit->second;
-      }
-    }
-
-    if (!pipelineId.empty()) {
-      std::shared_ptr<StreamingPipelineWorker> worker;
-      {
-        std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-        auto wit = g_streaming_pipelines.find(pipelineId);
-        if (wit != g_streaming_pipelines.end()) {
-          worker = wit->second;
-        }
-      }
-      if (worker) {
-        worker->stop();
-        so_record_stopped_streaming_pipeline(pipelineId, worker);
-        so_drop_streaming_pipeline(pipelineId, worker);
-      }
-    }
-
-    std::lock_guard<std::mutex> lock(g_kws_mutex);
-    auto it = g_kws_instances.find(key);
-    if (it != g_kws_instances.end()) {
-      it->second->unload();
-      g_kws_instances.erase(it);
-    }
-    g_kws_instance_to_pipeline.erase(key);
-    RCTLogInfo(@"[SherpaOnnx:kws] unloaded instanceId=%@", instanceId);
-    resolve(nil);
-  } catch (const std::exception &e) {
-    reject(@"KWS_DESTROY_FAILED", [NSString stringWithUTF8String:e.what()], nil);
-  } catch (...) {
-    reject(@"KWS_DESTROY_FAILED", @"Unknown keyword spotting unload error", nil);
-  }
-    });
+  RCTLogInfo(@"[SherpaOnnx:kws] unloaded instanceId=%@", instanceId);
+  resolve(nil);
+  });
 }
 
 @end
