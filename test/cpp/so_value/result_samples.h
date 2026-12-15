@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "audio_tagging/AudioTaggingJsValue.h"
+#include "diarization/DiarizationJsValue.h"
+#include "speaker-embedding/SpeakerEmbeddingJsValue.h"
 #include "kws/KwsJsValue.h"
 #include "punctuation/PunctuationJsValue.h"
 #include "slid/SlidJsValue.h"
@@ -82,9 +84,47 @@ inline Samples Punctuation() {
   };
 }
 
+inline Samples SpeakerEmbedding() {
+  using namespace sherpaonnx;
+  return {
+      {"speaker_compute", BuildSpeakerEmbeddingJsValue(std::vector<float>{0.125f, -0.5f, 1.f})},
+      {"speaker_empty", BuildSpeakerEmbeddingJsValue(std::vector<float>{})},
+      {"speaker_get", BuildSpeakerEmbeddingJsValue(std::vector<float>{0.25f, -1.f})},
+      {"speaker_missing", BuildSpeakerEmbeddingJsValue(std::nullopt)},
+      {"speaker_get_empty", BuildSpeakerEmbeddingJsValue(std::vector<float>{})},
+      {"speaker_enroll", BuildSpeakerManagerAddJsValue(true, std::vector<float>{0.125f, -0.5f, 0.25f, 1.f})},
+      {"speaker_enroll_failed", BuildSpeakerManagerAddJsValue(false, std::vector<float>{0.125f, -0.5f})},
+      {"speaker_enroll_empty", BuildSpeakerManagerAddJsValue(false, std::vector<float>{})},
+      {"speaker_add", BuildSpeakerManagerAddJsValue(true, std::nullopt)},
+  };
+}
+
+inline Samples Diarization() {
+  using namespace sherpaonnx;
+  DiarizationProcessResult result;
+  result.success = true;
+  result.segments = {{0.25f, 1.5f, 1, -1.f}, {1.5f, 2.f, 0}};
+  result.numSpeakers = 2;
+  result.sampleRate = 16000;
+  result.speakersPerFrame = {0, 2, 1};
+  DiarizationProcessResult empty;
+  empty.success = true;
+  return {
+      {"diar_process", BuildDiarizationProcessJsValue(result)},
+      {"diar_empty", BuildDiarizationProcessJsValue(empty)},
+      {"diar_written", BuildDiarizationProcessJsValue(result, 8000)},
+      {"diar_written_empty", BuildDiarizationProcessJsValue(empty, 8000)},
+      {"diar_feed", BuildDiarizationFeedJsValue({true, "", "", {{0.25f, 1.5f, 1}, {1.5f, 2.f, 0}}})},
+      {"diar_feed_empty", BuildDiarizationFeedJsValue({true, "", "", {}})},
+      {"diar_feed_error", BuildDiarizationFeedJsValue({false, "failed", "DIARIZATION_FAILED", {}})},
+      {"diar_clusters", BuildDiarizationClusterEmbeddingsJsValue({{2, {0.5f, 0.f, -0.25f}}, {0, {}}})},
+      {"diar_clusters_empty", BuildDiarizationClusterEmbeddingsJsValue({})},
+  };
+}
+
 inline Samples All() {
   Samples samples;
-  for (auto make : {Slid, AudioTagging, Vad, Kws, Punctuation}) {
+  for (auto make : {Slid, AudioTagging, Vad, Kws, Punctuation, SpeakerEmbedding, Diarization}) {
     for (auto& sample : make()) samples.push_back(std::move(sample));
   }
   return samples;

@@ -6760,9 +6760,16 @@ type ModuleInitSpec = {
   /** The module code prefix (`PUNCTUATION`). */
   codePrefix: string;
   /** Creates an engine through the public API; `extra` is merged over the bundled model source. */
-  create: (
-    extra: Record<string, unknown>
-  ) => Promise<{ instanceId: string; destroy(): Promise<void> }>;
+  create: (extra: Record<string, unknown>) => Promise<{
+    instanceId: string;
+    managerId?: string;
+    destroy(): Promise<void>;
+  }>;
+  resultChecks?: (
+    native: any,
+    id: string,
+    managerId?: string
+  ) => Promise<CaseResult[]>;
   /** A use of the instance by id through the native module; resolves on a usable engine. */
   use: (native: any, id: string) => Promise<unknown>;
   /** A native re-init of the id with a custom model path (`extra` is merged over the options). */
@@ -6965,6 +6972,18 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
       });
       if (spec.codePrefix === 'LANGUAGE_ID' && again === 'resolved') {
         cases.push(...(await languageIdResultChecks(native, id)));
+      }
+    }
+    if (spec.resultChecks && again === 'resolved') {
+      try {
+        cases.push(...(await spec.resultChecks(native, id, engine.managerId)));
+      } catch (e) {
+        cases.push({
+          name: name('result_setup'),
+          ok: false,
+          code: codeOf(e),
+          message: e instanceof Error ? e.message : String(e),
+        });
       }
     }
     const usable = await outcome(spec.use(native, id));
@@ -7765,6 +7784,233 @@ async function audioTaggingInitChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
+function hasOnlyResultKeys(value: unknown, keys: string[]): boolean {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.prototype.hasOwnProperty.call(value, key))
+  );
+}
+
+function hasEmbedding(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) && value.length > 0 && value.every(Number.isFinite)
+  );
+}
+
+async function speakerResultChecks(
+  native: any,
+  id: string,
+  managerId?: string
+): Promise<CaseResult[]> {
+  if (!managerId) throw new Error('Missing speaker embedding manager');
+  const input = noiseBuffer(16000, 3);
+  try {
+    const compute = (bound: number | null) =>
+      native.computeSpeakerEmbeddingOffline(
+        id,
+        input.bufferId,
+        bound,
+        bound,
+        null
+      );
+    const result = await compute(null);
+    const empty = await compute(0);
+    const lookup = () =>
+      native.speakerEmbeddingManagerGetEmbedding(managerId, 'fixture');
+    const missing = await lookup();
+    const added = await native.speakerEmbeddingManagerAdd(
+      managerId,
+      'fixture',
+      result.embedding,
+      1
+    );
+    const found = await lookup();
+    const enrolled = await native.enrollSpeakerOffline(
+      id,
+      managerId,
+      'enrolled',
+      [input.bufferId, input.bufferId, input.bufferId],
+      [0, 0, 16000],
+      [32000, 0, 48000]
+    );
+    const skipped = await native.enrollSpeakerOffline(
+      id,
+      managerId,
+      'skipped',
+      [input.bufferId],
+      [0],
+      [0]
+    );
+    return [
+      {
+        name: 'speaker_embedding_compute_only_returns_numbers',
+        ok:
+          hasOnlyResultKeys(result, ['embedding']) &&
+          hasEmbedding(result.embedding),
+      },
+      {
+        name: 'speaker_embedding_empty_range_is_an_empty_array',
+        ok:
+          hasOnlyResultKeys(empty, ['embedding']) &&
+          Array.isArray(empty.embedding) &&
+          empty.embedding.length === 0,
+      },
+      {
+        name: 'speaker_embedding_lookup_miss_has_explicit_null',
+        ok:
+          hasOnlyResultKeys(missing, ['embedding']) &&
+          missing.embedding === null,
+      },
+      {
+        name: 'speaker_embedding_lookup_hit_keeps_dimension',
+        ok:
+          hasOnlyResultKeys(added, ['ok']) &&
+          added.ok === true &&
+          hasOnlyResultKeys(found, ['embedding']) &&
+          hasEmbedding(found.embedding) &&
+          found.embedding.length === result.embedding.length,
+      },
+      {
+        name: 'speaker_embedding_enroll_keeps_two_rows_flat',
+        ok:
+          hasOnlyResultKeys(enrolled, ['ok', 'embeddings']) &&
+          enrolled.ok === true &&
+          hasEmbedding(enrolled.embeddings) &&
+          enrolled.embeddings.length === 2 * result.embedding.length,
+      },
+      {
+        name: 'speaker_embedding_enroll_all_ranges_empty',
+        ok:
+          hasOnlyResultKeys(skipped, ['ok', 'embeddings']) &&
+          skipped.ok === false &&
+          Array.isArray(skipped.embeddings) &&
+          skipped.embeddings.length === 0,
+      },
+    ];
+  } finally {
+    await releasePipelineAudioBuffer(input).catch(() => undefined);
+  }
+}
+
+async function diarizationResultChecks(
+  native: any,
+  id: string
+): Promise<CaseResult[]> {
+  const cleanup: Array<() => Promise<unknown>> = [];
+  try {
+    const before = await native.getDiarizationClusterEmbeddings(id);
+    // The one-window shortcut skips embedding extraction. Repeat bundled speech past 10 s.
+    const clip = await createOfflineAudioBufferFromFile(
+      fileSourceFromBundledPath(TEST_AUDIO_FILES.EN_1),
+      { targetSampleRateHz: 16000 }
+    );
+    cleanup.push(() => releasePipelineAudioBuffer(clip));
+    const samples = getOfflineAudioBufferSamplesSlice(
+      clip,
+      0,
+      clip.info.numSamples
+    );
+    if (!samples.length) throw new Error('Empty diarization fixture');
+    const speech = new Float32Array(16 * 16000);
+    for (let i = 0; i < speech.length; i += samples.length) {
+      speech.set(samples.subarray(0, speech.length - i), i);
+    }
+    const input = createOfflineAudioBufferFromSamples(speech, 16000, {
+      targetSampleRateHz: 16000,
+    });
+    cleanup.push(() => releasePipelineAudioBuffer(input));
+    const out = await createEmptyOfflineSegmentBuffer();
+    cleanup.push(() => releasePipelineSegmentBuffer(out));
+    const written = await native.diarizeOffline(
+      id,
+      input.bufferId,
+      out.bufferId,
+      true,
+      null
+    );
+    const rows = await native.getDiarizationClusterEmbeddings(id);
+    const inline = await native.reclusterDiarization(id, -1, 0.5, false);
+    const common = ['success', 'segments', 'numSpeakers', 'sampleRate'];
+    return [
+      {
+        name: 'diarization_written_count_and_frame_counts',
+        ok:
+          hasOnlyResultKeys(written, [
+            ...common,
+            'segmentCount',
+            'speakersPerFrame',
+          ]) &&
+          written.success === true &&
+          written.sampleRate === 16000 &&
+          Array.isArray(written.segments) &&
+          written.segments.length === 0 &&
+          Number.isInteger(written.segmentCount) &&
+          written.segmentCount > 0 &&
+          Array.isArray(written.speakersPerFrame) &&
+          written.speakersPerFrame.length > 0 &&
+          written.speakersPerFrame.every(Number.isInteger),
+      },
+      {
+        name: 'diarization_recluster_returns_inline_segments',
+        ok:
+          hasOnlyResultKeys(inline, common) &&
+          inline.success === true &&
+          Array.isArray(inline.segments) &&
+          inline.segments.length > 0 &&
+          inline.segments.every((row: unknown) =>
+            hasOnlyResultKeys(row, ['start', 'end', 'speaker'])
+          ),
+      },
+      {
+        name: 'diarization_cluster_embeddings_are_number_arrays',
+        ok:
+          Array.isArray(before) &&
+          before.length === 0 &&
+          Array.isArray(rows) &&
+          rows.length > 0 &&
+          rows.every(
+            (row: any) =>
+              hasOnlyResultKeys(row, ['speaker', 'embedding']) &&
+              Number.isInteger(row.speaker) &&
+              hasEmbedding(row.embedding)
+          ),
+      },
+    ];
+  } finally {
+    for (const release of cleanup.reverse())
+      await release().catch(() => undefined);
+  }
+}
+
+async function diarizationFeedChecks(
+  native: any,
+  id: string
+): Promise<CaseResult[]> {
+  const input = noiseBuffer(16000, 1);
+  try {
+    const feed = await native.feedStreamingDiarization(id, input.bufferId);
+    const flush = await native.flushStreamingDiarization(id);
+    return [
+      {
+        name: 'diarization_feed_and_flush_keep_success_and_segments',
+        ok: [feed, flush].every(
+          (r) =>
+            hasOnlyResultKeys(r, ['success', 'segments']) &&
+            r.success === true &&
+            Array.isArray(r.segments) &&
+            r.segments.every((row: unknown) =>
+              hasOnlyResultKeys(row, ['start', 'end', 'speaker'])
+            )
+        ),
+      },
+    ];
+  } finally {
+    await releasePipelineAudioBuffer(input).catch(() => undefined);
+  }
+}
+
 /**
  * The offline diarization init rules on the bundled pyannote segmentation and titanet embedding
  * packs: every option (the ms durations and the ranges), the invalid ones, the re-init rules, a
@@ -7785,6 +8031,7 @@ async function diarizationInitChecks(): Promise<CaseResult[]> {
       ?.model;
   return moduleInitChecks({
     prefix: 'diarization',
+    resultChecks: diarizationResultChecks,
     codePrefix: 'DIARIZATION',
     create: (extra) =>
       createDiarization({
@@ -7875,6 +8122,7 @@ async function streamingDiarizationInitChecks(): Promise<CaseResult[]> {
     (await detectDiarizationModel(source, { modelType: 'sortformer' })).paths;
   const cases = await moduleInitChecks({
     prefix: 'diarization_streaming',
+    resultChecks: diarizationFeedChecks,
     codePrefix: 'DIARIZATION',
     create: (extra) =>
       createStreamingDiarization({
@@ -8525,6 +8773,7 @@ async function speakerEmbeddingInitChecks(): Promise<CaseResult[]> {
   cases.push(
     ...(await moduleInitChecks({
       prefix: 'speaker_embedding',
+      resultChecks: speakerResultChecks,
       codePrefix: 'SPEAKER_EMBEDDING',
       create: (extra) =>
         createSpeakerIdentification({

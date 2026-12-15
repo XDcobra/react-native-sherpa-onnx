@@ -14,3 +14,23 @@ kws_empty {"keyword"=s:"","startUs"=i:0,"timestampsUs"=[],"tokens"=[]}
 kws_hit {"keyword"=s:"hello","startUs"=i:4294967296,"timestampsUs"=[i:0,i:4294967300],"tokens"=[s:"he",s:"llo"]}
 punct_offline {"detectedModels"=[],"executionProvider"=s:"cpu","modelType"=s:"ct_transformer","providerAttempts"=[],"success"=b:1}
 punct_online {"detectedModels"=[{"modelDir"=s:"/models","type"=s:"cnn_bilstm"}],"executionProvider"=s:"cpu","modelType"=s:"cnn_bilstm","providerAttempts"=[{"durationMs"=d:2,"message"=s:"unsupported","outcome"=s:"unavailable","provider"=s:"coreml","reason"=s:"platform"},{"durationMs"=d:3,"outcome"=s:"created","provider"=s:"cpu"}],"success"=b:1}
+# b1cfea002 JS numbers in short packed arrays, in full and in order.
+speaker_compute {"embedding"=[d:0.125,d:-0.5,d:1]}
+speaker_empty {"embedding"=[]}
+speaker_get {"embedding"=[d:0.25,d:-1]}
+speaker_missing {"embedding"=null}
+speaker_get_empty {"embedding"=[]}
+diar_process {"numSpeakers"=i:2,"sampleRate"=i:16000,"segments"=[{"confidence"=d:-1,"end"=d:1.5,"speaker"=i:1,"start"=d:0.25},{"end"=d:2,"speaker"=i:0,"start"=d:1.5}],"speakersPerFrame"=[i:0,i:2,i:1],"success"=b:1}
+diar_empty {"numSpeakers"=i:0,"sampleRate"=i:0,"segments"=[],"success"=b:1}
+diar_written {"numSpeakers"=i:2,"sampleRate"=i:16000,"segmentCount"=i:2,"segments"=[],"speakersPerFrame"=[i:0,i:2,i:1],"success"=b:1}
+diar_written_empty {"numSpeakers"=i:0,"sampleRate"=i:8000,"segmentCount"=i:0,"segments"=[],"success"=b:1}
+diar_feed {"segments"=[{"end"=d:1.5,"speaker"=i:1,"start"=d:0.25},{"end"=d:2,"speaker"=i:0,"start"=d:1.5}],"success"=b:1}
+diar_feed_empty {"segments"=[],"success"=b:1}
+diar_feed_error {"error"=s:"failed","errorCode"=s:"DIARIZATION_FAILED","segments"=[],"success"=b:0}
+diar_clusters [{"embedding"=[d:0.5,d:0,d:-0.25],"speaker"=i:2},{"embedding"=[],"speaker"=i:0}]
+diar_clusters_empty []
+# b1cfea002 enrollment flattens accepted ranges in order, even when manager.add returns false.
+speaker_enroll {"embeddings"=[d:0.125,d:-0.5,d:0.25,d:1],"ok"=b:1}
+speaker_enroll_failed {"embeddings"=[d:0.125,d:-0.5],"ok"=b:0}
+speaker_enroll_empty {"embeddings"=[],"ok"=b:0}
+speaker_add {"ok"=b:1}

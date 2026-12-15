@@ -95,7 +95,7 @@ class FakeVm {
   int methodLookups() const { return methodLookups_; }
   bool pending() const { return pending_; }
   /** The snapshot of an object produced by the converter, in the shared format. */
-  static std::string Snapshot(const Obj* o) {
+  static std::string Snapshot(const Obj* o, bool wire = false) {
     if (o == nullptr) return "null";
     switch (o->kind) {
       case K::Bool:
@@ -108,14 +108,14 @@ class FakeVm {
       case K::String:
         return "s:" + so_test::EscapeUnits(o->s.data(), o->s.size());
       case K::Floats:
-        return so_test::PackedSnapshot("f32", o->floats);
+        return so_test::PackedSnapshot("f32", o->floats, wire);
       case K::Ints:
-        return so_test::PackedSnapshot("i32", o->ints);
+        return so_test::PackedSnapshot("i32", o->ints, wire);
       case K::List: {
         std::string out = "[";
         for (size_t n = 0; n < o->items.size(); ++n) {
           if (n) out += ",";
-          out += Snapshot(o->items[n]);
+          out += Snapshot(o->items[n], wire);
         }
         return out + "]";
       }
@@ -123,7 +123,7 @@ class FakeVm {
         std::vector<std::pair<std::string, std::string>> rows;
         for (const auto& e : o->entries) {
           rows.emplace_back(so_test::EscapeUnits(e.first->s.data(), e.first->s.size()),
-                            Snapshot(e.second));
+                            Snapshot(e.second, wire));
         }
         std::sort(rows.begin(), rows.end());
         std::string out = "{";
@@ -156,6 +156,7 @@ class FakeVm {
 
   // True when this call is the injected failure; it leaves an exception pending.
   bool Fail() {
+    EXPECT_FALSE(pending_) << "JNI call with a pending exception";
     ++calls_;
     if (failAt_ != 0 && calls_ == failAt_) {
       pending_ = true;
@@ -407,6 +408,49 @@ TEST(JniSoValue, PackedRowsArePrimitiveArrays) {
   EXPECT_EQ(vm.HeldLocalRefs(), 1);
 }
 
+TEST(JniSoValue, EmbeddingsAndFrameCountsUsePrimitiveArrayFields) {
+  FakeVm vm;
+  const auto convert = [&](const so::Value& value) {
+    return reinterpret_cast<Obj*>(sherpaonnx::SoValueToJObject(vm.env(), value));
+  };
+  const auto field = [](const Obj* row, const char16_t* name) -> const Obj* {
+    for (const auto& [key, value] : row->entries) {
+      if (key->s == name) return value;
+    }
+    return nullptr;
+  };
+  const std::vector<float> values = {-0.1f, 0.25f, 1.f};
+  auto* speaker = convert(sherpaonnx::BuildSpeakerEmbeddingJsValue(values));
+  auto* enrolled = convert(sherpaonnx::BuildSpeakerManagerAddJsValue(false, values));
+  ASSERT_NE(enrolled, nullptr);
+  const auto* flat = field(enrolled, u"embeddings");
+  ASSERT_NE(flat, nullptr);
+  EXPECT_EQ(flat->kind, K::Floats);
+  EXPECT_EQ(flat->floats, values);
+  auto* clusters = convert(sherpaonnx::BuildDiarizationClusterEmbeddingsJsValue({{2, values}}));
+  ASSERT_NE(speaker, nullptr);
+  ASSERT_NE(clusters, nullptr);
+  ASSERT_EQ(clusters->items.size(), 1u);
+  for (auto* row : {speaker, clusters->items.front()}) {
+    const auto* embedding = field(row, u"embedding");
+    ASSERT_NE(embedding, nullptr);
+    EXPECT_EQ(embedding->kind, K::Floats);
+    EXPECT_EQ(embedding->floats, values);
+  }
+  sherpaonnx::DiarizationProcessResult result;
+  result.speakersPerFrame = {0, 2, 1};
+  auto* written = convert(sherpaonnx::BuildDiarizationProcessJsValue(result, 16000));
+  ASSERT_NE(written, nullptr);
+  const auto* frames = field(written, u"speakersPerFrame");
+  ASSERT_NE(frames, nullptr);
+  EXPECT_EQ(frames->kind, K::Ints);
+  EXPECT_EQ(frames->ints, result.speakersPerFrame);
+  for (auto* root : {speaker, enrolled, clusters, written}) {
+    vm.env()->DeleteLocalRef(reinterpret_cast<jobject>(root));
+  }
+  EXPECT_EQ(vm.HeldLocalRefs(), 0);
+}
+
 TEST(JniSoValue, AFailingJniCallFailsTheWholeConversionAtEveryPosition) {
   std::vector<std::pair<std::string, so::Value>> inputs;
   inputs.emplace_back("map_nested", so::Value());
@@ -420,6 +464,8 @@ TEST(JniSoValue, AFailingJniCallFailsTheWholeConversionAtEveryPosition) {
   auto packed = so::Value::MakeMap();
   packed.Set("rows", PackedRows());
   inputs.emplace_back("packed", std::move(packed));
+  for (auto& sample : result_test::Diarization()) inputs.push_back(std::move(sample));
+  for (auto& sample : result_test::SpeakerEmbedding()) inputs.push_back(std::move(sample));
   inputs.emplace_back("list_of_maps", so_test::ListOfMaps(3));
   for (const auto& input : inputs) {
     int total = 0;
@@ -452,7 +498,7 @@ TEST(JniSoValue, ResultsMatchFrozenWire) {
     FakeVm vm;
     auto out = sherpaonnx::SoValueToJObject(vm.env(), value);
     ASSERT_NE(out, nullptr) << name;
-    EXPECT_EQ(FakeVm::Snapshot(reinterpret_cast<Obj*>(out)), goldens.at(name)) << name;
+    EXPECT_EQ(FakeVm::Snapshot(reinterpret_cast<Obj*>(out), true), goldens.at(name)) << name;
     EXPECT_EQ(vm.HeldLocalRefs(), 1) << name;
   }
 }

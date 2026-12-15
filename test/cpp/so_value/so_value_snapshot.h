@@ -51,13 +51,23 @@ inline std::string DoubleText(double v) {
 }
 
 template <class T>
-std::string PackedSnapshot(const char* kind, const std::vector<T>& items) {
+std::string PackedSnapshot(const char* kind, const std::vector<T>& items, bool wire = false) {
+  // Short result fixtures freeze every JS number. Keep large benchmarks compact by default.
+  if (wire) {
+    std::string numbers = "[";
+    for (const auto item : items) {
+      if (numbers.size() > 1) numbers += ",";
+      numbers += kind[0] == 'f' ? "d:" : "i:";
+      numbers += DoubleText(item);
+    }
+    return numbers + "]";
+  }
   std::string out = std::string(kind) + ":[" + std::to_string(items.size());
   if (!items.empty()) out += "," + DoubleText(items.front()) + "," + DoubleText(items.back());
   return out + "]";
 }
 
-inline std::string ExpectedSnapshot(const so::Value& value) {
+inline std::string ExpectedSnapshot(const so::Value& value, bool wire = false) {
   switch (value.kind()) {
     case so::Value::Kind::ExplicitNull:
     case so::Value::Kind::Null:
@@ -71,16 +81,16 @@ inline std::string ExpectedSnapshot(const so::Value& value) {
     case so::Value::Kind::String:
       return "s:" + EscapeUtf8Lenient(value.AsString());
     case so::Value::Kind::Float32Array:
-      return PackedSnapshot("f32", value.AsFloat32Array());
+      return PackedSnapshot("f32", value.AsFloat32Array(), wire);
     case so::Value::Kind::Int32Array:
-      return PackedSnapshot("i32", value.AsInt32Array());
+      return PackedSnapshot("i32", value.AsInt32Array(), wire);
     case so::Value::Kind::Array: {
       std::string out = "[";
       bool first = true;
       for (const auto& item : value.AsArray()) {
         if (!first) out += ",";
         first = false;
-        out += ExpectedSnapshot(item);
+        out += ExpectedSnapshot(item, wire);
       }
       return out + "]";
     }
@@ -88,7 +98,7 @@ inline std::string ExpectedSnapshot(const so::Value& value) {
       std::vector<std::pair<std::string, std::string>> rows;
       for (const auto& entry : value.AsMap()) {
         if (entry.second.IsNull()) continue;
-        rows.emplace_back(EscapeUtf8Lenient(entry.first), ExpectedSnapshot(entry.second));
+        rows.emplace_back(EscapeUtf8Lenient(entry.first), ExpectedSnapshot(entry.second, wire));
       }
       std::sort(rows.begin(), rows.end());
       std::string out = "{";
