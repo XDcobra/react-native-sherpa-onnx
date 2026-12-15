@@ -7,8 +7,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
@@ -66,7 +64,6 @@ import org.json.JSONObject
 class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   NativeSherpaOnnxSpec(reactContext) {
 
-  private val mainHandler = Handler(Looper.getMainLooper())
 
   private val memoryPressureMonitor =
     com.sherpaonnx.memory.MemoryPressureMonitor(reactContext)

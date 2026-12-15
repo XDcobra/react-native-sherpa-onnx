@@ -15,8 +15,6 @@ class LiveTextEntry(
   val bufferId: String,
   val windowMaxChars: Int = 65536,
   val maxSegments: Int = 4096,
-  val emitPartialEvents: Boolean = false,
-  val partialEventMinIntervalMs: Long = 0,
   private val spoolingMode: TextSpoolingMode = TextSpoolingMode.ON,
   private val spoolPath: String? = null,
   private val spoolTemporary: Boolean = true,
@@ -35,10 +33,6 @@ class LiveTextEntry(
 
   val currentText: String
     get() = TextBufferNative.nativeSnapshotText(bufferId) ?: ""
-
-  /** UTF-16 length of the current partial window (no full-string materialize). */
-  val partialUtf16Length: Int
-    get() = TextBufferNative.nativeLivePartialUtf16Length(bufferId).coerceAtLeast(0)
 
   val totalCharsWritten: Long
     get() = TextBufferNative.nativeLiveTotalChars(bufferId).coerceAtLeast(0)
