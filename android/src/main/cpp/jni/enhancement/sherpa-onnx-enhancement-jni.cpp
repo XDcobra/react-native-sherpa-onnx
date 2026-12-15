@@ -25,8 +25,10 @@ using sherpaonnx::CopyFloatArray;
 namespace {
 
 // Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every entry point below
-// holds a lease while it touches the engine. One registry per engine, so an offline and a
-// streaming instance of the same id never collide.
+// holds a lease while it touches the engine. One registry per engine kind: an offline and a
+// streaming instance can exist under the same id, so every call that belongs to one kind (a
+// streaming pipeline's rate, its frame shift, its runs) leases from that kind's registry, and only
+// the calls the public API makes for either kind (getSampleRate, setVoiceSample) look at both.
 sherpaonnx::SoEngineRegistry<sherpaonnx::EnhancementWrapper> g_offline;
 sherpaonnx::SoEngineRegistry<sherpaonnx::OnlineEnhancementWrapper> g_online;
 using OfflineLease = sherpaonnx::SoEngineLease<sherpaonnx::EnhancementWrapper>;
@@ -250,7 +252,8 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOnlineR
   if (inst) inst->reset();
 }
 
-// The model rate of an offline or streaming engine; throws coded when the id is neither.
+// The model rate of an offline or (when there is no offline one) a streaming engine; throws coded
+// when the id is neither. A streaming pipeline reads its rate through nativeGetOnlineSampleRate.
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeGetSampleRate(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
@@ -258,6 +261,15 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeGetSamp
   OnlineLease online;
   if (!AcquireEitherOrThrow(env, instanceId, &offline, &online)) return 0;
   return offline ? offline->getSampleRate() : online->getSampleRate();
+}
+
+// The model rate of the streaming engine of the id, leased from the streaming registry.
+JNIEXPORT jint JNICALL
+Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeGetOnlineSampleRate(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  OnlineLease inst = AcquireOrThrow(env, g_online, instanceId);
+  if (!inst) return 0;
+  return inst->getSampleRate();
 }
 
 JNIEXPORT jint JNICALL

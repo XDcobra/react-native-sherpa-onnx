@@ -1,0 +1,154 @@
+package com.sherpaonnx.livePipeline
+
+import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
+import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
+import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import org.junit.After
+import org.junit.Before
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The start-versus-quiesce rule (common/SoStartReservations.h): a start reserves before it leases,
+ * commits after its worker is registered, and a quiesce (stopActive) revokes the reservations
+ * first, so no pipeline survives a quiesce that began after its start did.
+ */
+class InstancePipelinesReservationTest {
+  @Before
+  fun runCompletionsInline() {
+    // The completion of a pipeline drops its registry entry; no main looper in a JVM test.
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+  }
+
+  @After
+  fun tearDown() {
+    StreamingPipelineRegistry.clear()
+    StreamingPipelineRegistry.resetCompletionPosterForTests()
+  }
+
+  private class Probe(override val pipelineId: String) : StreamingPipelineWorker {
+    private val running = AtomicBoolean(true)
+    override val isRunning: Boolean get() = running.get()
+
+    override fun start() {}
+
+    override fun stop() = running.set(false)
+
+    override fun flush(): CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
+
+    override fun reset(): CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
+
+    override fun getStatus() = StreamingPipelineStatus(running.get(), 0, 0, 0)
+
+    override fun release() {}
+  }
+
+  private fun register(pipelines: InstancePipelines, instanceId: String, pipelineId: String): Probe {
+    val worker = Probe(pipelineId)
+    StreamingPipelineRegistry.registerAndStart(worker) { pipelines.clear(instanceId, pipelineId) }
+    return worker
+  }
+
+  @Test
+  fun aCommitWithoutAQuiesceTracksThePipeline() {
+    val pipelines = InstancePipelines()
+    pipelines.reserve("i1").use { reservation ->
+      val worker = register(pipelines, "i1", "p1")
+      assertTrue(reservation.commit("p1"))
+      assertTrue(pipelines.isRunning("i1"))
+      assertTrue(pipelines.stopActive("i1", timeoutMs = 2_000))
+      assertFalse(worker.isRunning)
+    }
+  }
+
+  @Test
+  fun aQuiesceAfterTheReservationRevokesTheCommit() {
+    val pipelines = InstancePipelines()
+    pipelines.reserve("i1").use { reservation ->
+      // The quiesce ran before the worker was registered: it found nothing to stop.
+      assertTrue(pipelines.stopActive("i1", timeoutMs = 2_000))
+      val worker = register(pipelines, "i1", "p1")
+      assertFalse(reservation.commit("p1"))
+      // Not tracked (the commit failed): the caller stops its own worker.
+      StreamingPipelineRegistry.stop("p1")
+      assertFalse(worker.isRunning)
+    }
+    // Not tracked: a later quiesce has nothing to stop for it.
+    assertTrue(pipelines.stopActive("i1", timeoutMs = 100))
+  }
+
+  @Test
+  fun aReplaceDoesNotRevokeItsOwnReservation() {
+    val pipelines = InstancePipelines()
+    val old = register(pipelines, "i1", "old")
+    pipelines.reserve("i1").use { reservation ->
+      pipelines.track("i1", "old")
+      assertTrue(pipelines.replaceActive("i1", timeoutMs = 2_000))
+      assertFalse(old.isRunning)
+      register(pipelines, "i1", "p2")
+      assertTrue(reservation.commit("p2"))
+    }
+  }
+
+  @Test
+  fun aClosedReservationCannotCommit() {
+    val pipelines = InstancePipelines()
+    val reservation = pipelines.reserve("i1")
+    reservation.close()
+    assertFalse(reservation.commit("p1"))
+  }
+
+  @Test
+  fun aQuiesceOfAnotherInstanceLeavesTheReservation() {
+    val pipelines = InstancePipelines()
+    pipelines.reserve("i1").use { reservation ->
+      pipelines.stopActive("i2", timeoutMs = 100)
+      register(pipelines, "i1", "p1")
+      assertTrue(reservation.commit("p1"))
+    }
+  }
+
+  /**
+   * Threaded start against a destroy / re-init on fakes: the engine slot refuses a lease once it
+   * is closing; the start follows the reserve -> lease -> register -> commit order. Whichever
+   * interleaving happens, no worker runs once both have finished.
+   */
+  @Test
+  fun aStartRacingAQuiesceNeverLeavesARunningPipeline() {
+    repeat(150) { round ->
+      val pipelines = InstancePipelines()
+      val closing = AtomicBoolean(false)
+      val go = CountDownLatch(1)
+      var worker: Probe? = null
+      val instanceId = "i$round"
+
+      val start = Thread {
+        go.await()
+        pipelines.reserve(instanceId).use { reservation ->
+          if (closing.get()) return@use // the slot refuses the lease: the start answers not found
+          val w = register(pipelines, instanceId, "p$round")
+          worker = w
+          // Overtaken by the quiesce: the start stops its own worker, through the registry like the starts do.
+          if (!reservation.commit("p$round")) StreamingPipelineRegistry.stop("p$round")
+        }
+      }
+      val quiesce = Thread {
+        go.await()
+        closing.set(true)
+        pipelines.stopActive(instanceId, timeoutMs = 2_000)
+      }
+      start.start()
+      quiesce.start()
+      go.countDown()
+      start.join(5_000)
+      quiesce.join(5_000)
+
+      assertEquals("round $round: the worker must have ended", false, worker?.isRunning ?: false)
+    }
+  }
+}

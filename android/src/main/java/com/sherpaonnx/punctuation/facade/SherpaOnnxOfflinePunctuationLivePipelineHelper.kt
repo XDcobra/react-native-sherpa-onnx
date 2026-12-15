@@ -5,8 +5,10 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
+import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
@@ -41,6 +43,21 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
     options: ReadableMap,
     promise: Promise,
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startPunctuationOfflineLivePipeline(reservation, instanceId, textInLiveBufferId, textOutLiveBufferId, options, promise)
+    }
+  }
+
+  private fun startPunctuationOfflineLivePipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    textInLiveBufferId: String,
+    textOutLiveBufferId: String,
+    options: ReadableMap,
+    promise: Promise,
+  ) {
     try {
       // The instance first: a blank id or an id without a usable engine is a coded failure.
       punctuationHelper.requireInstance(instanceId)
@@ -67,7 +84,7 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
         PUNCTUATION_OFFLINE_LIVE_START,
         arrayOf(textInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId),
       ) { _ ->
-        if (!livePipelines.stopActive(instanceId)) {
+        if (!livePipelines.replaceActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
             "PUNCTUATION_PIPELINE_ALREADY_RUNNING",
@@ -101,7 +118,15 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }
-        livePipelines.track(instanceId, pipelineId)
+        if (!reservation.commit(pipelineId)) {
+          // A destroy or re-init ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(pipelineId)
+          promise.reject(
+            PunctuationErrorCodes.NOT_FOUND,
+            "Punctuation instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
+        }
 
         val out = Arguments.createMap()
         out.putString("pipelineId", pipelineId)

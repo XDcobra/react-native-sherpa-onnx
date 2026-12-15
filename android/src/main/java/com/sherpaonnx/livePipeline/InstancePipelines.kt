@@ -9,11 +9,67 @@ import java.util.concurrent.ConcurrentHashMap
  * buffer check):
  * - a module that runs one stream per instance (STT, KWS, TTS) refuses a second start while
  *   [isRunning] (`<MODULE>_PIPELINE_ALREADY_RUNNING`);
- * - every other module stops the old pipeline first ([stopActive]: stop, record, drop through
+ * - every other module stops the old pipeline first ([replaceActive]: stop, record, drop through
  *   the registry), so a start replaces the running one.
+ *
+ * A start also [reserve]s the instance before it leases anything and commits once its worker is
+ * registered (the rule of common/SoStartReservations.h): the quiesce of a destroy or re-init
+ * ([stopActive]) revokes the reservations first, so a start that was on its way stops its own
+ * worker instead of surviving the quiesce.
  */
 internal class InstancePipelines {
   private val active = ConcurrentHashMap<String, String>()
+  private val reservationLock = Any()
+  private val reservations = HashMap<String, MutableSet<Long>>()
+  private var lastToken = 0L
+
+  /** The reservation of one start; close it (use) when the start returns, commit after the worker is registered. */
+  inner class Reservation internal constructor(
+    private val instanceId: String,
+    private val token: Long,
+  ) : AutoCloseable {
+    private var done = false
+
+    /**
+     * Records [pipelineId] (its worker is registered) as the pipeline of the instance. False when
+     * a quiesce ran since the reservation and may have missed the worker: the pipeline is not
+     * tracked and the caller stops its worker and answers the instance code.
+     */
+    fun commit(pipelineId: String): Boolean {
+      if (done) return false
+      done = true
+      // Tracked first, released second: a revoke after the release sees the tracked pipeline; a
+      // revoke before it makes the release fail and the pipeline is untracked again.
+      track(instanceId, pipelineId)
+      if (release(instanceId, token)) return true
+      clear(instanceId, pipelineId)
+      return false
+    }
+
+    override fun close() {
+      if (done) return
+      done = true
+      release(instanceId, token)
+    }
+  }
+
+  /** A start announces itself, before any lease (see the class doc). */
+  fun reserve(instanceId: String): Reservation = synchronized(reservationLock) {
+    val token = ++lastToken
+    reservations.getOrPut(instanceId) { HashSet() }.add(token)
+    Reservation(instanceId, token)
+  }
+
+  private fun release(instanceId: String, token: Long): Boolean = synchronized(reservationLock) {
+    val open = reservations[instanceId] ?: return false
+    val valid = open.remove(token)
+    if (open.isEmpty()) reservations.remove(instanceId)
+    valid
+  }
+
+  private fun revoke(instanceId: String) {
+    synchronized(reservationLock) { reservations.remove(instanceId) }
+  }
 
   /** Remembers [pipelineId] as the live pipeline of [instanceId] (after it started). */
   fun track(instanceId: String, pipelineId: String) {
@@ -32,11 +88,21 @@ internal class InstancePipelines {
   }
 
   /**
+   * The quiesce of a destroy or re-init: revokes the starts that are on their way, then stops the
+   * pipeline of [instanceId] like [replaceActive] does.
+   */
+  fun stopActive(instanceId: String, timeoutMs: Long = STOP_TIMEOUT_MS): Boolean {
+    revoke(instanceId)
+    return replaceActive(instanceId, timeoutMs)
+  }
+
+  /**
    * Stops the pipeline of [instanceId] and waits until the registry dropped it. False when it
    * still runs after the wait: the start that replaces it is rejected with the module's
-   * `<MODULE>_PIPELINE_ALREADY_RUNNING` instead of running next to it on the same engine.
+   * `<MODULE>_PIPELINE_ALREADY_RUNNING` instead of running next to it on the same engine. A start
+   * that replaces the old pipeline calls this one (it must not revoke its own reservation).
    */
-  fun stopActive(instanceId: String, timeoutMs: Long = STOP_TIMEOUT_MS): Boolean =
+  fun replaceActive(instanceId: String, timeoutMs: Long = STOP_TIMEOUT_MS): Boolean =
     ActivePipelineStop.stopForReplace(
       instanceId = instanceId,
       activeByInstance = active,

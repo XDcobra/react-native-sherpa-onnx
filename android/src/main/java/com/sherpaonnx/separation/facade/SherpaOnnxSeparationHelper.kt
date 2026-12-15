@@ -362,6 +362,21 @@ internal class SherpaOnnxSeparationHelper(
     options: ReadableMap,
     promise: Promise,
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startSeparationOfflineLivePipeline(reservation, instanceId, audioInLiveBufferId, audioOutLiveBufferIds, options, promise)
+    }
+  }
+
+  private fun startSeparationOfflineLivePipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    audioInLiveBufferId: String,
+    audioOutLiveBufferIds: ReadableArray,
+    options: ReadableMap,
+    promise: Promise,
+  ) {
     try {
       // The instance first: a blank id or an id without a usable engine is a coded failure.
       val expectedStems = nativeGetSeparationNumStems(instanceId)
@@ -430,7 +445,7 @@ internal class SherpaOnnxSeparationHelper(
       val ids = arrayOf(audioInLiveBufferId, segmentLiveBufferId, *audioOutIds.toTypedArray())
       promise.withLiveStart(spec, ids) { lease ->
         val pipelineId = "live_offline_sep_${UUID.randomUUID()}"
-        if (!livePipelines.stopActive(instanceId)) {
+        if (!livePipelines.replaceActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
             "SEPARATION_PIPELINE_ALREADY_RUNNING",
@@ -460,7 +475,15 @@ internal class SherpaOnnxSeparationHelper(
           livePipelines.clear(instanceId, pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }
-        livePipelines.track(instanceId, pipelineId)
+        if (!reservation.commit(pipelineId)) {
+          // A destroy or re-init ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(pipelineId)
+          promise.reject(
+            SeparationErrorCodes.SEPARATION_INSTANCE_NOT_FOUND,
+            "Separation instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
+        }
         promise.resolve(WritableNativeMap().apply { putString("pipelineId", pipelineId) })
       }
     } catch (e: NativeCodedException) {

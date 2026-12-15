@@ -339,7 +339,10 @@ static NSString *const kOfflineSeparationOomMessage =
   // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run
   // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
   // step) and the engine is released when it ended.
+  // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+  // it can never miss the pipeline (common/SoStartReservations.h).
   const std::string instanceIdStr = SeparationInstanceIdOf(instanceId);
+  auto reservation = SeparationLivePipelines().reserve(instanceIdStr);
   SeparationLease engine = AcquireSeparationOrReject(instanceIdStr, reject);
   if (!engine) return;
   const int expectedStems = engine->getNumStems();
@@ -426,7 +429,7 @@ static NSString *const kOfflineSeparationOomMessage =
   NSString *uuidString = [[NSUUID UUID] UUIDString];
   std::string pipelineId = "live_offline_sep_" + std::string([uuidString UTF8String]);
 
-  if (!SeparationLivePipelines().stopActive(instanceIdStr)) {
+  if (!SeparationLivePipelines().replaceActive(instanceIdStr)) {
     // The old pipeline still runs after the wait: do not run a second one on the same engine.
     reject(@"SEPARATION_PIPELINE_ALREADY_RUNNING",
            [NSString stringWithFormat:@"Separation pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
@@ -445,7 +448,12 @@ static NSString *const kOfflineSeparationOomMessage =
 
   // A start() that throws leaves no registered pipeline behind.
   so_register_and_start_streaming_pipeline(self, pipelineId, worker);
-  SeparationLivePipelines().track(instanceIdStr, pipelineId);
+  if (!reservation.commit(pipelineId)) {
+    // A destroy or re-init of the id ran since the start began and may have missed the worker.
+    so_stop_pipeline_for_replace(pipelineId, worker);
+    RejectSeparation(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "separation", instanceIdStr));
+    return;
+  }
 
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
   });

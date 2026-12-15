@@ -361,6 +361,9 @@ SoInstancePipelines &SttOfflineLivePipelines() {
   SherpaOnnxRunPipelineStart(@"stt", @"STT_TRANSCRIBE_FAILED", reject, ^{
     // The instance first (blank id, no usable engine), leased for the whole run of the pipeline.
     const std::string instanceIdStr = SttInstanceIdOf(instanceId);
+    // Reserved before any lease: a destroy or re-create that runs from here on revokes the start,
+    // so it can never miss the pipeline (common/SoStartReservations.h).
+    auto reservation = SttOfflineLivePipelines().reserve(instanceIdStr);
     SttLease engine = AcquireSttOrReject(instanceIdStr, reject);
     if (!engine) return;
 
@@ -416,7 +419,12 @@ SoInstancePipelines &SttOfflineLivePipelines() {
 
         // A start() that throws leaves no registered pipeline behind.
         so_register_and_start_streaming_pipeline(self, pipelineId, worker);
-        SttOfflineLivePipelines().track(instanceIdStr, pipelineId);
+        if (!reservation.commit(pipelineId)) {
+            // A destroy or re-create of the id ran since the start began and may have missed the worker.
+            so_stop_pipeline_for_replace(pipelineId, worker);
+            RejectStt(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "STT", instanceIdStr));
+            return;
+        }
 
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
     } catch (const std::bad_alloc&) {

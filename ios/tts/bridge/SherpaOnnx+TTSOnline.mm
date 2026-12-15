@@ -71,6 +71,9 @@
   SherpaOnnxRunPipelineStart(@"tts", @"TTS_OFFLINE_LIVE_PIPELINE_FAILED", reject, ^{
     // The instance first: its engine, leased for the whole run of the pipeline (a blank id or an id
     // without a usable engine is a coded failure of the shared registry).
+    // Reserved before any lease: a destroy or re-create that runs from here on revokes the start,
+    // so it can never miss the pipeline (common/SoStartReservations.h).
+    auto reservation = TtsLivePipelines().reserve(TtsInstanceIdOf(instanceId));
     TtsLease engine = AcquireTtsOrReject(TtsInstanceIdOf(instanceId), reject);
     if (!engine) return;
     if (!textInLiveBufferId || [textInLiveBufferId length] == 0) {
@@ -126,7 +129,7 @@
                nil);
         return;
     }
-    TtsLivePipelines().stopActive(instanceKey);
+    TtsLivePipelines().replaceActive(instanceKey);
 
     // The check order of a start, the same on both platforms: the instance, the buffers, busy, then the
     // reference audio (held below for the whole run), then the options against the model type (policy).
@@ -199,7 +202,12 @@
         // A start() that throws leaves no registered pipeline behind.
         so_register_and_start_streaming_pipeline(self, pipelineId, worker);
 
-        TtsLivePipelines().track(instanceKey, pipelineId);
+        if (!reservation.commit(pipelineId)) {
+            // A destroy or re-create of the id ran since the start began and may have missed the worker.
+            so_stop_pipeline_for_replace(pipelineId, worker);
+            RejectTtsError(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "TTS", instanceKey));
+            return;
+        }
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
     } catch (const std::exception &e) {
         reject(@"TTS_OFFLINE_LIVE_PIPELINE_FAILED", [NSString stringWithUTF8String:e.what()], nil);

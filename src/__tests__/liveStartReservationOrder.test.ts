@@ -1,0 +1,155 @@
+/**
+ * The start-versus-quiesce rule (android/src/main/cpp/common/SoStartReservations.h): a live
+ * pipeline start reserves its instance BEFORE it leases anything (engine or buffers), replaces an
+ * old pipeline through replaceActive (stopActive is the quiesce step and would revoke its own
+ * reservation), and records its pipeline only through reservation.commit once the worker is
+ * registered, never through a bare track(). A start written in the old order (lease, then track
+ * after the worker) is invisible to a concurrent destroy or re-init and fails here.
+ */
+import * as fs from 'fs';
+import * as path from 'path';
+
+const root = path.resolve(__dirname, '..', '..');
+const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
+
+type IosSite = { file: string; selector: string };
+type KotlinSite = { file: string; fn: string };
+
+const IOS: IosSite[] = [
+  {
+    file: 'ios/enhancement/bridge/SherpaOnnx+EnhancementOnline.mm',
+    selector: 'startEnhancementPipeline',
+  },
+  {
+    file: 'ios/enhancement/bridge/SherpaOnnx+EnhancementOffline.mm',
+    selector: 'startEnhancementOfflineLivePipeline',
+  },
+  {
+    file: 'ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm',
+    selector: 'startPunctuationOfflineLivePipeline',
+  },
+  {
+    file: 'ios/punctuation/bridge/SherpaOnnx+OnlinePunctuation.mm',
+    selector: 'startStreamingPunctuationPipeline',
+  },
+  {
+    file: 'ios/separation/bridge/SherpaOnnx+SeparationOffline.mm',
+    selector: 'startSeparationOfflineLivePipeline',
+  },
+  {
+    file: 'ios/speaker-identification/bridge/SherpaOnnx+SpeakerIdentificationLive.mm',
+    selector: 'startSpeakerIdentificationOfflineLivePipeline',
+  },
+  {
+    file: 'ios/tts/bridge/SherpaOnnx+TTSOnline.mm',
+    selector: 'startTtsOfflineLivePipeline',
+  },
+  {
+    file: 'ios/stt/bridge/SherpaOnnx+STT.mm',
+    selector: 'startSttOfflineLivePipeline',
+  },
+];
+
+const J = 'android/src/main/java/com/sherpaonnx';
+const KOTLIN: KotlinSite[] = [
+  {
+    file: `${J}/enhancement/facade/SherpaOnnxEnhancementHelper.kt`,
+    fn: 'startEnhancementPipeline',
+  },
+  {
+    file: `${J}/enhancement/facade/SherpaOnnxEnhancementHelper.kt`,
+    fn: 'startEnhancementOfflineLivePipeline',
+  },
+  {
+    file: `${J}/punctuation/facade/SherpaOnnxOfflinePunctuationLivePipelineHelper.kt`,
+    fn: 'startPunctuationOfflineLivePipeline',
+  },
+  {
+    file: `${J}/punctuation/facade/SherpaOnnxOnlinePunctuationHelper.kt`,
+    fn: 'startStreamingPunctuationPipeline',
+  },
+  {
+    file: `${J}/separation/facade/SherpaOnnxSeparationHelper.kt`,
+    fn: 'startSeparationOfflineLivePipeline',
+  },
+  {
+    file: `${J}/speakeridentification/facade/SherpaOnnxSpeakerIdentificationLivePipelineHelper.kt`,
+    fn: 'startSpeakerIdentificationOfflineLivePipeline',
+  },
+  {
+    file: `${J}/stt/facade/SherpaOnnxOfflineSttLivePipelineHelper.kt`,
+    fn: 'startSttOfflineLivePipeline',
+  },
+];
+
+const strip = (src: string) => src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '');
+
+/** A lease of an engine or of the start buffers (the things a closing slot refuses). */
+const LEASE =
+  /\.acquire\(|\bAcquire\w*OrReject\(|buf_acquire_start\(|withLiveStart\(|\bnativeCheck\w*\(|requireInstance\(|hasExtractor\(|hasManager\(/;
+
+function iosBody(src: string, selector: string): string {
+  const at = src.indexOf(`- (void)${selector}:`);
+  expect(at).toBeGreaterThanOrEqual(0);
+  const next = src.indexOf('\n- (void)', at + 1);
+  return strip(src.slice(at, next < 0 ? undefined : next));
+}
+
+describe('live pipeline starts reserve before they lease and commit instead of tracking', () => {
+  it.each(IOS)('iOS $file $selector', ({ file, selector }) => {
+    const body = iosBody(read(file), selector);
+    const reserve = body.search(/\.reserve\(/);
+    expect(reserve).toBeGreaterThanOrEqual(0);
+    const lease = body.search(LEASE);
+    expect(lease).toBeGreaterThan(reserve);
+    expect(body).toMatch(/reservation\.commit\(/);
+    expect(body).not.toMatch(/Pipelines\(\)\.track\(/);
+    expect(body).not.toMatch(/Pipelines\(\)\.stopActive\(/);
+    // A commit that fails stops the start's own worker.
+    expect(body).toMatch(
+      /if \(!reservation\.commit\([^)]*\)\) \{[^}]*so_stop_pipeline_for_replace\(/
+    );
+  });
+
+  it.each(KOTLIN)('Kotlin $file $fn', ({ file, fn }) => {
+    const src = strip(read(file));
+    // The public function reserves and hands the reservation to the private one.
+    const wrapper = new RegExp(
+      `fun ${fn}\\([^)]*\\) \\{\\s*(?:[^{}]*?)\\w+\\.reserve\\(instanceId\\)\\.use \\{ reservation ->\\s*${fn}\\(\\s*reservation,`
+    );
+    expect(src).toMatch(wrapper);
+    const implAt = src.search(
+      new RegExp(
+        `private fun ${fn}\\(\\s*reservation: InstancePipelines\\.Reservation,`
+      )
+    );
+    expect(implAt).toBeGreaterThanOrEqual(0);
+    const rest = src.slice(implAt);
+    const end = rest.search(
+      /\n {2}(?:private |internal )?fun |\n {2}companion object/
+    );
+    // the private function runs to the next member (the first one after its own header)
+    const body = rest.slice(0, end > 0 ? end : undefined);
+    expect(body).toMatch(/reservation\.commit\(/);
+    expect(body).not.toMatch(/livePipelines\.track\(|onlinePipelines\.track\(/);
+    expect(body).not.toMatch(/\.stopActive\(/);
+  });
+
+  it('the quiesce step revokes the reservations, the replace step does not', () => {
+    const kt = read(`${J}/livePipeline/InstancePipelines.kt`);
+    expect(kt).toMatch(
+      /fun stopActive\([^)]*\): Boolean \{\s*revoke\(instanceId\)\s*return replaceActive\(/
+    );
+    const ios = read('ios/livePipeline/SoInstancePipelines.h');
+    expect(ios).toMatch(/stopTracked\(tracker_\.quiesceTarget\(/);
+    expect(ios).toMatch(
+      /replaceActive[\s\S]*?stopTracked\(tracker_\.activeId\(/
+    );
+    const cpp = read('android/src/main/cpp/common/SoStartReservations.h');
+    expect(cpp).toMatch(
+      /quiesceTarget[\s\S]*?reservations_\.revoke\([\s\S]*?return activeId\(/
+    );
+    // The commit tracks first and releases second (the order the rule depends on).
+    expect(cpp).toMatch(/owner->track\([\s\S]*?reservations_\.release\(/);
+  });
+});

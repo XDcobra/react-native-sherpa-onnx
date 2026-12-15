@@ -68,6 +68,23 @@
   std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
   std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
 
+  // Reserved, and the manager link recorded, before any lease: a destroy or re-init of the
+  // extractor or the manager that runs from here on revokes the start, so it can never miss the
+  // pipeline (common/SoStartReservations.h). The link is dropped again when the start fails and no
+  // other pipeline of the instance runs.
+  auto reservation = sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().reserve(instanceIdStr);
+  sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationTrackManager(instanceIdStr, managerIdStr);
+  bool started = false;
+  struct LinkGuard {
+    const std::string &instanceId;
+    const bool &started;
+    ~LinkGuard() {
+      if (!started && !sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().isRunning(instanceId)) {
+        sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationForgetInstance(instanceId);
+      }
+    }
+  } linkGuard{instanceIdStr, started};
+
   // Both engines come from the shared registries (the same on Android): the extractor, then the
   // manager, each leased for the whole run of the pipeline. A destroy or re-init of either stops
   // the pipeline (the registries' quiesce steps) and the engines are released when it ended.
@@ -98,7 +115,7 @@
   }
 
   try {
-    if (!sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().stopActive(instanceIdStr)) {
+    if (!sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().replaceActive(instanceIdStr)) {
       // The old pipeline still runs after the wait: do not run a second one on the same engine.
       reject(@"SPEAKER_IDENTIFICATION_PIPELINE_ALREADY_RUNNING",
              [NSString stringWithFormat:@"Speaker identification pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
@@ -122,9 +139,15 @@
     );
 
     // A start() that throws leaves no registered pipeline behind.
-    sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationTrackManager(instanceIdStr, managerIdStr);
     so_register_and_start_streaming_pipeline(self, pipelineId, worker);
-    sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().track(instanceIdStr, pipelineId);
+    if (!reservation.commit(pipelineId)) {
+      // A destroy or re-init of the extractor or the manager ran since the start began and may
+      // have missed the worker: stop it and answer like a start on an engine that is gone.
+      so_stop_pipeline_for_replace(pipelineId, worker);
+      reject(@"SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND", @"Speaker embedding extractor or manager was destroyed or re-initialized while the pipeline started", nil);
+      return;
+    }
+    started = true;
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
   } catch (const std::exception &e) {

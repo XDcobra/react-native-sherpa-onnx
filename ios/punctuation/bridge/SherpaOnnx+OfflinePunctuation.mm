@@ -386,7 +386,10 @@ SoInstancePipelines &PunctuationLivePipelines() {
   // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run
   // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
   // step) and the engine is released when it ended.
+  // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+  // it can never miss the pipeline (common/SoStartReservations.h).
   const std::string instanceIdStr = PunctuationInstanceIdOf(instanceId);
+  auto reservation = PunctuationLivePipelines().reserve(instanceIdStr);
   OfflineLease engine = AcquirePunctuationOrReject(instanceIdStr, reject);
   if (!engine) return;
 
@@ -423,7 +426,7 @@ SoInstancePipelines &PunctuationLivePipelines() {
   }
 
   try {
-    if (!PunctuationLivePipelines().stopActive(instanceIdStr)) {
+    if (!PunctuationLivePipelines().replaceActive(instanceIdStr)) {
       // The old pipeline still runs after the wait: do not run a second one on the same engine.
       reject(@"PUNCTUATION_PIPELINE_ALREADY_RUNNING",
              [NSString stringWithFormat:@"Punctuation pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
@@ -445,7 +448,12 @@ SoInstancePipelines &PunctuationLivePipelines() {
 
     // A start() that throws leaves no registered pipeline behind.
     so_register_and_start_streaming_pipeline(self, pipelineId, worker);
-    PunctuationLivePipelines().track(instanceIdStr, pipelineId);
+    if (!reservation.commit(pipelineId)) {
+      // A destroy or re-init of the id ran since the start began and may have missed the worker.
+      so_stop_pipeline_for_replace(pipelineId, worker);
+      RejectPunctuation(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "punctuation", instanceIdStr));
+      return;
+    }
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
   } catch (const std::exception &e) {

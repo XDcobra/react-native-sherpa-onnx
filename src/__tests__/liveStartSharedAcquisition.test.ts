@@ -12,7 +12,10 @@ const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 
 /** Body of a Kotlin `fun <name>(` up to the next member at the same indent. */
 function kotlinFunction(src: string, name: string): string {
-  const start = src.indexOf(`  fun ${name}(`);
+  // A start that reserves its instance (liveStartReservationOrder.test.ts) is a public wrapper
+  // plus a private function whose first parameter is the reservation: the body is the latter.
+  const impl = src.indexOf(`  private fun ${name}(\n    reservation:`);
+  const start = impl >= 0 ? impl : src.indexOf(`  fun ${name}(`);
   if (start < 0) throw new Error(`fun ${name} not found`);
   const rest = src.slice(start + 1);
   const next =

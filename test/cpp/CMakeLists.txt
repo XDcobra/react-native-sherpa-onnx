@@ -2997,6 +2997,7 @@ add_test(NAME stt_model_options_host_test COMMAND $<TARGET_FILE:stt_model_option
 # registry (header-only).
 add_executable(init_core_host_test
   "${CMAKE_CURRENT_SOURCE_DIR}/init/init_core_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/init/start_reservations_test.cpp"
 )
 target_include_directories(init_core_host_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"

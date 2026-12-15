@@ -323,10 +323,24 @@ internal class SherpaOnnxEnhancementHelper(
     audioOutLiveBufferId: String,
     promise: Promise,
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    onlinePipelines.reserve(instanceId).use { reservation ->
+      startEnhancementPipeline(reservation, instanceId, audioInLiveBufferId, audioOutLiveBufferId, promise)
+    }
+  }
+
+  private fun startEnhancementPipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    audioInLiveBufferId: String,
+    audioOutLiveBufferId: String,
+    promise: Promise,
+  ) {
     // The instance first (blank id, no usable engine: coded); its rate is the model's, never 0.
     val denoiserSampleRate = try {
       nativeCheckOnline(instanceId)
-      nativeGetSampleRate(instanceId)
+      nativeGetOnlineSampleRate(instanceId)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
       return
@@ -339,7 +353,7 @@ internal class SherpaOnnxEnhancementHelper(
       try {
         // Busy, after the buffers: the shared replace path (stop -> wait -> drop); an old pipeline
         // that still runs after the wait keeps the engine and the new start is refused.
-        if (!onlinePipelines.stopActive(instanceId)) {
+        if (!onlinePipelines.replaceActive(instanceId)) {
           promise.reject(
             PIPELINE_ALREADY_RUNNING,
             "Enhancement pipeline already running for instance: $instanceId (the previous one did not stop in time)",
@@ -356,7 +370,15 @@ internal class SherpaOnnxEnhancementHelper(
           onlinePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }
-        onlinePipelines.track(instanceId, pipelineId)
+        if (!reservation.commit(pipelineId)) {
+          // A destroy or re-init of the id ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(pipelineId)
+          promise.reject(
+            EnhancementErrorCodes.ENHANCEMENT_INSTANCE_NOT_FOUND,
+            "Enhancement instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
+        }
 
         val out = Arguments.createMap()
         out.putString("pipelineId", pipelineId)
@@ -390,6 +412,23 @@ internal class SherpaOnnxEnhancementHelper(
     options: ReadableMap,
     promise: Promise,
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startEnhancementOfflineLivePipeline(
+        reservation, instanceId, audioInLiveBufferId, audioOutLiveBufferId, options, promise,
+      )
+    }
+  }
+
+  private fun startEnhancementOfflineLivePipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    audioInLiveBufferId: String,
+    audioOutLiveBufferId: String,
+    options: ReadableMap,
+    promise: Promise,
+  ) {
     try {
       // The instance first: a blank id or an id without a usable engine is a coded failure.
       nativeCheckOffline(instanceId)
@@ -411,7 +450,7 @@ internal class SherpaOnnxEnhancementHelper(
         arrayOf(audioInLiveBufferId, segmentLiveBufferId, audioOutLiveBufferId),
       ) { lease ->
         val pipelineId = "live_offline_enh_${UUID.randomUUID()}"
-        if (!livePipelines.stopActive(instanceId)) {
+        if (!livePipelines.replaceActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
             PIPELINE_ALREADY_RUNNING,
@@ -434,7 +473,15 @@ internal class SherpaOnnxEnhancementHelper(
           livePipelines.clear(instanceId, pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }
-        livePipelines.track(instanceId, pipelineId)
+        if (!reservation.commit(pipelineId)) {
+          // A destroy or re-init of the id ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(pipelineId)
+          promise.reject(
+            EnhancementErrorCodes.ENHANCEMENT_INSTANCE_NOT_FOUND,
+            "Enhancement instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
+        }
         promise.resolve(WritableNativeMap().apply { putString("pipelineId", pipelineId) })
       }
     } catch (e: NativeCodedException) {
@@ -506,7 +553,8 @@ internal class SherpaOnnxEnhancementHelper(
       nativeOnlineReset(instanceId)
     }
 
-    fun sampleRate(instanceId: String): Int = nativeGetSampleRate(instanceId)
+    /** The model rate of the streaming engine of the id (its own registry, never the offline one). */
+    fun onlineSampleRate(instanceId: String): Int = nativeGetOnlineSampleRate(instanceId)
 
     fun frameShift(instanceId: String): Int = nativeGetFrameShift(instanceId)
 
@@ -584,6 +632,8 @@ internal class SherpaOnnxEnhancementHelper(
 
     @JvmStatic
     private external fun nativeGetSampleRate(instanceId: String): Int
+
+    private external fun nativeGetOnlineSampleRate(instanceId: String): Int
 
     @JvmStatic
     private external fun nativeGetFrameShift(instanceId: String): Int

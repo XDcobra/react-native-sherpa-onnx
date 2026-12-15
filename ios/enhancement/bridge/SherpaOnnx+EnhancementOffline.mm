@@ -283,6 +283,9 @@ static NSString *const kOfflineEnhancementOomMessage =
   // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
   // step) and the engine is released when it ended.
   const std::string instanceIdStr = EnhancementInstanceIdOf(instanceId);
+  // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+  // it can never miss the pipeline (common/SoStartReservations.h).
+  auto reservation = sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines().reserve(instanceIdStr);
   OfflineLease engine = AcquireOfflineOrReject(instanceIdStr, reject);
   if (!engine) return;
   if (attachedSegmentationEngineId.length == 0 || segmentLiveBufferId.length == 0) {
@@ -316,7 +319,7 @@ static NSString *const kOfflineEnhancementOomMessage =
   NSString *uuidString = [[NSUUID UUID] UUIDString];
   std::string pipelineId = "live_offline_enh_" + std::string([uuidString UTF8String]);
 
-  if (!sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines().stopActive(instanceIdStr)) {
+  if (!sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines().replaceActive(instanceIdStr)) {
     // The old pipeline still runs after the wait: do not run a second one on the same engine.
     reject(@"ENHANCEMENT_PIPELINE_ALREADY_RUNNING",
            [NSString stringWithFormat:@"Enhancement pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
@@ -335,7 +338,12 @@ static NSString *const kOfflineEnhancementOomMessage =
 
   // A start() that throws leaves no registered pipeline behind.
   so_register_and_start_streaming_pipeline(self, pipelineId, worker);
-  sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines().track(instanceIdStr, pipelineId);
+  if (!reservation.commit(pipelineId)) {
+    // A destroy or re-init of the id ran since the start began and may have missed the worker.
+    so_stop_pipeline_for_replace(pipelineId, worker);
+    RejectEnhancement(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "enhancement", instanceIdStr));
+    return;
+  }
 
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
   });

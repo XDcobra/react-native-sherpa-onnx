@@ -131,7 +131,7 @@ class EnhancementPipelineWorker internal constructor(
       // One native lease per call: a re-init or destroy of the instance stops this pipeline first
       // (the registry's quiesce step) and waits for the call that runs.
       val chunkSize = SherpaOnnxEnhancementHelper.frameShift(instanceId)
-      val sampleRate = SherpaOnnxEnhancementHelper.sampleRate(instanceId)
+      val sampleRate = SherpaOnnxEnhancementHelper.onlineSampleRate(instanceId)
       val drainScratch = FloatArray(chunkSize.coerceAtLeast(1))
       while (loopActive) {
         processCommands()
@@ -236,7 +236,7 @@ class EnhancementPipelineWorker internal constructor(
               when (
                 outputEntry.tryAppendSamples(
                   flushed.samples,
-                  SherpaOnnxEnhancementHelper.sampleRate(instanceId),
+                  SherpaOnnxEnhancementHelper.onlineSampleRate(instanceId),
                   LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.ENHANCEMENT),
                 )
               ) {

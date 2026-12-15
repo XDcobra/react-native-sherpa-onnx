@@ -6,6 +6,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
@@ -43,6 +44,22 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
     options: ReadableMap,
     promise: Promise,
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startSpeakerIdentificationOfflineLivePipeline(reservation, instanceId, managerId, audioInLiveBufferId, segmentsOutLiveBufferId, options, promise)
+    }
+  }
+
+  private fun startSpeakerIdentificationOfflineLivePipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    managerId: String,
+    audioInLiveBufferId: String,
+    segmentsOutLiveBufferId: String,
+    options: ReadableMap,
+    promise: Promise,
+  ) {
     try {
       if (instanceId.isBlank()) {
         promise.reject(ERR_INVALID, "instanceId is required")
@@ -52,6 +69,9 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
         promise.reject(ERR_INVALID, "managerId is required")
         return
       }
+      // The manager link first, like the reservation: a destroy of the manager that runs from here
+      // on finds this start (a link without a pipeline only costs one empty stop).
+      embeddingHelper.trackLiveManager(instanceId, managerId)
 
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
@@ -97,7 +117,7 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
         SPEAKER_IDENTIFICATION_START,
         arrayOf(audioInLiveBufferId, segmentLiveBufferId, segmentsOutLiveBufferId),
       ) { lease ->
-        if (!livePipelines.stopActive(instanceId)) {
+        if (!livePipelines.replaceActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
             "SPEAKER_IDENTIFICATION_PIPELINE_ALREADY_RUNNING",
@@ -122,12 +142,19 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
           segmentsOutEntry = SegmentPipelineRegistry.liveHandle(segmentsOutLiveBufferId),
         )
 
-        embeddingHelper.trackLiveManager(instanceId, managerId)
         val registeredId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }
-        livePipelines.track(instanceId, registeredId)
+        if (!reservation.commit(registeredId)) {
+          // A destroy or re-init ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(registeredId)
+          promise.reject(
+            ERR_INSTANCE_NOT_FOUND,
+            "Speaker embedding extractor or manager was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
+        }
 
         val out = Arguments.createMap()
         out.putString("pipelineId", registeredId)

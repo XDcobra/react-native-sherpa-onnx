@@ -204,6 +204,21 @@ class SherpaOnnxOnlinePunctuationHelper(
     textInputNormalization: String?,
     promise: Promise
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startStreamingPunctuationPipeline(reservation, instanceId, inputBufferId, outputBufferId, textInputNormalization, promise)
+    }
+  }
+
+  private fun startStreamingPunctuationPipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    inputBufferId: String,
+    outputBufferId: String,
+    textInputNormalization: String?,
+    promise: Promise
+  ) {
     try {
       // The instance first: a blank id or an id without a usable engine is a coded failure.
       nativeCheckInstance(instanceId)
@@ -213,7 +228,7 @@ class SherpaOnnxOnlinePunctuationHelper(
     }
     promise.withLiveStart(PUNCTUATION_ONLINE_START, arrayOf(inputBufferId, outputBufferId)) { lease ->
       try {
-        if (!livePipelines.stopActive(instanceId)) {
+        if (!livePipelines.replaceActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
             "PUNCTUATION_PIPELINE_ALREADY_RUNNING",
@@ -238,7 +253,15 @@ class SherpaOnnxOnlinePunctuationHelper(
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }
-        livePipelines.track(instanceId, pipelineId)
+        if (!reservation.commit(pipelineId)) {
+          // A destroy or re-init ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(pipelineId)
+          promise.reject(
+            PunctuationErrorCodes.NOT_FOUND,
+            "Punctuation instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
+        }
         val out = Arguments.createMap()
         out.putString("pipelineId", pipelineId)
         promise.resolve(out)

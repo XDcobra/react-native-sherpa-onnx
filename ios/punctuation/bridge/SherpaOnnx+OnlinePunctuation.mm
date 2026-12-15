@@ -555,7 +555,10 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
   // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run
   // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
   // step) and the engine is released when it ended.
+  // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+  // it can never miss the pipeline (common/SoStartReservations.h).
   const std::string instanceIdStr = PunctuationInstanceIdOf(instanceId);
+  auto reservation = StreamingPunctuationPipelines().reserve(instanceIdStr);
   OnlineLease engine = AcquirePunctuationOrReject(instanceIdStr, reject);
   if (!engine) return;
 
@@ -572,7 +575,7 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
     return;
   }
 
-  if (!StreamingPunctuationPipelines().stopActive(instanceIdStr)) {
+  if (!StreamingPunctuationPipelines().replaceActive(instanceIdStr)) {
     // The old pipeline still runs after the wait: do not run a second one on the same engine.
     reject(@"PUNCTUATION_PIPELINE_ALREADY_RUNNING",
            [NSString stringWithFormat:@"Punctuation pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
@@ -588,7 +591,12 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
   std::string pid = worker->pipelineId;
   // Registered, started and watched in one step: a watcher that cannot start stops the worker again.
   so_register_and_start_streaming_pipeline(self, pid, worker);
-  StreamingPunctuationPipelines().track(instanceIdStr, pid);
+  if (!reservation.commit(pid)) {
+    // A destroy or re-init of the id ran since the start began and may have missed the worker.
+    so_stop_pipeline_for_replace(pid, worker);
+    RejectPunctuation(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "punctuation", instanceIdStr));
+    return;
+  }
   resolve(@{@"pipelineId": [NSString stringWithUTF8String:pid.c_str()] ?: @""});
   });
 }
