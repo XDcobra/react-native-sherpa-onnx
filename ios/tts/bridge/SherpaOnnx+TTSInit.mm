@@ -71,7 +71,10 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
             return load->success;
         },
         [&] {
-            if (stopPipeline) TtsLivePipelines().stopActive(iid);
+            if (stopPipeline) {
+                TtsLivePipelines().stopActive(iid);
+                sherpaonnx::TtsRuns().StopAll(iid);
+            }
         });
     return sherpaonnx::SoRegistryError(status, "TTS", iid, sherpaonnx::TtsLoadError(*load));
 }

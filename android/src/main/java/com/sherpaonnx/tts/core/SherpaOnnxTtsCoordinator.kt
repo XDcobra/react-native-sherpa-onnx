@@ -43,10 +43,14 @@ internal class SherpaOnnxTtsCoordinator(
   // owned by the native registry (leases); nothing about an engine is kept here.
   private val livePipelines = InstancePipelines()
 
-  /** The quiesce step of a re-init / destroy: the live pipeline of the instance stops first. */
+  /**
+   * The quiesce step of a re-init / destroy: the live pipeline of the instance stops first, then its
+   * cancellable batch generations (they reject TTS_CANCELLED).
+   */
   private fun stopPipelineForInstance(instanceId: String) {
     // Revokes the starts on their way (common/SoStartReservations.h), then stops the pipeline.
     livePipelines.stopActive(instanceId)
+    TtsNative.nativeStopRuns(instanceId)
   }
 
   /** True while the live pipeline of the instance runs (updateTtsParams is refused then). */

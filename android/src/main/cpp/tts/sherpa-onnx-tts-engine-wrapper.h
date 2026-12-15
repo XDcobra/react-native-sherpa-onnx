@@ -9,6 +9,7 @@
 #define SHERPA_ONNX_TTS_ENGINE_WRAPPER_H
 
 #include "OptionMap.h"
+#include "SoRunTracker.h"
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-tts-init-defaults.h"
@@ -120,6 +121,17 @@ struct TtsInitializeResult {
 /**
  * Wrapper class for sherpa-onnx OfflineTts.
  */
+/**
+ * The cancellable batch generations of each TTS instance (template v2.5): a generation with an
+ * operationId registers here before it leases the engine, and its progress hook stops at the next
+ * chunk when the run is stopped (destroy / re-init quiesce, module shutdown). The run rejects
+ * TTS_CANCELLED. A generation without an operationId has no cancel hook and finishes on its lease.
+ */
+inline so_run::Tracker& TtsRuns() {
+  static auto* tracker = new so_run::Tracker;
+  return *tracker;
+}
+
 class TtsWrapper {
 public:
     TtsWrapper();

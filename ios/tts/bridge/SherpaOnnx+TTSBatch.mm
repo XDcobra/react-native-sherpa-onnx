@@ -14,6 +14,7 @@
 #include "AudioRegistry.h"
 #include "OfflineRunCodes.h"
 #include "SoCancel.h"
+#include "SoRunTracker.h"
 #include "SoReject.h"
 #include "TextRegistry.h"
 
@@ -93,12 +94,20 @@ static dispatch_queue_t TtsSynthesisQueue() {
         cancelScope = std::make_shared<sherpaonnx::cancel::ScopedCancel>(
             operationId, sherpaonnx::cancel::Early::kIgnore);
     }
+    // A run with an operationId also registers with the instance (before it leases the engine): a
+    // destroy / re-init quiesce stops it and it rejects TTS_CANCELLED (template v2.5). A run
+    // without an operationId has no cancel hook and finishes on its lease.
+    std::shared_ptr<sherpaonnx::so_run::RunGuard> runGuard;
+    if (!operationId.empty()) {
+        runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(sherpaonnx::TtsRuns(), TtsInstanceIdOf(instanceId));
+    }
     dispatch_async(TtsSynthesisQueue(), ^{
         [self so_synthesizeTtsNow:instanceId
                    textInBufferId:textInBufferId
                   audioOutBufferId:audioOutBufferId
                            options:options
                        cancelScope:cancelScope
+                          runGuard:runGuard
                            resolve:resolve
                             reject:reject];
     });
@@ -126,10 +135,14 @@ static dispatch_queue_t TtsSynthesisQueue() {
             audioOutBufferId:(NSString *)audioOutBufferId
                      options:(NSDictionary *)options
                   cancelScope:(std::shared_ptr<sherpaonnx::cancel::ScopedCancel>)cancelScope
+                     runGuard:(std::shared_ptr<sherpaonnx::so_run::RunGuard>)runGuard
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
-    auto isCancelled = [cancelScope]() { return cancelScope != nullptr && cancelScope->IsCancelled(); };
+    auto isCancelled = [cancelScope, runGuard]() {
+        return (cancelScope != nullptr && cancelScope->IsCancelled()) ||
+               (runGuard != nullptr && runGuard->IsStopped());
+    };
     if (isCancelled()) {
         reject(kTtsCancelledCode, @"TTS synthesis was cancelled", nil);
         return;

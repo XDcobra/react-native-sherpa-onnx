@@ -265,9 +265,12 @@ struct ProgressBridge {
   JNIEnv* env = nullptr;
   jobject callback = nullptr;
   jmethodID onProgress = nullptr;
+  /** The run of this generation: a stop (destroy / re-init quiesce) ends it at the next chunk. */
+  const sherpaonnx::so_run::RunGuard* run = nullptr;
 };
 
 int32_t InvokeProgress(ProgressBridge* bridge, float progress) {
+  if (bridge != nullptr && bridge->run != nullptr && bridge->run->IsStopped()) return 0;
   if (bridge == nullptr || bridge->env == nullptr || bridge->callback == nullptr ||
       bridge->onProgress == nullptr) {
     return 1;
@@ -523,6 +526,10 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerate(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring text, jstring textBufferId,
     jobject options, jobject extra, jobjectArray phonemeCodepoints, jobjectArray tokens, jboolean live,
     jobject progressCallback, jlong referenceHold) {
+  // A run with a progress callback (an operationId) registers before it leases the engine: a destroy
+  // / re-init quiesce stops it and it ends as TTS_CANCELLED (template v2.5). A run without one has
+  // no cancel hook and finishes on its lease.
+  const sherpaonnx::so_run::RunGuard run(sherpaonnx::TtsRuns(), JStringToUtf8(env, instanceId));
   TtsLease lease = AcquireOrThrow(env, instanceId);
   if (!lease) return nullptr;
 
@@ -536,6 +543,7 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerate(
     sherpaonnx::JniThrowCoded(env, sherpaonnx::kTtsErrorGenerate, "Invalid TTS progress callback");
     return nullptr;
   }
+  if (progressCallback != nullptr) bridge.run = &run;
 
   std::optional<sherpaonnx::VoiceCloneOptions> cloning =
       sherpaonnx::MakeTtsVoiceCloneOptions(generation, lease->config().silenceScale);
@@ -577,13 +585,26 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerate(
     return nullptr;
   }
 
-  const auto audio = progressCallback != nullptr
-                         ? GenerateCollecting(*lease, resolved, generation.sid, generation.speed, cloning, &bridge)
-                         : lease->generate(resolved, generation.sid, generation.speed, cloning);
+  auto audio = progressCallback != nullptr
+                   ? GenerateCollecting(*lease, resolved, generation.sid, generation.speed, cloning, &bridge)
+                   : lease->generate(resolved, generation.sid, generation.speed, cloning);
+  if (progressCallback != nullptr && run.IsStopped()) {
+    // A stopped run may still hold the chunks made before it stopped: drop them.
+    audio = sherpaonnx::TtsWrapper::AudioResult{};
+    audio.errorCode = "TTS_CANCELLED";
+    audio.errorMessage = "TTS synthesis was cancelled";
+  }
   return AudioResultToMap(env, audio);
 }
 
-// Destroy (deferred free): the id is gone at once and `quiesce.run()` stops its live pipeline;
+// Stops the batch generations of the instance that have an operationId (the quiesce step of a
+// re-init or a destroy runs it through the `quiesce` Runnable); they end as TTS_CANCELLED.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeStopRuns(JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  sherpaonnx::TtsRuns().StopAll(JStringToUtf8(env, instanceId));
+}
+
+// Destroy (deferred free): the id is gone at once and `quiesce.run()` stops its live pipeline and its cancellable generations;
 // the engine is released when the last use of it ends (at once when nobody uses it). It never
 // waits and never answers busy: an unknown id is a no-op, a blank id throws TTS_INVALID_ARGUMENT.
 JNIEXPORT void JNICALL
@@ -600,6 +621,7 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeUnload(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
+  sherpaonnx::TtsRuns().StopEverything();
   const size_t removed = g_tts.removeAll();
   LOGI("nativeShutdownAll removed=%zu", removed);
 }

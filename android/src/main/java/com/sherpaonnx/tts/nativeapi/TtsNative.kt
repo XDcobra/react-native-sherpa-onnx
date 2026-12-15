@@ -93,6 +93,13 @@ internal object TtsNative {
     referenceHold: Long,
   ): HashMap<String, Any>?
 
+  /**
+   * Stops the batch generations of the instance that run with an operationId (the quiesce step of a
+   * re-init or a destroy); they end as TTS_CANCELLED. A generation without one finishes on its lease.
+   */
+  @JvmStatic
+  external fun nativeStopRuns(instanceId: String)
+
   /** Destroy (an unknown id is a no-op); runs `quiesce` once no new use can start; throws coded. */
   @JvmStatic
   external fun nativeUnload(instanceId: String, quiesce: Runnable)
