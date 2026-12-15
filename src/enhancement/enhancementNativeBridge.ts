@@ -9,13 +9,13 @@ export type { EnhancementInitBridgeOptions };
 export async function buildEnhancementInitBridgeOptions(
   options: EnhancementInitializeOptions
 ): Promise<EnhancementInitBridgeOptions> {
-  return buildAutoCustomInitBridgeOptions<EnhancementInitBridgeOptions>(
-    options,
-    {
-      resolveCustomPaths: resolveEnhancementCustomConfigPaths,
-      shape: ENHANCEMENT_INIT_SHAPE,
-      errorCode: 'ENHANCEMENT_INVALID_ARGUMENT',
-      label: 'enhancement init',
-    }
-  );
+  return buildAutoCustomInitBridgeOptions<
+    EnhancementInitializeOptions,
+    EnhancementInitBridgeOptions
+  >(options, {
+    resolveCustomPaths: resolveEnhancementCustomConfigPaths,
+    shape: ENHANCEMENT_INIT_SHAPE,
+    errorCode: 'ENHANCEMENT_INVALID_ARGUMENT',
+    label: 'enhancement init',
+  });
 }

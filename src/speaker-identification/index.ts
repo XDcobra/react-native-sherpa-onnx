@@ -1,4 +1,5 @@
 import { createEngineLifecycle } from '../engine/engineLifecycle';
+import { callDataConsumer } from '../pipeline/consumerCallback';
 import { SpeakerIdentificationErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type {
@@ -626,7 +627,7 @@ export async function createSpeakerIdentification(
             payload: { source: 'sid', speakerName },
           });
 
-          segmentOptions?.onLabeled?.({
+          callDataConsumer('onLabeled', segmentOptions?.onLabeled, {
             segmentIndex: i,
             totalSegments: spans.length,
             startSample: span.startSample,
@@ -745,7 +746,7 @@ export async function createSpeakerIdentification(
         } else {
           mismatchCount += 1;
         }
-        verifyOptions?.onVerified?.({
+        callDataConsumer('onVerified', verifyOptions?.onVerified, {
           segmentIndex: i,
           totalSegments: spans.length,
           startSample: span.startSample,

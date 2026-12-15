@@ -19,6 +19,12 @@ export type AutoCustomInitOptions = SharedInitOptions & {
   quantization?: string;
 };
 
+/** The `initMode: 'custom'` variant of a module's options (a concrete `modelType` and a `customConfig`). */
+type CustomInitOf<TOptions extends AutoCustomInitOptions> = Extract<
+  TOptions,
+  { initMode: 'custom' }
+>;
+
 /** What the init envelope puts on the bridge options of every feature. */
 type InitEnvelope = {
   initMode?: string;
@@ -56,13 +62,15 @@ export function sharedInitBridgeFields(options: SharedInitOptions): {
  * (`INVALID_ARGUMENT` code of the module).
  */
 export async function buildAutoCustomInitBridgeOptions<
+  TOptions extends AutoCustomInitOptions,
   TBridge extends InitEnvelope
 >(
-  options: AutoCustomInitOptions,
+  options: TOptions,
   config: {
+    /** The module's resolver, typed against the module's own `modelType` / `customConfig`. */
     resolveCustomPaths: (
-      modelType: never,
-      customConfig: never
+      modelType: CustomInitOf<TOptions>['modelType'],
+      customConfig: CustomInitOf<TOptions>['customConfig']
     ) => Promise<Object>;
     /** Feature-only scalar fields (`topK`, ...) that were given. */
     featureFields?: Partial<TBridge>;
@@ -78,8 +86,8 @@ export async function buildAutoCustomInitBridgeOptions<
   let bridge: InitEnvelope;
   if (options.initMode === 'custom') {
     const modelPaths = await config.resolveCustomPaths(
-      options.modelType as never,
-      options.customConfig as never
+      options.modelType as CustomInitOf<TOptions>['modelType'],
+      options.customConfig as CustomInitOf<TOptions>['customConfig']
     );
     bridge = {
       initMode: 'custom',

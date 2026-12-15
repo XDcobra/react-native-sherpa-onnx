@@ -169,7 +169,7 @@ export async function labelLiveSegments(
       flushFinal: false,
     }).catch(() => undefined);
     throw sdkError(
-      'SPEAKER_IDENTIFICATION_LABEL_FAILED',
+      SpeakerIdentificationErrorCode.LABEL_FAILED,
       'segmentation engine did not produce a segment buffer for speech domain'
     );
   }

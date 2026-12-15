@@ -9,15 +9,15 @@ export type { SpeakerEmbeddingInitBridgeOptions };
 export async function buildSpeakerEmbeddingInitBridgeOptions(
   options: SpeakerEmbeddingInitializeOptions
 ): Promise<SpeakerEmbeddingInitBridgeOptions> {
-  return buildAutoCustomInitBridgeOptions<SpeakerEmbeddingInitBridgeOptions>(
-    options,
-    {
-      resolveCustomPaths: resolveSpeakerEmbeddingCustomConfigPaths,
-      shape: SPEAKER_EMBEDDING_INIT_SHAPE,
-      errorCode: 'SPEAKER_EMBEDDING_INVALID_ARGUMENT',
-      label: 'speaker embedding init',
-    }
-  );
+  return buildAutoCustomInitBridgeOptions<
+    SpeakerEmbeddingInitializeOptions,
+    SpeakerEmbeddingInitBridgeOptions
+  >(options, {
+    resolveCustomPaths: resolveSpeakerEmbeddingCustomConfigPaths,
+    shape: SPEAKER_EMBEDDING_INIT_SHAPE,
+    errorCode: 'SPEAKER_EMBEDDING_INVALID_ARGUMENT',
+    label: 'speaker embedding init',
+  });
 }
 
 /** Cache key identity derived from resolved bridge options. */

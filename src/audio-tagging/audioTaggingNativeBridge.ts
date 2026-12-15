@@ -9,14 +9,14 @@ export type { AudioTaggingInitBridgeOptions };
 export async function buildAudioTaggingInitBridgeOptions(
   options: AudioTaggingInitializeOptions
 ): Promise<AudioTaggingInitBridgeOptions> {
-  return buildAutoCustomInitBridgeOptions<AudioTaggingInitBridgeOptions>(
-    options,
-    {
-      resolveCustomPaths: resolveAudioTaggingCustomConfigPaths,
-      featureFields: options.topK !== undefined ? { topK: options.topK } : {},
-      shape: AUDIO_TAGGING_INIT_SHAPE,
-      errorCode: 'AUDIO_TAGGING_INVALID_ARGUMENT',
-      label: 'audio tagging init',
-    }
-  );
+  return buildAutoCustomInitBridgeOptions<
+    AudioTaggingInitializeOptions,
+    AudioTaggingInitBridgeOptions
+  >(options, {
+    resolveCustomPaths: resolveAudioTaggingCustomConfigPaths,
+    featureFields: options.topK !== undefined ? { topK: options.topK } : {},
+    shape: AUDIO_TAGGING_INIT_SHAPE,
+    errorCode: 'AUDIO_TAGGING_INVALID_ARGUMENT',
+    label: 'audio tagging init',
+  });
 }

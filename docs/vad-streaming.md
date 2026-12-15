@@ -579,9 +579,9 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 - Early abort path: `await pipeline.stop()`
 - Do not call `pipeline.flush()` after finalize (redundant and race-prone)
 - Treat `VAD_PIPELINE_NOT_FOUND` and `PIPELINE_NOT_RUNNING` as real terminal-state signals, not as success
-- Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md): the new options are resolved completely first (an invalid option or a model that is not found rejects and leaves the running engine untouched), then the live pipeline of the id is stopped, the running uses are drained, the old engine is released and only then the new one is loaded. A call on an id without a usable engine (a failed re-init included) rejects with `VAD_INSTANCE_NOT_FOUND`, the same on both platforms; a second init of the id while one runs, or a drain that does not end within 10 s, rejects with `VAD_INSTANCE_BUSY`. A destroy never waits and is never busy. An init that was still running when a destroy came releases what it loaded and rejects with `VAD_INSTANCE_NOT_FOUND`.
+- Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `VAD_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `VAD_INSTANCE_BUSY`.
 
-- **Re-init and destroy while a run is going on.** A re-init or a destroy stops the live pipeline of the id first (it ends as `stopped`). An offline detection (`runVadOffline`) or a stream call has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A destroy resolves at once; a re-init waits for the run (at most 10 s) and rejects with `VAD_INSTANCE_BUSY` when it takes longer, leaving the engine as it was.
+- **Re-init and destroy while a run is going on.** An offline detection (`runVadOffline`) or a stream call has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A re-init waits for it, a destroy does not ([engine lifecycle](engine-lifecycle.md#destroy)).
 
 ## Use case examples
 

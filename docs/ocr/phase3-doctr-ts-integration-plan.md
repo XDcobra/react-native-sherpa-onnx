@@ -218,7 +218,7 @@ Flatten `doctr` options alongside ppocr ones:
 export async function buildOcrInitBridgeOptions(
   options: OcrInitializeOptions
 ): Promise<OcrInitBridgeOptions> {
-  const modelDir = await resolveFileSourceForModelInit(options.modelSource);
+  const modelDir = await resolveFileSource(options.modelSource, 'dir');
   const modelType: OcrModelType = options.modelType ?? 'auto';
   return {
     modelDir,

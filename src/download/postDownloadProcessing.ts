@@ -1,4 +1,4 @@
-import { reportProgress } from '../pipeline/operationProgress';
+import { isAbortError, reportProgress } from '../pipeline/operationProgress';
 import {
   exists,
   mkdir,
@@ -290,7 +290,7 @@ export async function runPostDownloadProcessing(
     // leaves). Any other error is a failure: drop the resume state, or the
     // entry is listed as an incomplete (paused) download after every app restart, and
     // leave a failure record that says where a retry continues.
-    if (!(error instanceof Error && error.name === 'AbortError')) {
+    if (!isAbortError(error)) {
       if (ctx.installed || isPauseError(error)) {
         await discardResumeState(category, id, sourceId, options.statePath);
       } else {

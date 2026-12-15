@@ -213,7 +213,7 @@ describe('pipeline starts leave buffer checks to the shared C++', () => {
     // listed C++ files. Any other occurrence outside comments (a Regex, a raw string, an ObjC
     // literal) is a second reader.
     const isCode = (line: string) => !/^\s*(\*|\/\/|\/\*)/.test(line);
-    const count = (file: string, re: RegExp) =>
+    const countLines = (file: string, re: RegExp) =>
       read(file)
         .split('\n')
         .filter((line) => isCode(line) && re.test(line)).length;
@@ -221,7 +221,7 @@ describe('pipeline starts leave buffer checks to the shared C++', () => {
     for (const file of [...walk(J), ...walk('ios')].filter((f) =>
       /\.(kt|java|mm|m|swift|h|hpp|cpp)$/.test(f)
     )) {
-      const n = count(file, /execution provider/);
+      const n = countLines(file, /execution provider/);
       if (n > 0) foundApp[file] = n;
     }
     expect(foundApp).toEqual({});
@@ -234,7 +234,7 @@ describe('pipeline starts leave buffer checks to the shared C++', () => {
         !f.startsWith(`${cpp}/include/`) &&
         !f.startsWith(`${cpp}/vendor/`)
     )) {
-      const n = count(file, /\(execution provider/);
+      const n = countLines(file, /\(execution provider/);
       if (n > 0) foundCpp[file] = n;
     }
     expect(foundCpp).toEqual({

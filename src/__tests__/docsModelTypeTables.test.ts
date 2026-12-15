@@ -163,5 +163,17 @@ describe('docs modelType tables vs the native model-kind table', () => {
         expect(concrete(list).filter((t) => !listed.has(t))).toEqual([]);
       }
     });
+
+    if (group.docs.length > 1) {
+      // A paired doc (offline / streaming) lists every kind of its own array, not just the union.
+      group.docs.forEach((file, i) => {
+        it(`${group.table}: ${file} lists every kind of its own array`, () => {
+          const own = docTypes(file);
+          expect(concrete(group.lists[i]!).filter((t) => !own.has(t))).toEqual(
+            []
+          );
+        });
+      });
+    }
   }
 });
