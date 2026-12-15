@@ -1,6 +1,9 @@
 #ifndef SHERPA_ONNX_AUDIO_TAGGING_WRAPPER_H
 #define SHERPA_ONNX_AUDIO_TAGGING_WRAPPER_H
 
+#include "sherpa-onnx-audio-tagging-init-defaults.h"
+#include "sherpa-onnx-model-detect.h"
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -21,6 +24,8 @@ struct AudioTaggingInitializeResult {
   bool success = false;
   // The engine failed with a C++ std::bad_alloc (map to AUDIO_TAGGING_OUT_OF_MEMORY).
   bool outOfMemory = false;
+  // Every provider attempt failed and the last one was not cpu (SoInitErrorKind::kProvider).
+  bool providerFailed = false;
   std::string error;
   /**
    * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
@@ -40,8 +45,29 @@ struct AudioTaggingComputeResult {
 };
 
 /**
- * Shared audio tagging engine (C API). Paths are resolved by JS/detect before init.
- * modelType: "ced" | "zipformer"
+ * The resolved engine config (ResolveAudioTaggingInit fills it; the defaults are the single
+ * source, sherpa-onnx-audio-tagging-init-defaults.h): the model kind ("ced" | "zipformer") and its
+ * paths, the shared rows and what the init reports back (the detected models). initialize() checks
+ * its invariants and rejects a config that breaks one instead of clamping it.
+ */
+struct AudioTaggingEngineConfig {
+  std::string modelType;
+  AudioTaggingModelPaths paths;
+  int32_t topK = AudioTaggingInitDefaults::kTopK;
+  int32_t numThreads = AudioTaggingInitDefaults::kNumThreads;
+  std::string provider = AudioTaggingInitDefaults::kProvider;
+  bool debug = AudioTaggingInitDefaults::kDebug;
+  std::vector<DetectedModel> detectedModels;
+};
+
+/**
+ * True when `config` holds every invariant initialize() needs (a known model type, the model and
+ * labels paths, topK and numThreads >= 1, a provider); else false with `*error` naming the broken one.
+ */
+bool AudioTaggingEngineConfigInvariants(const AudioTaggingEngineConfig& config, std::string* error);
+
+/**
+ * Shared audio tagging engine (C API). The config is resolved before init (ResolveAudioTaggingInit).
  */
 class AudioTaggingWrapper {
  public:
@@ -51,13 +77,7 @@ class AudioTaggingWrapper {
   AudioTaggingWrapper(const AudioTaggingWrapper&) = delete;
   AudioTaggingWrapper& operator=(const AudioTaggingWrapper&) = delete;
 
-  AudioTaggingInitializeResult initialize(const std::string& modelType,
-                                          const std::string& modelPath,
-                                          const std::string& labelsPath,
-                                          int32_t topK = 5,
-                                          int32_t numThreads = 1,
-                                          const std::string& provider = "cpu",
-                                          bool debug = false);
+  AudioTaggingInitializeResult initialize(const AudioTaggingEngineConfig& config);
 
   AudioTaggingComputeResult compute(const float* samples, int32_t numSamples,
                                     int32_t sampleRate,

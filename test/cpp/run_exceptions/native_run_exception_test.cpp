@@ -36,6 +36,17 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #include "fake_engine.h"
 
+namespace {
+sherpaonnx::AudioTaggingEngineConfig AtCfg(const std::string& provider) {
+  sherpaonnx::AudioTaggingEngineConfig c;
+  c.modelType = "ced";
+  c.paths.model = "/m/ced.onnx";
+  c.paths.labels = "/m/labels.csv";
+  c.provider = provider;
+  return c;
+}
+}  // namespace
+
 
 // Test hook: while g_failNewAfterThrow is set, every allocation fails with
 // std::bad_alloc, which is what a handler sees when memory is really exhausted.
@@ -559,7 +570,7 @@ TEST_F(NativeRunExceptionTest, OnlineEnhancementRunFlushResetReject) {
 
 TEST_F(NativeRunExceptionTest, AudioTaggingRunErrorRejectsWithoutLeak) {
   sherpaonnx::AudioTaggingWrapper tagger;
-  ASSERT_TRUE(tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, "cpu", false).success);
+  ASSERT_TRUE(tagger.initialize(AtCfg("cpu")).success);
   S().run = Throw::kRuntimeError;
   const auto r = tagger.compute(kPcm, 16000);
   EXPECT_FALSE(r.success);
@@ -574,7 +585,36 @@ TEST_F(NativeRunExceptionTest, AudioTaggingRunErrorRejectsWithoutLeak) {
 TEST_F(NativeRunExceptionTest, AudioTaggingCreateErrorRejects) {
   sherpaonnx::AudioTaggingWrapper tagger;
   S().create = Throw::kRuntimeError;
-  EXPECT_FALSE(tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, "cpu", false).success);
+  EXPECT_FALSE(tagger.initialize(AtCfg("cpu")).success);
+}
+
+TEST_F(NativeRunExceptionTest, AudioTaggingEngineConfigInvariants) {
+  std::string error;
+  sherpaonnx::AudioTaggingEngineConfig c;
+  EXPECT_FALSE(sherpaonnx::AudioTaggingEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("modelType"), std::string::npos) << error;
+  c.modelType = "ced";
+  EXPECT_FALSE(sherpaonnx::AudioTaggingEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("model path"), std::string::npos) << error;
+  c.paths.model = "/m/ced.onnx";
+  EXPECT_FALSE(sherpaonnx::AudioTaggingEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("labels"), std::string::npos) << error;
+  c.paths.labels = "/m/labels.csv";
+  EXPECT_TRUE(sherpaonnx::AudioTaggingEngineConfigInvariants(c, &error));
+  c.topK = 0;
+  EXPECT_FALSE(sherpaonnx::AudioTaggingEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("topK >= 1"), std::string::npos) << error;
+  c.topK = 5;
+  c.numThreads = 0;
+  EXPECT_FALSE(sherpaonnx::AudioTaggingEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("numThreads >= 1"), std::string::npos) << error;
+  c.numThreads = 1;
+  c.provider.clear();
+  EXPECT_FALSE(sherpaonnx::AudioTaggingEngineConfigInvariants(c, &error));
+  // A wrapper rejects a config that breaks one (no clamping, no second detection).
+  sherpaonnx::AudioTaggingWrapper tagger;
+  EXPECT_FALSE(tagger.initialize(c).success);
+  EXPECT_FALSE(tagger.isInitialized());
 }
 
 namespace {
@@ -895,7 +935,7 @@ std::vector<Engine> AllEngines() {
        [] { onlineEnh.release(); }},
       {"audio tagging",
        [](const std::string& p) {
-         auto r = tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, p, false);
+         auto r = tagger.initialize(AtCfg(p));
          return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] {
@@ -1184,7 +1224,7 @@ TEST_F(NativeRunExceptionTest, InvalidInputOffCpuIsNoProviderFailure) {
 
   sherpaonnx::AudioTaggingWrapper tagger;
   S().run = Throw::kNone;
-  ASSERT_TRUE(tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, "xnnpack", false).success);
+  ASSERT_TRUE(tagger.initialize(AtCfg("xnnpack")).success);
   S().run = Throw::kRuntimeError;
   const auto tagOut = tagger.compute(nullptr, 0, 16000);
   EXPECT_EQ(tagOut.errorCode.find("_PROVIDER_FAILED"), std::string::npos) << tagOut.errorCode;
@@ -1585,11 +1625,11 @@ TEST_F(NativeRunExceptionTest, EnhancementOutOfMemoryFlag) {
 TEST_F(NativeRunExceptionTest, AudioTaggingOutOfMemoryFlag) {
   sherpaonnx::AudioTaggingWrapper tagger;
   S().create = Throw::kBadAlloc;
-  const auto init = tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, "cpu", false);
+  const auto init = tagger.initialize(AtCfg("cpu"));
   EXPECT_FALSE(init.success);
   EXPECT_TRUE(init.outOfMemory);
   S().create = Throw::kNone;
-  ASSERT_TRUE(tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, "cpu", false).success);
+  ASSERT_TRUE(tagger.initialize(AtCfg("cpu")).success);
   S().run = Throw::kBadAlloc;
   const auto r = tagger.compute(kPcm, 16000);
   EXPECT_FALSE(r.success);

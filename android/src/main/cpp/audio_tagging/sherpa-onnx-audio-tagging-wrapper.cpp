@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <utility>
 
@@ -32,43 +33,48 @@
 
 namespace sherpaonnx {
 
+bool AudioTaggingEngineConfigInvariants(const AudioTaggingEngineConfig& config, std::string* error) {
+  const char* broken = nullptr;
+  if (ParseAudioTaggingModelType(config.modelType) == AudioTaggingModelKind::kUnknown) broken = "a known modelType";
+  else if (config.paths.model.empty()) broken = "a model path";
+  else if (config.paths.labels.empty()) broken = "a labels path";
+  else if (config.topK < 1) broken = "topK >= 1";
+  else if (config.numThreads < 1) broken = "numThreads >= 1";
+  else if (config.provider.empty()) broken = "a provider";
+  if (broken != nullptr) {
+    *error = std::string("Audio tagging engine config breaks an invariant (") + broken + ")";
+    return false;
+  }
+  return true;
+}
+
 class AudioTaggingWrapper::Impl {
  public:
   ~Impl() { release(); }
 
-  AudioTaggingInitializeResult initialize(const std::string& modelType,
-                                          const std::string& modelPath,
-                                          const std::string& labelsPath,
-                                          int32_t topK, int32_t numThreads,
-                                          const std::string& provider,
-                                          bool debug) {
+  AudioTaggingInitializeResult initialize(const AudioTaggingEngineConfig& resolved) {
     release();
     AudioTaggingInitializeResult out;
-    if (modelPath.empty() || labelsPath.empty()) {
-      out.error = "model and labels paths are required";
-      AT_LOGE("init fail: %s", out.error.c_str());
-      return out;
-    }
-    // One parse of the model type at the entry (the model kind table rule); the canonical string
-    // is used from here on.
-    const AudioTaggingModelKind kind = ParseAudioTaggingModelType(modelType);
-    if (kind == AudioTaggingModelKind::kUnknown) {
-      out.error = "modelType must be ced or zipformer";
+    // The config is resolved (ResolveAudioTaggingInit, or a caller that builds it itself): its
+    // invariants are checked, never clamped or detected again.
+    std::string invalid;
+    if (!AudioTaggingEngineConfigInvariants(resolved, &invalid)) {
+      out.error = invalid;
       AT_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
 
-    modelType_ = AudioTaggingModelKindToString(kind);
-    modelPath_ = modelPath;
-    labelsPath_ = labelsPath;
-    provider_ = provider.empty() ? "cpu" : provider;
+    modelType_ = AudioTaggingModelKindToString(ParseAudioTaggingModelType(resolved.modelType));
+    modelPath_ = resolved.paths.model;
+    labelsPath_ = resolved.paths.labels;
+    provider_ = resolved.provider;
     requestedProvider_ = provider_;
-    defaultTopK_ = topK > 0 ? topK : 5;
+    defaultTopK_ = resolved.topK;
 
     SherpaOnnxAudioTaggingConfig config;
     std::memset(&config, 0, sizeof(config));
-    config.model.num_threads = numThreads > 0 ? numThreads : 1;
-    config.model.debug = debug ? 1 : 0;
+    config.model.num_threads = resolved.numThreads;
+    config.model.debug = resolved.debug ? 1 : 0;
     config.labels = labelsPath_.c_str();
     config.top_k = defaultTopK_;
 
@@ -101,6 +107,7 @@ class AudioTaggingWrapper::Impl {
       handle_ = nullptr;
       out.error = ladder.error;
       out.outOfMemory = ladder.out_of_memory;
+      out.providerFailed = ladder.provider_failed;
       AT_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
@@ -117,6 +124,8 @@ class AudioTaggingWrapper::Impl {
                                     int32_t sampleRate,
                                     std::optional<int32_t> topKOverride) {
     AudioTaggingComputeResult out;
+    // The engine has no lock of its own: one compute at a time per engine.
+    std::lock_guard<std::mutex> runLock(runMutex_);
     if (handle_ == nullptr) {
       out.error = "Audio tagging not initialized";
       return out;
@@ -207,6 +216,7 @@ class AudioTaggingWrapper::Impl {
   }
 
  private:
+  std::mutex runMutex_;
   const SherpaOnnxAudioTagging* handle_ = nullptr;
   std::string modelType_;
   std::string modelPath_;
@@ -224,12 +234,8 @@ AudioTaggingWrapper::AudioTaggingWrapper()
 
 AudioTaggingWrapper::~AudioTaggingWrapper() = default;
 
-AudioTaggingInitializeResult AudioTaggingWrapper::initialize(
-    const std::string& modelType, const std::string& modelPath,
-    const std::string& labelsPath, int32_t topK, int32_t numThreads,
-    const std::string& provider, bool debug) {
-  return pImpl->initialize(modelType, modelPath, labelsPath, topK, numThreads,
-                           provider, debug);
+AudioTaggingInitializeResult AudioTaggingWrapper::initialize(const AudioTaggingEngineConfig& config) {
+  return pImpl->initialize(config);
 }
 
 AudioTaggingComputeResult AudioTaggingWrapper::compute(

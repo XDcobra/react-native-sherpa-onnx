@@ -46,9 +46,21 @@ bool HaveAudioTaggingFixture(std::string* model, std::string* labels,
 
 }  // namespace
 
+namespace {
+sherpaonnx::AudioTaggingEngineConfig Cfg(const std::string& type, const std::string& model,
+                                         const std::string& labels, int32_t topK = 5) {
+  sherpaonnx::AudioTaggingEngineConfig c;
+  c.modelType = type;
+  c.paths.model = model;
+  c.paths.labels = labels;
+  c.topK = topK;
+  return c;
+}
+}  // namespace
+
 TEST(AudioTaggingHost, InitRejectsEmptyPaths) {
   sherpaonnx::AudioTaggingWrapper tagger;
-  const auto r = tagger.initialize("ced", "", "", 5, 1, "cpu", false);
+  const auto r = tagger.initialize(Cfg("ced", "", ""));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(r.error.empty());
   EXPECT_FALSE(tagger.isInitialized());
@@ -57,8 +69,7 @@ TEST(AudioTaggingHost, InitRejectsEmptyPaths) {
 TEST(AudioTaggingHost, InitRejectsBadModelType) {
   sherpaonnx::AudioTaggingWrapper tagger;
   const auto r =
-      tagger.initialize("unknown", "/tmp/m.onnx", "/tmp/labels.txt", 5, 1,
-                        "cpu", false);
+      tagger.initialize(Cfg("unknown", "/tmp/m.onnx", "/tmp/labels.txt"));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(tagger.isInitialized());
 }
@@ -66,17 +77,15 @@ TEST(AudioTaggingHost, InitRejectsBadModelType) {
 TEST(AudioTaggingHost, InitReadsTheModelTypeWithTheKindTableRule) {
   for (const char* type : {"CED", " Zipformer "}) {
     sherpaonnx::AudioTaggingWrapper tagger;
-    const auto r = tagger.initialize(type, "/no/such/model.onnx", "/no/such/labels.txt", 5, 1,
-                                     "cpu", false);
+    const auto r = tagger.initialize(Cfg(type, "/no/such/model.onnx", "/no/such/labels.txt"));
     EXPECT_FALSE(r.success) << type;
-    EXPECT_EQ(r.error.find("modelType must be"), std::string::npos) << type << ": " << r.error;
+    EXPECT_EQ(r.error.find("breaks an invariant"), std::string::npos) << type << ": " << r.error;
   }
 }
 
 TEST(AudioTaggingHost, InitRejectsMissingFiles) {
   sherpaonnx::AudioTaggingWrapper tagger;
-  const auto r = tagger.initialize(
-      "ced", "/no/such/model.onnx", "/no/such/labels.txt", 5, 1, "cpu", false);
+  const auto r = tagger.initialize(Cfg("ced", "/no/such/model.onnx", "/no/such/labels.txt"));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(tagger.isInitialized());
 }
@@ -103,8 +112,7 @@ TEST(AudioTaggingHost, InitComputeDestroyWithRealModel) {
   }
 
   sherpaonnx::AudioTaggingWrapper tagger;
-  const auto init =
-      tagger.initialize(modelType, model, labels, 5, 1, "cpu", false);
+  const auto init = tagger.initialize(Cfg(modelType, model, labels));
   ASSERT_TRUE(init.success) << init.error;
   ASSERT_TRUE(tagger.isInitialized());
 

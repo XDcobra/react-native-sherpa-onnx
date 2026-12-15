@@ -243,6 +243,7 @@ set(SOURCES
     jni/model_detect/audio_tagging/sherpa-onnx-validate-audio-tagging.cpp
     jni/model_detect/audio_tagging/sherpa-onnx-audio-tagging-detect-wrapper.cpp
     audio_tagging/sherpa-onnx-audio-tagging-wrapper.cpp
+    audio_tagging/sherpa-onnx-audio-tagging-init.cpp
     jni/audio_tagging/sherpa-onnx-audio-tagging-jni.cpp
     punctuation/sherpa-onnx-punct-engine-wrapper.cpp
     punctuation/sherpa-onnx-punctuation-init.cpp
