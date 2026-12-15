@@ -4,10 +4,24 @@
 
 #import "SherpaOnnx.h"
 #import <React/RCTLog.h>
+#include <errno.h>
 
 static const NSTimeInterval kConnectTimeout = 30.0;
 static const NSTimeInterval kReadTimeout = 120.0;
 static const NSTimeInterval kProgressMinInterval = 0.2;
+
+// Reserve negative errno values for local file failures on both platforms.
+static int DownloadFileErrorCode(NSError *error)
+{
+  for (int depth = 0; error && depth < 16; ++depth) {
+    if (([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSFileWriteOutOfSpaceError) ||
+        ([error.domain isEqualToString:NSPOSIXErrorDomain] && error.code == ENOSPC)) {
+      return -ENOSPC;
+    }
+    error = error.userInfo[NSUnderlyingErrorKey];
+  }
+  return -1;
+}
 
 // A restarted task has no previous response length. Only a complete
 // unsatisfied byte range can establish it, never the length of the 416 body.
@@ -138,7 +152,7 @@ static int64_t UnsatisfiedRangeLength(NSString *header)
   NSError *error = nil;
   if (_fileHandle && ![_fileHandle closeAndReturnError:&error]) {
     _fileHandle = nil;
-    [self emitError:error.localizedDescription ?: @"Close failed" code:-1];
+    [self emitError:error.localizedDescription ?: @"Close failed" code:DownloadFileErrorCode(error)];
     return;
   }
   _fileHandle = nil;
@@ -154,22 +168,22 @@ static int64_t UnsatisfiedRangeLength(NSString *header)
   [self emitComplete];
 }
 
-- (BOOL)openDestination
+- (BOOL)openDestination:(NSError **)error
 {
   NSFileManager *fm = [NSFileManager defaultManager];
   if (_bytesDownloaded == 0 && ![fm fileExistsAtPath:self.destination] &&
-      ![fm createFileAtPath:self.destination contents:nil attributes:nil]) {
+      ![[NSData data] writeToFile:self.destination options:NSDataWritingWithoutOverwriting error:error]) {
     return NO;
   }
-  _fileHandle = [NSFileHandle fileHandleForWritingAtPath:self.destination];
+  _fileHandle = [NSFileHandle fileHandleForWritingToURL:[NSURL fileURLWithPath:self.destination] error:error];
   if (!_fileHandle) {
     return NO;
   }
   if (_bytesDownloaded == 0) {
-    return [_fileHandle truncateAtOffset:0 error:nil];
+    return [_fileHandle truncateAtOffset:0 error:error];
   }
   unsigned long long offset = 0;
-  return [_fileHandle seekToEndReturningOffset:&offset error:nil] &&
+  return [_fileHandle seekToEndReturningOffset:&offset error:error] &&
          offset == (unsigned long long)_bytesDownloaded;
 }
 
@@ -237,9 +251,10 @@ static int64_t UnsatisfiedRangeLength(NSString *header)
     return;
   }
 
-  if (![self openDestination]) {
+  NSError *openError = nil;
+  if (![self openDestination:&openError]) {
     completionHandler(NSURLSessionResponseCancel);
-    [self emitError:@"Cannot open download destination" code:-1];
+    [self emitError:@"Cannot open download destination" code:DownloadFileErrorCode(openError)];
     return;
   }
   [self emitBegin];
@@ -256,7 +271,7 @@ static int64_t UnsatisfiedRangeLength(NSString *header)
   NSError *error = nil;
   @try {
     if (![_fileHandle writeData:data error:&error]) {
-      [self emitError:error.localizedDescription ?: @"Write failed" code:-1];
+      [self emitError:error.localizedDescription ?: @"Write failed" code:DownloadFileErrorCode(error)];
       return;
     }
   } @catch (NSException *exception) {

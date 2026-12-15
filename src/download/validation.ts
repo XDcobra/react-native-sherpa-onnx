@@ -299,50 +299,37 @@ export async function resolveActualModelDir(
   }
 }
 
-export async function getAvailableDiskSpace(): Promise<number> {
+export async function getAvailableDiskSpace(): Promise<number | undefined> {
   try {
     // Model and lexicon downloads both live under DocumentDirectoryPath.
     const { freeSpace } = await getFSInfo();
-    return freeSpace;
+    if (Number.isFinite(freeSpace) && freeSpace >= 0) return freeSpace;
+    console.warn('Skipping disk space check, invalid free space', freeSpace);
   } catch (error) {
-    console.warn('Failed to check disk space:', error);
-    // No capacity can be assumed if the filesystem query fails.
-    return 0;
+    console.warn('Skipping disk space check, filesystem query failed', error);
   }
+  return undefined;
 }
 
 export async function checkDiskSpace(
   requiredBytes: number
 ): Promise<ValidationResult> {
-  try {
-    const available = await getAvailableDiskSpace();
-    if (!Number.isFinite(available) || available < 0) {
-      return new ValidationResult(
-        false,
-        'DOWNLOAD_DISK_SPACE_INSUFFICIENT',
-        'Filesystem reported invalid free space'
-      );
-    }
-    const buffer = requiredBytes * 0.2;
-    const totalRequired = requiredBytes + buffer;
+  const available = await getAvailableDiskSpace();
+  if (available === undefined) return new ValidationResult(true);
 
-    if (available < totalRequired) {
-      const availableGB = (available / (1024 * 1024 * 1024)).toFixed(2);
-      const requiredGB = (totalRequired / (1024 * 1024 * 1024)).toFixed(2);
+  const buffer = requiredBytes * 0.2;
+  const totalRequired = requiredBytes + buffer;
 
-      return new ValidationResult(
-        false,
-        'DOWNLOAD_DISK_SPACE_INSUFFICIENT',
-        `Insufficient disk space. Available: ${availableGB}GB, Required: ${requiredGB}GB`
-      );
-    }
+  if (available < totalRequired) {
+    const availableGB = (available / (1024 * 1024 * 1024)).toFixed(2);
+    const requiredGB = (totalRequired / (1024 * 1024 * 1024)).toFixed(2);
 
-    return new ValidationResult(true);
-  } catch (error) {
     return new ValidationResult(
       false,
       'DOWNLOAD_DISK_SPACE_INSUFFICIENT',
-      `Failed to check disk space: ${String(error)}`
+      `Insufficient disk space. Available: ${availableGB}GB, Required: ${requiredGB}GB`
     );
   }
+
+  return new ValidationResult(true);
 }

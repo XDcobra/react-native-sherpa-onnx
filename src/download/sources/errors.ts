@@ -93,6 +93,13 @@ export function nativeDownloadFailure(
   error: unknown,
   errorCode: unknown
 ): SdkError {
+  // Both foreground downloaders report local out-of-space errors as -ENOSPC.
+  if (errorCode === -28) {
+    return sdkError(
+      DOWNLOAD_ERROR_CODES.DISK_SPACE_INSUFFICIENT,
+      typeof error === 'string' ? error : 'Insufficient disk space'
+    );
+  }
   const code =
     typeof errorCode === 'string' && errorCode.length > 0
       ? errorCode

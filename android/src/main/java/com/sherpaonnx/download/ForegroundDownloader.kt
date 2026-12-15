@@ -1,8 +1,11 @@
 package com.sherpaonnx.download
 
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.InetAddress
@@ -421,8 +424,14 @@ object ForegroundDownloader {
         return DownloadResult.Cancelled(state.id)
       }
       val message = e.message ?: e.javaClass.simpleName
-      listener.onError(state.id, message, -1)
-      return DownloadResult.Error(state.id, message, -1)
+      // FileOutputStream may wrap ErrnoException or only retain the errno name.
+      val noSpace = generateSequence<Throwable>(e) { it.cause }.take(16).any {
+        (it is ErrnoException && it.errno == OsConstants.ENOSPC) ||
+          (it is IOException && it.message?.contains("ENOSPC") == true)
+      }
+      val code = if (noSpace) -OsConstants.ENOSPC else -1
+      listener.onError(state.id, message, code)
+      return DownloadResult.Error(state.id, message, code)
     } finally {
       try {
         inputStream?.close()
