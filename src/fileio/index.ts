@@ -43,11 +43,7 @@ export type {
 } from './types';
 
 export { FileIOErrorCode } from './types';
-export {
-  isFileSource,
-  isConcreteFileSource,
-  isValidFileSource,
-} from './isFileSource';
+export { isFileSource } from './isFileSource';
 export {
   assertFileDestinationSupportedOnPlatform,
   assertFileLocationsSupportedOnPlatform,

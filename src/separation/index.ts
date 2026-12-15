@@ -4,6 +4,7 @@
  * Offline batch separation via `createSeparation` + `engine.separate(audioIn, audioOuts)`.
  */
 
+import { reportProgress } from '../pipeline/operationProgress';
 import {
   createInstanceIdFactory,
   createEngineLifecycle,
@@ -11,7 +12,7 @@ import {
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
@@ -27,10 +28,10 @@ import {
   getPipelineAudioBufferInfo,
   liveAudioNotifyToSpeechSegment,
   resolvePipelineAudioBufferId,
-  resolveOfflineRunAudioBufferId,
   releasePipelineAudioBuffer,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type {
   LiveAudioBufferIdSource,
   OfflineAudioBufferIdSource,
@@ -178,7 +179,7 @@ export async function detectSeparationModel(
     quantization?: QuantizationPreference;
   }
 ): Promise<SeparationDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0
@@ -346,17 +347,13 @@ export async function createSeparation(
         const onProgress = (separateOptions as SeparateOptions | undefined)
           ?.onProgress;
         const emitWhole = (fraction: number, total: number) => {
-          try {
-            onProgress?.({
-              currentSegment: fraction >= 1 ? total : 0,
-              totalSegments: total,
-              fraction,
-              currentSegmentDurationUs: 0,
-              elapsedMs: Date.now() - startedAtMs,
-            });
-          } catch {
-            // Errors thrown by the callback are ignored.
-          }
+          reportProgress(onProgress, {
+            currentSegment: fraction >= 1 ? total : 0,
+            totalSegments: total,
+            fraction,
+            currentSegmentDurationUs: 0,
+            elapsedMs: Date.now() - startedAtMs,
+          });
         };
         emitWhole(0, 1);
         const operationId = onProgress

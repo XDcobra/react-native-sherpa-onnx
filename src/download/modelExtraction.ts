@@ -1,4 +1,5 @@
 import { sdkError } from '../sdkError';
+import { isAbortError } from '../pipeline/operationProgress';
 import {
   createDownloadAbortError,
   DownloadTaskErrorCode,
@@ -79,10 +80,6 @@ export function consumePausedExtractionRequest(
     pendingExplicitPauseRequests.delete(key);
   }
   return hasRequest;
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
 }
 
 function createAbortError(): Error {

@@ -1,3 +1,4 @@
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import {
   createInstanceIdFactory,
   createEngineLifecycle,
@@ -28,7 +29,6 @@ import type {
 } from '../audiobuffer/types';
 import type { LiveSegmentBufferIdSource } from '../segmentbuffer/types';
 import {
-  encodeProviderRequest,
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
@@ -102,13 +102,7 @@ export async function createStreamingDiarization(
     {
       model: modelPath,
       ...(metadataPath !== undefined ? { metadata: metadataPath } : {}),
-      ...(options.numThreads !== undefined
-        ? { numThreads: options.numThreads }
-        : {}),
-      ...(options.provider !== undefined
-        ? { provider: encodeProviderRequest(options.provider) }
-        : {}),
-      ...(options.debug !== undefined ? { debug: options.debug } : {}),
+      ...sharedInitBridgeFields(options),
       ...(options.onset !== undefined ? { onset: options.onset } : {}),
       ...(options.offset !== undefined ? { offset: options.offset } : {}),
       ...(options.padOnsetUs !== undefined

@@ -49,12 +49,16 @@ describe('live pipeline handle parity', () => {
     }
   });
 
-  it('has no local pipeline handle factory and no hand-rolled handle controls', () => {
+  it('has no local pipeline handle factory (function or arrow) and no hand-rolled handle controls', () => {
     const offenders: string[] = [];
     for (const rel of sources()) {
       if (rel === 'livePipeline/pipelineHandle.ts') continue;
       const text = read(rel);
-      if (/function\s+create\w*PipelineHandle\s*\(/.test(text)) {
+      if (
+        /function\s+create\w*PipelineHandle\s*\(|\b(?:const|let|var)\s+create\w*PipelineHandle\s*(?::[^=]+)?=|\bcreate\w*PipelineHandle\s*:\s*(?:async\s*)?\(/.test(
+          text
+        )
+      ) {
         offenders.push(`${rel}: local create*PipelineHandle`);
       }
       // The flush / reset / stop wrappers belong to the shared handle.
@@ -77,17 +81,6 @@ describe('live pipeline handle parity', () => {
         /\bcreateLivePipelineHandle\s*(?:<[^>]*>)?\(/.test(read(rel))
     );
     expect(creators.sort()).toEqual(Object.keys(HANDLE_SITES).sort());
-  });
-
-  it('has no arrow-function handle factory', () => {
-    const offenders = sources().filter(
-      (rel) =>
-        rel !== 'livePipeline/pipelineHandle.ts' &&
-        /\b(?:const|let|var)\s+create\w*PipelineHandle\s*(?::[^=]+)?=|\bcreate\w*PipelineHandle\s*:\s*(?:async\s*)?\(/.test(
-          read(rel)
-        )
-    );
-    expect(offenders).toEqual([]);
   });
 
   it('calls the pipeline control natives only from the shared handle (and the VAD natives it is given)', () => {

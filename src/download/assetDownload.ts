@@ -2,6 +2,7 @@
  * Download tasks shared by the model download flows: the registry of running tasks
  * (for pause and delete), one tracked file download, and its checksum check.
  */
+import { reportProgress } from '../pipeline/operationProgress';
 import {
   cancelForegroundDownload,
   type ForegroundDownloadTask,
@@ -56,10 +57,6 @@ export function resolveDownloadHeaders(
 
 export function createAbortError(): Error {
   return createDownloadAbortError('Download aborted');
-}
-
-export function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
 }
 
 export async function trackAssetDownloadTask(params: {
@@ -129,7 +126,7 @@ export async function trackAssetDownloadTask(params: {
         ) {
           return;
         }
-        params.onProgress?.(bytesDownloaded, bytesTotal ?? 0);
+        reportProgress(params.onProgress, bytesDownloaded, bytesTotal ?? 0);
       })
       .done(() => {
         if (operation.pauseRequested) {

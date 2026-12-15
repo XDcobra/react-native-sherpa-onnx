@@ -1,6 +1,6 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import type { QuantizationPreference } from '../download/types';
 import type { AlignmentModelType } from './types';
 import {
@@ -106,7 +106,7 @@ export async function detectAlignmentModel(
     quantization?: QuantizationPreference;
   }
 ): Promise<AlignmentDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const raw = await SherpaOnnx.detectAlignmentModel(
     resolved.modelDir,
     options?.modelType,

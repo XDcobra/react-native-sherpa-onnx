@@ -8,6 +8,7 @@
  * Concrete kinds/bases map to exactly one strategy. `kind: 'auto'` tries an explicit
  * {@link FileSourceAutoTryTarget} list in order and uses the first resolvable directory.
  */
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 import { exists } from '@dr.pogodin/react-native-fs';
 import { Platform } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
@@ -141,15 +142,12 @@ async function resolveBundledRelativePath(
 
 function toFileIOResolveError(error: unknown): Error {
   if (error instanceof Error) {
-    const code = (error as Error & { code?: unknown }).code;
-    if (typeof code === 'string' && code.startsWith('FILEIO_')) {
+    const code = nativeErrorCode(error);
+    if (code !== undefined && code.startsWith('FILEIO_')) {
       return error;
     }
 
-    const resolvedCode =
-      typeof code === 'string' && code.length > 0
-        ? code
-        : FileIOErrorCode.RESOLVE_FAILED;
+    const resolvedCode = code ?? FileIOErrorCode.RESOLVE_FAILED;
     return sdkError(resolvedCode, error.message, { cause: error });
   }
 
@@ -157,11 +155,7 @@ function toFileIOResolveError(error: unknown): Error {
 }
 
 function fileSourceErrorCode(error: unknown): string | undefined {
-  if (!(error instanceof Error)) {
-    return undefined;
-  }
-  const code = (error as Error & { code?: unknown }).code;
-  return typeof code === 'string' ? code : undefined;
+  return error instanceof Error ? nativeErrorCode(error) : undefined;
 }
 
 function isFatalAutoResolveError(error: unknown): boolean {
@@ -551,17 +545,7 @@ async function resolveAutoFileSourceForDetect(source: {
   );
 }
 
-/**
- * Resolve a {@link FileSource} into the `modelDir` + `assetName` required by
- * native detect methods.
- *
- * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
- * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
- * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
- * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
- */
-export async function resolveFileSourceForDetect(
+async function resolveForDetect(
   source: FileSource
 ): Promise<ResolvedDetectInput> {
   try {
@@ -574,19 +558,7 @@ export async function resolveFileSourceForDetect(
   }
 }
 
-/**
- * Resolve a {@link FileSource} to a concrete local model directory for engine
- * initialization.
- *
- * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
- * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
- * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS, or `contentUri` / `securityScoped` used for init.
- * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model directory.
- * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
- */
-export async function resolveFileSourceForModelInit(
-  source: FileSource
-): Promise<string> {
+async function resolveForModelDir(source: FileSource): Promise<string> {
   if (source.kind === 'contentUri' || source.kind === 'securityScoped') {
     createFileIOError(
       FileIOErrorCode.UNSUPPORTED_ON_PLATFORM,
@@ -599,7 +571,7 @@ export async function resolveFileSourceForModelInit(
     return source.path.trim();
   }
 
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveForDetect(source);
   const modelDir = resolved.modelDir.trim();
   if (modelDir.length > 0) {
     return modelDir;
@@ -611,19 +583,7 @@ export async function resolveFileSourceForModelInit(
   );
 }
 
-/**
- * Resolve a {@link FileSource} to an absolute filesystem path for a single model file.
- * Mirror of {@link resolveFileSourceForModelInit} for file-backed custom configs.
- *
- * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
- * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
- * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS.
- * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a file path.
- * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
- */
-export async function resolveFileSourceForModelFile(
-  source: FileSource
-): Promise<string> {
+async function resolveForModelFile(source: FileSource): Promise<string> {
   try {
     if (!isFileSource(source)) {
       createFileIOError(
@@ -643,17 +603,58 @@ export async function resolveFileSourceForModelFile(
 }
 
 /**
- * Resolve every {@link FileSource} value in a map to absolute file paths (parallel).
+ * How {@link resolveFileSource} maps a {@link FileSource}:
+ * - `'detect'` — `modelDir` + `assetName` for native detect methods ({@link ResolvedDetectInput});
+ * - `'dir'` — the local model directory (or the model file itself for a direct `.onnx` / `.ort`
+ *   path) for engine initialization; `contentUri` / `securityScoped` are not accepted;
+ * - `'file'` — the absolute path of one model file (`contentUri` / `securityScoped` are copied
+ *   to the cache first);
+ * - `'files'` — every value of a `Record<string, FileSource>` resolved as `'file'` (parallel).
  */
-export async function resolveModelFileSources(
-  config: Record<string, FileSource>
-): Promise<Record<string, string>> {
-  const entries = Object.entries(config);
-  const resolvedEntries = await Promise.all(
-    entries.map(async ([key, source]) => {
-      const path = await resolveFileSourceForModelFile(source);
-      return [key, path] as const;
-    })
-  );
-  return Object.fromEntries(resolvedEntries);
+export type FileSourceResolveMode = 'detect' | 'dir' | 'file' | 'files';
+
+/**
+ * The one resolver of a {@link FileSource} to native model inputs; `kind: 'auto'` tries its
+ * `tryOrder` and uses the first location that resolves.
+ *
+ * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
+ * @throws {Error} `FILEIO_NOT_FOUND` — no matching path or URI exists.
+ * @throws {Error} `FILEIO_UNSUPPORTED_ON_PLATFORM` — source kind is not valid on this OS (or, for `'dir'`, a `contentUri` / `securityScoped` source).
+ * @throws {Error} `FILEIO_RESOLVE_FAILED` — source could not be opened or resolved to a model path.
+ * @throws {Error} `FILEIO_PATH_TRAVERSAL_BLOCKED` — `app`/`pad` path escaped the base dir whitelist.
+ */
+export async function resolveFileSource(
+  source: FileSource,
+  mode: 'detect'
+): Promise<ResolvedDetectInput>;
+export async function resolveFileSource(
+  source: FileSource,
+  mode: 'dir' | 'file'
+): Promise<string>;
+export async function resolveFileSource(
+  sources: Record<string, FileSource>,
+  mode: 'files'
+): Promise<Record<string, string>>;
+export async function resolveFileSource(
+  source: FileSource | Record<string, FileSource>,
+  mode: FileSourceResolveMode
+): Promise<ResolvedDetectInput | string | Record<string, string>> {
+  switch (mode) {
+    case 'detect':
+      return resolveForDetect(source as FileSource);
+    case 'dir':
+      return resolveForModelDir(source as FileSource);
+    case 'file':
+      return resolveForModelFile(source as FileSource);
+    case 'files': {
+      const entries = Object.entries(source as Record<string, FileSource>);
+      const resolved = await Promise.all(
+        entries.map(
+          async ([key, value]) =>
+            [key, await resolveForModelFile(value)] as const
+        )
+      );
+      return Object.fromEntries(resolved);
+    }
+  }
 }

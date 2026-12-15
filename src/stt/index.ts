@@ -1,3 +1,4 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import {
   createInstanceIdFactory,
   createEngineLifecycle,
@@ -8,8 +9,8 @@ import SherpaOnnx from '../NativeSherpaOnnx';
 import {
   getPipelineAudioBufferInfo,
   resolvePipelineAudioBufferId,
-  resolveOfflineRunAudioBufferId,
 } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import {
   getOfflineTextBufferTextSlice,
   getPipelineTextBufferInfo,
@@ -51,7 +52,7 @@ import {
 } from '../segment';
 import type { SttPipelineHandle } from './streamingTypes';
 import type { FileSource } from '../fileio/types';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
@@ -228,7 +229,7 @@ export async function detectSttModel(
     debug?: boolean;
   }
 ): Promise<SttDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0
@@ -453,7 +454,7 @@ export async function createStt(
             ? { currentSegmentStartUs: 0, currentSegmentEndUs: audioDurationUs }
             : {};
         if (onProgress) {
-          onProgress({
+          reportProgress(onProgress, {
             currentSegment: 0,
             totalSegments: 1,
             fraction: 0,
@@ -465,7 +466,7 @@ export async function createStt(
         }
         await SherpaOnnx.transcribe(instanceId, bufferId, textOutBufferId);
         if (onProgress) {
-          onProgress({
+          reportProgress(onProgress, {
             currentSegment: 0,
             totalSegments: 1,
             fraction: 1,

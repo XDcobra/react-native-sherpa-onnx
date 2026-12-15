@@ -12,11 +12,13 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForModelInit: jest.fn(
-    async () => '/models/punctuation-offline'
-  ),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/punctuation-offline'),
+    }
+  )
+);
 
 const mockSubscribeLiveTextBufferEvents = jest.fn();
 const mockReadLiveTextSegment = jest.fn();

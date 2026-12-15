@@ -1,3 +1,4 @@
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 import { sdkError } from '../sdkError';
 import {
   nativeDownloadFailure,
@@ -20,12 +21,12 @@ import {
   activeDownloadOperations,
   activeDownloadTasks,
   createAbortError,
-  isAbortError,
   makeDownloadTaskId,
   resolveDownloadHeaders,
   trackAssetDownloadTask,
   verifyDownloadedAssetChecksum,
 } from './assetDownload';
+import { isAbortError, reportProgress } from '../pipeline/operationProgress';
 import { runAssetIndicesWithConcurrency } from './downloadConcurrency';
 import {
   cancelForegroundDownload,
@@ -271,7 +272,7 @@ function trackDownloadTask({
           phase: 'downloading' as const,
         };
 
-        opts?.onProgress?.(progress);
+        reportProgress(opts?.onProgress, progress);
         emitDownloadProgress(category, id, progress);
       })
       .done(async () => {
@@ -619,7 +620,7 @@ async function downloadModelOnce(
           assetIndex: activeIndex,
           assetCount: model.assets.length,
         };
-        opts?.onProgress?.(progress);
+        reportProgress(opts?.onProgress, progress);
         emitDownloadProgress(category, id, progress);
       };
 
@@ -727,10 +728,7 @@ async function downloadModelOnce(
       }
 
       // Failed files keep the temp dir and the state, so a retry downloads only those.
-      if (
-        (error as { code?: unknown } | null)?.code ===
-        DownloadTaskErrorCode.ASSETS_INCOMPLETE
-      ) {
+      if (nativeErrorCode(error) === DownloadTaskErrorCode.ASSETS_INCOMPLETE) {
         throw error;
       }
 

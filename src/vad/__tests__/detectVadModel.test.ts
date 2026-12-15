@@ -2,12 +2,16 @@ jest.unmock('../engine');
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { detectVadModel } from '../engine';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/vad',
-    assetName: 'silero-vad',
-  })),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/vad',
+        assetName: 'silero-vad',
+      })),
+    }
+  )
+);
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),

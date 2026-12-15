@@ -10,6 +10,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -176,7 +177,7 @@ describe('speaker embedding init: the bridges only convert', () => {
       /g_speaker_embedding|g_sid_/
     );
     expect(`${kotlin}\n${sidHelper}\n${worker}`).not.toMatch(
-      /NativeInstanceGate|gateKey|releaseWhenIdle|activeInstanceIds/
+      bannedInstanceState(/activeInstanceIds/)
     );
   });
 

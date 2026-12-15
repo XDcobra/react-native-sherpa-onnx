@@ -28,6 +28,9 @@ jest.mock('../../audiobuffer', () => ({
     typeof source === 'string'
       ? source
       : (source as { bufferId?: string })?.bufferId ?? 'off_audio',
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
   resolveOfflineRunAudioBufferId: (source: unknown) =>
     typeof source === 'string'
       ? source
@@ -53,11 +56,13 @@ jest.mock('../../utils', () => ({
   resolveBundledAssetPath: jest.fn().mockResolvedValue('/resolved/alignment'),
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForModelInit: jest
-    .fn()
-    .mockResolvedValue('/resolved/alignment'),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn().mockResolvedValue('/resolved/alignment'),
+    }
+  )
+);
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { createAlignment } from '../engine';

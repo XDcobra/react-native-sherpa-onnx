@@ -19,20 +19,24 @@ jest.mock('react-native', () => {
   };
 });
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async (source: { path?: string }) => ({
-    modelDir:
-      typeof source === 'object' && source && 'path' in source
-        ? String((source as { path: string }).path)
-        : '/models/ppocrv6-tiny',
-    assetName: 'ppocrv6-tiny',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async (source: { path?: string }) =>
-    typeof source === 'object' && source && 'path' in source
-      ? String((source as { path: string }).path)
-      : '/models/ppocrv6-tiny'
-  ),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async (source: { path?: string }) => ({
+        modelDir:
+          typeof source === 'object' && source && 'path' in source
+            ? String((source as { path: string }).path)
+            : '/models/ppocrv6-tiny',
+        assetName: 'ppocrv6-tiny',
+      })),
+      dir: jest.fn(async (source: { path?: string }) =>
+        typeof source === 'object' && source && 'path' in source
+          ? String((source as { path: string }).path)
+          : '/models/ppocrv6-tiny'
+      ),
+    }
+  )
+);
 
 jest.mock('../../imagebuffer', () => ({
   resolveOfflineImageBufferId: jest.fn(

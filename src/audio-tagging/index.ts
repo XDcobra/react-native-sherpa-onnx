@@ -11,7 +11,6 @@ export type {
   AudioTaggingCustomConfig,
   AudioTaggingCustomPathKey,
 } from './customConfig';
-export { buildAudioTaggingInitBridgeOptions } from './audioTaggingNativeBridge';
 export type { AudioTaggingInitBridgeOptions } from './audioTaggingNativeBridge';
 export type {
   AudioTaggingPipelineHandle,

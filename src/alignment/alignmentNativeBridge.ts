@@ -3,7 +3,7 @@ import {
   ALIGNMENT_INIT_SHAPE,
 } from '../nativeBridge/initShapes';
 import { sdkError } from '../sdkError';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { encodeProviderRequest } from '../provider';
 import type { AlignmentInitBridgeOptions } from '../NativeSherpaOnnx';
 import {
@@ -75,9 +75,7 @@ async function buildAlignmentInitBridgeUnchecked(
     };
   }
 
-  const modelDir = (
-    await resolveFileSourceForModelInit(model.modelSource)
-  ).trim();
+  const modelDir = (await resolveFileSource(model.modelSource, 'dir')).trim();
   if (!modelDir) {
     throw sdkError(
       AlignmentErrorCode.MODEL_MISSING,

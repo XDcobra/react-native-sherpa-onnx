@@ -1,3 +1,4 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 
 export interface SpeakerIdentificationProgressSession {
@@ -23,7 +24,7 @@ export function createSpeakerIdentificationProgressSession(
       }
 
       const fraction = totalSegments > 0 ? currentSegment / totalSegments : 1;
-      onProgress({
+      reportProgress(onProgress, {
         currentSegment,
         totalSegments,
         fraction,

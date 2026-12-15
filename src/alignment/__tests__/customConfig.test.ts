@@ -11,16 +11,20 @@ jest.mock('../../detect/validateCustomModelPaths', () => {
   };
 });
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveModelFileSources: jest.fn(async (sources: Record<string, unknown>) => {
-    const out: Record<string, string> = {};
-    for (const [key, value] of Object.entries(sources)) {
-      const path = (value as { path?: string })?.path;
-      if (path) out[key] = path;
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      files: jest.fn(async (sources: Record<string, unknown>) => {
+        const out: Record<string, string> = {};
+        for (const [key, value] of Object.entries(sources)) {
+          const path = (value as { path?: string })?.path;
+          if (path) out[key] = path;
+        }
+        return out;
+      }),
     }
-    return out;
-  }),
-}));
+  )
+);
 
 import {
   assertAlignmentCustomConfig,

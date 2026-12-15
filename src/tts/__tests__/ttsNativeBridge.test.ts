@@ -3,9 +3,14 @@ import {
   toNativeSynthesisOptions,
 } from '../ttsNativeBridge';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/vits-piper-en'),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/vits-piper-en'),
+      file: jest.fn(async (source: { path: string }) => source.path),
+    }
+  )
+);
 
 jest.mock('../customConfig', () => ({
   resolveTtsLexiconSources: jest.fn(async (_type: unknown, lexicon: unknown) =>
@@ -19,6 +24,37 @@ jest.mock('../customConfig', () => ({
     tokens: '/tokens.txt',
   })),
 }));
+
+describe('ttsNativeBridge rule files', () => {
+  const base = {
+    modelSource: { kind: 'fs', path: '/models/vits-piper-en' },
+    modelType: 'vits',
+  } as const;
+
+  it('resolves ruleFsts and ruleFars FileSources (single or list) to comma lists', async () => {
+    const bridge = await buildTtsInitBridgeOptions({
+      ...base,
+      ruleFsts: [
+        { kind: 'fs', path: '/r/a.fst' },
+        { kind: 'fs', path: '/r/b.fst' },
+      ],
+      ruleFars: { kind: 'fs', path: '/r/c.far' },
+    });
+    expect(bridge).toMatchObject({
+      ruleFsts: '/r/a.fst,/r/b.fst',
+      ruleFars: '/r/c.far',
+    });
+  });
+
+  it.each(['ruleFsts', 'ruleFars'])(
+    'rejects a %s plain path string with TTS_INVALID_ARGUMENT',
+    async (key) => {
+      await expect(
+        buildTtsInitBridgeOptions({ ...base, [key]: '/r/a.fst' } as never)
+      ).rejects.toMatchObject({ code: 'TTS_INVALID_ARGUMENT' });
+    }
+  );
+});
 
 describe('ttsNativeBridge', () => {
   it('buildTtsInitBridgeOptions maps auto TTS options to bridge map', async () => {

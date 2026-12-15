@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -160,7 +161,7 @@ describe('VAD init: the bridges only convert', () => {
       'android/src/main/java/com/sherpaonnx/vad/pipeline/VadPipelineWorker.kt'
     );
     expect(`${kotlin}\n${worker}\n${models}`).not.toMatch(
-      /NativeInstanceGate|gateKey|releaseWhenIdle/
+      bannedInstanceState()
     );
     expect(kotlin).not.toMatch(
       /instances\[|ConcurrentHashMap<String, VadInstanceConfig>/

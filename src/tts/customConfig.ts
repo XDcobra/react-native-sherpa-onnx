@@ -6,7 +6,7 @@ import {
   isFileSource,
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
-import { resolveModelFileSources } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import type { TtsConcreteModelType, TtsModelType } from './types';
 
 export const TtsErrorCode = {
@@ -240,7 +240,7 @@ export async function resolveTtsLexiconSources(
   }
   const resolved = await Promise.all(
     sources.map(async (source) => {
-      const paths = await resolveModelFileSources({ lexicon: source });
+      const paths = await resolveFileSource({ lexicon: source }, 'files');
       return paths.lexicon;
     })
   );

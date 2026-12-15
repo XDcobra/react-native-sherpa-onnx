@@ -79,7 +79,14 @@ describe('init bridge shape tables', () => {
             const fn = m[1] as string;
             const start = text.indexOf(m[0]);
             const body = text.slice(start, text.indexOf('\n}\n', start));
-            if (!body.includes('assertInitBridgeShape(')) offenders.push(fn);
+            // The shared auto / custom builder applies the shape table itself.
+            if (
+              !body.includes('assertInitBridgeShape(') &&
+              !/buildAutoCustomInitBridgeOptions<[^>]+>\([\s\S]*\bshape:/.test(
+                body
+              )
+            )
+              offenders.push(fn);
           }
         }
       }
@@ -114,5 +121,39 @@ describe('init bridge shape tables', () => {
         'TTS init'
       )
     ).toEqual({ numThreads: 2, debug: undefined, provider: null });
+  });
+});
+
+describe('shared auto / custom init builder', () => {
+  it('checks its result against the shape table of the module', async () => {
+    const { buildAutoCustomInitBridgeOptions } =
+      jest.requireActual('../initBridge');
+    await expect(
+      buildAutoCustomInitBridgeOptions(
+        {
+          initMode: 'custom',
+          modelType: 'x',
+          customConfig: {},
+          numThreads: 'two',
+        },
+        {
+          resolveCustomPaths: async () => ({ model: '/m.onnx' }),
+          shape: { numThreads: 'number' },
+          errorCode: 'X_INVALID_ARGUMENT',
+          label: 'x init',
+        }
+      )
+    ).rejects.toMatchObject({
+      code: 'X_INVALID_ARGUMENT',
+      message: expect.stringContaining("'numThreads'"),
+    });
+  });
+
+  it('keeps only the shared scalars that were given', () => {
+    const { sharedInitBridgeFields } = jest.requireActual('../initBridge');
+    expect(sharedInitBridgeFields({})).toEqual({});
+    expect(
+      sharedInitBridgeFields({ numThreads: 2, provider: 'cpu', debug: false })
+    ).toEqual({ numThreads: 2, provider: 'cpu', debug: false });
   });
 });

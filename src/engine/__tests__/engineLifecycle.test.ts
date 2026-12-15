@@ -258,6 +258,10 @@ describe('createInstanceIdFactory', () => {
   it('counts per factory', () => {
     const a = createInstanceIdFactory('stt');
     const b = createInstanceIdFactory('stt');
-    expect([a(), a(), b()]).toEqual(['stt_1', 'stt_2', 'stt_1']);
+    const pattern = /^stt_([a-z0-9]+)_(\d+)$/;
+    const ids = [a(), a(), b()];
+    expect(ids.map((id) => id.replace(pattern, '$2'))).toEqual(['1', '2', '1']);
+    // One token per JS context: a context that starts again counts from 1 under another one.
+    expect(new Set(ids.map((id) => id.replace(pattern, '$1'))).size).toBe(1);
   });
 });

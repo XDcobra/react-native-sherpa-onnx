@@ -73,7 +73,7 @@ import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import {
   detectModel,
   getCustomModelPathRequirements,
-  resolveFileSourceForModelInit,
+  resolveFileSource,
 } from 'react-native-sherpa-onnx/detect';
 import { setDebugQnnSimulation } from 'react-native-sherpa-onnx/diagnostics';
 import {
@@ -5665,7 +5665,7 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
   // that take plain text get the bundled en-US lexicon (an auto init: option `lexicon`; a custom
   // init: `modelPaths.lexicon`), the same on both platforms.
   const enUsLexicon = bundledEnUsTtsLexicon();
-  const enUsLexiconPath = await resolveFileSourceForModelInit(enUsLexicon);
+  const enUsLexiconPath = await resolveFileSource(enUsLexicon, 'dir');
 
   const load = async (name: string, extra: Record<string, unknown>) => {
     let engine: Awaited<ReturnType<typeof createTts>> | undefined;
@@ -8095,7 +8095,8 @@ async function alignmentInitChecks(): Promise<CaseResult[]> {
       blankUse,
       unknown,
     });
-    // A call after destroy: the engine is gone (never the old ALIGNMENT_DESTROYED).
+    // A call after destroy: native code no longer knows the id (INSTANCE_NOT_FOUND); the JS engine
+    // answers ALIGNMENT_DESTROYED before any native call.
     const destroyed = await outcome(engine.destroy());
     const afterNative = await outcome(accurate(id, 1, 'hello world'));
     const afterJs = await outcome(
@@ -8106,11 +8107,11 @@ async function alignmentInitChecks(): Promise<CaseResult[]> {
       )
     );
     cases.push({
-      name: name('calls_after_destroy_are_instance_not_found'),
+      name: name('calls_after_destroy_are_destroyed_in_js_not_found_native'),
       ok:
         destroyed === 'resolved' &&
         afterNative === 'ALIGNMENT_INSTANCE_NOT_FOUND' &&
-        afterJs === 'ALIGNMENT_INSTANCE_NOT_FOUND',
+        afterJs === 'ALIGNMENT_DESTROYED',
       destroyed,
       afterNative,
       afterJs,

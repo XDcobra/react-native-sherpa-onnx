@@ -4,6 +4,8 @@
  * Prefer {@link ensureAssetPackReady} over bare {@link fetchAssetPack} for app readiness.
  * @see docs/model-delivery-pad-odr.md
  */
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
+import { reportProgress } from '../pipeline/operationProgress';
 import { sdkError } from '../sdkError';
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
@@ -227,7 +229,7 @@ function ensureProgressListeners(): void {
         totalBytes: event.totalBytes ?? 0,
         errorCode: event.errorCode ?? 0,
       });
-      handler(state, assetPackDownloadPercent(state));
+      reportProgress(handler, state, assetPackDownloadPercent(state));
     }
   );
 }
@@ -320,7 +322,7 @@ export async function ensureAssetPackReady(
       }
     );
     const state = normalizeSnapshot(raw);
-    options?.onProgress?.(state, assetPackDownloadPercent(state));
+    reportProgress(options?.onProgress, state, assetPackDownloadPercent(state));
     return state;
   } catch (error) {
     throw classifyAssetPackDeliveryError(error, packName);
@@ -345,13 +347,7 @@ export function classifyAssetPackDeliveryFailure(
     }
   }
   const code =
-    error instanceof Error
-      ? error.name
-      : error &&
-        typeof error === 'object' &&
-        typeof (error as { code?: unknown }).code === 'string'
-      ? (error as { code: string }).code
-      : '';
+    error instanceof Error ? error.name : nativeErrorCode(error) ?? '';
   const message =
     error instanceof Error
       ? error.message

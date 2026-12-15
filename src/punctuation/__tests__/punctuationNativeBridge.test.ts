@@ -3,9 +3,13 @@ import {
   buildStreamingPunctuationInitBridgeOptions,
 } from '../punctuationNativeBridge';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/punctuation'),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/punctuation'),
+    }
+  )
+);
 
 jest.mock('../customConfig', () => ({
   resolvePunctuationCustomConfigPaths: jest.fn(async () => ({

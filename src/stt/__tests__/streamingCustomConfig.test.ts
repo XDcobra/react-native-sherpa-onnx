@@ -3,12 +3,15 @@ import {
   resolveStreamingSttCustomConfigPaths,
 } from '../streamingCustomConfig';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveModelFileSources: jest.fn(
-    async (config: Record<string, { path: string }>) =>
-      Object.fromEntries(Object.entries(config).map(([k, v]) => [k, v.path]))
-  ),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      files: jest.fn(async (config: Record<string, { path: string }>) =>
+        Object.fromEntries(Object.entries(config).map(([k, v]) => [k, v.path]))
+      ),
+    }
+  )
+);
 
 jest.mock('../../detect/validateCustomModelPaths', () => {
   const helpers = jest.requireActual(

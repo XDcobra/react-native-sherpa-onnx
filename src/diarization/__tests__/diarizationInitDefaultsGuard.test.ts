@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -129,6 +130,9 @@ describe('diarization init defaults: TS docs equal the C++ defaults', () => {
       ),
     ].map((m) => m[1]!);
     tsKeys.push('model');
+    // The shared scalars come from the one init-bridge helper.
+    if (call.includes('...sharedInitBridgeFields(options)'))
+      tsKeys.push('numThreads', 'provider', 'debug');
     if (/\{\s*metadata:\s*metadataPath\s*\}/.test(call))
       tsKeys.push('metadata');
     expect([...new Set(tsKeys)].sort()).toEqual([...nativeKeys].sort());
@@ -188,7 +192,9 @@ describe('diarization init: the bridges only convert', () => {
       /LookupDiarization|LookupStreamingDiarization|g_diarization_instances|g_streaming_diarization_instances|g_diarization_mutex/
     );
     expect(`${kotlin}\n${worker}`).not.toMatch(
-      /NativeInstanceGate|ConcurrentHashMap|InstanceSerialRunner|streamingSampleRates|optDouble|nativeHasStreamingDiarization/
+      bannedInstanceState(
+        /ConcurrentHashMap|InstanceSerialRunner|streamingSampleRates|optDouble|nativeHasStreamingDiarization/
+      )
     );
     expect(jni).not.toMatch(
       /g_diarization_instances|g_streaming_diarization_instances|LookupDiarization|LookupStreamingDiarization/

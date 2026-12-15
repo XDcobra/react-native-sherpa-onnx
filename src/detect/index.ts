@@ -7,14 +7,12 @@
  * - {@link detectModel} / {@link detectModelsBatch} — category + type (native C++)
  * - {@link validateCustomModelPaths} / {@link getCustomModelPathRequirements} — custom-init path schema + validation (native C++)
  * - {@link resolveCustomModelConfigPaths} / {@link isFileSource} — shared custom-init FileSource → path resolution
- * - {@link resolveFileSourceForDetect} — `FileSource` → `modelDir` + `assetName` (supports `kind: 'auto'`)
+ * - {@link resolveFileSource} — the one `FileSource` resolver: `'detect'` (`modelDir` + `assetName`), `'dir'`, `'file'`, `'files'` (supports `kind: 'auto'`)
  */
 
 export {
-  resolveFileSourceForDetect,
-  resolveFileSourceForModelInit,
-  resolveFileSourceForModelFile,
-  resolveModelFileSources,
+  resolveFileSource,
+  type FileSourceResolveMode,
   type ResolvedDetectInput,
 } from './resolveModelInput';
 

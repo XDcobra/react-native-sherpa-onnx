@@ -3,16 +3,17 @@ import {
   buildSttInitBridgeOptions,
 } from '../sttNativeBridge';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/whisper'),
-  resolveFileSourceForModelFile: jest.fn(
-    async (source: { path: string }) => source.path
-  ),
-  resolveModelFileSources: jest.fn(
-    async (config: Record<string, { path: string }>) =>
-      Object.fromEntries(Object.entries(config).map(([k, v]) => [k, v.path]))
-  ),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/whisper'),
+      file: jest.fn(async (source: { path: string }) => source.path),
+      files: jest.fn(async (config: Record<string, { path: string }>) =>
+        Object.fromEntries(Object.entries(config).map(([k, v]) => [k, v.path]))
+      ),
+    }
+  )
+);
 
 jest.mock('../customConfig', () => ({
   resolveSttCustomConfigPaths: jest.fn(async () => ({

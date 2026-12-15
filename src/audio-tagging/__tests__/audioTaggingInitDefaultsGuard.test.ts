@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -162,7 +163,7 @@ describe('audio tagging init: the bridges only convert', () => {
       /DetectAudioTaggingModel\([^;]*envelope\.quantization/
     );
     expect(`${ios}\n${jni}`).not.toContain('DetectAudioTaggingModel(');
-    expect(ts).toContain('quantization');
+    expect(read('src/nativeBridge/initBridge.ts')).toContain('quantization');
   });
 
   it('every use goes through the native lease registry; no Kotlin gate, no Kotlin instance map', () => {
@@ -172,7 +173,7 @@ describe('audio tagging init: the bridges only convert', () => {
     expect(jni).toContain('JniInitializeEngine<');
     expect(jni).toContain('JniUnloadEngine(env, g_audio_tagging');
     expect(`${kotlin}\n${liveKotlin}\n${worker}`).not.toMatch(
-      /NativeInstanceGate|gateKey|releaseWhenIdle|ConcurrentHashMap|InstanceSerialRunner/
+      bannedInstanceState(/ConcurrentHashMap|InstanceSerialRunner/)
     );
   });
 

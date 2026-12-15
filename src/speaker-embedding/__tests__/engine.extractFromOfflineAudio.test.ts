@@ -7,11 +7,13 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(
-    async () => '/models/speaker-embedding'
-  ),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/speaker-embedding'),
+    }
+  )
+);
 
 const mockCreateOfflineAudioBufferFromSamples = jest.fn();
 const mockGetOfflineAudioBufferSamplesSlice = jest.fn();

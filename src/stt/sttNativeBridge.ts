@@ -1,3 +1,4 @@
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import {
   assertInitBridgeShape,
   STREAMING_STT_INIT_SHAPE,
@@ -9,14 +10,13 @@ import type {
   SttInitializeOptions,
   SttInitializeOptionsBase,
 } from './types';
-import { encodeProviderRequest } from '../provider';
 import type {
   StreamingSttInitBridgeOptions,
   SttInitBridgeOptions,
 } from '../nativeBridge/initBridgeTypes';
 import type { StreamingSttInitializeOptions } from './streamingTypes';
 import { resolveStreamingSttCustomConfigPaths } from './streamingCustomConfig';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   resolveOptionalFileSourceList,
   resolveOptionalFileSourcePath,
@@ -38,18 +38,12 @@ function appendSharedInitBridgeFields(
   'initMode' | 'modelDir' | 'modelPaths' | 'modelType' | 'quantization'
 > {
   return {
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...sharedInitBridgeFields(options),
     ...(resolved.hotwordsFile !== undefined
       ? { hotwordsFile: resolved.hotwordsFile }
       : {}),
     ...(options.hotwordsScore !== undefined
       ? { hotwordsScore: options.hotwordsScore }
-      : {}),
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
       : {}),
     ...(resolved.ruleFsts !== undefined ? { ruleFsts: resolved.ruleFsts } : {}),
     ...(resolved.ruleFars !== undefined ? { ruleFars: resolved.ruleFars } : {}),
@@ -117,7 +111,7 @@ async function buildSttInitBridgeOptionsUnchecked(
   }
 
   const autoOptions = options as SttAutoInitializeOptions;
-  const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
+  const modelDir = await resolveFileSource(autoOptions.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,
@@ -165,7 +159,7 @@ async function buildStreamingSttInitBridgeOptionsUnchecked(
     };
   }
 
-  const modelDir = await resolveFileSourceForModelInit(options.modelSource);
+  const modelDir = await resolveFileSource(options.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,
@@ -221,19 +215,13 @@ function appendStreamingInitBridgeFields(
       ? { modelingUnit: options.modelingUnit }
       : {}),
     ...(resolved.bpeVocab !== undefined ? { bpeVocab: resolved.bpeVocab } : {}),
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
-      : {}),
     ...(resolved.ruleFsts !== undefined ? { ruleFsts: resolved.ruleFsts } : {}),
     ...(resolved.ruleFars !== undefined ? { ruleFars: resolved.ruleFars } : {}),
     ...(options.dither !== undefined ? { dither: options.dither } : {}),
     ...(options.blankPenalty !== undefined
       ? { blankPenalty: options.blankPenalty }
       : {}),
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...sharedInitBridgeFields(options),
     ...(ep?.rule1?.mustContainNonSilence !== undefined
       ? { rule1MustContainNonSilence: ep.rule1.mustContainNonSilence }
       : {}),

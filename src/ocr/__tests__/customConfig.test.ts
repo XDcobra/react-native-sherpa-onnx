@@ -12,17 +12,21 @@ jest.mock('../ocrNativeBridge', () => {
   return actual;
 });
 
-import { resolveFileSourceForModelInit } from '../../detect/resolveModelInput';
 import { resolveCustomModelConfigPaths } from '../../detect/customConfigResolver';
 import { resolveOcrCustomConfigPaths } from '../customConfig';
 import { buildOcrInitBridgeOptions } from '../ocrNativeBridge';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/ppocrv6-tiny'),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/ppocrv6-tiny'),
+    }
+  )
+);
 
 const mockResolvePaths = resolveCustomModelConfigPaths as jest.Mock;
-const mockResolveDir = resolveFileSourceForModelInit as jest.Mock;
+const mockResolveDir = jest.requireMock('../../detect/resolveModelInput')
+  .resolveModes.dir as jest.Mock;
 
 describe('OCR customConfig / bridge', () => {
   beforeEach(() => {

@@ -252,7 +252,7 @@ export interface VadEngine {
   /**
    * Run VAD on live or offline audio.
    * @throws {Error} `VAD_DESTROYED` — the engine was destroyed.
-   * @throws {Error} `VAD_INVALID_OPTIONS` — `onProgress` or `onSegment` is not a function.
+   * @throws {Error} `VAD_INVALID_ARGUMENT` — `onProgress` or `onSegment` is not a function.
    * @throws {Error} `VAD_BUFFER_NOT_FOUND` — audio or segment buffer is unknown.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    * @throws {Error} `VAD_BUFFER_KIND_MISMATCH` — buffer is not the required kind.

@@ -1,4 +1,5 @@
-import { sdkError } from '../sdkError';
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
+import { sdkAbortError } from './operationProgress';
 /** Error codes thrown by the offline segment orchestrator. */
 export const OrchestrationErrorCode = {
   /** The run was stopped through `signal`. */
@@ -22,9 +23,9 @@ export type OrchestrationCancelledError = Error & {
 
 /** Creates the error thrown when a run is stopped through `signal`. */
 export function createOrchestrationCancelledError(): OrchestrationCancelledError {
-  return sdkError(OrchestrationErrorCode.CANCELLED, `operation cancelled`, {
-    assign: { name: 'AbortError' },
-  }) as OrchestrationCancelledError;
+  return sdkAbortError(
+    OrchestrationErrorCode.CANCELLED
+  ) as OrchestrationCancelledError;
 }
 
 /** True when `err` is the error thrown for a run stopped through `signal`. */
@@ -33,7 +34,7 @@ export function isOrchestrationCancelledError(
 ): err is OrchestrationCancelledError {
   return (
     err instanceof Error &&
-    (err as { code?: unknown }).code === OrchestrationErrorCode.CANCELLED
+    nativeErrorCode(err) === OrchestrationErrorCode.CANCELLED
   );
 }
 

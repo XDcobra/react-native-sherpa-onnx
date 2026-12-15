@@ -122,4 +122,63 @@ describe('shared TS helpers (no local copies)', () => {
     }
     expect(bad).toEqual([]);
   });
+
+  it('calls a user onProgress only through reportProgress', () => {
+    expect(
+      offenders(
+        /\bonProgress(?:\?\.)?\(|\.onProgress(?:\?\.)?\(/,
+        (rel) => rel === 'pipeline/operationProgress.ts'
+      )
+    ).toEqual([]);
+  });
+
+  it('builds an AbortError only through sdkAbortError and tests it only through isAbortError', () => {
+    expect(
+      offenders(
+        /assign:\s*\{\s*name:\s*'AbortError'/,
+        (rel) => rel === 'pipeline/operationProgress.ts'
+      )
+    ).toEqual([]);
+    expect(
+      offenders(
+        /\bfunction\s+isAbortError\b/,
+        (rel) => rel === 'pipeline/operationProgress.ts'
+      )
+    ).toEqual([]);
+  });
+
+  it('never decides a cancel from the message text', () => {
+    expect(offenders(/\/cancel\/i\.test\(/, () => false)).toEqual([]);
+  });
+
+  it('reads a native error code only through nativeErrorCode and shapes cancels only in operationProgress', () => {
+    expect(
+      offenders(
+        /\(\w+ as \{ code\??: (?:unknown|string) \}(?: \| null(?: \| undefined)?)?\)\??\.code/,
+        (rel) => rel === 'nativeBridge/nativeErrors.ts'
+      )
+    ).toEqual([]);
+    expect(offenders(/withTtsCancelShape/, () => false)).toEqual([]);
+  });
+
+  it('creates engine instance ids only through createInstanceIdFactory', () => {
+    expect(
+      offenders(
+        /\b\w*[iI]nstanceCounter\b/,
+        (rel) => rel === 'engine/engineLifecycle.ts'
+      )
+    ).toEqual([]);
+  });
+
+  it('builds the shared init scalars only in nativeBridge/initBridge.ts', () => {
+    expect(
+      offenders(
+        /\bfunction\s+appendSharedInitBridgeFields\b|provider:\s*encodeProviderRequest\(options\.provider\)/,
+        (rel) =>
+          rel === 'nativeBridge/initBridge.ts' ||
+          // the features with their own option set (STT, TTS, VAD, diarization, KWS, OCR, ...)
+          /NativeBridge\.ts$/.test(rel)
+      )
+    ).toEqual([]);
+  });
 });

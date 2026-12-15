@@ -6,7 +6,7 @@ import {
   assertInitBridgeShape,
   DIARIZATION_INIT_SHAPE,
 } from '../nativeBridge/initShapes';
-import { encodeProviderRequest } from '../provider';
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import {
   DiarizationErrorCode,
   type DiarizationInitializeOptions,
@@ -15,7 +15,7 @@ import { sdkError } from '../sdkError';
 import type { DiarizationInitBridgeOptions } from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
 import type { QuantizationPreference } from '../download/types';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { detectDiarizationModel } from './detectDiarizationModel';
 import { detectSpeakerEmbeddingModel } from '../speaker-embedding';
 
@@ -28,7 +28,7 @@ async function resolveModelFilePath(
     opts?: { quantization?: QuantizationPreference }
   ) => Promise<{ success: boolean; error?: string; paths?: { model?: string } }>
 ): Promise<string> {
-  const resolved = await resolveFileSourceForModelInit(source);
+  const resolved = await resolveFileSource(source, 'dir');
   if (
     resolved.toLowerCase().endsWith('.onnx') ||
     resolved.toLowerCase().endsWith('.ort')
@@ -101,13 +101,7 @@ async function buildDiarizationInitBridgeOptionsUnchecked(
     ...(options.clustering?.minActiveRatio !== undefined
       ? { minActiveRatio: options.clustering.minActiveRatio }
       : {}),
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
-      : {}),
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...sharedInitBridgeFields(options),
   };
 }
 

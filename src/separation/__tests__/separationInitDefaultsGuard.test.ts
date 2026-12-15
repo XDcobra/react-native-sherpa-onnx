@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -165,7 +166,7 @@ describe('separation init: the bridges only convert', () => {
       /g_separation(_engines)?\.get\(|g_separation_instances/
     );
     expect(`${kotlin}\n${worker}`).not.toMatch(
-      /NativeInstanceGate|gateKey|releaseWhenIdle|activeInstanceIds|ConcurrentHashMap/
+      bannedInstanceState(/activeInstanceIds|ConcurrentHashMap/)
     );
   });
 

@@ -1,3 +1,4 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import {
   exists,
   mkdir,
@@ -421,7 +422,7 @@ async function extractAndVerify(
             typeof entryIdx === 'number' ? entryIdx : undefined,
         };
 
-        onProgress?.(progress);
+        reportProgress(onProgress, progress);
         emitDownloadProgress(category, id, progress);
       },
       signal,

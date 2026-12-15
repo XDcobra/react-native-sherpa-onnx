@@ -1,5 +1,5 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import { runOfflineAudioMultiOutputPipeline } from '../pipeline/offlineOrchestrator';
 import type { AudioToAudioOrchestrationResult } from '../pipeline/offlineOrchestrator';
 import type {

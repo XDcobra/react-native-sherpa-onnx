@@ -31,6 +31,22 @@ describe('pdf offline api', () => {
     jest.clearAllMocks();
   });
 
+  it('rejects an already aborted signal as an AbortError before native', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      extractPdfTextLayer(
+        { kind: 'app', base: 'apkAsset', path: 'a.pdf' },
+        'txt_off_00000000-0000-0000-0000-000000000001',
+        { signal: controller.signal }
+      )
+    ).rejects.toMatchObject({
+      name: 'AbortError',
+      code: PdfErrorCode.CANCELLED,
+    });
+    expect(mockNative.extractPdfTextLayer).not.toHaveBeenCalled();
+  });
+
   it('forwards apkAsset FileSource to native', async () => {
     mockNative.extractPdfTextLayer.mockResolvedValue({
       pageCount: 1,

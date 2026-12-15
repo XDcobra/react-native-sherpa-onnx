@@ -12,10 +12,10 @@ import type {
   VadRuntimeOptions,
   VadRuntimeTuningOptions,
 } from './types';
-import { encodeProviderRequest } from '../provider';
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import type { VadInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
-import { resolveVadCustomConfigPaths } from './customConfig';
+import { resolveFileSource } from '../detect/resolveModelInput';
+import { resolveVadCustomConfigPaths, VadErrorCode } from './customConfig';
 
 export type { VadInitBridgeOptions };
 
@@ -61,7 +61,7 @@ function resolveRuntimeTuningOptions(
       return runtimeOptions.sileroVad;
     }
     throw sdkError(
-      'VAD_INVALID_OPTIONS',
+      VadErrorCode.INVALID_ARGUMENT,
       'VAD runtime options mismatch: expected sileroVad options for silero_vad model'
     );
   }
@@ -69,7 +69,7 @@ function resolveRuntimeTuningOptions(
     return runtimeOptions.tenVad;
   }
   throw sdkError(
-    'VAD_INVALID_OPTIONS',
+    VadErrorCode.INVALID_ARGUMENT,
     'VAD runtime options mismatch: expected tenVad options for ten_vad model'
   );
 }
@@ -110,13 +110,7 @@ function appendSharedInitBridgeFields(
       ? { sampleRate: options.sampleRate }
       : {}),
     ...flat,
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
-      : {}),
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...sharedInitBridgeFields(options),
   };
 }
 
@@ -145,7 +139,7 @@ async function buildVadInitBridgeOptionsUnchecked(
   }
 
   const autoOptions = options as VadAutoInitializeOptions;
-  const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
+  const modelDir = await resolveFileSource(autoOptions.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,

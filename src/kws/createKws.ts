@@ -7,7 +7,8 @@ import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
+import { resolveOptionalFileSourcePath } from '../nativeBridge/fileSourceBridgeHelpers';
 import {
   readLiveTextSegment,
   resolvePipelineTextBufferId,
@@ -35,7 +36,8 @@ import {
 } from '../provider';
 
 /**
- * Read optional init keywordsPath for createStream override.
+ * Read the optional init `keywordsPath` (already resolved to a file path) for the createStream
+ * override.
  * Do not pass this path into KeywordSpotterConfig.keywordsFile — upstream
  * InitKeywords aborts the process on encode failure. createStream rejects
  * instead (see docs/KNOWN_ISSUES.md).
@@ -141,7 +143,7 @@ async function resolveInitPaths(
     );
   }
 
-  const modelDir = await resolveFileSourceForModelInit(options.modelSource);
+  const modelDir = await resolveFileSource(options.modelSource, 'dir');
   const detected = await detectKwsModel(
     { kind: 'fs', path: modelDir },
     { quantization: options.quantization }
@@ -189,8 +191,12 @@ export async function createKws(
 
   const detectedPaths = await resolveInitPaths(options);
   const bridgeOptions = buildKwsInitBridgeOptions(detectedPaths, options);
-  const keywordsPathOverride = await loadKeywordsPathOverride(
+  const keywordsFile = await resolveOptionalFileSourcePath(
     options.keywordsPath,
+    { errorCode: KwsErrorCode.INVALID_ARGUMENT, key: 'keywordsPath' }
+  );
+  const keywordsPathOverride = await loadKeywordsPathOverride(
+    keywordsFile,
     detectedPaths.keywords
   );
   const instanceId = nextKeywordSpottingInstanceId();

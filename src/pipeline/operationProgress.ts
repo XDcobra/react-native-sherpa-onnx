@@ -1,5 +1,6 @@
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import { sdkError } from '../sdkError';
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 import { warnCallbackThrew } from '../utils/dispatchSafely';
 import type { SdkError } from '../sdkError';
 
@@ -35,6 +36,37 @@ export function sdkAbortError(
   });
 }
 
+/** True for an error built by {@link sdkAbortError} (or any error named `'AbortError'`). */
+export function isAbortError(err: unknown): boolean {
+  return (err as { name?: unknown } | null)?.name === 'AbortError';
+}
+
+/**
+ * The rejection of an operation after a native cancel: an error carrying `cancelledCode` that is
+ * not yet an `AbortError` becomes {@link sdkAbortError} (message and `cause` kept); with
+ * `isOtherCancel`, a cancellation of another module that ended this operation (an orchestrator
+ * cancel, an `AbortError` of a decode) becomes it as well. Any other error is returned as is.
+ */
+export function shapeNativeCancel(
+  err: unknown,
+  cancelledCode: string,
+  isOtherCancel?: (err: unknown) => boolean
+): unknown {
+  if (nativeErrorCode(err) === cancelledCode) {
+    return isAbortError(err)
+      ? err
+      : sdkAbortError(
+          cancelledCode,
+          err instanceof Error ? err.message : undefined,
+          err
+        );
+  }
+  if (isOtherCancel?.(err)) {
+    return sdkAbortError(cancelledCode, undefined, err);
+  }
+  return err;
+}
+
 /** Runs a native cancel call, ignoring a rejection and a synchronous throw. */
 export function cancelNativeOperation(
   cancel: () => Promise<unknown> | void
@@ -47,13 +79,13 @@ export function cancelNativeOperation(
 }
 
 /** Calls `onProgress`; whatever it throws is ignored so a listener cannot fail the operation. */
-export function reportProgress<T>(
-  onProgress: ((progress: T) => void) | undefined,
-  progress: T
+export function reportProgress<A extends unknown[]>(
+  onProgress: ((...args: A) => void) | undefined,
+  ...args: A
 ): void {
   if (!onProgress) return;
   try {
-    onProgress(progress);
+    onProgress(...args);
   } catch (error) {
     // Progress callbacks never fail the operation; a development build says so once per throw.
     warnCallbackThrew('onProgress', error);
@@ -115,10 +147,6 @@ export type WithNativeOperationOptions<TProgress, TResult> = {
   abortedSignalWins?: boolean;
 };
 
-function isAbortError(err: unknown): boolean {
-  return (err as { name?: unknown } | null)?.name === 'AbortError';
-}
-
 /**
  * Runs one native operation with the shared progress / cancel wiring:
  * - a fresh {@link nextOperationId};
@@ -160,19 +188,7 @@ export async function withNativeOperation<TProgress, TResult>(
     if (opts.abortedSignalWins && signal?.aborted && !isAbortError(err)) {
       throw sdkAbortError(cancelledCode, undefined, err);
     }
-    const code = (err as { code?: unknown } | null)?.code;
-    if (
-      !isAbortError(err) &&
-      typeof code === 'string' &&
-      code === cancelledCode
-    ) {
-      throw sdkAbortError(
-        cancelledCode,
-        err instanceof Error ? err.message : undefined,
-        err
-      );
-    }
-    throw err;
+    throw shapeNativeCancel(err, cancelledCode);
   } finally {
     subscription?.remove();
     if (signal && onAbort) signal.removeEventListener('abort', onAbort);

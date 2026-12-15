@@ -33,6 +33,7 @@ import {
   type OfflineTextBufferIdSource,
 } from './types';
 import { sdkError } from '../sdkError';
+import { sdkAbortError, reportProgress } from '../pipeline/operationProgress';
 import { mapNativeError, matchNativeCode } from '../nativeBridge/nativeErrors';
 
 const getNative = (): Spec =>
@@ -70,7 +71,7 @@ function subscribeDocProgress(
   return emitter.addListener(
     'SherpaOnnxDocProgress',
     (ev: { done?: number; total?: number; phase?: string }) => {
-      onProgress({
+      reportProgress(onProgress, {
         done: Number(ev.done ?? 0),
         total: Number(ev.total ?? 0),
         phase: String(ev.phase ?? ''),
@@ -129,7 +130,7 @@ export async function extractDocumentText(
   const textOutId = resolveOfflineTextBufferId(textOut);
 
   if (options?.signal?.aborted) {
-    throw sdkError(DocumentErrorCode.CANCELLED, `cancelled`);
+    throw sdkAbortError(DocumentErrorCode.CANCELLED);
   }
 
   const progressSub = subscribeDocProgress(options?.onProgress);
@@ -187,7 +188,7 @@ export async function extractDocumentImages(
   assertFileSource(source);
 
   if (options?.signal?.aborted) {
-    throw sdkError(DocumentErrorCode.CANCELLED, `cancelled`);
+    throw sdkAbortError(DocumentErrorCode.CANCELLED);
   }
 
   const nativeOptions: {

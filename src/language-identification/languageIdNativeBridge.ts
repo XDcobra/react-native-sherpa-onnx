@@ -3,10 +3,10 @@ import {
   LANGUAGE_ID_INIT_SHAPE,
 } from '../nativeBridge/initShapes';
 import type { LanguageIdInitBridgeOptions } from '../NativeSherpaOnnx';
-import { encodeProviderRequest } from '../provider';
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import type { LanguageIdInitializeOptions } from './types';
 import { LanguageIdErrorCode } from './types';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { resolveLanguageIdCustomConfigPaths } from './customConfig';
 import { sdkError } from '../sdkError';
 
@@ -36,13 +36,7 @@ async function buildLanguageIdInitBridgeOptionsUnchecked(
     ...(options.tailPaddings !== undefined
       ? { tailPaddings: options.tailPaddings }
       : {}),
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
-      : {}),
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...sharedInitBridgeFields(options),
   };
 
   if (hasCustomConfig && options.customConfig) {
@@ -60,8 +54,9 @@ async function buildLanguageIdInitBridgeOptionsUnchecked(
 
   // Auto: the native init detects the model in the directory (the quantization included) and
   // loads it, in one call.
-  const modelDir = await resolveFileSourceForModelInit(
-    options.modelSource as NonNullable<typeof options.modelSource>
+  const modelDir = await resolveFileSource(
+    options.modelSource as NonNullable<typeof options.modelSource>,
+    'dir'
   );
   return {
     initMode: 'auto',

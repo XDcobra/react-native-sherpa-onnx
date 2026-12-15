@@ -1,6 +1,6 @@
 import type { FileSource } from '../fileio/types';
 import { isFileSource } from '../fileio/isFileSource';
-import { resolveFileSourceForModelFile } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { sdkError } from '../sdkError';
 
 /** Where a FileSource option comes from: the module error code and the option key named in the error. */
@@ -31,7 +31,7 @@ export async function resolveOptionalFileSourcePath(
   if (source === undefined) {
     return undefined;
   }
-  return resolveFileSourceForModelFile(assertOptionFileSource(source, context));
+  return resolveFileSource(assertOptionFileSource(source, context), 'file');
 }
 
 export async function resolveOptionalFileSourceList(
@@ -47,7 +47,7 @@ export async function resolveOptionalFileSourceList(
   }
   const paths = await Promise.all(
     list.map((source) =>
-      resolveFileSourceForModelFile(assertOptionFileSource(source, context))
+      resolveFileSource(assertOptionFileSource(source, context), 'file')
     )
   );
   return paths.join(',');

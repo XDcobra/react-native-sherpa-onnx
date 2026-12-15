@@ -1,3 +1,4 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import {
   createInstanceIdFactory,
   createEngineLifecycle,
@@ -6,7 +7,7 @@ import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { VadErrorCode } from './customConfig';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { buildVadInitBridgeOptions } from './vadNativeBridge';
 import {
   createStreamingPipelineCompletionPromise,
@@ -25,8 +26,8 @@ import {
   getOfflineAudioBufferSamplesSlice,
   getPipelineAudioBufferInfo,
   releasePipelineAudioBuffer,
-  resolveOfflineRunAudioBufferId,
 } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { monoInputError } from '../pipeline/monoInput';
 import { getSegments, segmentOfflineBuffer } from '../segment';
@@ -110,7 +111,7 @@ function createVadProgressSession(
       }
 
       const fraction = totalSegments > 0 ? currentSegment / totalSegments : 1;
-      onProgress({
+      reportProgress(onProgress, {
         currentSegment,
         totalSegments,
         fraction,
@@ -235,7 +236,7 @@ export async function detectVadModel(
     quantization?: QuantizationPreference;
   }
 ): Promise<VadDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0
@@ -537,12 +538,12 @@ export async function createStreamingVad(
       const offlineOptions = (input as VadOfflineProcessInput).options ?? {};
       assertCallbackOption(
         offlineOptions.onProgress,
-        'VAD_INVALID_OPTIONS',
+        VadErrorCode.INVALID_ARGUMENT,
         'options.onProgress'
       );
       assertCallbackOption(
         offlineOptions.onSegment,
-        'VAD_INVALID_OPTIONS',
+        VadErrorCode.INVALID_ARGUMENT,
         'options.onSegment'
       );
 

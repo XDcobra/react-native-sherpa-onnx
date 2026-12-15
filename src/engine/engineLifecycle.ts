@@ -1,3 +1,4 @@
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { sdkError } from '../sdkError';
 
@@ -116,11 +117,8 @@ export function createEngineLifecycle(options: {
               ((id: string) => SherpaOnnx.getStreamingPipelineStatus(id));
             running = (await getStatus(last.pipelineId)).isRunning;
           } catch (error) {
-            const code = (error as { code?: unknown } | null)?.code;
-            if (
-              typeof code !== 'string' ||
-              !code.endsWith('PIPELINE_NOT_FOUND')
-            ) {
+            const code = nativeErrorCode(error);
+            if (code === undefined || !code.endsWith('PIPELINE_NOT_FOUND')) {
               throw error;
             }
             running = false;
@@ -162,8 +160,14 @@ export function createEngineLifecycle(options: {
   return lifecycle;
 }
 
-/** @internal one style for instance ids: `${prefix}_${n}`, counting per prefix owner. */
+// Instance ids are unique per JS context: a counter starts again at 1 after a reload, and the
+// token keeps a native engine that outlived the old context from ever sharing an id with a new one.
+const contextToken = `${Date.now().toString(36)}${Math.random()
+  .toString(36)
+  .slice(2, 8)}`;
+
+/** @internal one style for instance ids: `${prefix}_${contextToken}_${n}`, counting per prefix owner. */
 export function createInstanceIdFactory(prefix: string): () => string {
   let counter = 0;
-  return () => `${prefix}_${++counter}`;
+  return () => `${prefix}_${contextToken}_${++counter}`;
 }

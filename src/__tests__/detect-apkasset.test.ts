@@ -23,10 +23,7 @@ jest.mock('../download/validation', () => ({
 
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveActualModelDir } from '../download/validation';
-import {
-  resolveFileSourceForDetect,
-  resolveFileSourceForModelInit,
-} from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 
 describe('detect resolver bundled and pad FileSources', () => {
   const mockNative = SherpaOnnx as unknown as {
@@ -47,11 +44,14 @@ describe('detect resolver bundled and pad FileSources', () => {
     );
     mockResolveActualModelDir.mockResolvedValue('/tmp/materialized/models/foo');
 
-    const resolved = await resolveFileSourceForDetect({
-      kind: 'app',
-      base: 'apkAsset',
-      path: 'models/foo',
-    });
+    const resolved = await resolveFileSource(
+      {
+        kind: 'app',
+        base: 'apkAsset',
+        path: 'models/foo',
+      },
+      'detect'
+    );
 
     expect(mockNative.resolveBundledAssetPath).toHaveBeenCalledWith(
       'models/foo'
@@ -63,18 +63,21 @@ describe('detect resolver bundled and pad FileSources', () => {
     expect(resolved.assetName).toBe('foo');
   });
 
-  it('resolveFileSourceForModelInit returns materialized apk asset directory', async () => {
+  it('resolveFileSource dir mode returns materialized apk asset directory', async () => {
     mockPlatformOs = 'android';
     mockNative.resolveBundledAssetPath.mockResolvedValue(
       '/tmp/materialized/models/bar'
     );
     mockResolveActualModelDir.mockResolvedValue('/tmp/materialized/models/bar');
 
-    const modelDir = await resolveFileSourceForModelInit({
-      kind: 'app',
-      base: 'apkAsset',
-      path: 'models/bar',
-    });
+    const modelDir = await resolveFileSource(
+      {
+        kind: 'app',
+        base: 'apkAsset',
+        path: 'models/bar',
+      },
+      'dir'
+    );
 
     expect(modelDir).toBe('/tmp/materialized/models/bar');
   });
@@ -83,11 +86,14 @@ describe('detect resolver bundled and pad FileSources', () => {
     mockPlatformOs = 'ios';
 
     await expect(
-      resolveFileSourceForDetect({
-        kind: 'app',
-        base: 'apkAsset',
-        path: 'models/foo',
-      })
+      resolveFileSource(
+        {
+          kind: 'app',
+          base: 'apkAsset',
+          path: 'models/foo',
+        },
+        'detect'
+      )
     ).rejects.toMatchObject({
       code: 'FILEIO_UNSUPPORTED_ON_PLATFORM',
     });
@@ -102,11 +108,14 @@ describe('detect resolver bundled and pad FileSources', () => {
       '/var/containers/Bundle/Application/ABC/App.app/models/foo'
     );
 
-    const resolved = await resolveFileSourceForDetect({
-      kind: 'app',
-      base: 'appBundle',
-      path: 'models/foo',
-    });
+    const resolved = await resolveFileSource(
+      {
+        kind: 'app',
+        base: 'appBundle',
+        path: 'models/foo',
+      },
+      'detect'
+    );
 
     expect(mockNative.resolveBundledAssetPath).toHaveBeenCalledWith(
       'models/foo'
@@ -120,11 +129,14 @@ describe('detect resolver bundled and pad FileSources', () => {
     mockPlatformOs = 'android';
 
     await expect(
-      resolveFileSourceForDetect({
-        kind: 'app',
-        base: 'appBundle',
-        path: 'models/foo',
-      })
+      resolveFileSource(
+        {
+          kind: 'app',
+          base: 'appBundle',
+          path: 'models/foo',
+        },
+        'detect'
+      )
     ).rejects.toMatchObject({
       code: 'FILEIO_UNSUPPORTED_ON_PLATFORM',
     });
@@ -139,11 +151,14 @@ describe('detect resolver bundled and pad FileSources', () => {
       '/var/mobile/Library/Application Support/models/foo'
     );
 
-    const resolved = await resolveFileSourceForDetect({
-      kind: 'app',
-      base: 'files',
-      path: 'models/foo',
-    });
+    const resolved = await resolveFileSource(
+      {
+        kind: 'app',
+        base: 'files',
+        path: 'models/foo',
+      },
+      'detect'
+    );
 
     expect(mockNative.resolveBundledAssetPath).not.toHaveBeenCalled();
     expect(resolved.modelDir).toBe(
@@ -155,11 +170,14 @@ describe('detect resolver bundled and pad FileSources', () => {
     mockPlatformOs = 'ios';
 
     await expect(
-      resolveFileSourceForDetect({
-        kind: 'pad',
-        packName: 'sherpa_models',
-        path: 'models/foo',
-      })
+      resolveFileSource(
+        {
+          kind: 'pad',
+          packName: 'sherpa_models',
+          path: 'models/foo',
+        },
+        'detect'
+      )
     ).rejects.toMatchObject({
       code: 'FILEIO_UNSUPPORTED_ON_PLATFORM',
     });
@@ -170,11 +188,14 @@ describe('detect resolver bundled and pad FileSources', () => {
     mockNative.getAssetPackPath.mockResolvedValue(null);
 
     await expect(
-      resolveFileSourceForDetect({
-        kind: 'pad',
-        packName: 'missing_pack',
-        path: 'models/foo',
-      })
+      resolveFileSource(
+        {
+          kind: 'pad',
+          packName: 'missing_pack',
+          path: 'models/foo',
+        },
+        'detect'
+      )
     ).rejects.toMatchObject({
       code: 'FILEIO_RESOLVE_FAILED',
     });

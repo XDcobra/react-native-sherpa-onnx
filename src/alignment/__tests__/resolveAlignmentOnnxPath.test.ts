@@ -5,9 +5,13 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(),
+    }
+  )
+);
 
 jest.mock('../customConfig', () => ({
   resolveAlignmentCustomConfigPaths: jest.fn(),
@@ -21,12 +25,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { resolveFileSourceForModelInit } from '../../detect/resolveModelInput';
 import { resolveAlignmentCustomConfigPaths } from '../customConfig';
 import { resolveAlignmentOnnxPath } from '../resolveAlignmentOnnxPath';
 
 const mockDetect = SherpaOnnx.detectAlignmentModel as jest.Mock;
-const mockResolveInit = resolveFileSourceForModelInit as jest.Mock;
+const mockResolveInit = jest.requireMock('../../detect/resolveModelInput')
+  .resolveModes.dir as jest.Mock;
 const mockResolveCustom = resolveAlignmentCustomConfigPaths as jest.Mock;
 const mockReadFile = readFile as jest.Mock;
 

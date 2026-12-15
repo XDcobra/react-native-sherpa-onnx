@@ -23,12 +23,13 @@ export const KWS_MODEL_TYPES: readonly KwsModelType[] = [
 /** Shared tuning / runtime fields for auto and custom init. */
 export type KwsInitializeOptionsShared = {
   /**
-   * Optional absolute keyword-file path. Tokens must match the pack `tokens.txt`.
+   * Optional keyword file as a {@link FileSource} (a plain path string rejects with
+   * `KWS_INVALID_ARGUMENT`). Tokens must match the pack `tokens.txt`.
    * Applied on each `spot` via `createStream` (not KeywordSpotter construction —
    * that path can abort the process on OOV). Prefer `spot({ keywords })` for
    * per-session overrides. See docs/kws-streaming.md and KNOWN_ISSUES.
    */
-  keywordsPath?: string;
+  keywordsPath?: FileSource;
   /** Keyword boosting score; a negative score is valid and passed through. Default: 1.5 */
   keywordsScore?: number;
   /** Trigger threshold, passed through as given. Default: 0.25 */

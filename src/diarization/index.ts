@@ -10,7 +10,7 @@ import {
   createEngineLifecycle,
 } from '../engine/engineLifecycle';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import {
   getPipelineSegmentBufferInfo,
   resolveOfflineSegmentBufferId,
@@ -33,7 +33,10 @@ import { sdkError } from '../sdkError';
 import { diarizationSpansToUs } from './spans';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
 import { assertCallbackOption } from '../utils/assertCallbackOption';
-import { withNativeOperation } from '../pipeline/operationProgress';
+import {
+  withNativeOperation,
+  reportProgress,
+} from '../pipeline/operationProgress';
 
 export type {
   DetectedModelEntry,
@@ -225,7 +228,7 @@ async function finishDiarizeResult(params: {
       currentSegmentDurationUs: 0,
       elapsedMs: Date.now() - startedAtMs,
     };
-    diarizeOptions.onProgress(progress);
+    reportProgress(diarizeOptions.onProgress, progress);
   }
 
   const numSpeakers =

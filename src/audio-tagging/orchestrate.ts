@@ -1,3 +1,4 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import SherpaOnnx, {
   type AudioTaggingProcessNativeResult,
 } from '../NativeSherpaOnnx';
@@ -143,7 +144,7 @@ export async function runOfflineAudioTaggingSegmentation(
       const startUs = samplesToUs(span.startSample, sampleRate);
       const endUs = samplesToUs(span.endSample, sampleRate);
 
-      options?.onProgress?.({
+      reportProgress(options?.onProgress, {
         currentSegment: i,
         totalSegments: spans.length,
         fraction: spans.length > 0 ? i / spans.length : 1,

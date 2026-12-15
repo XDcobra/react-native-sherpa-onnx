@@ -33,6 +33,22 @@ describe('document offline api', () => {
     jest.clearAllMocks();
   });
 
+  it('rejects an already aborted signal as an AbortError before native', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      extractDocumentText(
+        { kind: 'app', base: 'apkAsset', path: 'a.epub' },
+        TEXT_OUT,
+        { signal: controller.signal }
+      )
+    ).rejects.toMatchObject({
+      name: 'AbortError',
+      code: DocumentErrorCode.CANCELLED,
+    });
+    expect(mockNative.extractDocumentText).not.toHaveBeenCalled();
+  });
+
   it('rejects a missing FileSource before native', async () => {
     await expect(
       extractDocumentText(null as never, TEXT_OUT)

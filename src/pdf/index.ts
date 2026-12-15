@@ -28,6 +28,7 @@ import {
   type RasterizePdfPagesResult,
 } from './types';
 import { sdkError } from '../sdkError';
+import { sdkAbortError, reportProgress } from '../pipeline/operationProgress';
 import {
   nativeErrorCode,
   nativeErrorMessage,
@@ -114,7 +115,7 @@ function subscribePdfProgress(
   return emitter.addListener(
     'SherpaOnnxPdfProgress',
     (ev: { done?: number; total?: number; phase?: string }) => {
-      onProgress({
+      reportProgress(onProgress, {
         done: Number(ev.done ?? 0),
         total: Number(ev.total ?? 0),
         phase: String(ev.phase ?? ''),
@@ -160,7 +161,7 @@ export async function extractPdfTextLayer(
   const textOutId = resolveOfflineTextBufferId(textOut);
 
   if (options?.signal?.aborted) {
-    throw sdkError(PdfErrorCode.CANCELLED, `cancelled`);
+    throw sdkAbortError(PdfErrorCode.CANCELLED);
   }
 
   const nativeOptions: {
@@ -241,7 +242,7 @@ export async function rasterizePdfPages(
   assertFileSource(source);
 
   if (options?.signal?.aborted) {
-    throw sdkError(PdfErrorCode.CANCELLED, `cancelled`);
+    throw sdkAbortError(PdfErrorCode.CANCELLED);
   }
 
   const strategy = options?.strategy ?? 'rasterize-all';

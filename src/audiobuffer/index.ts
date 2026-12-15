@@ -231,31 +231,6 @@ function resolvePipelineAudioBufferId(
   );
 }
 
-/**
- * The input or output audio buffer id of an offline feature run. Only the argument shape is
- * checked (a non-empty string id, or a ref / info that carries one): whether the id names an
- * offline audio buffer, another kind or nothing is the native preflight's answer
- * (`<MODULE>_BUFFER_KIND_MISMATCH` / `_BUFFER_NOT_FOUND`, common/OfflineRunCodes.h), so no prefix
- * or lookup is made here.
- */
-function resolveOfflineRunAudioBufferId(
-  source: PipelineAudioBufferIdSource,
-  sourceName = 'offline run audio buffer source'
-): string {
-  const raw =
-    typeof source === 'object' && source !== null
-      ? (source as { bufferId?: unknown }).bufferId
-      : source;
-  const id = typeof raw === 'string' ? raw.trim() : '';
-  if (id.length === 0) {
-    throw sdkError(
-      PipelineAudioErrorCode.INVALID_ARGUMENT,
-      `${sourceName} must be a non-empty pipeline audio buffer id string or a buffer ref.`
-    );
-  }
-  return id;
-}
-
 function getFloat32ArrayBuffer(samples: Float32Array): ArrayBuffer {
   const backing = samples.buffer;
   if (
@@ -1784,4 +1759,4 @@ export type {
  * Accepts buffer references, info objects, handles, or raw strings.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — id is not `off_<uuid>` or `live_<uuid>`.
  */
-export { resolvePipelineAudioBufferId, resolveOfflineRunAudioBufferId };
+export { resolvePipelineAudioBufferId };

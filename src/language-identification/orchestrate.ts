@@ -1,5 +1,6 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { segmentOfflineBuffer } from '../segment';
@@ -225,7 +226,7 @@ export async function runOfflineLanguageIdSegmentation(
       const startUs = samplesToUs(span.startSample, sampleRate);
       const endUs = samplesToUs(span.endSample, sampleRate);
 
-      options?.onProgress?.({
+      reportProgress(options?.onProgress, {
         currentSegment: i,
         totalSegments: spans.length,
         fraction: spans.length > 0 ? i / spans.length : 1,
@@ -378,7 +379,7 @@ export async function runOfflineLanguageIdLabeling(
       const startUs = samplesToUs(span.startSample, sampleRate);
       const endUs = samplesToUs(span.endSample, sampleRate);
 
-      options?.onProgress?.({
+      reportProgress(options?.onProgress, {
         currentSegment: i,
         totalSegments: spans.length,
         fraction: i / spans.length,

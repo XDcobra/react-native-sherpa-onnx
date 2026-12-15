@@ -107,7 +107,7 @@ export async function extractTarBz2(
 
     if (!result.success) {
       const message = result.reason || 'Extraction failed';
-      if (signal?.aborted || /cancel/i.test(message)) {
+      if (signal?.aborted) {
         throw createDownloadAbortError(message);
       }
       throw sdkError(DOWNLOAD_ERROR_CODES.EXTRACT_FAILED, message);

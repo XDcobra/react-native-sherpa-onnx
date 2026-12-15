@@ -15,7 +15,7 @@ import type {
   OcrRecognizeNativeResult,
   Spec,
 } from '../NativeSherpaOnnx';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   readDetectedModels,
   readDetectionSources,
@@ -186,7 +186,7 @@ export async function detectOcrModel(
   source: FileSource,
   options?: { modelType?: OcrModelType; quantization?: QuantizationPreference }
 ): Promise<OcrDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const modelDir = resolved.modelDir;
   if (!modelDir) {
     return {

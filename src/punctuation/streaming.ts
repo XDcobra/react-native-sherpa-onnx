@@ -11,7 +11,7 @@ import {
   getPipelineTextBufferInfo,
   resolvePipelineTextBufferId,
 } from '../textbuffer';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { createStreamingPunctuationConfig } from './detect';
 import { resolveTextInputNormalization } from './textInputNormalization';
 import { buildStreamingPunctuationInitBridgeOptions } from './punctuationNativeBridge';
@@ -40,9 +40,7 @@ export async function createStreamingPunctuation(
 ): Promise<StreamingPunctuationEngine> {
   const instanceId = nextStreamingPunctuationInstanceId();
   if (options.initMode !== 'custom') {
-    const resolvedPath = await resolveFileSourceForModelInit(
-      options.modelSource
-    );
+    const resolvedPath = await resolveFileSource(options.modelSource, 'dir');
     await createStreamingPunctuationConfig(resolvedPath, {
       modelType: options.modelType ?? 'auto',
     });

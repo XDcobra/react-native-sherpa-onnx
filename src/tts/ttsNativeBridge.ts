@@ -1,3 +1,4 @@
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import {
   assertInitBridgeShape,
   TTS_INIT_SHAPE,
@@ -14,17 +15,17 @@ import type {
   TtsUpdateOptions,
   TtsVitsModelOptions,
 } from './types';
-import { encodeProviderRequest } from '../provider';
 import type { TtsInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
-import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   resolveTtsCustomConfigPaths,
   resolveTtsLexiconSources,
   TtsErrorCode,
 } from './customConfig';
 import { sdkError } from '../sdkError';
+import { resolveOptionalFileSourceList } from '../nativeBridge/fileSourceBridgeHelpers';
 
 export type FlattenedTtsModelNativeOptions = {
   noiseScale: number | undefined;
@@ -129,6 +130,10 @@ function modelOptionsBagFromInit(
   }
 }
 
+function ttsOption(key: string) {
+  return { errorCode: 'TTS_INVALID_ARGUMENT', key };
+}
+
 function appendTtsScalarBridgeFields(
   options: TtsInitializeOptions,
   flat: FlattenedTtsModelNativeOptions
@@ -137,10 +142,7 @@ function appendTtsScalarBridgeFields(
   'initMode' | 'modelDir' | 'modelPaths' | 'modelType'
 > {
   return {
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...sharedInitBridgeFields(options),
     ...(flat.noiseScale !== undefined ? { noiseScale: flat.noiseScale } : {}),
     ...(flat.noiseScaleW !== undefined
       ? { noiseScaleW: flat.noiseScaleW }
@@ -148,16 +150,11 @@ function appendTtsScalarBridgeFields(
     ...(flat.lengthScale !== undefined
       ? { lengthScale: flat.lengthScale }
       : {}),
-    ...(options.ruleFsts !== undefined ? { ruleFsts: options.ruleFsts } : {}),
-    ...(options.ruleFars !== undefined ? { ruleFars: options.ruleFars } : {}),
     ...(options.maxNumSentences !== undefined
       ? { maxNumSentences: options.maxNumSentences }
       : {}),
     ...(options.silenceScale !== undefined
       ? { silenceScale: options.silenceScale }
-      : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
       : {}),
   };
 }
@@ -178,6 +175,14 @@ async function buildTtsInitBridgeOptionsUnchecked(
     'TTS_INVALID_ARGUMENT',
     'TTS init'
   );
+  const [ruleFsts, ruleFars] = await Promise.all([
+    resolveOptionalFileSourceList(options.ruleFsts, ttsOption('ruleFsts')),
+    resolveOptionalFileSourceList(options.ruleFars, ttsOption('ruleFars')),
+  ]);
+  const ruleFields = {
+    ...(ruleFsts !== undefined ? { ruleFsts } : {}),
+    ...(ruleFars !== undefined ? { ruleFars } : {}),
+  };
 
   if (options.initMode === 'custom') {
     const customOptions = options as TtsCustomInitializeOptions;
@@ -190,10 +195,11 @@ async function buildTtsInitBridgeOptionsUnchecked(
       modelType: customOptions.modelType,
       modelPaths,
       ...scalarFields,
+      ...ruleFields,
     };
   }
 
-  const modelDir = await resolveFileSourceForModelInit(options.modelSource);
+  const modelDir = await resolveFileSource(options.modelSource, 'dir');
   const lexicon =
     options.lexicon !== undefined
       ? await resolveTtsLexiconSources(options.modelType, options.lexicon)
@@ -210,6 +216,7 @@ async function buildTtsInitBridgeOptionsUnchecked(
       : {}),
     ...(lexicon !== undefined ? { lexicon } : {}),
     ...scalarFields,
+    ...ruleFields,
   };
 }
 

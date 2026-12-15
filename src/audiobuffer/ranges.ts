@@ -6,6 +6,7 @@
  * into the result buffer.
  */
 
+import { reportProgress } from '../pipeline/operationProgress';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import {
@@ -209,7 +210,10 @@ export async function createOfflineAudioBufferFromRanges(
         appendSamplesToLiveAudioBuffer(liveId, samples, sampleRate);
         pos += samples.length;
         outFrames += samples.length;
-        options?.onProgress?.(Math.min(1, outFrames / totalFrames));
+        reportProgress(
+          options?.onProgress,
+          Math.min(1, outFrames / totalFrames)
+        );
       }
       mapping.push({
         sourceStartUs: framesToUs(range.start, sampleRate),
@@ -243,6 +247,6 @@ export async function createOfflineAudioBufferFromRanges(
     }
   }
 
-  options?.onProgress?.(1);
+  reportProgress(options?.onProgress, 1);
   return { ...built, mapping };
 }

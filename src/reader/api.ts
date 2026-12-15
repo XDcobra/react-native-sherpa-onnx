@@ -7,7 +7,11 @@ import { TurboModuleRegistry } from 'react-native';
 
 import type { Spec } from '../NativeSherpaOnnx';
 import { sdkError } from '../sdkError';
-import { mapNativeError, matchNativeCode } from '../nativeBridge/nativeErrors';
+import {
+  mapNativeError,
+  matchNativeCode,
+  nativeErrorCode,
+} from '../nativeBridge/nativeErrors';
 import {
   detectDocumentFormat,
   extractDocumentImages,
@@ -274,10 +278,7 @@ export async function loadReaderDocument(
         });
         imageBufferId = images.buffer;
       } catch (err: unknown) {
-        if (
-          (err as { code?: string } | null)?.code !==
-          DocumentErrorCode.NO_IMAGES
-        ) {
+        if (nativeErrorCode(err) !== DocumentErrorCode.NO_IMAGES) {
           throw err;
         }
       }

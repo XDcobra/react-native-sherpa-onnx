@@ -9,6 +9,7 @@
  *   silently on iOS only) and the native option keys (the envelope keys plus the row keys of the
  *   feature's option table) are the same set.
  *
+ * (An iOS init that converts the whole dictionary has no put-list: `ios.dictionary`.)
  * Both throw one Error that lists every mismatch, so they need no jest globals.
  */
 import { readFileSync } from 'fs';
@@ -19,6 +20,18 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 
 /** One default of a model kind ("512 for silero_vad"). */
 export type KindDefault = { constant: string; kind: string };
+
+/**
+ * The Kotlin instance gates the shared native lease registry replaced; no bridge of a migrated
+ * feature names them again. `extra` adds the feature's own banned names.
+ */
+export function bannedInstanceState(extra?: RegExp): RegExp {
+  return new RegExp(
+    `NativeInstanceGate|gateKey|releaseWhenIdle${
+      extra ? `|${extra.source}` : ''
+    }`
+  );
+}
 
 export type InitDefaultsSpec = {
   /** Repo path of the C++ defaults header (`static constexpr <type> kName = value;`). */
@@ -131,7 +144,17 @@ export type InitBridgeKeysSpec = {
    * `helper`: the start of a file-local converter function (`bool EnhancementOptionMaps(`) that
    * builds the put-list for several init methods; its keys count as the method's.
    */
-  ios: { path: string; method: string; helper?: string };
+  ios: {
+    path: string;
+    method: string;
+    helper?: string;
+    /**
+     * True: the init method converts the whole options dictionary key by key
+     * (`SoOptionMapFromDictionary(options, ...)`), so there is no put-list that could drift
+     * (OCR, alignment); the guard then checks the call instead of a put-list.
+     */
+    dictionary?: boolean;
+  };
   /**
    * Keys of the options type that are neither envelope nor row keys: a nested option block the
    * feature parses itself (STT `modelOptions`). They must be in the codegen type and the iOS
@@ -231,7 +254,18 @@ export function expectInitBridgeKeysMatch(spec: InitBridgeKeysSpec): void {
       `codegen ${spec.codegenSpec.typeName} [${specKeys}] != native keys [${nativeKeys}]`
     );
   }
-  if (JSON.stringify(iosKeys) !== JSON.stringify(nativeKeys)) {
+  if (spec.ios.dictionary) {
+    if (!/SoOptionMapFromDictionary\(\s*options\b/.test(method)) {
+      problems.push(
+        `${spec.ios.path}: ${spec.ios.method} does not convert the options dictionary through SoOptionMapFromDictionary`
+      );
+    }
+    if (iosKeys.length > 0) {
+      problems.push(
+        `${spec.ios.path}: ${spec.ios.method} has a put-list [${iosKeys}] although it converts the dictionary whole`
+      );
+    }
+  } else if (JSON.stringify(iosKeys) !== JSON.stringify(nativeKeys)) {
     problems.push(
       `iOS put-list of ${spec.ios.method} [${iosKeys}] != native keys [${nativeKeys}]`
     );

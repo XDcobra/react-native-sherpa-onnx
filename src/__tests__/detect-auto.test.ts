@@ -28,7 +28,7 @@ jest.mock('../download/validation', () => ({
 import { exists } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveActualModelDir } from '../download/validation';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 
 describe('FileSource kind auto', () => {
   const mockNative = SherpaOnnx as unknown as {
@@ -46,11 +46,14 @@ describe('FileSource kind auto', () => {
 
   it('rejects kind auto without tryOrder', async () => {
     await expect(
-      resolveFileSourceForDetect({
-        kind: 'auto',
-        path: 'models/foo',
-        tryOrder: [],
-      })
+      resolveFileSource(
+        {
+          kind: 'auto',
+          path: 'models/foo',
+          tryOrder: [],
+        },
+        'detect'
+      )
     ).rejects.toMatchObject({
       code: 'FILEIO_INVALID_ARGUMENT',
       message: expect.stringContaining('tryOrder'),
@@ -59,10 +62,13 @@ describe('FileSource kind auto', () => {
 
   it('rejects kind auto when tryOrder is missing', async () => {
     await expect(
-      resolveFileSourceForDetect({
-        kind: 'auto',
-        path: 'models/foo',
-      } as never)
+      resolveFileSource(
+        {
+          kind: 'auto',
+          path: 'models/foo',
+        } as never,
+        'detect'
+      )
     ).rejects.toMatchObject({
       code: 'FILEIO_INVALID_ARGUMENT',
     });
@@ -79,11 +85,14 @@ describe('FileSource kind auto', () => {
       '/data/user/0/app/files/models/foo'
     );
 
-    const resolved = await resolveFileSourceForDetect({
-      kind: 'auto',
-      path: 'models/foo',
-      tryOrder: ['files', 'apkAsset'],
-    });
+    const resolved = await resolveFileSource(
+      {
+        kind: 'auto',
+        path: 'models/foo',
+        tryOrder: ['files', 'apkAsset'],
+      },
+      'detect'
+    );
 
     expect(mockNative.resolveAppBaseDir).toHaveBeenCalledWith('files');
     expect(mockNative.resolveBundledAssetPath).toHaveBeenCalledWith(
@@ -102,11 +111,14 @@ describe('FileSource kind auto', () => {
     );
     mockExists.mockResolvedValue(true);
 
-    const resolved = await resolveFileSourceForDetect({
-      kind: 'auto',
-      path: 'models/foo',
-      tryOrder: ['appBundle', 'apkAsset'],
-    });
+    const resolved = await resolveFileSource(
+      {
+        kind: 'auto',
+        path: 'models/foo',
+        tryOrder: ['appBundle', 'apkAsset'],
+      },
+      'detect'
+    );
 
     expect(mockNative.resolveBundledAssetPath).toHaveBeenCalledTimes(1);
     expect(resolved.modelDir).toBe('/data/user/0/app/files/models/foo');
@@ -120,11 +132,14 @@ describe('FileSource kind auto', () => {
     mockExists.mockResolvedValue(false);
 
     await expect(
-      resolveFileSourceForDetect({
-        kind: 'auto',
-        path: 'models/missing',
-        tryOrder: ['files', 'fs'],
-      })
+      resolveFileSource(
+        {
+          kind: 'auto',
+          path: 'models/missing',
+          tryOrder: ['files', 'fs'],
+        },
+        'detect'
+      )
     ).rejects.toMatchObject({
       code: 'FILEIO_NOT_FOUND',
       message: expect.stringContaining('tryOrder'),
@@ -138,11 +153,14 @@ describe('FileSource kind auto', () => {
     );
     mockExists.mockResolvedValue(true);
 
-    const resolved = await resolveFileSourceForDetect({
-      kind: 'auto',
-      path: 'models/foo',
-      tryOrder: [{ pad: 'sherpa_models' }],
-    });
+    const resolved = await resolveFileSource(
+      {
+        kind: 'auto',
+        path: 'models/foo',
+        tryOrder: [{ pad: 'sherpa_models' }],
+      },
+      'detect'
+    );
 
     expect(mockNative.getAssetPackPath).toHaveBeenCalledWith('sherpa_models');
     expect(resolved.modelDir).toBe('/pad/sherpa_models/models/foo');

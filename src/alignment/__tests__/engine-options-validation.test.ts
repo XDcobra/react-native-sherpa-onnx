@@ -28,6 +28,9 @@ jest.mock('../../audiobuffer', () => ({
     typeof source === 'string'
       ? source
       : (source as { bufferId?: string })?.bufferId ?? 'off_audio',
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
   resolveOfflineRunAudioBufferId: (source: unknown) =>
     typeof source === 'string'
       ? source
@@ -63,11 +66,13 @@ jest.mock('../../utils', () => ({
   resolveBundledAssetPath: jest.fn().mockResolvedValue('/tmp/alignment-model'),
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForModelInit: jest
-    .fn()
-    .mockResolvedValue('/tmp/alignment-model'),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn().mockResolvedValue('/tmp/alignment-model'),
+    }
+  )
+);
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { createAlignment } from '../engine';
@@ -250,7 +255,7 @@ describe('AlignmentEngine options validation', () => {
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 
-  it('emits ALIGNMENT_INSTANCE_NOT_FOUND after destroy()', async () => {
+  it('emits ALIGNMENT_DESTROYED after destroy()', async () => {
     const engine = await createAlignment({ model: MODEL });
     await engine.destroy();
 
@@ -259,7 +264,7 @@ describe('AlignmentEngine options validation', () => {
         mode: 'proportional',
         granularity: 'word',
       })
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_INSTANCE_NOT_FOUND' });
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_DESTROYED' });
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 
