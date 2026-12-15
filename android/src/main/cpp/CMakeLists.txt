@@ -142,6 +142,8 @@ set(SOURCES
     ort/ProviderLadder.cpp
     alignment/sherpa_onnx_ctc_alignment.cpp
     alignment/sherpa_onnx_alignment_engine.cpp
+    alignment/alignment-engine.cpp
+    alignment/sherpa-onnx-alignment-init.cpp
     jni/alignment/sherpa-onnx-alignment-jni.cpp
     jni/module/sherpa-onnx-module-jni.cpp
     archive/sherpa-onnx-archive-extractor.cpp

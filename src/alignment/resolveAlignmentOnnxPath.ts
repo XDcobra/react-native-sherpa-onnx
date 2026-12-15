@@ -25,7 +25,11 @@ export interface AlignmentResolvedModelPaths {
   profileHint: string;
 }
 
-async function profileWithVocabRomanizer(
+/**
+ * The pack profile of a model (name heuristics), with the romanizer taken from the vocabulary
+ * file when one is given and readable.
+ */
+export async function profileWithVocabRomanizer(
   profileHint: string,
   vocabPath: string
 ): Promise<AlignmentModelProfile> {

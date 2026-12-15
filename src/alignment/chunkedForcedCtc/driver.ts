@@ -81,7 +81,7 @@ function asOfflineTextBufferInfo(
   }
 
   throw sdkError(
-    'ALIGNMENT_OPTIONS_INVALID',
+    'ALIGNMENT_INVALID_ARGUMENT',
     `${fieldName} must resolve to an offline text buffer.`
   );
 }
@@ -96,7 +96,7 @@ function asOfflineAudioBufferInfo(info: unknown): OfflineAudioBufferInfo {
   }
 
   throw sdkError(
-    'ALIGNMENT_OPTIONS_INVALID',
+    'ALIGNMENT_INVALID_ARGUMENT',
     'audioIn must resolve to an offline audio buffer.'
   );
 }
@@ -114,7 +114,7 @@ function asOfflineSegmentBufferInfo(
   }
 
   throw sdkError(
-    'ALIGNMENT_OPTIONS_INVALID',
+    'ALIGNMENT_INVALID_ARGUMENT',
     `${fieldName} must resolve to an offline segment buffer.`
   );
 }
@@ -338,7 +338,7 @@ function deriveLinkConfidence(
 const NATIVE_ALIGNMENT_CODES: ReadonlySet<string> = new Set([
   'ALIGNMENT_OUT_OF_MEMORY',
   'ALIGNMENT_MODEL_MISSING',
-  'ALIGNMENT_DESTROYED',
+  'ALIGNMENT_INSTANCE_NOT_FOUND',
   'ALIGNMENT_ANCHOR_OUT_OF_RANGE',
   'ALIGNMENT_FORCED_CTC_FAILED',
   'ALIGNMENT_PROVIDER_FAILED',
@@ -434,7 +434,7 @@ export async function runAccurateChunkedForcedCtc(
 
   if ((segmentOutInfo.segmentCount ?? 0) > 0) {
     throw sdkError(
-      'ALIGNMENT_OPTIONS_INVALID',
+      'ALIGNMENT_INVALID_ARGUMENT',
       'segmentOut must be an empty offline segment buffer for chunkedForcedCtc output materialization.'
     );
   }

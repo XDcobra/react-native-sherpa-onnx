@@ -33,9 +33,8 @@ Pod::Spec.new do |s|
     # Shared with Android NDK: portable model_detect C++ (detection/validation/catalog).
     # Android-only JNI marshalling (*-wrapper.cpp, detect-jni-common.cpp) is excluded below — iOS uses ios/**/\*.mm bridges.
     "android/src/main/cpp/jni/model_detect/**/*.cpp",
-    # Shared alignment core (segmenter + proportional/estimated/accurate CTC).
-    "android/src/main/cpp/alignment/sherpa_onnx_ctc_alignment.cpp",
-    "android/src/main/cpp/alignment/sherpa_onnx_alignment_engine.cpp",
+    # Shared alignment core (segmenter + proportional/estimated/accurate CTC, the engine + the init resolve).
+    "android/src/main/cpp/alignment/*.cpp",
     # Shared audio decode primitive (WAV fast path + FFmpeg). JNI bridge excluded below.
     "android/src/main/cpp/jni/audio/AudioDecodeSession.cpp",
     "android/src/main/cpp/jni/audio/AudioDecodeSession.h",

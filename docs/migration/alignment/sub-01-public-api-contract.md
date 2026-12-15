@@ -167,7 +167,7 @@ export function createAlignment(
 
 | Code | Layer | When |
 |------|-------|------|
-| `ALIGNMENT_OPTIONS_INVALID` | JS | Mode discriminator wrong / unknown enum |
+| `ALIGNMENT_INVALID_ARGUMENT` | JS | Mode discriminator wrong / unknown enum |
 | `ALIGNMENT_MODEL_PATH_INVALID` | JS | Accurate mode without `modelSource: FileSource` |
 | `ALIGNMENT_GRANULARITY_INVALID` | JS | Granularity not allowed for selected mode |
 | `ALIGNMENT_ASR_HYPOTHESIS_MISSING` | JS | `asrMediated` without `asr.hypothesisTextBuffer` |

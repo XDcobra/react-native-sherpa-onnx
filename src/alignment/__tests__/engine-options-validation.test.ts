@@ -5,10 +5,16 @@ jest.mock('../../NativeSherpaOnnx', () => ({
       success: true,
       paths: { model: '/tmp/alignment-model/model.onnx' },
     }),
-    initializeAlignment: jest.fn().mockResolvedValue({
-      instanceId: 'alignment_x',
-      hasModel: false,
-    }),
+    // The native init answers hasModel from what it was given (a model folder or paths).
+    initializeAlignment: jest.fn(
+      async (
+        instanceId: string,
+        options: { modelDir?: string; modelPaths?: object }
+      ) => ({
+        instanceId,
+        hasModel: Boolean(options?.modelDir || options?.modelPaths),
+      })
+    ),
     destroyAlignment: jest.fn().mockResolvedValue(undefined),
     alignOfflineTextToAudio: jest.fn().mockResolvedValue({
       outputSegmentBufferId: 'seg_out',
@@ -80,14 +86,14 @@ describe('AlignmentEngine options validation', () => {
     jest.clearAllMocks();
   });
 
-  it('emits ALIGNMENT_OPTIONS_INVALID for unknown mode', async () => {
+  it('emits ALIGNMENT_INVALID_ARGUMENT for unknown mode', async () => {
     const engine = await createAlignment();
 
     await expect(
       engine.alignTextToAudio('txt_off', 'off_audio', 'seg_off', {
         mode: 'unknown',
       } as any)
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_OPTIONS_INVALID' });
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_INVALID_ARGUMENT' });
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 
@@ -124,8 +130,8 @@ describe('AlignmentEngine options validation', () => {
     expect(native.initializeAlignment).not.toHaveBeenCalled();
   });
 
-  it('createAlignment rejects ALIGNMENT_OPTIONS_INVALID for invalid numThreads', async () => {
-    for (const numThreads of [0, 1.5, -1, Number.NaN, '2']) {
+  it('createAlignment rejects a numThreads of the wrong type before any native call', async () => {
+    for (const numThreads of ['2', true, {}]) {
       await expect(
         createAlignment({
           model: {
@@ -133,7 +139,7 @@ describe('AlignmentEngine options validation', () => {
             numThreads,
           } as any,
         })
-      ).rejects.toMatchObject({ code: 'ALIGNMENT_OPTIONS_INVALID' });
+      ).rejects.toMatchObject({ code: 'ALIGNMENT_INVALID_ARGUMENT' });
     }
     expect(native.initializeAlignment).not.toHaveBeenCalled();
   });
@@ -197,7 +203,7 @@ describe('AlignmentEngine options validation', () => {
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 
-  it('emits ALIGNMENT_OPTIONS_INVALID for non-function onProgress', async () => {
+  it('emits ALIGNMENT_INVALID_ARGUMENT for non-function onProgress', async () => {
     const engine = await createAlignment();
 
     await expect(
@@ -205,7 +211,7 @@ describe('AlignmentEngine options validation', () => {
         mode: 'proportional',
         onProgress: 123 as any,
       } as any)
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_OPTIONS_INVALID' });
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_INVALID_ARGUMENT' });
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 
@@ -226,7 +232,7 @@ describe('AlignmentEngine options validation', () => {
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 
-  it('emits ALIGNMENT_OPTIONS_INVALID when chunkedForcedCtc incorrectly passes asr config', async () => {
+  it('emits ALIGNMENT_INVALID_ARGUMENT when chunkedForcedCtc incorrectly passes asr config', async () => {
     const engine = await createAlignment({ model: MODEL });
 
     await expect(
@@ -240,11 +246,11 @@ describe('AlignmentEngine options validation', () => {
           asr: { hypothesisTextBuffer: 'txt_hyp' },
         } as any,
       })
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_OPTIONS_INVALID' });
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_INVALID_ARGUMENT' });
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 
-  it('emits ALIGNMENT_DESTROYED after destroy()', async () => {
+  it('emits ALIGNMENT_INSTANCE_NOT_FOUND after destroy()', async () => {
     const engine = await createAlignment({ model: MODEL });
     await engine.destroy();
 
@@ -253,7 +259,7 @@ describe('AlignmentEngine options validation', () => {
         mode: 'proportional',
         granularity: 'word',
       })
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_DESTROYED' });
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_INSTANCE_NOT_FOUND' });
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 

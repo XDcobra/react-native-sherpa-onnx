@@ -35,12 +35,6 @@ struct PcmSliceDescriptor {
 std::vector<int32_t> ParseSegmentSampleCounts(NSDictionary *options);
 std::vector<float> ParseFloatSamples(NSArray *samples);
 int32_t ParseEstimatedSampleRate(NSDictionary *options, int32_t fallbackSampleRate);
-/** The model path of `initializeAlignment`; empty when the engine has no model. */
-std::string ParseAlignmentModelPath(NSDictionary *options);
-/** Optional sidecar vocab.json path; empty when absent. */
-std::string ParseAlignmentVocabPath(NSDictionary *options);
-std::string ParseAlignmentProvider(NSDictionary *options);
-int32_t ParseAlignmentNumThreads(NSDictionary *options);
 PcmSliceDescriptor ParsePcmSliceDescriptor(NSDictionary *pcm);
 std::string ParseSegmentationBufferId(NSDictionary *options);
 std::string NormalizeMode(NSString *mode);

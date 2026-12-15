@@ -12,6 +12,10 @@
 #include <string>
 #include <vector>
 
+#include "alignment-engine.h"
+#include "init/SoEngineRegistry.h"
+#include "jni/jni_engine_registry.h"
+#include "sherpa-onnx-alignment-init.h"
 #include "sherpa_onnx_alignment_engine.hpp"
 #include "sherpa_onnx_ctc_alignment.hpp"
 #include "sherpa-onnx-detect-jni-common.h"
@@ -22,42 +26,25 @@
 #include "jni/offline_pcm_view.h"
 #include "TextRegistry.h"
 #include "ort/NativeRunGuard.h"
+#include <android/log.h>
 #include "jni/jni_common.h"
 
 using sherpaonnx::JStringToUtf8;
 
 namespace {
 
-// What creating the alignment session reports about its provider, into the caller's String[2]:
-// [0] the execution provider, [1] the attempt report JSON ("" when the creation never reached the
-// attempt list). Called on success and after every catch has unwound, before the Java exception
-// is thrown (a JNI call with an exception pending is not allowed). An out-of-memory catch only
-// sets a flag: no Java string is allocated inside it. Paths and ONNX Runtime messages are not
-// Modified UTF-8, hence NewJStringUtf8.
-void StoreProviderOut(JNIEnv* env, jobjectArray out,
-                      const sherpa_onnx::ctc_alignment::ProviderInfo& info) noexcept {
-  // Never throws and never leaves a Java exception pending: a failed allocation (here or in
-  // NewString) drops the report and keeps the error the caller is about to throw.
-  try {
-    if (out == nullptr || env->GetArrayLength(out) < 2) return;
-    const std::string* values[2] = {&info.execution_provider, &info.report};
-    for (jsize i = 0; i < 2; ++i) {
-      jstring text = sherpaonnx::NewJStringUtf8(env, *values[i]);
-      if (env->ExceptionCheck()) {
-        env->ExceptionClear();
-        return;
-      }
-      if (text == nullptr) continue;
-      env->SetObjectArrayElement(out, i, text);
-      env->DeleteLocalRef(text);
-      if (env->ExceptionCheck()) {
-        env->ExceptionClear();
-        return;
-      }
-    }
-  } catch (...) {
-    if (env->ExceptionCheck()) env->ExceptionClear();
-  }
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every entry point below
+// holds a lease while it touches the engine. An engine without a model is registered with a null
+// session (proportional, estimated and vad need none; accurate answers ALIGNMENT_MODEL_MISSING).
+sherpaonnx::SoEngineRegistry<sherpaonnx::AlignmentEngine> g_alignment;
+using AlignmentLease = sherpaonnx::SoEngineLease<sherpaonnx::AlignmentEngine>;
+
+using sherpaonnx::kAlignmentCodes;
+
+#define ALIGNMENT_JNI_TAG "SherpaOnnx:alignment"
+
+AlignmentLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
+  return sherpaonnx::JniAcquireOrThrow(env, g_alignment, kAlignmentCodes, "alignment", instanceId);
 }
 
 bool PutDouble(JNIEnv* env, jobject map, jmethodID putId, const char* key, double value) {
@@ -359,14 +346,65 @@ std::string ResolveAlignText(JNIEnv* env, jstring jText, jstring jTextBufferId) 
 
 }  // namespace
 
-extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignProportional(
-    JNIEnv* env,
-    jobject /* this */,
-    jstring jText,
-    jint jTotalSamples,
-    jint jSampleRate,
-    jstring jGranularity,
-    jstring jTextBufferId) {
+extern "C" {
+
+// One call for the whole init (jni/jni_engine_registry.h): the options are resolved first (a
+// failure leaves the old engine untouched), then the registry re-inits the id and `quiesce.run()`
+// is the (no-op) quiesce step: an alignment engine has no live pipeline. Returns success with the
+// model facts (`hasModel`, `vocabPath`), or `code` (the alignment code row) and `error`, with the
+// provider fields either way. An init without a model folder or model paths registers an engine
+// without a session.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeInitialize(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject modelPaths,
+    jobject quiesce) {
+  using Config = sherpaonnx::AlignmentEngineConfig;
+  using Result = sherpaonnx::AlignmentInitializeResult;
+  return sherpaonnx::JniInitializeEngine<Config, Result>(
+      env, g_alignment, kAlignmentCodes, "alignment", ALIGNMENT_JNI_TAG, instanceId, options, modelPaths, quiesce,
+      sherpaonnx::ResolveAlignmentInit,
+      [](sherpaonnx::AlignmentEngine& engine, const Config& config) { return engine.Initialize(config); },
+      [](const Result& r) { return sherpaonnx::AlignmentLoadError(r); },
+      [](JNIEnv* e, jobject map, jmethodID put, const Config& config, const Result&) {
+        sherpaonnx::PutBoolean(e, map, put, "hasModel", config.hasModel);
+        sherpaonnx::PutString(e, map, put, "vocabPath", config.vocabPath);
+      });
+}
+
+// Throws coded ALIGNMENT_INVALID_ARGUMENT / ALIGNMENT_INSTANCE_NOT_FOUND when the id has no usable
+// engine (the instance first, before a run reads its buffers), so the check and the answer are
+// one call.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeCheckInstance(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  AcquireOrThrow(env, instanceId);
+}
+
+// Destroy, deferred-free: the id is gone at once (a new use is ALIGNMENT_INSTANCE_NOT_FOUND), the
+// engine (its session) is released when its last running use ends (at once when none runs).
+// Never waits, never busy.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeUnload(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
+  sherpaonnx::JniUnloadEngine(env, g_alignment, kAlignmentCodes, "alignment", ALIGNMENT_JNI_TAG, instanceId,
+                              quiesce);
+}
+
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeShutdownAll(
+    JNIEnv* /* env */, jclass /* clazz */) {
+  const size_t removed = g_alignment.removeAll();
+  __android_log_print(ANDROID_LOG_INFO, ALIGNMENT_JNI_TAG, "nativeShutdownAll removed=%zu", removed);
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignProportional(
+    JNIEnv* env, jclass /* clazz */, jstring jInstanceId, jstring jText, jint jTotalSamples, jint jSampleRate,
+    jstring jGranularity, jstring jTextBufferId) {
+  // The instance first (blank id, no usable engine: coded), under a lease for the whole run (the
+  // engine may have no model: proportional needs none).
+  AlignmentLease engine = AcquireOrThrow(env, jInstanceId);
+  if (!engine) return nullptr;
   try {
     const std::string text = ResolveAlignText(env, jText, jTextBufferId);
     const std::string granularity = JStringToUtf8(env, jGranularity);
@@ -391,14 +429,12 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
   }
 }
 
-extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignEstimated(
-    JNIEnv* env,
-    jobject /* this */,
-    jstring jText,
-    jintArray jSegmentSampleCounts,
-    jint jSampleRate,
-    jstring jGranularity,
-    jstring jTextBufferId) {
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignEstimated(
+    JNIEnv* env, jclass /* clazz */, jstring jInstanceId, jstring jText, jintArray jSegmentSampleCounts,
+    jint jSampleRate, jstring jGranularity, jstring jTextBufferId) {
+  AlignmentLease engine = AcquireOrThrow(env, jInstanceId);
+  if (!engine) return nullptr;
   try {
     const std::string text = ResolveAlignText(env, jText, jTextBufferId);
     const std::string granularity = JStringToUtf8(env, jGranularity);
@@ -425,112 +461,19 @@ extern "C" JNIEXPORT jobject JNICALL Java_com_sherpaonnx_alignment_facade_Sherpa
   }
 }
 
-// Registers the engine `instanceId`. With a model path it builds the engine's session (the
-// model, under the provider attempt list) and throws when that fails: NativeOutOfMemoryException
-// when out of memory, else NativeCodedException with its code (ALIGNMENT_OPTIONS_INVALID,
-// ALIGNMENT_PROVIDER_FAILED, ALIGNMENT_INIT_FAILED) and the message apart. `providerOut`
-// ([0] execution provider, [1] attempt report) is filled on success and on failure. Without a
-// model path the engine runs the modes that need none.
-extern "C" JNIEXPORT void JNICALL
-Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeCreateAlignment(
-    JNIEnv* env,
-    jobject /* this */,
-    jstring jInstanceId,
-    jstring jModelPath,
-    jstring jVocabPath,
-    jstring jProvider,
-    jint jNumThreads,
-    jobjectArray jProviderOut) {
-  sherpa_onnx::ctc_alignment::ProviderInfo providerInfo;
-  std::string failure;
-  std::string failureCode;
-  bool outOfMemory = false;
-  try {
-    const std::string instanceId = JStringToUtf8(env, jInstanceId);
-    const std::string modelPath = JStringToUtf8(env, jModelPath);
-    std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> session;
-    if (!modelPath.empty()) {
-      session = sherpa_onnx::alignment::CreateAlignmentSession(
-          modelPath,
-          JStringToUtf8(env, jVocabPath),
-          JStringToUtf8(env, jProvider),
-          static_cast<int32_t>(jNumThreads),
-          &providerInfo);
-    }
-    sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Add(
-        instanceId, std::move(session));
-  } catch (const std::bad_alloc&) {
-    outOfMemory = true;
-  } catch (const SoCodedError& e) {
-    failureCode = e.code();
-    failure = e.what();
-  } catch (const std::exception& e) {
-    SplitProviderFailure(e.what(), &failureCode, &failure);
-    if (failureCode.empty()) failureCode = "ALIGNMENT_INIT_FAILED";
-  } catch (...) {
-    failureCode = "ALIGNMENT_INIT_FAILED";
-    failure = "alignment model creation failed";
-  }
-  // The catch has unwound: the buffers it held are free, so the report can go out.
-  StoreProviderOut(env, jProviderOut, providerInfo);
-  if (outOfMemory) {
-    sherpaonnx::JniThrowOutOfMemory(env, "alignment model out of memory");
-  } else if (!failureCode.empty()) {
-    // ALIGNMENT_OPTIONS_INVALID, ALIGNMENT_INIT_FAILED or a provider code: code and message apart.
-    sherpaonnx::JniThrowCoded(env, failureCode.c_str(), failure);
-  }
-}
-
-// Frees the engine's session once the last run that holds it is done.
-extern "C" JNIEXPORT void JNICALL
-Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeDestroyAlignment(
-    JNIEnv* env,
-    jobject /* this */,
-    jstring jInstanceId) {
-  try {
-    sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Remove(
-        JStringToUtf8(env, jInstanceId));
-  } catch (...) {
-  }
-}
-
-namespace {
-
-// The engine's session, or a thrown ALIGNMENT_DESTROYED (unknown instance) / ALIGNMENT_MODEL_MISSING
-// (the engine was created without a model).
-std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> AcquireSession(
-    JNIEnv* env, jstring jInstanceId) {
-  std::shared_ptr<sherpa_onnx::ctc_alignment::CtcAlignmentSession> session;
-  if (!sherpa_onnx::ctc_alignment::CtcAlignmentSessionRegistry::Instance().Lookup(
-          JStringToUtf8(env, jInstanceId), &session)) {
-    throw SoCodedError("ALIGNMENT_DESTROYED", "the alignment engine has been destroyed.");
-  }
-  if (!session) {
-    throw SoCodedError("ALIGNMENT_MODEL_MISSING",
-                       "this alignment engine was created without a model.");
-  }
-  return session;
-}
-
-}  // namespace
-
-extern "C" JNIEXPORT jobject JNICALL
+JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccurateFromBuffer(
-    JNIEnv* env,
-    jobject /* this */,
-    jstring jInstanceId,
-    jstring jText,
-    jstring jBufferId,
-    jint jStartSample,
-    jint jEndSampleExclusive,
-    jint jSampleRate,
-    jstring jGranularity,
-    jstring jTextBufferId) {
+    JNIEnv* env, jclass /* clazz */, jstring jInstanceId, jstring jText, jstring jBufferId, jint jStartSample,
+    jint jEndSampleExclusive, jint jSampleRate, jstring jGranularity, jstring jTextBufferId) {
+  // One lease for the whole run: the model check, the buffer reads and the align call.
+  AlignmentLease engine = AcquireOrThrow(env, jInstanceId);
+  if (!engine) return nullptr;
   try {
     if (!jBufferId) {
       throw SoCodedError("ALIGNMENT_NATIVE_ACCURATE_FAILED", "null argument");
     }
-    auto session = AcquireSession(env, jInstanceId);
+    // ALIGNMENT_MODEL_MISSING when the engine was created without a model.
+    auto& session = engine->RequireSession();
     const std::string granularity = JStringToUtf8(env, jGranularity);
 
     // The audio first, then the text (the one order of the offline runs).
@@ -542,7 +485,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     }
 
     auto result = sherpa_onnx::alignment::AlignAccurateFromPcm(
-        *session, text, view.data, view.count, view.sampleRate, granularity);
+        session, text, view.data, view.count, view.sampleRate, granularity);
     return AlignmentResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
     // Nothing is allocated in here; the exception follows after the chain.
@@ -560,23 +503,17 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
   return nullptr;
 }
 
-extern "C" JNIEXPORT jobject JNICALL
+JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccurateForcedCtcFromBuffer(
-    JNIEnv* env,
-    jobject /* this */,
-    jstring jInstanceId,
-    jstring jWindowText,
-    jstring jBufferId,
-    jint jStartSample,
-    jint jEndSampleExclusive,
-    jint jSampleRate,
-    jstring jGranularity,
-    jstring jLanguage) {
+    JNIEnv* env, jclass /* clazz */, jstring jInstanceId, jstring jWindowText, jstring jBufferId,
+    jint jStartSample, jint jEndSampleExclusive, jint jSampleRate, jstring jGranularity, jstring jLanguage) {
+  AlignmentLease engine = AcquireOrThrow(env, jInstanceId);
+  if (!engine) return nullptr;
   try {
     if (!jWindowText || !jBufferId) {
       throw SoCodedError("ALIGNMENT_FORCED_CTC_FAILED", "null argument");
     }
-    auto session = AcquireSession(env, jInstanceId);
+    auto& session = engine->RequireSession();
     const std::string windowText = JStringToUtf8(env, jWindowText);
     const std::string granularity = JStringToUtf8(env, jGranularity);
     const std::string language = JStringToUtf8(env, jLanguage);
@@ -588,7 +525,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     }
 
     auto result = sherpa_onnx::alignment::AlignAccurateForcedCtcFromPcm(
-        *session, windowText, view.data, view.count, view.sampleRate, granularity, language);
+        session, windowText, view.data, view.count, view.sampleRate, granularity, language);
     return ForcedCtcResultToJavaHashMap(env, result);
   } catch (const std::bad_alloc&) {
     // Nothing is allocated in here; the exception follows after the chain.
@@ -605,3 +542,5 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
   sherpaonnx::JniThrowCoded(env, "ALIGNMENT_OUT_OF_MEMORY", "forced CTC alignment out of memory");
   return nullptr;
 }
+
+}  // extern "C"

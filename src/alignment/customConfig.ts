@@ -29,7 +29,6 @@ export const AlignmentErrorCode = {
   BUFFER_KIND_MISMATCH: 'ALIGNMENT_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_FOUND: 'ALIGNMENT_BUFFER_NOT_FOUND',
   CHUNKS_MISSING: 'ALIGNMENT_CHUNKS_MISSING',
-  DESTROYED: 'ALIGNMENT_DESTROYED',
   DESTROY_FAILED: 'ALIGNMENT_DESTROY_FAILED',
   DETECT_FAILED: 'ALIGNMENT_DETECT_FAILED',
   FAILED: 'ALIGNMENT_FAILED',
@@ -37,6 +36,17 @@ export const AlignmentErrorCode = {
   FORCED_CTC_STUCK: 'ALIGNMENT_FORCED_CTC_STUCK',
   GRANULARITY_INVALID: 'ALIGNMENT_GRANULARITY_INVALID',
   INIT_FAILED: 'ALIGNMENT_INIT_FAILED',
+  /**
+   * No usable engine for this id: never created, destroyed (calls after `destroy()` too), or its
+   * re-init failed. An accurate call on an engine created without a model is
+   * `ALIGNMENT_MODEL_MISSING`, not this code.
+   */
+  INSTANCE_NOT_FOUND: 'ALIGNMENT_INSTANCE_NOT_FOUND',
+  /**
+   * An init of the id is already running, or the engine is still used by a native call that did
+   * not end in time. Never a destroy.
+   */
+  INSTANCE_BUSY: 'ALIGNMENT_INSTANCE_BUSY',
   LINKER_FAILED: 'ALIGNMENT_LINKER_FAILED',
   LINKER_INPUT_INVALID: 'ALIGNMENT_LINKER_INPUT_INVALID',
   LINKER_NO_MAPPING: 'ALIGNMENT_LINKER_NO_MAPPING',
@@ -45,7 +55,6 @@ export const AlignmentErrorCode = {
   MODEL_PATH_INVALID: 'ALIGNMENT_MODEL_PATH_INVALID',
   NATIVE_ACCURATE_FAILED: 'ALIGNMENT_NATIVE_ACCURATE_FAILED',
   NATIVE_UNKNOWN: 'ALIGNMENT_NATIVE_UNKNOWN',
-  OPTIONS_INVALID: 'ALIGNMENT_OPTIONS_INVALID',
 } as const;
 
 export type AlignmentCustomPathKey = 'model' | 'vocab';

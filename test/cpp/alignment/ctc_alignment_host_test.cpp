@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstring>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -34,6 +35,8 @@
 namespace fs = std::filesystem;
 
 #include "onnxruntime/core/session/onnxruntime_c_api.h"
+#include "alignment-engine.h"
+#include "init/SoEngineRegistry.h"
 #include "sherpa_onnx_alignment_engine.hpp"
 #include "sherpa_onnx_ctc_alignment.hpp"
 #include "ort/ApplyOrtProvider.h"
@@ -861,28 +864,191 @@ TEST(CtcAlignmentSessionObject, TwoSessionsWithDifferentModelsAlternate) {
   EXPECT_EQ(Joined(b->Align("A", in.samples.data(), in.samples.size(), 16000)), expected);
 }
 
-// The registry hands out the engine's session; a destroy while a call holds it only drops the
-// registry's reference, the call finishes on a live session.
-TEST(CtcAlignmentSessionObject, RegistryKeepsTheSessionAliveForARunningCall) {
-  using namespace sherpa_onnx::ctc_alignment;
-  TinyAlignmentInput in;
-  auto& registry = CtcAlignmentSessionRegistry::Instance();
-  registry.Add("host-test-engine", CtcAlignmentSession::Create(in.model, in.vocab));
-  registry.Add("host-test-no-model", nullptr);
+// ---- the engine registry (common/init/SoEngineRegistry.h) holds the per-engine session ---
+namespace {
 
-  std::shared_ptr<CtcAlignmentSession> held;
-  ASSERT_TRUE(registry.Lookup("host-test-engine", &held));
-  ASSERT_NE(held, nullptr);
-  std::shared_ptr<CtcAlignmentSession> none;
-  ASSERT_TRUE(registry.Lookup("host-test-no-model", &none));
-  EXPECT_EQ(none, nullptr);
+using sherpa_onnx::ctc_alignment::CtcAlignmentSession;
+using sherpaonnx::AlignmentEngine;
+using sherpaonnx::AlignmentEngineConfig;
+using sherpaonnx::SoEngineRegistry;
+using sherpaonnx::SoRegistryStatus;
 
-  registry.Remove("host-test-engine");
-  registry.Remove("host-test-no-model");
-  EXPECT_FALSE(registry.Lookup("host-test-engine", nullptr));
-  EXPECT_FALSE(registry.Lookup("host-test-no-model", nullptr));
-  EXPECT_FALSE(held->Align("A", in.samples.data(), in.samples.size(), 16000).words.empty());
+AlignmentEngineConfig ConfigOf(const TinyAlignmentInput& in, int32_t threads = 0) {
+  AlignmentEngineConfig config;
+  config.hasModel = true;
+  config.modelPath = in.model;
+  config.numThreads = threads;
+  return config;
 }
+
+// The load of the registry: the engine loads its own session (no model: none).
+bool LoadEngine(AlignmentEngine& engine, const AlignmentEngineConfig& config) {
+  return engine.Initialize(config).success;
+}
+
+}  // namespace
+
+// The registry hands out leases on the engine; a destroy while a call holds one only drops the
+// registry's reference (the deferred free), the call finishes on a live session and the last
+// lease frees it. Nothing process-wide keeps the session.
+TEST(AlignmentEngineRegistry, ADestroyWhileACallHoldsTheLeaseFreesTheSessionWhenTheCallEnds) {
+  TinyAlignmentInput in;
+  SoEngineRegistry<AlignmentEngine> registry;
+  ASSERT_EQ(registry.reinit("host-test-engine", [&](AlignmentEngine& e) { return LoadEngine(e, ConfigOf(in)); }),
+            SoRegistryStatus::kOk);
+  SoRegistryStatus status = SoRegistryStatus::kOk;
+  auto lease = registry.acquire("host-test-engine", &status);
+  ASSERT_TRUE(lease);
+  ASSERT_NE(lease->session, nullptr);
+  std::weak_ptr<CtcAlignmentSession> weak = lease->session;
+
+  EXPECT_EQ(registry.remove("host-test-engine"), SoRegistryStatus::kOk);  // at once, never busy
+  registry.acquire("host-test-engine", &status);
+  EXPECT_EQ(status, SoRegistryStatus::kNotFound);
+  EXPECT_FALSE(weak.expired());  // the call still holds its lease
+  EXPECT_FALSE(lease->RequireSession().Align("A", in.samples.data(), in.samples.size(), 16000).words.empty());
+  lease.reset();
+  EXPECT_TRUE(weak.expired());  // the last lease freed the session
+  EXPECT_EQ(registry.remove("host-test-engine"), SoRegistryStatus::kNotFound);
+}
+
+// An engine without a model is registered with a null session: the modes that need none lease it,
+// the accurate one answers ALIGNMENT_MODEL_MISSING (not an instance-not-found).
+TEST(AlignmentEngineRegistry, AnEngineWithoutAModelLeasesAndAnswersModelMissing) {
+  SoEngineRegistry<AlignmentEngine> registry;
+  const AlignmentEngineConfig none;
+  ASSERT_EQ(registry.reinit("host-test-no-model", [&](AlignmentEngine& e) { return LoadEngine(e, none); }),
+            SoRegistryStatus::kOk);
+  SoRegistryStatus status = SoRegistryStatus::kNotFound;
+  auto lease = registry.acquire("host-test-no-model", &status);
+  ASSERT_TRUE(lease);
+  EXPECT_EQ(status, SoRegistryStatus::kOk);
+  EXPECT_EQ(lease->session, nullptr);
+  EXPECT_FALSE(lease->hasModel());
+  try {
+    lease->RequireSession();
+    FAIL() << "an engine without a model has no session";
+  } catch (const SoCodedError& e) {
+    EXPECT_EQ(e.code(), "ALIGNMENT_MODEL_MISSING") << e.what();
+  }
+  lease.reset();
+  EXPECT_EQ(registry.remove("host-test-no-model"), SoRegistryStatus::kOk);
+}
+
+// Initialize reports what happened (never throws): the provider that runs and the attempt report on
+// success, the failure kind and the report on a failed load, the invariant that a config breaks.
+TEST(AlignmentEngineInitialize, ReportsTheProviderTheFailureKindAndTheBrokenInvariant) {
+  TinyAlignmentInput in;
+  AlignmentEngine engine;
+  const auto ok = engine.Initialize(ConfigOf(in));
+  ASSERT_TRUE(ok.success) << ok.error;
+  EXPECT_EQ(ok.executionProvider, "cpu");
+  EXPECT_FALSE(ok.providerReport.empty());
+  ASSERT_NE(engine.session, nullptr);
+  EXPECT_EQ(engine.execution_provider, "cpu");
+
+  // A second Initialize releases the first session before it builds the next one.
+  std::weak_ptr<CtcAlignmentSession> first = engine.session;
+  AlignmentEngineConfig missing;
+  missing.hasModel = true;
+  missing.modelPath = "/no/such/model.onnx";
+  const auto failed = engine.Initialize(missing);
+  EXPECT_FALSE(failed.success);
+  EXPECT_FALSE(failed.outOfMemory);
+  EXPECT_FALSE(failed.providerFailed);
+  EXPECT_FALSE(failed.error.empty());
+  EXPECT_NE(failed.providerReport.find("\"kind\":\"init_failed\""), std::string::npos) << failed.providerReport;
+  EXPECT_TRUE(first.expired());
+  EXPECT_EQ(engine.session, nullptr);
+
+  AlignmentEngineConfig broken = ConfigOf(in, -1);
+  const auto invalid = engine.Initialize(broken);
+  EXPECT_FALSE(invalid.success);
+  EXPECT_NE(invalid.error.find("numThreads"), std::string::npos) << invalid.error;
+  EXPECT_TRUE(invalid.providerReport.empty());
+
+  // No model: success with no session and no provider.
+  const auto none = engine.Initialize(AlignmentEngineConfig{});
+  EXPECT_TRUE(none.success);
+  EXPECT_EQ(engine.session, nullptr);
+  EXPECT_EQ(none.executionProvider, "");
+}
+
+// A model load that fails leaves a registered id uninitialized: every use is not found, and a later
+// init of the id works. A first failed init leaves nothing behind.
+TEST(AlignmentEngineRegistry, AFailedLoadLeavesTheIdWithoutAnEngine) {
+  TinyAlignmentInput in;
+  SoEngineRegistry<AlignmentEngine> registry;
+  AlignmentEngineConfig bad;
+  bad.hasModel = true;
+  bad.modelPath = "/no/such/model.onnx";
+  EXPECT_EQ(registry.reinit("host-test-fail", [&](AlignmentEngine& e) { return LoadEngine(e, bad); }),
+            SoRegistryStatus::kLoadFailed);
+  EXPECT_FALSE(registry.registered("host-test-fail"));
+
+  ASSERT_EQ(registry.reinit("host-test-fail", [&](AlignmentEngine& e) { return LoadEngine(e, ConfigOf(in)); }),
+            SoRegistryStatus::kOk);
+  EXPECT_EQ(registry.reinit("host-test-fail", [&](AlignmentEngine& e) { return LoadEngine(e, bad); }),
+            SoRegistryStatus::kLoadFailed);
+  SoRegistryStatus status = SoRegistryStatus::kOk;
+  EXPECT_FALSE(registry.acquire("host-test-fail", &status));
+  EXPECT_EQ(status, SoRegistryStatus::kNotFound);
+  EXPECT_TRUE(registry.registered("host-test-fail"));
+  ASSERT_EQ(registry.reinit("host-test-fail", [&](AlignmentEngine& e) { return LoadEngine(e, ConfigOf(in)); }),
+            SoRegistryStatus::kOk);
+  EXPECT_TRUE(registry.acquire("host-test-fail"));
+  registry.removeAll();
+}
+
+// A re-init waits for the leases of the old engine (the new model must not load next to a model that
+// is in use) and answers busy when they do not end; the old engine stays usable then.
+TEST(AlignmentEngineRegistry, AReinitWhileALeaseIsHeldAnswersBusyAndKeepsTheOldEngine) {
+  TinyAlignmentInput in;
+  SoEngineRegistry<AlignmentEngine> registry(std::chrono::milliseconds(150));
+  ASSERT_EQ(registry.reinit("host-test-busy", [&](AlignmentEngine& e) { return LoadEngine(e, ConfigOf(in)); }),
+            SoRegistryStatus::kOk);
+  auto lease = registry.acquire("host-test-busy");
+  ASSERT_TRUE(lease);
+  EXPECT_EQ(registry.reinit("host-test-busy", [&](AlignmentEngine& e) { return LoadEngine(e, ConfigOf(in, 2)); }),
+            SoRegistryStatus::kBusy);
+  EXPECT_FALSE(lease->RequireSession().Align("A", in.samples.data(), in.samples.size(), 16000).words.empty());
+  lease.reset();
+  EXPECT_TRUE(registry.acquire("host-test-busy"));  // the old engine is usable
+  EXPECT_EQ(registry.reinit("host-test-busy", [&](AlignmentEngine& e) { return LoadEngine(e, ConfigOf(in, 2)); }),
+            SoRegistryStatus::kOk);
+  registry.removeAll();
+}
+
+// A load waits for the deferred release of a destroyed engine that a long run still holds (the
+// destroyed model must not sit in memory next to the next one), then loads.
+TEST(AlignmentEngineRegistry, ALoadWaitsForTheDeferredReleaseOfADestroyedEngine) {
+  TinyAlignmentInput in;
+  SoEngineRegistry<AlignmentEngine> registry;
+  ASSERT_EQ(registry.reinit("host-test-old", [&](AlignmentEngine& e) { return LoadEngine(e, ConfigOf(in)); }),
+            SoRegistryStatus::kOk);
+  auto lease = registry.acquire("host-test-old");
+  ASSERT_TRUE(lease);
+  std::weak_ptr<CtcAlignmentSession> weak = lease->session;
+  ASSERT_EQ(registry.remove("host-test-old"), SoRegistryStatus::kOk);
+
+  std::atomic<bool> loadedNew{false};
+  std::atomic<bool> oldFreedAtLoad{false};
+  std::thread loader([&] {
+    registry.reinit("host-test-new", [&](AlignmentEngine& e) {
+      oldFreedAtLoad = weak.expired();  // the load runs after the old session is freed
+      loadedNew = true;
+      return LoadEngine(e, ConfigOf(in));
+    });
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  EXPECT_FALSE(loadedNew.load()) << "the load must wait for the deferred release";
+  lease.reset();  // the run ends: the destroyed engine is freed, the load goes on
+  loader.join();
+  EXPECT_TRUE(loadedNew.load());
+  EXPECT_TRUE(oldFreedAtLoad.load());
+  registry.removeAll();
+}
+
 
 // Invalid options are rejected at create, before anything is built.
 TEST(CtcAlignmentSessionObject, InvalidThreadCountIsRejectedAtCreate) {
@@ -893,9 +1059,9 @@ TEST(CtcAlignmentSessionObject, InvalidThreadCountIsRejectedAtCreate) {
     CtcAlignmentSession::Create(in.model, in.vocab, "cpu", -1, &info);
     FAIL() << "numThreads -1 must be rejected";
   } catch (const SoCodedError& e) {
-    EXPECT_EQ(e.code(), "ALIGNMENT_OPTIONS_INVALID") << e.what();
+    EXPECT_EQ(e.code(), "ALIGNMENT_INVALID_ARGUMENT") << e.what();
   } catch (const std::exception& e) {
-    ADD_FAILURE() << "expected a coded ALIGNMENT_OPTIONS_INVALID: " << e.what();
+    ADD_FAILURE() << "expected a coded ALIGNMENT_INVALID_ARGUMENT: " << e.what();
   }
   EXPECT_TRUE(info.report.empty()) << info.report;
   // A good create right after is unaffected.
@@ -922,58 +1088,27 @@ TEST(CtcAlignmentSessionObject, FailedBuildIsAnInitFailureAndLeavesNothingBehind
   EXPECT_FALSE(session->Align("A", in.samples.data(), in.samples.size(), 16000).words.empty());
 }
 
-// Clear drops every engine at once (the module is invalidated); a run that holds a session
-// finishes on it.
-TEST(CtcAlignmentSessionObject, ClearDropsEveryEngineAndKeepsHeldSessionsAlive) {
-  using namespace sherpa_onnx::ctc_alignment;
+// A run on one thread while another thread destroys, re-inits or shuts down the engine: every run
+// holds its own lease, so each one finishes on a live session and the session is freed by whoever
+// lets go last. Meant for the sanitizer builds (ASan / TSan) as well.
+TEST(AlignmentEngineRegistry, RunsRaceDestroyReinitAndShutdownOfTheirEngine) {
   TinyAlignmentInput in;
-  auto& registry = CtcAlignmentSessionRegistry::Instance();
-  registry.Add("host-test-clear-a", CtcAlignmentSession::Create(in.model, in.vocab));
-  registry.Add("host-test-clear-b", CtcAlignmentSession::Create(in.model, in.vocab));
-  registry.Add("host-test-clear-none", nullptr);
-
-  std::shared_ptr<CtcAlignmentSession> held;
-  ASSERT_TRUE(registry.Lookup("host-test-clear-a", &held));
-  std::weak_ptr<CtcAlignmentSession> other;
-  {
-    std::shared_ptr<CtcAlignmentSession> b;
-    ASSERT_TRUE(registry.Lookup("host-test-clear-b", &b));
-    other = b;
-  }
-
-  registry.Clear();
-  EXPECT_FALSE(registry.Lookup("host-test-clear-a", nullptr));
-  EXPECT_FALSE(registry.Lookup("host-test-clear-b", nullptr));
-  EXPECT_FALSE(registry.Lookup("host-test-clear-none", nullptr));
-  // Nothing holds b: Clear freed it. a lives on for the run that holds it.
-  EXPECT_TRUE(other.expired());
-  EXPECT_FALSE(held->Align("A", in.samples.data(), in.samples.size(), 16000).words.empty());
-  // Clearing an empty registry, and an id that is registered again afterwards, both work.
-  registry.Clear();
-  registry.Add("host-test-clear-a", CtcAlignmentSession::Create(in.model, in.vocab));
-  EXPECT_TRUE(registry.Lookup("host-test-clear-a", nullptr));
-  registry.Clear();
-}
-
-// A run on one thread while another thread destroys (Remove), replaces (Add) or clears the engine:
-// every run holds its own reference, so each one finishes on a live session and the session is
-// freed by whoever lets go last. Meant for the sanitizer builds (ASan / TSan) as well.
-TEST(CtcAlignmentSessionObject, RunsRaceDestroyReplaceAndClearOfTheirEngine) {
-  using namespace sherpa_onnx::ctc_alignment;
-  TinyAlignmentInput in;
-  auto& registry = CtcAlignmentSessionRegistry::Instance();
+  SoEngineRegistry<AlignmentEngine> registry(std::chrono::milliseconds(2000));
   const std::string id = "host-test-race-engine";
-  registry.Add(id, CtcAlignmentSession::Create(in.model, in.vocab));
+  const std::string other_id = "host-test-race-other";
+  const auto load = [&](AlignmentEngine& e) { return LoadEngine(e, ConfigOf(in)); };
+  ASSERT_EQ(registry.reinit(id, load), SoRegistryStatus::kOk);
+  ASSERT_EQ(registry.reinit(other_id, load), SoRegistryStatus::kOk);
 
   std::atomic<bool> stop{false};
   std::atomic<int> runs{0};
   std::atomic<int> failures{0};
-  const auto runner = [&]() {
+  const auto runner = [&](const std::string& target) {
     while (!stop.load()) {
-      std::shared_ptr<CtcAlignmentSession> session;
-      if (!registry.Lookup(id, &session) || !session) continue;  // destroyed: nothing to run
+      auto lease = registry.acquire(target);
+      if (!lease) continue;  // destroyed or being re-initialised: nothing to run
       try {
-        if (session->Align("A", in.samples.data(), in.samples.size(), 16000).words.empty()) {
+        if (lease->RequireSession().Align("A", in.samples.data(), in.samples.size(), 16000).words.empty()) {
           failures.fetch_add(1);
         }
         runs.fetch_add(1);
@@ -982,44 +1117,33 @@ TEST(CtcAlignmentSessionObject, RunsRaceDestroyReplaceAndClearOfTheirEngine) {
       }
     }
   };
-  // Two runners on the same engine (serialised by the session's mutex) and one on a second engine.
-  const std::string other_id = "host-test-race-other";
-  registry.Add(other_id, CtcAlignmentSession::Create(in.model, in.vocab));
-  std::thread other_runner([&]() {
-    while (!stop.load()) {
-      std::shared_ptr<CtcAlignmentSession> session;
-      if (!registry.Lookup(other_id, &session) || !session) continue;
-      if (session->Align("A", in.samples.data(), in.samples.size(), 16000).words.empty()) {
-        failures.fetch_add(1);
-      }
-      runs.fetch_add(1);
-    }
-  });
-  std::thread run_a(runner);
-  std::thread run_b(runner);
+  std::thread run_a(runner, id);
+  std::thread run_b(runner, id);
+  std::thread other_runner(runner, other_id);
 
-  // The destroyer: replace, remove and re-add the engine many times while the runners go.
+  // The destroyer: re-init, remove and re-add the engine many times while the runners go. A re-init
+  // that finds a lease held waits for it (or answers busy), a destroy never waits.
   for (int i = 0; i < 40; ++i) {
     switch (i % 4) {
       case 0:
-        registry.Add(id, CtcAlignmentSession::Create(in.model, in.vocab));  // replace
+      case 2: {
+        const SoRegistryStatus s = registry.reinit(id, load);
+        EXPECT_TRUE(s == SoRegistryStatus::kOk || s == SoRegistryStatus::kBusy) << static_cast<int>(s);
         break;
+      }
       case 1:
-        registry.Remove(id);
-        break;
-      case 2:
-        registry.Add(id, CtcAlignmentSession::Create(in.model, in.vocab));
+        registry.remove(id);
         break;
       default:
-        registry.Remove(id);
-        registry.Remove(id);  // twice is a no-op
+        registry.remove(id);
+        EXPECT_EQ(registry.remove(id), SoRegistryStatus::kNotFound);  // twice is not found
         break;
     }
     std::this_thread::yield();
   }
-  registry.Add(id, CtcAlignmentSession::Create(in.model, in.vocab));
+  registry.reinit(id, load);
   while (runs.load() < 20) std::this_thread::yield();
-  registry.Clear();  // the module goes away while the runners still loop
+  registry.removeAll();  // the module goes away while the runners still loop
   stop.store(true);
   run_a.join();
   run_b.join();
@@ -1027,9 +1151,10 @@ TEST(CtcAlignmentSessionObject, RunsRaceDestroyReplaceAndClearOfTheirEngine) {
 
   EXPECT_EQ(failures.load(), 0);
   EXPECT_GE(runs.load(), 20);
-  EXPECT_FALSE(registry.Lookup(id, nullptr));
-  EXPECT_FALSE(registry.Lookup(other_id, nullptr));
+  EXPECT_FALSE(registry.acquire(id));
+  EXPECT_FALSE(registry.acquire(other_id));
 }
+
 
 // An explicit vocabulary that does not parse (or is empty) is an init failure, not a silent switch
 // to the English defaults; no session is created and a good vocabulary right after still works.

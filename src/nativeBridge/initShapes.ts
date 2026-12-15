@@ -214,6 +214,16 @@ export const OCR_INIT_SHAPE: InitShape = {
   quantization: 'string',
 };
 
+export const ALIGNMENT_INIT_SHAPE: InitShape = {
+  initMode: 'string',
+  modelDir: 'string',
+  modelPaths: 'object',
+  modelType: 'string',
+  quantization: 'string',
+  numThreads: 'number',
+  provider: 'string',
+};
+
 /**
  * Rejects an options object whose value has another primitive type than its shape row names
  * (`undefined` and `null` count as not set; a key without a row is left to the native resolve).

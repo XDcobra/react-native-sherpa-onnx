@@ -140,7 +140,7 @@ This sub-plan does not introduce new codes; it asserts every code produced by su
 Catalog used by `error-codes-catalog.test.ts`:
 
 ```
-ALIGNMENT_OPTIONS_INVALID
+ALIGNMENT_INVALID_ARGUMENT
 ALIGNMENT_MODEL_PATH_INVALID
 ALIGNMENT_GRANULARITY_INVALID
 ALIGNMENT_ASR_HYPOTHESIS_MISSING

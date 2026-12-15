@@ -309,15 +309,26 @@ export type PunctuationInitBridgeOptions = {
   debug?: boolean;
 };
 
-/** `initializeAlignment(instanceId, options)`. All fields are optional: without `modelPath` the engine has no model. */
+/**
+ * `initializeAlignment(instanceId, options)`. Every field is optional: an init without `modelDir`
+ * and `modelPaths` is an engine without a model. The keys are the envelope of every engine init
+ * plus the alignment options.
+ */
 export type AlignmentInitBridgeOptions = {
-  /** Absolute path of the alignment ONNX model. */
-  modelPath?: string;
-  /** Absolute path of the model's vocab.json (otherwise a sidecar next to the model, else the baked English defaults). */
-  vocabPath?: string;
+  /** `'auto'` (default) detects the model in `modelDir`; `'custom'` takes `modelPaths`. */
+  initMode?: string;
+  /** Model folder (auto). */
+  modelDir?: string;
+  /** Resolved absolute path map of a custom init: `model` (required), `vocab` (optional vocab.json). */
+  modelPaths?: Object;
+  /** `'wav2vec2'` (custom: required; auto: optional hint). */
+  modelType?: string;
+  /** Quantization preference of the auto detection. */
+  quantization?: string;
+  /** ONNX Runtime intra-op threads: unset = 0 = ONNX Runtime's own choice, otherwise a whole number >= 1. */
+  numThreads?: number;
   /** Encoded provider request (`encodeProviderRequest`). */
   provider?: string;
-  numThreads?: number;
 };
 
 /** `initializeOcr(instanceId, options)`. */
@@ -2227,13 +2238,19 @@ export interface Spec extends TurboModule {
   // ==================== Alignment / Subtitle Methods ====================
 
   /**
-   * Create an alignment engine. With `options.modelPath` the engine owns its alignment model
-   * (an ONNX Runtime session, built here under `options.provider`, with `options.vocabPath` and
-   * `options.numThreads`) until `destroyAlignment`; without it the engine runs the modes that
-   * need no model. Rejects like the other engines' init: `ALIGNMENT_PROVIDER_FAILED` (phase
-   * `init`) / `ALIGNMENT_INIT_FAILED` / `ALIGNMENT_OUT_OF_MEMORY`, each with `userInfo.attempts`.
-   * A `options.vocabPath` that cannot be read or is not a usable vocabulary is an
-   * `ALIGNMENT_INIT_FAILED` (empty attempts), not a silent switch to the English defaults.
+   * Create (or re-init) an alignment engine. With `options.modelDir` (auto) or `options.modelPaths`
+   * (custom) the engine owns its alignment model (an ONNX Runtime session, built here under
+   * `options.provider` with `options.numThreads`: unset, 0 or negative lets ONNX Runtime choose, a
+   * value that is not whole is invalid) until `destroyAlignment`; without them the
+   * engine runs the modes that need no model. One native call: the shared resolve (rows, kind,
+   * detection with `options.quantization`, custom path validation) runs before anything is
+   * released. Initializing an id that already exists is a re-init (the old model is released
+   * before the new one loads). Rejects like the other engines' init: `ALIGNMENT_INVALID_ARGUMENT` /
+   * `ALIGNMENT_PROVIDER_FAILED` (phase `init`) / `ALIGNMENT_INIT_FAILED` / `ALIGNMENT_OUT_OF_MEMORY`
+   * / `ALIGNMENT_INSTANCE_BUSY`, each init failure with `userInfo.attempts`. A vocabulary that
+   * cannot be read or is not a usable vocabulary is an `ALIGNMENT_INIT_FAILED` (empty attempts),
+   * not a silent switch to the English defaults. Resolves with the model facts, `vocabPath`
+   * included (the vocabulary the detection found, for the romanizer profile).
    */
   initializeAlignment(
     instanceId: string,
@@ -2245,6 +2262,8 @@ export interface Spec extends TurboModule {
   ): Promise<{
     instanceId: string;
     hasModel: boolean;
+    /** Absolute path of the vocab.json in use; empty / absent when the engine uses the English defaults. */
+    vocabPath?: string;
     /** Execution provider that runs: the bare name of the attempt that created the model (cpu, coreml, ...). Set with a model. */
     executionProvider?: string;
     providerAttempts?: Array<{
@@ -2257,10 +2276,11 @@ export interface Spec extends TurboModule {
   }>;
 
   /**
-   * Free the engine's model at once. A native call that runs keeps its own reference and
-   * finishes (the memory goes when it returns); a call that has not started, or starts later,
-   * rejects with `ALIGNMENT_DESTROYED`, on both platforms. The JS engine waits for its own
-   * calls before it calls this. An unknown id resolves.
+   * Destroy, deferred-free: the id is gone at once, a native call that runs keeps its engine and
+   * finishes (the model is freed when it returns); a call that has not started, or starts later,
+   * rejects with `ALIGNMENT_INSTANCE_NOT_FOUND`, on both platforms. Never waits and is never
+   * `ALIGNMENT_INSTANCE_BUSY`. The JS engine waits for its own calls before it calls this. An
+   * unknown id resolves; a blank id is `ALIGNMENT_INVALID_ARGUMENT`.
    */
   destroyAlignment(instanceId: string): Promise<void>;
 

@@ -73,7 +73,7 @@ function toNativeMode(
     return mode;
   }
   throw sdkError(
-    AlignmentErrorCode.OPTIONS_INVALID,
+    AlignmentErrorCode.INVALID_ARGUMENT,
     `Unsupported alignment mode: ${String(mode)}`
   );
 }
@@ -93,7 +93,7 @@ function buildNativeOptions(
   if (options.mode === 'accurate') {
     if (options.segmentation?.mode !== 'off' && options.segmentation != null) {
       throw sdkError(
-        'ALIGNMENT_OPTIONS_INVALID',
+        'ALIGNMENT_INVALID_ARGUMENT',
         'accurate segmentation options are routed by the strategy drivers and cannot be sent through native options directly.'
       );
     }

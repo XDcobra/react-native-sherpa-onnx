@@ -137,6 +137,7 @@ Full API and modes: [segmentation-engine.md](./segmentation-engine.md). Feature-
 
 - The OS sends memory-pressure notifications; the app is killed if it exceeds a per-device threshold (no fixed number, varies from ~1 GB on older devices to > 2 GB on newer ones). Subscribe with `onMemoryPressure` from `react-native-sherpa-onnx/memory` to react to them — see [memory-pressure.md](memory-pressure.md).
 - A catchable C++ allocation failure (`std::bad_alloc`) on an offline run or on a model init rejects with **`<MODULE>_OUT_OF_MEMORY`** (see [Out-of-memory error codes](#out-of-memory-error-codes)). OS process kills and hard native aborts still terminate without a JS error — watch for silent crashes in logs.
+- A JS reload (the module is invalidated) removes every engine of the process-wide engine registry of a module, with a bounded wait for the runs that still use one: the reloaded JS context cannot reach the old instance ids, so engines left behind would only keep their models in memory. An init that is still loading when this happens releases what it loaded.
 - Recommendation: test on the lowest-tier device you intend to support.
 
 ### Android
