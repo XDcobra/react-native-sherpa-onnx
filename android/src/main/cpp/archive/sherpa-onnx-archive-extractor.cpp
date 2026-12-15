@@ -1067,6 +1067,11 @@ ExtractionResult ArchiveHelper::Extract(
     const std::string& operation_id,
     bool skip_integrity_probe) {
   StartOperation(operation_id);
+  // The registration ends on every way out (a return, an exception from the extraction).
+  struct Finish {
+    const std::string& id;
+    ~Finish() { ArchiveHelper::FinishOperation(id); }
+  } finish{operation_id};
   ExtractionResult result;
   {
     TargetLock target_lock(target_path);  // a second extraction into this target waits here
@@ -1075,7 +1080,6 @@ ExtractionResult ArchiveHelper::Extract(
                  : ExtractFile(source_path, target_path, force, skip_entries,
                                std::move(on_progress), operation_id, skip_integrity_probe);
   }
-  FinishOperation(operation_id);
   return result;
 }
 
@@ -1172,6 +1176,11 @@ ExtractionResult ArchiveHelper::ExtractFromStream(
     ProgressCallback on_progress,
     const std::string& operation_id) {
   StartOperation(operation_id);
+  // The registration ends on every way out (a return, an exception from the extraction).
+  struct Finish {
+    const std::string& id;
+    ~Finish() { ArchiveHelper::FinishOperation(id); }
+  } finish{operation_id};
   ExtractionResult result;
   {
     TargetLock target_lock(target_path);  // a second extraction into this target waits here
@@ -1180,7 +1189,6 @@ ExtractionResult ArchiveHelper::ExtractFromStream(
                  : ExtractStream(read_cb, read_user_data, target_path, force, skip_entries,
                                  std::move(on_progress), operation_id);
   }
-  FinishOperation(operation_id);
   return result;
 }
 
