@@ -578,8 +578,9 @@ add_executable(speaker_embedding_core_test
 )
 target_include_directories(speaker_embedding_core_test PRIVATE
   "${SPEAKER_EMBEDDING_CORE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
 )
-target_link_libraries(speaker_embedding_core_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+target_link_libraries(speaker_embedding_core_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} Threads::Threads)
 add_test(NAME speaker_embedding_core_test COMMAND $<TARGET_FILE:speaker_embedding_core_test>)
 set_tests_properties(speaker_embedding_core_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
@@ -1838,6 +1839,7 @@ target_include_directories(videobuffer_core_host_test PRIVATE
   "${LIBYUV_ROOT}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
   "${IMAGE_CPP_ROOT}"
   "${IMAGE_CPP_ROOT}/decode"
   "${PDF_CPP_ROOT}"
@@ -1932,6 +1934,7 @@ if(TARGET PkgConfig::LIBAV)
     "${LIBYUV_ROOT}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${IMAGE_CPP_ROOT}"
     "${IMAGE_CPP_ROOT}/decode"
     "${PDF_CPP_ROOT}"
@@ -2035,6 +2038,7 @@ if(TARGET PkgConfig::LIBAV)
       "${LIBYUV_ROOT}/include"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
       "${IMAGE_CPP_ROOT}"
       "${IMAGE_CPP_ROOT}/decode"
       "${PDF_CPP_ROOT}"

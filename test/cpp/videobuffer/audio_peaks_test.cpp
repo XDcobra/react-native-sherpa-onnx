@@ -3,6 +3,7 @@
 // store's copy-into and the bridge. FFmpeg-free (files: audio_peaks_ffmpeg_test).
 
 #include "AudioRegistry.h"
+#include "SoCancel.h"
 #include "peaks/PeaksAccumulator.h"
 #include "peaks/PeaksBridge.h"
 #include "peaks/PeaksCompute.h"

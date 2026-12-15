@@ -126,7 +126,7 @@ TEST_F(ExportSessionTest, SecondExportPoolFull) {
   auto st = VideoExportSession::Run(e->id(), "/tmp/out.mp4", "mp4", opts,
                                     nullptr, nullptr);
   EXPECT_FALSE(st.ok);
-  EXPECT_EQ(st.errorCode, kErrEncoderBusy);
+  EXPECT_EQ(st.errorCode, sherpa_onnx::codec::kErrVideoEncoderBusy);
   VideoRegistry::Instance().Release(e->id());
 }
 #endif
