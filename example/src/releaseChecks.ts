@@ -70,6 +70,7 @@ import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import {
   detectModel,
   getCustomModelPathRequirements,
+  resolveFileSourceForModelInit,
 } from 'react-native-sherpa-onnx/detect';
 import { setDebugQnnSimulation } from 'react-native-sherpa-onnx/diagnostics';
 import {
@@ -5261,15 +5262,25 @@ async function sttInitChecks(): Promise<CaseResult[]> {
       got: missingFst,
     });
     // setConfig: a value that is not usable rejects; a negative blank penalty is a value.
+    // The row has its own engine: a failed load of the rows above frees the id by design.
+    const configId = 'stt-set-config-check';
+    const configLoad = await outcome(
+      native.initializeStt(configId, echoOptions())
+    );
     const badConfig = await outcome(
-      native.setSttConfig(echoId, { maxActivePaths: 1.5 })
+      native.setSttConfig(configId, { maxActivePaths: 1.5 })
     );
     const negativeBlank = await outcome(
-      native.setSttConfig(echoId, { blankPenalty: -0.5 })
+      native.setSttConfig(configId, { blankPenalty: -0.5 })
     );
+    await native.destroyStt(configId).catch(() => undefined);
     cases.push({
       name: 'stt_set_config_invalid_value_rejects_and_negative_blank_penalty_passes',
-      ok: badConfig === 'STT_INVALID_ARGUMENT' && negativeBlank === 'resolved',
+      ok:
+        configLoad === 'resolved' &&
+        badConfig === 'STT_INVALID_ARGUMENT' &&
+        negativeBlank === 'resolved',
+      configLoad,
       badConfig,
       negativeBlank,
     });
@@ -5616,6 +5627,11 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
       (e: unknown) => codeOf(e)
     );
   const source = getBundledModelFileSource('vits-piper-en_US-lessac-low');
+  // A piper pack has no text frontend of its own, and the app bundle is read-only: the engines
+  // that take plain text get the bundled en-US lexicon (an auto init: option `lexicon`; a custom
+  // init: `modelPaths.lexicon`), the same on both platforms.
+  const enUsLexicon = bundledEnUsTtsLexicon();
+  const enUsLexiconPath = await resolveFileSourceForModelInit(enUsLexicon);
 
   const load = async (name: string, extra: Record<string, unknown>) => {
     let engine: Awaited<ReturnType<typeof createTts>> | undefined;
@@ -5699,13 +5715,18 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
       ['TTS_INVALID_ARGUMENT']
     );
   }
+  // Through the public API: the TypeScript builder checks the shape of the option (a string for a
+  // number) before the call, the same on both platforms (iOS codegen would drop it unseen).
   const wrongType = await outcome(
-    native.initializeTts('tts-wrong-type', {
+    createTts({
       initMode: 'custom',
       modelType: 'vits',
-      modelPaths: { ttsModel: '/x.onnx', tokens: '/t.txt' },
+      customConfig: {
+        ttsModel: { kind: 'fs', path: '/x.onnx' },
+        tokens: { kind: 'fs', path: '/t.txt' },
+      },
       numThreads: 'two',
-    })
+    } as unknown as Parameters<typeof createTts>[0])
   );
   cases.push({
     name: 'tts_init_wrong_type_rejects',
@@ -5756,9 +5777,12 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
       await int8Engine?.destroy().catch(() => undefined);
     }
     try {
+      // With no preference the largest file wins (model.int8.onnx); fp32 asks for the 1-byte
+      // model.onnx, which is not a model.
       plainEngine = await createTts({
         modelSource: quantSource,
         modelType: 'vits',
+        quantization: 'fp32',
       });
     } catch (e) {
       plain = codeOf(e);
@@ -5769,7 +5793,7 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
       name: 'tts_init_quantization_is_honoured_on_auto_init',
       ok: int8 === 'resolved' && plain === 'TTS_INIT_FAILED',
       int8,
-      plain,
+      fp32: plain,
     });
   } catch (e) {
     cases.push({
@@ -5786,8 +5810,12 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
   let engine: Awaited<ReturnType<typeof createTts>> | undefined;
   try {
     const detected = await detectTtsModel(source, { modelType: 'vits' });
-    const modelPaths = detected.paths;
-    engine = await createTts({ modelSource: source, modelType: 'vits' });
+    const modelPaths = { ...(detected.paths ?? {}), lexicon: enUsLexiconPath };
+    engine = await createTts({
+      modelSource: source,
+      modelType: 'vits',
+      lexicon: enUsLexicon,
+    });
     const id = engine.instanceId;
     const custom = (paths: Record<string, string>, extra = {}) => ({
       initMode: 'custom',
@@ -5859,6 +5887,23 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
       ok: again === 'resolved' && usable === 'resolved',
       again,
       usable,
+    });
+    // A custom init built from the paths of a detect gives the engine of the auto init (same
+    // paths, same text frontend): acceptsText is the same after it.
+    const autoAcceptsText = engine.acceptsText;
+    const customResult: any = await native
+      .initializeTts(id, custom(modelPaths ?? {}))
+      .catch((e: unknown) => ({ code: codeOf(e) }));
+    cases.push({
+      name: 'tts_custom_init_from_detected_paths_keeps_accepts_text',
+      ok:
+        customResult?.success === true &&
+        customResult.acceptsText === autoAcceptsText,
+      autoAcceptsText,
+      customAcceptsText: customResult?.acceptsText,
+      detectedPathKeys: Object.keys(modelPaths ?? {}).join(','),
+      detectedLexicon:
+        (modelPaths as Record<string, string> | undefined)?.lexicon ?? '',
     });
     const blank = await outcome(native.getTtsSampleRate('  '));
     const unknown = await outcome(native.getTtsSampleRate('tts-never-created'));
@@ -5942,7 +5987,11 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
 
     // A destroy during a synthesis resolves at once; the synthesis finishes on the engine it holds;
     // a later use of the id is TTS_INSTANCE_NOT_FOUND.
-    const doomed = await createTts({ modelSource: source, modelType: 'vits' });
+    const doomed = await createTts({
+      modelSource: source,
+      modelType: 'vits',
+      lexicon: enUsLexicon,
+    });
     try {
       const destroyRun = await duringSynthesis(doomed.instanceId, () =>
         outcome(native.destroyTts(doomed.instanceId))
@@ -6039,7 +6088,8 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
 
     // silenceScale is observable: multi-sentence text is longer with 3 than with 0.2, per call and
     // at init (the init level also applies to a call with `extra`, which takes the GenerationConfig path).
-    const sentences = 'Hello there. How are you today. I am fine thank you.';
+    const sentences =
+      'Hello there. How are you today. I am fine thank you. See you soon. Have a nice day. Goodbye for now.';
     const lengthWith = async (
       targetId: string,
       generationOptions: Record<string, unknown>
@@ -6072,11 +6122,13 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
     const initLong = await createTts({
       modelSource: source,
       modelType: 'vits',
+      lexicon: enUsLexicon,
       silenceScale: 3,
     });
     const initShort = await createTts({
       modelSource: source,
       modelType: 'vits',
+      lexicon: enUsLexicon,
       silenceScale: 0.2,
     });
     try {
