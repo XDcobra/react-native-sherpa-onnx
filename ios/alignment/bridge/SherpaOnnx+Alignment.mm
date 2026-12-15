@@ -79,14 +79,6 @@ static AlignmentLease AcquireAlignmentOrReject(NSString *instanceId, RCTPromiseR
   return lease;
 }
 
-static std::string alignmentTimingModeToSegmentTimingMode(const std::string &timingMode, const std::string &fallbackMode) {
-  if (timingMode == "aligned") return "accurate";
-  if (timingMode == "proportional" || timingMode == "estimated" || timingMode == "accurate" || timingMode == "vad") {
-    return timingMode;
-  }
-  return fallbackMode;
-}
-
 static std::vector<std::string> splitTextUnits(const std::string &text, const std::string &granularity) {
   std::vector<std::string> units;
   if (granularity == "word") {
@@ -450,6 +442,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         return;
       }
       sherpa_onnx::alignment::AlignmentResult result;
+      std::vector<SegRecord> records;
       if (modeStr == "proportional") {
         result = sherpa_onnx::alignment::AlignProportional(
             inputText,
@@ -505,25 +498,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             }
           }
         }
-        if (anchors.empty()) {
-          std::lock_guard<std::mutex> segLock(g_seg_mutex);
-          if (outputEntry->segments.size() > 0) {
-            reject(kSegmentErrInvalidState,
-                   [NSString stringWithFormat:@"Offline segment buffer already populated: %@", segmentOutBufferId],
-                   nil);
-            return;
-          }
-          outputEntry->segments.clear();
-          resolve(@{
-            @"outputSegmentBufferId": segmentOutBuffer,
-            @"segmentsWritten": @(0),
-          });
-          return;
-        }
-
-        const auto units = splitTextUnits(inputText, granularityStr);
+        const auto units = anchors.empty() ? std::vector<std::string>{} : splitTextUnits(inputText, granularityStr);
         const auto mapped = mapUnitsToAnchorsMonotonicWeight(units, anchors);
-        std::vector<SegRecord> records;
         records.reserve(anchors.size());
         const size_t unmappedCount = std::count_if(mapped.begin(), mapped.end(), [](const auto &group) {
           return group.empty();
@@ -546,83 +522,67 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
           r.endSample = anchor.endSample;
           r.sampleRate = inputSampleRate;
           r.durationUs = seg_frames_to_us(std::max(0, anchor.endSample - anchor.startSample), inputSampleRate);
-          NSDictionary *tokenMetadata = @{
-            @"mappingStrategy": @"vadMonotonicWeightDP",
-            @"textUnitCount": @(units.size()),
-            @"vadAnchorCount": @(anchors.size()),
-            @"mappedUnitCount": @(group.size()),
-            @"unmappedVadAnchorCount": @(unmappedCount),
-          };
-          NSDictionary *payload = @{
-            @"text": [NSString stringWithUTF8String:textJoined.c_str()] ?: @"",
-            @"timingMode": @"vad",
-            @"granularity": [NSString stringWithUTF8String:granularityStr.c_str()] ?: @"sentence",
-            @"tokenMetadata": tokenMetadata,
-          };
-          NSData *payloadData = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
-          if (payloadData != nil) {
-            r.payloadJson.assign((const char *)payloadData.bytes, payloadData.length);
+          @try {
+            NSDictionary *payload = SoValueToNSDictionary(sherpaonnx::BuildVadAlignmentSegmentJsValue(
+                textJoined, granularityStr, units.size(), anchors.size(), group.size(), unmappedCount));
+            NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+            if (!data) throw std::runtime_error("Could not encode VAD alignment payload");
+            r.payloadJson.assign((const char *)data.bytes, data.length);
+          } @catch (NSException *ex) {
+            reject(kAlignmentErrCode, ex.reason, nil);
+            return;
+          } @catch (...) {
+            throw;  // Preserve the outer C++ out-of-memory and provider handling.
           }
           records.push_back(std::move(r));
         }
+      } else {
+        throw std::runtime_error("Unsupported alignment mode");
+      }
+
+      @try {
+        if (modeStr != "vad") {
+          const auto timingMode = sherpaonnx::AlignmentTimingMode(result.timing_mode, modeStr);
+          records.reserve(result.subtitles.size());
+          sherpaonnx::ForEachAlignmentSubtitle(result, [&](const std::string &text, double start, double end) {
+            const auto sample = [inputSampleRate](double time) {
+              return static_cast<int>(std::min<double>(INT_MAX, std::round(time * inputSampleRate)));
+            };
+            SegRecord r;
+            r.startSample = sample(start);
+            r.endSample = sample(end);
+            r.id = "seg_align_" + std::to_string(records.size()) + "_" + std::to_string(r.startSample) +
+                   "_" + std::to_string(r.endSample);
+            r.kind = "alignment";
+            r.sourceAudioBufferId = audioId;
+            r.sampleRate = inputSampleRate;
+            r.durationUs = seg_frames_to_us(r.endSample - r.startSample, inputSampleRate);
+            NSDictionary *payload = SoValueToNSDictionary(sherpaonnx::BuildAlignmentSegmentJsValue(
+                text, timingMode, granularityStr));
+            NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+            if (!data) throw std::runtime_error("Could not encode alignment payload");
+            r.payloadJson.assign((const char *)data.bytes, data.length);
+            records.push_back(std::move(r));
+          });
+        }
+        NSDictionary *receipt = SoValueToNSDictionary(
+            sherpaonnx::BuildAlignmentWrittenJsValue(segmentOutId, records.size()));
         {
           std::lock_guard<std::mutex> segLock(g_seg_mutex);
-          if (outputEntry->segments.size() > 0) {
+          if (!outputEntry->segments.empty()) {
             reject(kSegmentErrInvalidState,
                    [NSString stringWithFormat:@"Offline segment buffer already populated: %@", segmentOutBufferId],
                    nil);
             return;
           }
-          outputEntry->segments = records;
+          outputEntry->segments = std::move(records);
         }
-        resolve(@{
-          @"outputSegmentBufferId": segmentOutBuffer,
-          @"segmentsWritten": @((int)records.size()),
-        });
-        return;
-      } else {
-        throw std::runtime_error("Unsupported alignment mode");
+        resolve(receipt);
+      } @catch (NSException *ex) {
+        reject(kAlignmentErrCode, ex.reason, nil);
+      } @catch (...) {
+        throw;
       }
-      const std::string timingMode = alignmentTimingModeToSegmentTimingMode(result.timing_mode, modeStr);
-      std::vector<SegRecord> records;
-      records.reserve(result.subtitles.size());
-      for (int i = 0; i < (int)result.subtitles.size(); ++i) {
-        const auto &item = result.subtitles[i];
-        const int startSample = std::max(0, static_cast<int>(std::round(item.start_s * inputSampleRate)));
-        const int endSample = std::max(startSample, static_cast<int>(std::round(item.end_s * inputSampleRate)));
-        SegRecord r;
-        r.id = "seg_align_" + std::to_string(i) + "_" + std::to_string(startSample) + "_" + std::to_string(endSample);
-        r.kind = "alignment";
-        r.sourceAudioBufferId = audioId;
-        r.startSample = startSample;
-        r.endSample = endSample;
-        r.sampleRate = inputSampleRate;
-        r.durationUs = seg_frames_to_us(std::max(0, endSample - startSample), inputSampleRate);
-        NSDictionary *payload = @{
-          @"text": [NSString stringWithUTF8String:item.text.c_str()] ?: @"",
-          @"timingMode": [NSString stringWithUTF8String:timingMode.c_str()] ?: @"",
-          @"granularity": [NSString stringWithUTF8String:granularityStr.c_str()] ?: @"sentence",
-        };
-        NSData *payloadData = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
-        if (payloadData != nil) {
-          r.payloadJson.assign((const char *)payloadData.bytes, payloadData.length);
-        }
-        records.push_back(std::move(r));
-      }
-      {
-        std::lock_guard<std::mutex> segLock(g_seg_mutex);
-        if (outputEntry->segments.size() > 0) {
-          reject(kSegmentErrInvalidState,
-                 [NSString stringWithFormat:@"Offline segment buffer already populated: %@", segmentOutBufferId],
-                 nil);
-          return;
-        }
-        outputEntry->segments = records;
-      }
-      resolve(@{
-        @"outputSegmentBufferId": segmentOutBuffer,
-        @"segmentsWritten": @((int)records.size()),
-      });
     } catch (const std::bad_alloc &) {
       reject(kAlignmentErrOfflineOom, kAlignmentOfflineOomMessage, nil);
     } catch (const std::exception &e) {
@@ -761,22 +721,13 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         throw SoCodedError("ALIGNMENT_NATIVE_ACCURATE_FAILED", e.what());
       }
 
-      NSMutableArray *subtitles =
-          [NSMutableArray arrayWithCapacity:result.subtitles.size()];
-      for (const auto &item : result.subtitles) {
-        [subtitles addObject:@{
-          @"text": [NSString stringWithUTF8String:item.text.c_str()] ?: @"",
-          @"start": @(item.start_s),
-          @"end": @(item.end_s),
-        }];
+      @try {
+        resolve(SoValueToNSDictionary(sherpaonnx::BuildAlignmentResultValue(result)));
+      } @catch (NSException *ex) {
+        reject(kAlignmentErrNativeAccurateFailed, ex.reason, nil);
+      } @catch (...) {
+        throw;
       }
-
-      const std::string normalizedTimingMode =
-          alignmentTimingModeToSegmentTimingMode(result.timing_mode, "accurate");
-      resolve(@{
-        @"subtitles": subtitles,
-        @"timingMode": [NSString stringWithUTF8String:normalizedTimingMode.c_str()] ?: @"accurate",
-      });
     } catch (const std::bad_alloc &) {
       reject(kAlignmentErrOfflineOom, kAlignmentOfflineOomMessage, nil);
     } catch (const std::exception &e) {
@@ -920,23 +871,13 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         throw SoCodedError("ALIGNMENT_FORCED_CTC_FAILED", e.what());
       }
 
-      NSMutableArray *tokens = [NSMutableArray arrayWithCapacity:result.tokens.size()];
-      for (const auto &token : result.tokens) {
-        [tokens addObject:@{
-          @"text": [NSString stringWithUTF8String:token.text.c_str()] ?: @"",
-          @"startMs": @(token.start_ms),
-          @"endMs": @(token.end_ms),
-        }];
+      @try {
+        resolve(SoValueToNSDictionary(sherpaonnx::BuildForcedCtcResultValue(result)));
+      } @catch (NSException *ex) {
+        reject(kAlignmentErrForcedCtcFailed, ex.reason, nil);
+      } @catch (...) {
+        throw;
       }
-
-      resolve(@{
-        @"tokens": tokens,
-        @"consumedTokenCount": @(result.consumed_token_count),
-        @"diagnostics": @{
-          @"ctcBlankRatio": @(result.diagnostics.ctc_blank_ratio),
-          @"framesProcessed": @(result.diagnostics.frames_processed),
-        },
-      });
     } catch (const std::bad_alloc &) {
       reject(kAlignmentErrOfflineOom, kAlignmentOfflineOomMessage, nil);
     } catch (const std::exception &e) {

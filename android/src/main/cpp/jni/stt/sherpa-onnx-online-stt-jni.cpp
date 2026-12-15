@@ -1,3 +1,5 @@
+#include "stt/SttResultJsValue.h"
+#include "jni/jni_result.h"
 #include "common/ProviderJsValue.h"
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 #include "sherpa-onnx-online-stt-init.h"
@@ -23,7 +25,6 @@
 #include <vector>
 #include "jni/jni_common.h"
 
-using sherpaonnx::NewHashMap;
 using sherpaonnx::CopyFloatArray;
 using sherpaonnx::JStringToUtf8;
 
@@ -41,20 +42,9 @@ namespace {
 sherpaonnx::SoEngineRegistry<sherpaonnx::OnlineSttWrapper> g_online_stt;
 using OnlineSttLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineSttWrapper>;
 
-/** Throws the coded error of a failure (the STT code row); returns false then. */
-bool ThrowIfFailed(JNIEnv* env, const sherpaonnx::SoInitError& error) {
-  if (!error.failed()) return true;
-  sherpaonnx::JniThrowCoded(env, sherpaonnx::kSttCodes.codeFor(error.kind), error.message);
-  return false;
-}
-
 /** The lease of `instanceId`, or none after throwing STT_INVALID_ARGUMENT / STT_INSTANCE_NOT_FOUND. */
 OnlineSttLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
-  const std::string id = JStringToUtf8(env, instanceId);
-  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  OnlineSttLease lease = g_online_stt.acquire(id, &status);
-  if (!lease) ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "STT", id));
-  return lease;
+  return sherpaonnx::JniAcquireOrThrow(env, g_online_stt, sherpaonnx::kSttCodes, "STT", instanceId);
 }
 
 /**
@@ -99,10 +89,9 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInstanceInfo(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   OnlineSttLease lease = AcquireOrThrow(env, instanceId);
   if (!lease) return nullptr;
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  return sherpaonnx::FinishMap(env, map, sherpaonnx::PutInt(env, map, mapPut, "sampleRate", lease->getSampleRate()));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildOnlineSttInfoJsValue(lease->getSampleRate());
+  });
 }
 
 // The samples one pipeline worker drains per step (StreamingChunkSize.h): the raw request
@@ -215,15 +204,9 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetResult(
     }
   }
 
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  const bool complete =
-      sherpaonnx::PutString(env, map, mapPut, "text", result.text) &&
-      sherpaonnx::PutStringList(env, map, mapPut, "tokens", result.tokens) &&
-      sherpaonnx::PutLongArray(env, map, mapPut, "timestampsUs", result.timestampsUs) &&
-      (result.startTimeUs < 0 || sherpaonnx::PutLong(env, map, mapPut, "startTimeUs", result.startTimeUs));
-  return sherpaonnx::FinishMap(env, map, complete);
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildOnlineSttResultJsValue(std::move(result));
+  });
 }
 
 JNIEXPORT jboolean JNICALL

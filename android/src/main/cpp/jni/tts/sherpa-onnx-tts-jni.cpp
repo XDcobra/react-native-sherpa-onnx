@@ -1,3 +1,5 @@
+#include "tts/TtsResultJsValue.h"
+#include "jni/jni_result.h"
 #include "tts/TtsInitJsValue.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
 #include "sherpa-onnx-tts-generate-error.h"
@@ -33,10 +35,7 @@
 #include "jni/jni_common.h"
 #include "jni/jni_option_map.h"
 
-using sherpaonnx::NewHashMap;
-using sherpaonnx::CopyFloatArray;
 using sherpaonnx::JStringToUtf8;
-using sherpaonnx::JavaHashMapToStringMap;
 
 #define TTS_JNI_TAG "SherpaOnnx:tts"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TTS_JNI_TAG, __VA_ARGS__)
@@ -59,20 +58,9 @@ std::mutex g_referenceMutex;
 std::unordered_map<jlong, std::shared_ptr<PaOfflineSampleView>> g_references;
 jlong g_nextReference = 1;
 
-/** Throws the coded error of a failure (the TTS code row); returns false then. */
-bool ThrowIfFailed(JNIEnv* env, const sherpaonnx::SoInitError& error) {
-  if (!error.failed()) return true;
-  sherpaonnx::JniThrowCoded(env, sherpaonnx::kTtsCodes.codeFor(error.kind), error.message);
-  return false;
-}
-
 /** The lease of `instanceId`, or none after throwing TTS_INVALID_ARGUMENT / TTS_INSTANCE_NOT_FOUND. */
 TtsLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
-  const std::string id = JStringToUtf8(env, instanceId);
-  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  TtsLease lease = g_tts.acquire(id, &status);
-  if (!lease) ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "TTS", id));
-  return lease;
+  return sherpaonnx::JniAcquireOrThrow(env, g_tts, sherpaonnx::kTtsCodes, "TTS", instanceId);
 }
 
 /**
@@ -98,45 +86,33 @@ sherpaonnx::SoInitError ReinitEngine(JNIEnv* env, const std::string& id, const s
       [&] { return sherpaonnx::TtsLoadError(*load); });
 }
 
-jobject AudioResultToMap(JNIEnv* env,
-                         const sherpaonnx::TtsWrapper::AudioResult& audio) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  const bool ok = !audio.samples.empty() && audio.sampleRate > 0;
-  if (!sherpaonnx::PutBoolean(env, map, mapPut, "success", ok)) {
-    env->DeleteLocalRef(map);
-    return nullptr;
-  }
-  if (!ok) {
-    const sherpaonnx::TtsGenerateError fallback = {
-        sherpaonnx::kTtsErrorEmptyOutput, "TTS generated empty audio"};
-    const bool complete =
-        sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                              audio.errorCode.empty() ? fallback.code : audio.errorCode) &&
-        sherpaonnx::PutString(env, map, mapPut, "error",
-                              audio.errorMessage.empty() ? fallback.message : audio.errorMessage);
-    return sherpaonnx::FinishMap(env, map, complete);
-  }
-  const bool complete = sherpaonnx::PutFloatArray(env, map, mapPut, "samples", audio.samples) &&
-                        sherpaonnx::PutInt(env, map, mapPut, "sampleRate", audio.sampleRate);
-  return sherpaonnx::FinishMap(env, map, complete);
-}
-
 std::vector<std::vector<int32_t>> ParsePhonemes(JNIEnv* env,
                                                 jobjectArray outer) {
   std::vector<std::vector<int32_t>> out;
   if (outer == nullptr) return out;
   const jsize n = env->GetArrayLength(outer);
+  if (env->ExceptionCheck()) return {};
   out.reserve(static_cast<size_t>(n));
   for (jsize i = 0; i < n; ++i) {
     auto inner = static_cast<jintArray>(env->GetObjectArrayElement(outer, i));
+    if (env->ExceptionCheck()) {
+      if (inner) env->DeleteLocalRef(inner);
+      return {};
+    }
     std::vector<int32_t> row;
     if (inner != nullptr) {
       const jsize m = env->GetArrayLength(inner);
+      if (env->ExceptionCheck()) {
+        env->DeleteLocalRef(inner);
+        return {};
+      }
       row.resize(static_cast<size_t>(m));
       if (m > 0) {
         env->GetIntArrayRegion(inner, 0, m, row.data());
+        if (env->ExceptionCheck()) {
+          env->DeleteLocalRef(inner);
+          return {};
+        }
       }
       env->DeleteLocalRef(inner);
     }
@@ -150,17 +126,30 @@ std::vector<std::vector<std::string>> ParseTokens(JNIEnv* env,
   std::vector<std::vector<std::string>> out;
   if (outer == nullptr) return out;
   const jsize n = env->GetArrayLength(outer);
+  if (env->ExceptionCheck()) return {};
   out.reserve(static_cast<size_t>(n));
   for (jsize i = 0; i < n; ++i) {
     auto inner = static_cast<jobjectArray>(env->GetObjectArrayElement(outer, i));
+    if (env->ExceptionCheck()) {
+      if (inner) env->DeleteLocalRef(inner);
+      return {};
+    }
     std::vector<std::string> row;
     if (inner != nullptr) {
       const jsize m = env->GetArrayLength(inner);
+      if (env->ExceptionCheck()) {
+        env->DeleteLocalRef(inner);
+        return {};
+      }
       row.reserve(static_cast<size_t>(m));
       for (jsize j = 0; j < m; ++j) {
         auto js = static_cast<jstring>(env->GetObjectArrayElement(inner, j));
-        row.push_back(JStringToUtf8(env, js));
+        if (!env->ExceptionCheck()) row.push_back(JStringToUtf8(env, js));
         if (js) env->DeleteLocalRef(js);
+        if (env->ExceptionCheck()) {
+          env->DeleteLocalRef(inner);
+          return {};
+        }
       }
       env->DeleteLocalRef(inner);
     }
@@ -172,6 +161,7 @@ std::vector<std::vector<std::string>> ParseTokens(JNIEnv* env,
 std::string ResolveTtsText(JNIEnv* env, jstring text, jstring textBufferId,
                            std::string* error) {
   const std::string textId = JStringToUtf8(env, textBufferId);
+  if (env->ExceptionCheck()) return {};
   if (!textId.empty()) {
     TxtOfflineTextView view;
     std::string errCode;
@@ -261,7 +251,7 @@ sherpaonnx::TtsWrapper::AudioResult GenerateCollecting(
   } else {
     ok = engine.generateStream(text, sid, speed, streamCb, &finalAudio);
   }
-  if (ok && !finalAudio.samples.empty() && finalAudio.sampleRate > 0) {
+  if (ok && sherpaonnx::HasGeneratedAudio(finalAudio)) {
     return finalAudio;
   }
   if (!ok || samples.empty()) {
@@ -412,15 +402,11 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInstanceInfo(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   TtsLease lease = AcquireOrThrow(env, instanceId);
   if (!lease) return nullptr;
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  const bool complete =
-      sherpaonnx::PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(lease->getSampleRate())) &&
-      sherpaonnx::PutInt(env, map, mapPut, "numSpeakers", static_cast<jint>(lease->getNumSpeakers())) &&
-      sherpaonnx::PutBoolean(env, map, mapPut, "acceptsText", lease->acceptsText()) &&
-      sherpaonnx::PutString(env, map, mapPut, "modelType", sherpaonnx::TtsModelKindToString(lease->getModelKind()));
-  return sherpaonnx::FinishMap(env, map, complete);
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildTtsInfoJsValue(lease->getSampleRate(), lease->getNumSpeakers(),
+                                            lease->acceptsText(),
+                                            sherpaonnx::TtsModelKindToString(lease->getModelKind()));
+  });
 }
 
 // The generation options of a live pipeline start: the same resolve and model type policy as a
@@ -469,18 +455,22 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerate(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring text, jstring textBufferId,
     jobject options, jobject extra, jobjectArray phonemeCodepoints, jobjectArray tokens, jboolean live,
-    jobject progressCallback, jlong referenceHold) {
+    jobject progressCallback, jlong referenceHold) try {
   // A run with a progress callback (an operationId) registers before it leases the engine: a destroy
   // / re-init quiesce stops it and it ends as TTS_CANCELLED (template v2.5). A run without one has
   // no cancel hook and finishes on its lease.
-  const sherpaonnx::so_run::RunGuard run(sherpaonnx::TtsRuns(), JStringToUtf8(env, instanceId));
+  const auto id = JStringToUtf8(env, instanceId);
+  if (env->ExceptionCheck()) return nullptr;
+  const sherpaonnx::so_run::RunGuard run(sherpaonnx::TtsRuns(), id);
   TtsLease lease = AcquireOrThrow(env, instanceId);
   if (!lease) return nullptr;
 
   sherpaonnx::TtsGenerationOptions generation;
   if (!ResolveGenerationOrThrow(env, *lease, options, extra, live, &generation)) return nullptr;
   generation.phonemeCodepoints = ParsePhonemes(env, phonemeCodepoints);
+  if (env->ExceptionCheck()) return nullptr;
   generation.tokens = ParseTokens(env, tokens);
+  if (env->ExceptionCheck()) return nullptr;
 
   ProgressBridge bridge;
   if (!ResolveProgressBridge(env, progressCallback, &bridge)) {
@@ -523,7 +513,8 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerate(
 
   std::string textErr;
   const std::string resolved = ResolveTtsText(env, text, textBufferId, &textErr);
-  if (!textErr.empty() && !JStringToUtf8(env, textBufferId).empty()) {
+  if (env->ExceptionCheck()) return nullptr;
+  if (!textErr.empty()) {
     // The text input buffer itself failed (as on iOS: TTS_BUFFER_NOT_FOUND).
     sherpaonnx::JniThrowCoded(env, "TTS_BUFFER_NOT_FOUND", textErr);
     return nullptr;
@@ -538,7 +529,18 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeGenerate(
     audio.errorCode = "TTS_CANCELLED";
     audio.errorMessage = "TTS synthesis was cancelled";
   }
-  return AudioResultToMap(env, audio);
+  return sherpaonnx::JniResult(env, [&] {
+    const bool ok = sherpaonnx::HasGeneratedAudio(audio);
+    auto result = sherpaonnx::BuildTtsGeneratedJsValue(std::move(audio));
+    if (ok) result.Set("success", so::Value::Bool(true));
+    return result;
+  });
+} catch (const std::bad_alloc&) {
+  sherpaonnx::JniThrowOutOfMemory(env, "Not enough memory for TTS generation");
+  return nullptr;
+} catch (...) {
+  sherpaonnx::JniThrowRuntimeException(env, "TTS generation failed");
+  return nullptr;
 }
 
 // Stops the batch generations of the instance that have an operationId (the quiesce step of a

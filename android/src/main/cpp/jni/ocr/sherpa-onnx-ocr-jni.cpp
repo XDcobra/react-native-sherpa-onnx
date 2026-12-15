@@ -279,10 +279,11 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
     so::Value payload = sherpa_onnx::ocr::BuildOcrRecognizeSuccessValue(
         outcome.family, std::move(outcome.result));
     bool converted = false;
-    jpayload = sherpaonnx::SoValueToJObject(env, payload, &converted);
+    bool oom = false;
+    jpayload = sherpaonnx::SoValueToJObject(env, payload, &converted, &oom);
     if (!converted) {
       outcome.ok = false;
-      outcome.errorCode = "OCR_INTERNAL_ERROR";
+      outcome.errorCode = oom ? kOcrCodes.outOfMemory : "OCR_INTERNAL_ERROR";
       outcome.errorMessage = "recognize result could not be converted for the bridge";
     }
   }

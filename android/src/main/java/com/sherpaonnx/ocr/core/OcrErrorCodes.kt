@@ -13,6 +13,7 @@ object OcrErrorCodes {
   const val CANCELLED = "OCR_CANCELLED"
   const val ALREADY_POPULATED = "OCR_ALREADY_POPULATED"
   const val INTERNAL_ERROR = "OCR_INTERNAL_ERROR"
+  const val OUT_OF_MEMORY = "OCR_OUT_OF_MEMORY"
   const val INIT_FAILED = "OCR_INIT_FAILED"
   /** The native release failed unexpectedly (a destroy never waits and is never busy). */
   const val DESTROY_FAILED = "OCR_DESTROY_FAILED"

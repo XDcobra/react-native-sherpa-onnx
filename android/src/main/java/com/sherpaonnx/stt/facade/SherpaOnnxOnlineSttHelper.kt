@@ -120,6 +120,8 @@ internal class SherpaOnnxOnlineSttHelper(
       }
       Log.i(logTag, "[SherpaOnnx:init] online-stt Create ok")
       promise.resolve(JniWritables.soValueMap(raw, SttErrorCodes.INIT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: OutOfMemoryError) {
       Log.e(logTag, "[SherpaOnnx:init] online-stt Create OOM ${e.message}", e)
       promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Not enough memory to load the speech-to-text model", e)
@@ -254,6 +256,8 @@ internal class SherpaOnnxOnlineSttHelper(
       }
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: OutOfMemoryError) {
       Log.e(logTag, "startSttPipeline OOM: ${e.message}", e)
       promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Not enough memory for speech-to-text", e)

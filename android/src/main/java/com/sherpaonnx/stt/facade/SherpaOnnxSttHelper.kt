@@ -1,6 +1,8 @@
 package com.sherpaonnx.stt.facade
 
 import com.sherpaonnx.bridge.JniWritables
+import com.sherpaonnx.bridge.computePayload
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.ProviderErrors
 import android.content.Context
 import android.util.Log
@@ -110,6 +112,8 @@ internal class SherpaOnnxSttHelper(
       }
       Log.i(logTag, "[SherpaOnnx:init] stt Create ok")
       promise.resolve(JniWritables.soValueMap(raw, SttErrorCodes.INIT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       val errorMsg = "Exception creating recognizer: ${e.message ?: e.javaClass.simpleName}"
       Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $errorMsg", e)
@@ -187,6 +191,8 @@ internal class SherpaOnnxSttHelper(
         OfflineOomError.message("speech-to-text"),
         e
       )
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, OfflineOomError.message("speech-to-text"), e)
     } catch (e: SttOutOfMemoryException) {
       Log.e(logTag, "transcribe OOM (native): ${e.message}", e)
       promise.reject(
@@ -223,16 +229,11 @@ internal class SherpaOnnxSttHelper(
     return transcribeResultFromMap(raw)
   }
 
-  private fun transcribeResultFromMap(raw: HashMap<String, Any>): TranscribeResult {
-    val ok = raw["success"] as? Boolean ?: false
-    if (!ok) {
-      val message = raw["error"] as? String ?: "Recognition failed"
-      if (raw["errorCode"] == SttErrorCodes.STT_OUT_OF_MEMORY) {
-        throw SttOutOfMemoryException(message)
-      }
-      ProviderErrors.throwIfProviderFailure(raw)
-      throw IllegalStateException(message)
+  private fun transcribeResultFromMap(result: HashMap<String, Any>): TranscribeResult {
+    if (result["success"] != true && result["errorCode"] == SttErrorCodes.STT_OUT_OF_MEMORY) {
+      throw SttOutOfMemoryException(result["error"] as? String ?: "Recognition failed")
     }
+    val raw = computePayload(result)
     @Suppress("UNCHECKED_CAST")
     val tokenList = raw["tokens"] as? ArrayList<*>
     val tokens = tokenList?.map { it?.toString().orEmpty() }?.toTypedArray() ?: emptyArray()

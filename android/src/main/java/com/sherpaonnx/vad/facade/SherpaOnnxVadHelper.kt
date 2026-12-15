@@ -224,7 +224,12 @@ class SherpaOnnxVadHelper internal constructor(
       ?.takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
       ?.getMap("modelPaths")
       ?.let { typedOptionMap(it) }
-    val result = nativeInitialize(instanceId, optionMap, modelPaths, Runnable { stopAndRemovePipelineForInstance(instanceId) })
+    val result = try {
+      nativeInitialize(instanceId, optionMap, modelPaths, Runnable { stopAndRemovePipelineForInstance(instanceId) })
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(VadErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
+    }
     if (result == null) {
       promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD init returned no result")
       return

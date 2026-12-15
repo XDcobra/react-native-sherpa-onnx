@@ -14,6 +14,7 @@
 #include "jni/jni_utf8.h"
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <new>
 #include <string>
@@ -38,20 +39,35 @@ SeparationLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
 
 /** The stems of a result as a float[][]; null after a throw (out of memory). */
 jobjectArray StemsToJava(JNIEnv* env, const sherpaonnx::SeparationProcessResult& result) {
+  if (result.stems.size() > std::numeric_limits<jsize>::max()) {
+    sherpaonnx::JniThrowOutOfMemory(env, "Too many separation stems for a Java array");
+    return nullptr;
+  }
   jclass floatArrayClass = env->FindClass("[F");
-  if (!floatArrayClass) return nullptr;
+  if (env->ExceptionCheck() || !floatArrayClass) {
+    if (floatArrayClass) env->DeleteLocalRef(floatArrayClass);
+    return nullptr;
+  }
   jobjectArray out =
       env->NewObjectArray(static_cast<jsize>(result.stems.size()), floatArrayClass, nullptr);
   env->DeleteLocalRef(floatArrayClass);
-  if (!out) {
+  if (env->ExceptionCheck() || !out) {
+    if (out) env->DeleteLocalRef(out);
     sherpaonnx::JniThrowOutOfMemory(
         env, "Not enough memory for offline source separation (JNI allocation failed)");
     return nullptr;
   }
   for (jsize i = 0; i < static_cast<jsize>(result.stems.size()); ++i) {
     const auto& stem = result.stems[static_cast<size_t>(i)];
+    if (stem.samples.size() > std::numeric_limits<jsize>::max()) {
+      env->DeleteLocalRef(out);
+      sherpaonnx::JniThrowOutOfMemory(env, "Separation stem exceeds Java array size");
+      return nullptr;
+    }
     jfloatArray stemArray = env->NewFloatArray(static_cast<jsize>(stem.samples.size()));
-    if (!stemArray) {
+    if (env->ExceptionCheck() || !stemArray) {
+      if (stemArray) env->DeleteLocalRef(stemArray);
+      env->DeleteLocalRef(out);
       sherpaonnx::JniThrowOutOfMemory(
           env, "Not enough memory for offline source separation (JNI allocation failed)");
       return nullptr;
@@ -60,8 +76,12 @@ jobjectArray StemsToJava(JNIEnv* env, const sherpaonnx::SeparationProcessResult&
       env->SetFloatArrayRegion(
           stemArray, 0, static_cast<jsize>(stem.samples.size()), stem.samples.data());
     }
-    env->SetObjectArrayElement(out, i, stemArray);
+    if (!env->ExceptionCheck()) env->SetObjectArrayElement(out, i, stemArray);
     env->DeleteLocalRef(stemArray);
+    if (env->ExceptionCheck()) {
+      env->DeleteLocalRef(out);
+      return nullptr;
+    }
   }
   return out;
 }
@@ -119,8 +139,10 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     SeparationLease lease = AcquireOrThrow(env, instanceId);
     if (!lease) return nullptr;
     const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
+    if (env->ExceptionCheck()) return nullptr;
 
     jsize n = env->GetArrayLength(samples);
+    if (env->ExceptionCheck()) return nullptr;
     if (n <= 0 || sampleRate <= 0) {
       LOGE(
           "nativeProcessSeparation: invalid input instanceId=%s n=%d sampleRate=%d",
@@ -138,6 +160,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     );
     std::vector<float> input(static_cast<size_t>(n));
     env->GetFloatArrayRegion(samples, 0, n, input.data());
+    if (env->ExceptionCheck()) return nullptr;
 
     const sherpaonnx::SeparationProcessResult result =
         lease->processMonoSamples(input.data(), static_cast<int32_t>(n), sampleRate);
@@ -171,6 +194,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     SeparationLease lease = AcquireOrThrow(env, instanceId);
     if (!lease) return nullptr;
     const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
+    if (env->ExceptionCheck()) return nullptr;
     PaOfflineSampleView view;
     // The coded failure of the buffer itself (missing, file changed, bad range).
     if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kSeparation, bufferId, -1, -1, &view)) {
@@ -215,6 +239,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
       const jint rate = static_cast<jint>(lease->getSampleRate());
       env->SetIntArrayRegion(outSampleRate, 0, 1, &rate);
     }
+    if (env->ExceptionCheck()) return nullptr;
     return StemsToJava(env, result);
   } catch (const std::bad_alloc&) {
     sherpaonnx::JniThrowOutOfMemory(

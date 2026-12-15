@@ -13,8 +13,10 @@ jobject JniResult(JNIEnv* env, Build&& build) {
   if (!JniGuardNativeRun(env, "build native result", [&] {
         const auto value = build();
         if (env->ExceptionCheck()) return;
-        out = SoValueToJObject(env, value);
-        if (!out) JniThrowRuntimeException(env, "Native result conversion failed");
+        bool oom = false;
+        out = SoValueToJObject(env, value, nullptr, &oom);
+        if (oom) JniThrowOutOfMemory(env, "Out of memory converting native result");
+        else if (!out) JniThrowRuntimeException(env, "Native result conversion failed");
       })) return nullptr;
   return out;
 }

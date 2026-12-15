@@ -6,14 +6,13 @@ import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
-import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReadableType
 import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.alignment.core.AlignmentErrorCodes
 import com.sherpaonnx.alignment.core.AlignmentOptionParsers
-import com.sherpaonnx.alignment.core.AlignmentResultMapper
+import com.sherpaonnx.alignment.core.AlignmentWrittenResult
 import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.NativeOutOfMemoryException
@@ -70,6 +69,8 @@ internal class SherpaOnnxAlignmentHelper {
         return
       }
       promise.resolve(JniWritables.soValueMap(initPayloadWithoutSuccess(result), AlignmentErrorCodes.ERR_INIT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
     } catch (e: Exception) {
@@ -154,21 +155,6 @@ internal class SherpaOnnxAlignmentHelper {
       .snapshotSegments(0, Int.MAX_VALUE)
       .filter { it.kind == "speech" && it.endSample >= it.startSample }
       .map { VadaAnchor(it.startSample, it.endSample) }
-  }
-
-  private fun writeAlignmentResult(
-    promise: Promise,
-    segmentOutId: String,
-    outputEntry: com.sherpaonnx.segment.pipeline.OfflineSegmentEntry,
-    records: List<SegmentRecord>,
-  ) {
-    outputEntry.populate(records)
-    promise.resolve(
-      com.facebook.react.bridge.Arguments.createMap().apply {
-        putString("outputSegmentBufferId", segmentOutId)
-        putInt("segmentsWritten", records.size)
-      }
-    )
   }
 
   fun alignOfflineTextToAudio(
@@ -274,6 +260,7 @@ internal class SherpaOnnxAlignmentHelper {
         )
         return
       }
+      var anchors = emptyList<VadaAnchor>()
       val raw = when (normalizedMode) {
         "proportional" -> nativeAlignProportional(
           instanceId,
@@ -282,6 +269,7 @@ internal class SherpaOnnxAlignmentHelper {
           audioEntry.sampleRate,
           normalizedGranularity,
           textId,
+          segmentOutId,
         )
 
         "estimated" -> {
@@ -294,6 +282,7 @@ internal class SherpaOnnxAlignmentHelper {
             estimatedRate,
             normalizedGranularity,
             textId,
+            segmentOutId,
           )
         }
 
@@ -307,6 +296,7 @@ internal class SherpaOnnxAlignmentHelper {
             audioEntry.sampleRate,
             normalizedGranularity,
             textId,
+            segmentOutId,
           )
         }
 
@@ -319,102 +309,61 @@ internal class SherpaOnnxAlignmentHelper {
             )
             return
           }
-          val anchors = resolveVadAnchorsFromOfflineBuffer(segmentationBufferId)
-          if (anchors.isEmpty()) {
-            writeAlignmentResult(promise, segmentOutId, outputEntry, emptyList())
-            return
-          }
-          val textForUnits =
-            com.sherpaonnx.text.pipeline.TextBufferNative.nativeReadOfflineText(textId).orEmpty()
-          val units = splitTextUnits(textForUnits, normalizedGranularity)
+          anchors = resolveVadAnchorsFromOfflineBuffer(segmentationBufferId)
+          val units = if (anchors.isEmpty()) emptyList() else splitTextUnits(
+            com.sherpaonnx.text.pipeline.TextBufferNative.nativeReadOfflineText(textId).orEmpty(),
+            normalizedGranularity,
+          )
           val mapped = mapUnitsToAnchorsMonotonicWeight(units, anchors)
-          val records = mutableListOf<SegmentRecord>()
-          for (i in anchors.indices) {
-            val unitGroup = mapped[i]
-            if (unitGroup.isEmpty()) continue
-            val joined = if (normalizedGranularity == "word") {
-              unitGroup.joinToString(" ")
-            } else {
-              unitGroup.joinToString(" ")
-            }.trim()
-            if (joined.isEmpty()) continue
-            val anchor = anchors[i]
-            val durationUs =
-              SegmentRecord.framesToUs((anchor.endSample - anchor.startSample).toLong(), audioEntry.sampleRate)
-            val tokenMetadata = JSONObject().apply {
-              put("mappingStrategy", "vadMonotonicWeightDP")
-              put("textUnitCount", units.size)
-              put("vadAnchorCount", anchors.size)
-              put("mappedUnitCount", unitGroup.size)
-              put("unmappedVadAnchorCount", mapped.count { it.isEmpty() })
-            }
-            records.add(
-              SegmentRecord(
-                id = "seg_align_vad_${i}_${anchor.startSample}_${anchor.endSample}",
-                kind = "alignment",
-                sourceAudioBufferId = audioId,
-                startSample = anchor.startSample,
-                endSample = anchor.endSample,
-                sampleRate = audioEntry.sampleRate,
-                durationUs = durationUs,
-                payloadJson = JSONObject().apply {
-                  put("text", joined)
-                  put("timingMode", "vad")
-                  put("granularity", normalizedGranularity)
-                  put("tokenMetadata", tokenMetadata)
-                }.toString(),
-              )
-            )
-          }
-          writeAlignmentResult(promise, segmentOutId, outputEntry, records)
-          return
+          nativeVadAlignmentResult(
+            segmentOutId,
+            normalizedGranularity,
+            Array(mapped.size) { mapped[it].joinToString(" ").trim() },
+            IntArray(mapped.size) { mapped[it].size },
+          )
         }
 
         else -> throw IllegalArgumentException("Unsupported alignment mode: $normalizedMode")
       }
-      val (subtitleItems, timingModeRaw) = AlignmentResultMapper.parseSubtitleItems(raw)
-      val timingMode = when (timingModeRaw.trim().lowercase()) {
-        "aligned" -> "accurate"
-        "proportional", "estimated", "accurate", "vad" -> timingModeRaw.trim().lowercase()
-        else -> normalizedMode
-      }
-      val records = subtitleItems.mapIndexed { index, item ->
-        val startSample = (item.startSec * audioEntry.sampleRate.toDouble())
-          .roundToInt()
-          .coerceAtLeast(0)
-        val endSample = (item.endSec * audioEntry.sampleRate.toDouble())
-          .roundToInt()
-          .coerceAtLeast(startSample)
-        val durationUs =
-                  SegmentRecord.framesToUs((endSample - startSample).toLong(), audioEntry.sampleRate)
+      val result = AlignmentWrittenResult(raw)
+      val records = result.segments.mapIndexed { index, row ->
+        val startSample: Int
+        val endSample: Int
+        val prefix: String
+        if (normalizedMode == "vad") {
+          val anchorIndex = row["anchorIndex"] as Int
+          val anchor = anchors[anchorIndex]
+          startSample = anchor.startSample
+          endSample = anchor.endSample
+          prefix = "seg_align_vad_$anchorIndex"
+        } else {
+          val rate = audioEntry.sampleRate.toDouble()
+          startSample = ((row["start"] as Double) * rate).roundToInt().coerceAtLeast(0)
+          endSample = ((row["end"] as Double) * rate).roundToInt().coerceAtLeast(startSample)
+          prefix = "seg_align_$index"
+        }
         SegmentRecord(
-          id = "seg_align_${index}_${startSample}_$endSample",
+          id = "${prefix}_${startSample}_$endSample",
           kind = "alignment",
           sourceAudioBufferId = audioId,
           startSample = startSample,
           endSample = endSample,
           sampleRate = audioEntry.sampleRate,
-          durationUs = durationUs,
-          payloadJson = JSONObject().apply {
-            put("text", item.text)
-            put("timingMode", timingMode)
-            put("granularity", normalizedGranularity)
-          }.toString(),
+          durationUs = SegmentRecord.framesToUs((endSample - startSample).toLong(), audioEntry.sampleRate),
+          payloadJson = JSONObject(row["payload"] as Map<*, *>).toString(),
         )
       }
+      val receipt = JniWritables.soValueMap(result.payload, AlignmentErrorCodes.ERR_ALIGNMENT)
       outputEntry.populate(records)
-      promise.resolve(
-        com.facebook.react.bridge.Arguments.createMap().apply {
-          putString("outputSegmentBufferId", segmentOutId)
-          putInt("segmentsWritten", records.size)
-        }
-      )
+      promise.resolve(receipt)
     } catch (e: SegmentPipelineException) {
       promise.reject(e.code, e.message, e)
     } catch (e: NativeCodedException) {
       // The native run's own code (a gone engine, a missing or empty buffer, an engine or
       // provider failure); ALIGNMENT_PROVIDER_FAILED carries userInfo.provider.
       rejectCoded(promise, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY, OfflineOomError.message("alignment"), e)
     } catch (e: OutOfMemoryError) {
       Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
       promise.reject(
@@ -506,12 +455,15 @@ internal class SherpaOnnxAlignmentHelper {
         normalizedSampleRate,
         normalizedGranularity,
         null,
+        null,
       )
-      promise.resolve(AlignmentResultMapper.alignmentResultToWritable(raw))
+      promise.resolve(JniWritables.soValueMap(raw, AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED))
     } catch (e: NativeCodedException) {
       // The native run's own code (a gone engine, a missing or empty buffer, an engine or
       // provider failure); ALIGNMENT_PROVIDER_FAILED carries userInfo.provider.
       rejectCoded(promise, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY, OfflineOomError.message("alignment"), e)
     } catch (e: OutOfMemoryError) {
       Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
       promise.reject(
@@ -574,11 +526,13 @@ internal class SherpaOnnxAlignmentHelper {
         normalizedGranularity,
         language?.trim().orEmpty(),
       )
-      promise.resolve(AlignmentResultMapper.forcedCtcResultToWritable(raw))
+      promise.resolve(JniWritables.soValueMap(raw, AlignmentErrorCodes.ERR_FORCED_CTC_FAILED))
     } catch (e: NativeCodedException) {
       // The native run's own code (a gone engine, a missing or empty buffer, an engine or
       // provider failure); ALIGNMENT_PROVIDER_FAILED carries userInfo.provider.
       rejectCoded(promise, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY, OfflineOomError.message("alignment"), e)
     } catch (e: OutOfMemoryError) {
       Log.e(AlignmentErrorCodes.TAG, "ALIGNMENT_OUT_OF_MEMORY: ${e.message}", e)
       promise.reject(
@@ -623,6 +577,14 @@ internal class SherpaOnnxAlignmentHelper {
     private external fun nativeShutdownAll()
 
     @JvmStatic
+    private external fun nativeVadAlignmentResult(
+      outputId: String,
+      granularity: String,
+      groups: Array<String>,
+      mappedCounts: IntArray,
+    ): HashMap<String, Any>
+
+    @JvmStatic
     private external fun nativeAlignProportional(
       instanceId: String,
       text: String,
@@ -630,6 +592,7 @@ internal class SherpaOnnxAlignmentHelper {
       sampleRate: Int,
       granularity: String,
       textBufferId: String?,
+      outputId: String?,
     ): HashMap<String, Any>
 
     @JvmStatic
@@ -640,6 +603,7 @@ internal class SherpaOnnxAlignmentHelper {
       sampleRate: Int,
       granularity: String,
       textBufferId: String?,
+      outputId: String?,
     ): HashMap<String, Any>
 
     @JvmStatic
@@ -652,6 +616,7 @@ internal class SherpaOnnxAlignmentHelper {
       sampleRate: Int,
       granularity: String,
       textBufferId: String?,
+      outputId: String?,
     ): HashMap<String, Any>
 
     @JvmStatic

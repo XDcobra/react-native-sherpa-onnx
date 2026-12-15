@@ -1,5 +1,6 @@
 package com.sherpaonnx.tts.service
 
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.bridge.JniWritables
 import android.os.Handler
 import android.util.Log
@@ -66,6 +67,8 @@ internal class TtsInitializationService(
         ?.let { typedOptionMap(it) }
       val raw = TtsNative.nativeInitialize(instanceId, optionMap, modelPaths, Runnable { stopPipeline(instanceId) })
       settle(promise, raw, "Failed to initialize TTS")
+    } catch (e: NativeOutOfMemoryException) {
+      rejectOnUiThread(promise, TtsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: OutOfMemoryError) {
       // Not an Exception: without this branch the init promise never settles.
       Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject OOM", e)
@@ -99,6 +102,8 @@ internal class TtsInitializationService(
       lengthScale?.let { overrides["lengthScale"] = it }
       val raw = TtsNative.nativeUpdateParams(instanceId, overrides, isPipelineRunning(instanceId))
       settle(promise, raw, "Failed to update TTS params")
+    } catch (e: NativeOutOfMemoryException) {
+      rejectOnUiThread(promise, TtsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: OutOfMemoryError) {
       Log.e("SherpaOnnxTts", "tts update OOM", e)
       rejectOnUiThread(promise, TtsErrorCodes.OUT_OF_MEMORY, "Not enough memory to load the TTS model.", e)

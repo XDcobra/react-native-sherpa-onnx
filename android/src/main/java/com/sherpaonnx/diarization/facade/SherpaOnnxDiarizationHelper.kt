@@ -1,5 +1,6 @@
 package com.sherpaonnx.diarization.facade
 
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
@@ -122,6 +123,8 @@ internal class SherpaOnnxDiarizationHelper(
         "initializeDiarization ok: instanceId=$instanceId sampleRate=${result["sampleRate"]}",
       )
       promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_INIT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(DiarizationErrorCodes.TAG, "Failed to initialize diarization", e)
       promise.reject(
@@ -262,6 +265,8 @@ internal class SherpaOnnxDiarizationHelper(
         }
 
         promise.resolve(JniWritables.soValueMap(written.payload, DiarizationErrorCodes.DIARIZATION_FAILED))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         // The input buffer itself failed (missing, file changed in place, bad range).
         rejectCoded(promise, e)
@@ -318,6 +323,8 @@ internal class SherpaOnnxDiarizationHelper(
           return@run
         }
         promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_FAILED))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         rejectCoded(promise, e)
       } catch (e: Exception) {
@@ -347,6 +354,8 @@ internal class SherpaOnnxDiarizationHelper(
           return@run
         }
         promise.resolve(JniWritables.soValueMapArray(list, DiarizationErrorCodes.DIARIZATION_FAILED))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         rejectCoded(promise, e)
       } catch (e: Exception) {
@@ -435,6 +444,8 @@ internal class SherpaOnnxDiarizationHelper(
         return
       }
       promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_INIT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject(
         DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
@@ -553,6 +564,8 @@ internal class SherpaOnnxDiarizationHelper(
         val map = Arguments.createMap()
         map.putString("pipelineId", pipelineId)
         promise.resolve(map)
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         // The engine went away while the worker started (its first native call is coded).
         rejectCoded(promise, e)
@@ -587,6 +600,8 @@ internal class SherpaOnnxDiarizationHelper(
           return@run
         }
         promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_FAILED))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         // The engine is gone, or the input buffer itself failed (missing, file changed in place, bad range).
         rejectCoded(promise, e)
@@ -609,6 +624,8 @@ internal class SherpaOnnxDiarizationHelper(
           return@run
         }
         promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_FAILED))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         rejectCoded(promise, e)
       } catch (e: Exception) {

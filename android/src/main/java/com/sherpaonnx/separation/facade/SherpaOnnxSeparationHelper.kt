@@ -140,6 +140,8 @@ internal class SherpaOnnxSeparationHelper(
         "initializeSeparation ok: instanceId=$instanceId sampleRate=${result["sampleRate"]} numStems=${result["numStems"]}",
       )
       promise.resolve(JniWritables.soValueMap(result, SeparationErrorCodes.SEPARATION_INIT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(SeparationErrorCodes.TAG, "Failed to initialize separation", e)
       promise.reject(

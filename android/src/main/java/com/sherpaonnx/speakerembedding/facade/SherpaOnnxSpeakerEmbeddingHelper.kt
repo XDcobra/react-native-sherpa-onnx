@@ -1,5 +1,6 @@
 package com.sherpaonnx.speakerembedding.facade
 
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -141,6 +142,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         return
       }
       promise.resolve(JniWritables.soValueMap(result, INIT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to initialize speaker embedding extractor", e)
       promise.reject(
@@ -485,6 +488,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         return
       }
       promise.resolve(JniWritables.soValueMap(result, MANAGER_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to create speaker embedding manager", e)
       promise.reject(
@@ -513,6 +518,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         nativeManagerAdd(managerId, name, flat, countInt, includeEmbeddings = false),
       ) { "Speaker manager add returned null" }
       promise.resolve(JniWritables.soValueMap(result, MANAGER_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
     } catch (e: Exception) {
@@ -631,6 +638,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         "Speaker embedding lookup returned null"
       }
       promise.resolve(JniWritables.soValueMap(result, MANAGER_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
     } catch (e: Exception) {
@@ -807,6 +816,10 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
    * userInfo) keeps its code, anything else is `SPEAKER_EMBEDDING_COMPUTE_FAILED`.
    */
   private fun rejectRunFailure(promise: Promise, e: Exception, fallbackMessage: String) {
+    if (e is NativeOutOfMemoryException) {
+      promise.reject(OFFLINE_OOM, OfflineOomError.message("speaker embedding"), e)
+      return
+    }
     if (e is NativeCodedException) {
       rejectCoded(promise, e)
       return

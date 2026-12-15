@@ -1,5 +1,6 @@
 package com.sherpaonnx.ocr.facade
 
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -158,6 +159,8 @@ class SherpaOnnxOcrHelper(
       out.putBoolean("supportsCrop", (result["supportsCrop"] as? Boolean) ?: true)
       out.putBoolean("producesElements", (result["producesElements"] as? Boolean) ?: false)
       promise.resolve(out)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OcrErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(TAG, "initializeOcr failed", e)
       promise.reject(OcrErrorCodes.INIT_FAILED, "OCR init failed: ${e.message}", e)

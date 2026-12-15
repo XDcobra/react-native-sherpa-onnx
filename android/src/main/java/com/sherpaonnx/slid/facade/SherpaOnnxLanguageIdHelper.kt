@@ -91,6 +91,8 @@ internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
         return
       }
       promise.resolve(JniWritables.soValueMap(result, LanguageIdErrorCodes.INIT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(LanguageIdErrorCodes.TAG, "Failed to initialize language identification", e)
       promise.reject(

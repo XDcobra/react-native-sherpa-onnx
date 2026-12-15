@@ -2,6 +2,7 @@ package com.sherpaonnx.tts.service
 
 import com.sherpaonnx.cancel.NativeCancel
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -212,17 +213,9 @@ internal class TtsBatchGenerationService(
     } catch (e: NativeCodedException) {
       // The text or reference buffer itself failed (missing, file changed in place).
       rejectCoded(promise, e)
-    } catch (e: OutOfMemoryError) {
-      Log.e("SherpaOnnxTts", "synthesizeTts OOM", e)
-      promise.reject(
-        "TTS_OUT_OF_MEMORY",
-        OfflineOomError.message("text-to-speech"),
-        e
-      )
     } catch (e: Throwable) {
       // Off the module thread an escaping Throwable would leave the promise unsettled.
-      Log.e("SherpaOnnxTts", "synthesizeTts error: ${e.message}", e)
-      promise.reject(TtsErrorCodes.GENERATE_FAILED, e.message ?: "Failed to synthesize speech", e)
+      rejectSynthesisFailure(promise, e)
     }
   }
 
@@ -245,8 +238,17 @@ internal class TtsBatchGenerationService(
     promise.reject(code, message)
   }
 
-  private companion object {
-    const val CANCELLED_CODE = "TTS_CANCELLED"
+  companion object {
+    private const val CANCELLED_CODE = "TTS_CANCELLED"
+
+    internal fun rejectSynthesisFailure(promise: Promise, e: Throwable) {
+      if (e is NativeOutOfMemoryException || e is OutOfMemoryError) {
+        promise.reject(TtsErrorCodes.OUT_OF_MEMORY, OfflineOomError.message("text-to-speech"), e)
+        return
+      }
+      Log.e("SherpaOnnxTts", "synthesizeTts error: ${e.message}", e)
+      promise.reject(TtsErrorCodes.GENERATE_FAILED, e.message ?: "Failed to synthesize speech", e)
+    }
   }
 
   private fun makeProgressCallback(operationId: String, cancelLease: NativeCancel.Lease?): TtsGenerateProgressCallback? {
