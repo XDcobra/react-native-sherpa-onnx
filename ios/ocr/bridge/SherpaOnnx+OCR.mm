@@ -12,6 +12,7 @@
 #include "init/SoEngineRegistry.h"
 #include "SoOptionMap.h"
 #include "../core/OcrBridgeState.h"
+#include "OcrRecognizeJsValue.h"
 #include "OcrTextPopulate.h"
 #include "OcrTypes.h"
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
@@ -28,6 +29,7 @@
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoCancel.h"
 #include "SoObjC.h"
+#include "SoValueObjC.h"
 
 using sherpa_onnx::image::ImageRegistry;
 using sherpa_onnx::ocr::CapabilitiesForFamily;
@@ -383,62 +385,10 @@ static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErro
         reject(kOcrInternal, @"recognize result missing family", nil);
         return;
       }
-      NSMutableDictionary *payload = [@{
-        @"family" : [NSString stringWithUTF8String:outcome.family.c_str()] ?: @"",
-        @"spanCount" : @(static_cast<NSInteger>(outcome.result.spans.size())),
-        @"raw" : [NSString stringWithUTF8String:outcome.result.raw_utf8.c_str()]
-            ?: @"",
-        @"instructionSpec" :
-            [NSString stringWithUTF8String:outcome.result.instruction_spec.c_str()]
-            ?: @"",
-      } mutableCopy];
-      if (sherpa_onnx::ocr::IsOcrVlmFamily(outcome.family)) {
-        payload[@"stopReason"] =
-            [NSString stringWithUTF8String:outcome.result.stop_reason.c_str()] ?: @"";
-        payload[@"complete"] = @(outcome.result.complete);
-      }
-      if (outcome.result.has_content) {
-        NSMutableDictionary *content = [@{
-          @"format" : [NSString stringWithUTF8String:sherpa_onnx::ocr::OcrContentFormatName(
-                          outcome.result.content.format)]
-              ?: @"markdown",
-          @"value" : [NSString stringWithUTF8String:outcome.result.content.value.c_str()]
-              ?: @"",
-        } mutableCopy];
-        if (!outcome.result.content.language.empty()) {
-          content[@"language"] =
-              [NSString stringWithUTF8String:outcome.result.content.language.c_str()] ?: @"";
-        }
-        payload[@"content"] = content;
-      }
-      NSMutableArray *elements = [NSMutableArray arrayWithCapacity:outcome.result.elements.size()];
-      for (const auto &element : outcome.result.elements) {
-        NSMutableDictionary *el = [@{
-          @"kind" : [NSString stringWithUTF8String:sherpa_onnx::ocr::OcrElementKindName(
-                        element.kind)]
-              ?: @"text",
-          @"frameIndex" : @(element.frame_index),
-        } mutableCopy];
-        if (element.has_quad) {
-          NSMutableArray *quad = [NSMutableArray arrayWithCapacity:8];
-          for (int i = 0; i < 8; ++i) {
-            [quad addObject:@(element.quad.xy[i])];
-          }
-          el[@"quad"] = quad;
-        }
-        if (element.has_utf16) {
-          el[@"utf16Start"] = @(element.utf16_start);
-          el[@"utf16End"] = @(element.utf16_end);
-        }
-        if (element.heading_level) {
-          el[@"headingLevel"] = @(*element.heading_level);
-        }
-        if (element.checked) {
-          el[@"checked"] = @(*element.checked);
-        }
-        [elements addObject:el];
-      }
-      payload[@"elements"] = elements;
+      // The one shared so::Value (ocr/OcrRecognizeJsValue.h), converted generically: no spans on
+      // the bridge, the same keys as Android.
+      NSDictionary *payload = SoValueToNSDictionary(
+          sherpa_onnx::ocr::BuildOcrRecognizeSuccessValue(outcome.family, outcome.result));
       resolve(payload);
     } catch (const std::exception &e) {
       reject(kOcrInternal, [NSString stringWithUTF8String:e.what()], nil);
