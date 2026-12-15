@@ -6,7 +6,6 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.errors.StartCodesId
-import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
@@ -29,8 +28,12 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
   private val embeddingHelper: SherpaOnnxSpeakerEmbeddingHelper,
   private val logTag: String,
 ) {
-  /** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
-  private val livePipelines = InstancePipelines()
+  /**
+   * Busy policy: a new start stops the running pipeline of the instance (after its buffer check).
+   * The tracker is the extractor helper's: the registry's quiesce step of a re-init or destroy of
+   * the extractor (or of the manager the pipeline labels with) stops it through the same tracker.
+   */
+  private val livePipelines = embeddingHelper.livePipelines
 
   fun startSpeakerIdentificationOfflineLivePipeline(
     instanceId: String,
@@ -119,6 +122,7 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
           segmentsOutEntry = SegmentPipelineRegistry.liveHandle(segmentsOutLiveBufferId),
         )
 
+        embeddingHelper.trackLiveManager(instanceId, managerId)
         val registeredId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)

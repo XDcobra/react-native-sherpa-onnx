@@ -1,6 +1,5 @@
 package com.sherpaonnx.speakerembedding.facade
 
-import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -12,10 +11,12 @@ import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.OfflineOomError
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.segment.pipeline.SegmentRecord
-import com.sherpaonnx.speakerembedding.config.SpeakerEmbeddingInitOptionsParser
+import com.facebook.react.bridge.ReadableType
+import com.sherpaonnx.bridge.typedOptionMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
@@ -33,17 +34,35 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
   // deliver a cancel while one is computing.
   private val computeExecutor = Executors.newCachedThreadPool()
 
-  /** Whether an extractor of this id is in the native registry and initialized. */
+  /**
+   * The speaker identification live pipeline of each extractor instance (busy policy of its start;
+   * stopped by the registry's quiesce step before a re-init or a destroy of the extractor releases
+   * its engine), and the manager each one labels with: a destroy of a manager stops them too.
+   */
+  internal val livePipelines = InstancePipelines()
+  private val liveManagerOfInstance = ConcurrentHashMap<String, String>()
+
+  /** Remembers that the live pipeline of [instanceId] labels with [managerId]. */
+  internal fun trackLiveManager(instanceId: String, managerId: String) {
+    liveManagerOfInstance[instanceId] = managerId
+  }
+
+  private fun stopLivePipelinesOfManager(managerId: String) {
+    for ((instanceId, id) in liveManagerOfInstance.entries.toList()) {
+      if (id == managerId) livePipelines.stopActive(instanceId)
+    }
+  }
+
+  /** Whether an extractor of this id is in the native registry and usable. */
   fun hasExtractor(instanceId: String): Boolean = nativeHasExtractor(instanceId)
 
-  /** Whether a manager of this id is in the native registry and created. */
+  /** Whether a manager of this id is in the native registry and usable. */
   fun hasManager(managerId: String): Boolean = nativeHasManager(managerId)
-
-  private fun extractorGateKey(instanceId: String): String = "speaker-emb:$instanceId"
 
   fun shutdown() {
     computeExecutor.shutdownNow()
-    // The native registry owns the engines; an in-flight compute keeps its wrapper alive.
+    livePipelines.stopAll()
+    // The native registry owns the engines; an in-flight compute keeps its lease on its engine.
     nativeShutdownAll()
   }
 
@@ -72,33 +91,50 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     }
   }
 
+  /**
+   * A converter only: the shared C++ checks the id, resolves the options
+   * (speaker-embedding/sherpa-onnx-speaker-embedding-init.h: envelope, rows, kind, detect or
+   * validate), re-inits the id in the shared extractor registry and names the code of a failure
+   * (the speaker embedding code row).
+   */
   fun initializeSpeakerEmbeddingExtractor(
     instanceId: String,
     options: ReadableMap,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    val parsed = SpeakerEmbeddingInitOptionsParser.parse(options)
-    if (parsed == null) {
-      promise.reject(
-        INIT_FAILED,
-        if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
-          "custom init requires initMode, modelType, and modelPaths"
-        } else {
-          "auto init requires modelDir"
-        },
-      )
-      return
-    }
+    val optionMap = typedOptionMap(options)
+    val modelPaths = options
+      .takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
+      ?.getMap("modelPaths")
+      ?.let { typedOptionMap(it) }
     try {
-      if (parsed.initMode == "custom") {
-        initializeExtractorCustom(instanceId, parsed, promise)
-      } else {
-        initializeExtractorAuto(instanceId, parsed, promise)
+      @Suppress("UNCHECKED_CAST")
+      val result = nativeInitializeExtractor(
+        instanceId,
+        optionMap,
+        modelPaths,
+        Runnable { livePipelines.stopActive(instanceId) },
+      ) as? HashMap<String, Any>
+      if (result == null) {
+        promise.reject(INIT_FAILED, "Speaker embedding initialize returned null")
+        return
       }
+      if (result["success"] as? Boolean != true) {
+        ProviderErrors.rejectInitFailure(
+          promise,
+          result["code"] as? String ?: INIT_FAILED,
+          (result["error"] as? String)?.takeIf { it.isNotBlank() }
+            ?: "Failed to initialize speaker embedding extractor",
+          ProviderErrors.reportOf(result),
+        )
+        return
+      }
+      val out = Arguments.createMap()
+      out.putBoolean("success", true)
+      ProviderErrors.putExecutionProvider(out, result)
+      out.putInt("dim", (result["dim"] as? Number)?.toInt() ?: 0)
+      out.putString("modelType", (result["modelType"] as? String) ?: "unknown")
+      promise.resolve(out)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to initialize speaker embedding extractor", e)
       promise.reject(
@@ -109,82 +145,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     }
   }
 
-  private fun initializeExtractorCustom(
-    instanceId: String,
-    parsed: SpeakerEmbeddingInitOptionsParser.Parsed,
-    promise: Promise,
-  ) {
-    val modelTypeStr = parsed.modelType.trim()
-    if (isAutoModelType(modelTypeStr)) {
-      promise.reject(INIT_FAILED, "custom init requires a concrete modelType")
-      return
-    }
-    val pathStrings = parsed.modelPaths.orEmpty()
-    if (pathStrings["model"].isNullOrBlank()) {
-      promise.reject(INIT_FAILED, "custom init requires modelPaths.model")
-      return
-    }
-    val result = nativeInitializeExtractorCustom(
-      instanceId,
-      modelTypeStr,
-      HashMap(pathStrings),
-      parsed.numThreads.toInt().coerceAtLeast(1),
-      parsed.provider,
-      parsed.debug,
-    )
-    resolveInitResult(instanceId, result, promise)
-  }
-
-  private fun initializeExtractorAuto(
-    instanceId: String,
-    parsed: SpeakerEmbeddingInitOptionsParser.Parsed,
-    promise: Promise,
-  ) {
-    val modelDir = parsed.modelDir.orEmpty()
-    if (modelDir.isBlank()) {
-      promise.reject(INIT_FAILED, "modelDir is required for initMode auto")
-      return
-    }
-    val result = nativeInitializeExtractorAuto(
-      instanceId,
-      modelDir,
-      parsed.modelType,
-      parsed.numThreads.toInt().coerceAtLeast(1),
-      parsed.provider,
-      parsed.debug,
-    )
-    resolveInitResult(instanceId, result, promise)
-  }
-
-  private fun resolveInitResult(
-    instanceId: String,
-    result: HashMap<String, Any>?,
-    promise: Promise,
-  ) {
-    if (result == null) {
-      promise.reject(INIT_FAILED, "Speaker embedding initialize returned null")
-      return
-    }
-    val success = result["success"] as? Boolean == true
-    if (!success) {
-      val code = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: INIT_FAILED
-      val error = (result["error"] as? String)?.takeIf { it.isNotBlank() }
-        ?: "Failed to initialize speaker embedding extractor"
-      if (code == INIT_FAILED) {
-        ProviderErrors.rejectInit(promise, result, INIT_FAILED, error)
-      } else {
-        promise.reject(code, error)
-      }
-      return
-    }
-    val out = Arguments.createMap()
-    out.putBoolean("success", true)
-    ProviderErrors.putExecutionProvider(out, result)
-    out.putInt("dim", (result["dim"] as? Number)?.toInt() ?: 0)
-    out.putString("modelType", (result["modelType"] as? String) ?: "unknown")
-    promise.resolve(out)
-  }
-
   fun computeSpeakerEmbeddingOffline(
     instanceId: String,
     audioBufferId: String,
@@ -193,8 +153,10 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     operationId: String?,
     promise: Promise,
   ) {
-    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    // The instance first (blank id, no usable engine: coded), then the one shared preflight
+    // (kind, existence, not empty), the same on both platforms.
     try {
+      nativeCheckExtractor(instanceId)
       OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioBufferId)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
@@ -279,8 +241,11 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     operationId: String?,
     promise: Promise,
   ) {
-    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    // The instance and the manager first (blank id, no usable engine: coded), then the one shared
+    // preflight (kind, existence, not empty), the same on both platforms.
     try {
+      nativeCheckExtractor(instanceId)
+      nativeCheckManager(managerId)
       OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioBufferId)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
@@ -347,8 +312,11 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     endSample: Double?,
     promise: Promise,
   ) {
-    // One shared preflight (kind, existence, not empty), the same on both platforms.
+    // The instance and the manager first (blank id, no usable engine: coded), then the one shared
+    // preflight (kind, existence, not empty), the same on both platforms.
     try {
+      nativeCheckExtractor(instanceId)
+      nativeCheckManager(managerId)
       OfflineRun.preflight(OfflineRun.SPEAKER_EMBEDDING, audioBufferId)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
@@ -402,12 +370,12 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     endSamples: ReadableArray?,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    if (managerId.isBlank()) {
-      promise.reject(INVALID_ARGUMENT, "managerId is required")
+    // The instance and the manager first (blank id, no usable engine: coded).
+    try {
+      nativeCheckExtractor(instanceId)
+      nativeCheckManager(managerId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     if (name.isBlank()) {
@@ -540,33 +508,42 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
   }
 
   fun destroySpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
-    NativeInstanceGate.releaseWhenIdle(extractorGateKey(instanceId)) {
-      nativeUnloadExtractor(instanceId)
+    try {
+      // Deferred-free: native drops the id at once (no new use), runs the pipeline stop and
+      // releases the engine when its last running use ends. Never waits, never busy.
+      nativeUnloadExtractor(instanceId, Runnable { livePipelines.stopActive(instanceId) })
+      liveManagerOfInstance.remove(instanceId)
+      promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+    } catch (e: Exception) {
+      promise.reject(DESTROY_FAILED, "Failed to release resources", e)
     }
-    promise.resolve(null)
   }
 
+  /**
+   * A converter only: the shared C++ checks the id and the dimension (`dim`, a whole number of at
+   * least 1), re-inits the manager id in the shared manager registry and names the code of a
+   * failure (the speaker embedding manager code row).
+   */
   fun createSpeakerEmbeddingManager(
     managerId: String,
     dim: Double,
     promise: Promise,
   ) {
-    if (managerId.isBlank()) {
-      promise.reject(INVALID_ARGUMENT, "managerId is required")
-      return
-    }
-    val dimInt = dim.toInt()
-    if (dimInt <= 0) {
-      promise.reject(MANAGER_FAILED, "dim must be > 0")
-      return
-    }
     try {
-      val result = nativeCreateManager(managerId, dimInt)
+      @Suppress("UNCHECKED_CAST")
+      val result = nativeCreateManager(
+        managerId,
+        hashMapOf<String, Any>("dim" to dim),
+        Runnable { stopLivePipelinesOfManager(managerId) },
+      ) as? HashMap<String, Any>
       if (result == null || result["success"] as? Boolean != true) {
-        val error =
+        promise.reject(
+          result?.get("code") as? String ?: MANAGER_FAILED,
           (result?.get("error") as? String)?.takeIf { it.isNotBlank() }
-            ?: "Failed to create speaker embedding manager"
-        promise.reject(MANAGER_FAILED, error)
+            ?: "Failed to create speaker embedding manager",
+        )
         return
       }
       val out = Arguments.createMap()
@@ -598,6 +575,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       val flat = FloatArray(embeddings.size()) { i -> embeddings.getDouble(i).toFloat() }
       val result = nativeManagerAdd(managerId, name, flat, countInt)
       promise.resolve(okMap(result?.get("ok") as? Boolean == true))
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       Log.e(TAG, "speakerEmbeddingManagerAdd failed", e)
       promise.reject(MANAGER_FAILED, "add failed: ${e.message}", e)
@@ -612,6 +591,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     try {
       val result = nativeManagerRemove(managerId, name)
       promise.resolve(okMap(result?.get("ok") as? Boolean == true))
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(MANAGER_FAILED, "remove failed: ${e.message}", e)
     }
@@ -629,6 +610,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       val out = Arguments.createMap()
       out.putString("name", (result?.get("name") as? String).orEmpty())
       promise.resolve(out)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(MANAGER_FAILED, "search failed: ${e.message}", e)
     }
@@ -645,6 +628,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       val emb = FloatArray(embedding.size()) { i -> embedding.getDouble(i).toFloat() }
       val result = nativeManagerVerify(managerId, name, emb, threshold.toFloat())
       promise.resolve(okMap(result?.get("ok") as? Boolean == true))
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(MANAGER_FAILED, "verify failed: ${e.message}", e)
     }
@@ -658,6 +643,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     try {
       val result = nativeManagerContains(managerId, name)
       promise.resolve(okMap(result?.get("ok") as? Boolean == true))
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(MANAGER_FAILED, "contains failed: ${e.message}", e)
     }
@@ -666,6 +653,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
   fun speakerEmbeddingManagerNumSpeakers(managerId: String, promise: Promise) {
     try {
       promise.resolve(nativeManagerNumSpeakers(managerId))
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(MANAGER_FAILED, "numSpeakers failed: ${e.message}", e)
     }
@@ -683,6 +672,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       val out = Arguments.createMap()
       out.putArray("names", names)
       promise.resolve(out)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(MANAGER_FAILED, "allSpeakerNames failed: ${e.message}", e)
     }
@@ -711,14 +702,24 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         out.putArray("embedding", arr)
       }
       promise.resolve(out)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(MANAGER_FAILED, "getEmbedding failed: ${e.message}", e)
     }
   }
 
   fun destroySpeakerEmbeddingManager(managerId: String, promise: Promise) {
-    nativeDestroyManager(managerId)
-    promise.resolve(null)
+    try {
+      // Deferred-free like an extractor: native drops the id at once, runs the pipeline stop and
+      // releases the engine when its last running use ends. Never waits, never busy.
+      nativeDestroyManager(managerId, Runnable { stopLivePipelinesOfManager(managerId) })
+      promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+    } catch (e: Exception) {
+      promise.reject(DESTROY_FAILED, "Failed to release resources", e)
+    }
   }
 
   fun labelSpeakerIdentificationOfflineSegments(
@@ -730,12 +731,12 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     threshold: Double,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    if (managerId.isBlank()) {
-      promise.reject(INVALID_ARGUMENT, "managerId is required")
+    // The instance and the manager first (blank id, no usable engine: coded).
+    try {
+      nativeCheckExtractor(instanceId)
+      nativeCheckManager(managerId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
 
@@ -897,6 +898,11 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     ProviderErrors.reject(promise, (e as? NativeCodedException)?.code ?: COMPUTE_FAILED, detail, e)
   }
 
+  /**
+   * One native lease on the extractor for the whole call (the buffer read and the compute). Throws
+   * a coded SPEAKER_EMBEDDING_INVALID_ARGUMENT / SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND when the id
+   * has no usable engine, and the coded failure of the compute (cancelled, provider, ...).
+   */
   fun computeEmbeddingFromBuffer(
     instanceId: String,
     bufferId: String,
@@ -904,62 +910,46 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     endSampleExclusive: Int,
     operationId: String? = null,
   ): FloatArray {
-    val gateKey = extractorGateKey(instanceId)
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      throw NativeCodedException(COMPUTE_FAILED, "Speaker embedding extractor released: $instanceId")
+    val result = nativeComputeEmbeddingFromBuffer(
+      instanceId,
+      bufferId,
+      startSample,
+      endSampleExclusive,
+      operationId,
+    ) ?: throw IllegalStateException("Speaker embedding compute returned null")
+    if (result["success"] as? Boolean != true) {
+      val code =
+        (result["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: COMPUTE_FAILED
+      val error =
+        (result["error"] as? String)?.takeIf { it.isNotBlank() }
+          ?: "Speaker embedding compute failed"
+      throw NativeCodedException(code, error)
     }
-    try {
-      val result = nativeComputeEmbeddingFromBuffer(
-        instanceId,
-        bufferId,
-        startSample,
-        endSampleExclusive,
-        operationId,
-      ) ?: throw IllegalStateException("Speaker embedding compute returned null")
-      if (result["success"] as? Boolean != true) {
-        val code =
-          (result["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: COMPUTE_FAILED
-        val error =
-          (result["error"] as? String)?.takeIf { it.isNotBlank() }
-            ?: "Speaker embedding compute failed"
-        throw NativeCodedException(code, error)
-      }
-      return result["embedding"] as? FloatArray
-        ?: throw IllegalStateException("Speaker embedding compute missing embedding")
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
-    }
+    return result["embedding"] as? FloatArray
+      ?: throw IllegalStateException("Speaker embedding compute missing embedding")
   }
 
   /**
-   * Synchronous compute for offline-live workers (worker thread; not Promise/TM).
+   * Synchronous compute for offline-live workers (worker thread; not Promise/TM). One native lease
+   * per call: a destroy of the extractor stops the pipeline first (the registry's quiesce step).
    */
   fun computeEmbeddingFromSamples(
     instanceId: String,
     samples: FloatArray,
     sampleRate: Int,
   ): FloatArray {
-    val gateKey = extractorGateKey(instanceId)
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      throw NativeCodedException(COMPUTE_FAILED, "Speaker embedding extractor released: $instanceId")
+    val result = nativeComputeEmbedding(instanceId, samples, sampleRate)
+      ?: throw IllegalStateException("Speaker embedding compute returned null")
+    if (result["success"] as? Boolean != true) {
+      val code =
+        (result["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: COMPUTE_FAILED
+      val error =
+        (result["error"] as? String)?.takeIf { it.isNotBlank() }
+          ?: "Speaker embedding compute failed"
+      throw NativeCodedException(code, error)
     }
-    try {
-      val result = nativeComputeEmbedding(instanceId, samples, sampleRate)
-        ?: throw IllegalStateException("Speaker embedding compute returned null")
-      if (result["success"] as? Boolean != true) {
-        val code =
-          (result["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: COMPUTE_FAILED
-        val error =
-          (result["error"] as? String)?.takeIf { it.isNotBlank() }
-            ?: "Speaker embedding compute failed"
-        throw NativeCodedException(code, error)
-      }
-      val embedding = result["embedding"] as? FloatArray
-        ?: throw IllegalStateException("Speaker embedding compute missing embedding")
-      return embedding
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
-    }
+    return result["embedding"] as? FloatArray
+      ?: throw IllegalStateException("Speaker embedding compute missing embedding")
   }
 
   /**
@@ -1052,26 +1042,33 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     private const val INVALID_ARGUMENT = "SPEAKER_EMBEDDING_INVALID_ARGUMENT"
     private const val CANCELLED = "SPEAKER_EMBEDDING_CANCELLED"
     private const val OFFLINE_OOM = "SPEAKER_EMBEDDING_OUT_OF_MEMORY"
+    private const val DESTROY_FAILED = "SPEAKER_EMBEDDING_DESTROY_FAILED"
 
+    /**
+     * The whole extractor init in one native call: `options` is the caller's option map as typed
+     * values (initMode, modelDir, modelType, quantization and the option rows; no defaults here),
+     * `modelPaths` the custom path map. The native side resolves everything first (a failure leaves
+     * the old engine untouched), then re-inits the id in the shared registry and runs `quiesce`
+     * (stop the live pipeline of the id) before it waits for the uses of the old engine to end.
+     * Returns success with the model facts, or `code` (the speaker embedding code row of the shared
+     * C++) and `error`, with the provider fields either way.
+     */
     @JvmStatic
-    private external fun nativeInitializeExtractorAuto(
+    private external fun nativeInitializeExtractor(
       instanceId: String,
-      modelDir: String,
-      modelType: String,
-      numThreads: Int,
-      provider: String?,
-      debug: Boolean,
+      options: HashMap<String, Any>,
+      modelPaths: HashMap<String, Any>?,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
 
+    // Every call below holds a native lease on the engine for its duration and throws a coded
+    // SPEAKER_EMBEDDING_INVALID_ARGUMENT / SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND when the id has no
+    // usable engine.
     @JvmStatic
-    private external fun nativeInitializeExtractorCustom(
-      instanceId: String,
-      modelType: String,
-      modelPaths: HashMap<String, String>,
-      numThreads: Int,
-      provider: String?,
-      debug: Boolean,
-    ): HashMap<String, Any>?
+    private external fun nativeCheckExtractor(instanceId: String)
+
+    @JvmStatic
+    private external fun nativeCheckManager(managerId: String)
 
     @JvmStatic
     private external fun nativeComputeEmbedding(
@@ -1095,13 +1092,16 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     @JvmStatic
     private external fun nativeHasManager(managerId: String): Boolean
 
+    /** Destroy (an unknown id is a no-op); runs `quiesce` once no new use can start; throws coded. */
     @JvmStatic
-    private external fun nativeUnloadExtractor(instanceId: String)
+    private external fun nativeUnloadExtractor(instanceId: String, quiesce: Runnable)
 
+    /** The whole manager create: `options` carries `dim`; the same registry steps as an extractor init. */
     @JvmStatic
     private external fun nativeCreateManager(
       managerId: String,
-      dim: Int,
+      options: HashMap<String, Any>,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
 
     @JvmStatic
@@ -1154,7 +1154,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     ): HashMap<String, Any?>?
 
     @JvmStatic
-    private external fun nativeDestroyManager(managerId: String)
+    private external fun nativeDestroyManager(managerId: String, quiesce: Runnable)
 
     @JvmStatic
     private external fun nativeShutdownAll()
