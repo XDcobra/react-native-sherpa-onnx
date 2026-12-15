@@ -672,7 +672,7 @@ A composition can show other files than the exported clip:
 - **Order:** the segment's picture, then the layers by `z`, then `overlays`, then `texts`: captions are above every layer.
 - **Time:** output time t shows the layer frame nearest to `sourceInUs + (t - fromUs)`, so a 24 or 60 fps layer on a 30 fps output shows the right frames; past its last frame the last one stays.
 - **Sound:** with `audio: { source: 'track' }` the sound has every segment's sound from its own file and every video layer's sound at its `volume`. Images, and `audio: { mix }` / `{ buffer }` exports, take no layer sound.
-- **Sources:** a `{ video }` is a `FileSource` (opened for the call) or an offline VideoBuffer you opened. One VideoBuffer cannot be shown twice at the same time (give the second use its own `FileSource`), and a layer cannot be the exported clip's own buffer. Images (JPEG, PNG, HEIC, WebP, …) are decoded with their EXIF orientation applied, at most the frame's longer side.
+- **Sources:** a `{ video }` is a `FileSource` (opened for the call; only the concrete kinds `fs`, `app`, `contentUri`, `securityScoped` and `pad`: a `kind: 'auto'` source or an object without a known `kind` rejects with `VIDEO_INVALID_ARGUMENT`, the same for an `{ image }` source and a LUT `source`) or an offline VideoBuffer you opened. One VideoBuffer cannot be shown twice at the same time (give the second use its own `FileSource`), and a layer cannot be the exported clip's own buffer. Images (JPEG, PNG, HEIC, WebP, …) are decoded with their EXIF orientation applied, at most the frame's longer side.
 - **Layouts** (side by side, grids, picture in picture) are boxes the app computes.
 
 ```ts
@@ -1067,7 +1067,7 @@ Rejections are an `Error` whose `code` is the `VIDEO_…` code, from JS checks a
 
 | Code | Typical cause |
 | --- | --- |
-| `VIDEO_INVALID_ARGUMENT` | Malformed id, `FileSource`, `fromUs` / `toUs`, sampling fields, composition fields, colour string, text, LUT file. |
+| `VIDEO_INVALID_ARGUMENT` | Malformed id, `FileSource` (a layer or colour LUT source must be a concrete kind, never `auto`), `fromUs` / `toUs`, sampling fields, composition fields, colour string, text, LUT file. |
 | `VIDEO_BUFFER_NOT_FOUND` | Released or unknown id. |
 | `VIDEO_BUFFER_INVALID_STATE` | Extract / export / still / thumbnails on a **recording** live buffer, or a composition source that is still recording: finish the live buffer first. |
 | `VIDEO_FFMPEG_DISABLED` | File open, probe, audio extract, or `exportVideo` mux with FFmpeg compiled out. |
