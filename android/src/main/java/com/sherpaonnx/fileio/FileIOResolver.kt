@@ -25,11 +25,9 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
 
   /** Stamped with the installed APK so a cache from an older build is never served. */
   private val apkAssetCache by lazy {
-    val info = context.packageManager.getPackageInfo(context.packageName, 0)
-    val stamp = "${info.lastUpdateTime}:${info.versionName}"
     ApkAssetCache(
       File(context.cacheDir, "fileio_apkasset"),
-      stamp,
+      context.installedApkStamp(),
       { context.assets.open(it) },
       { Log.w(LOG_TAG, "apkAsset $it") },
     )
