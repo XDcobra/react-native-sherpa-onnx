@@ -316,7 +316,7 @@ export async function createDiarization(
 
       const includeOverlap = diarizeOptions?.includeOverlap === true;
       const onProgress = diarizeOptions?.onProgress;
-      // A cancel always rejects DIARIZATION_CANCELLED (cancelDiarization, the signal, a destroy
+      // A cancel always rejects DIARIZATION_CANCELLED (the signal, a destroy
       // or a re-init of the instance): it is the shared AbortError. Progress events are
       // dropped once the run settles, so the final event below stays the last one.
       const nativeResult = await withNativeOperation<

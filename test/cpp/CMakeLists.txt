@@ -3205,6 +3205,9 @@ set(RUN_EXC_DETECT_DIR "${RUN_EXC_REAL_ROOT}/jni/model_detect")
 add_executable(native_run_exception_test
   "${CMAKE_CURRENT_SOURCE_DIR}/run_exceptions/native_run_exception_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/run_exceptions/fake_engine.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/run_exceptions/diarization_cancel_test.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/diarization/sherpa-onnx-diarization-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/diarization/agglomerative-clustering.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/punctuation/sherpa-onnx-punct-engine-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/enhancement/sherpa-onnx-enhancement-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/audio_tagging/sherpa-onnx-audio-tagging-wrapper.cpp"
@@ -3231,6 +3234,7 @@ target_include_directories(native_run_exception_test PRIVATE
   "${RUN_EXC_WRAPPER_ROOT}/vad"
   "${RUN_EXC_WRAPPER_ROOT}/separation"
   "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding"
+  "${RUN_EXC_WRAPPER_ROOT}/diarization"
   "${RUN_EXC_DETECT_DIR}/common"
   "${RUN_EXC_DETECT_DIR}/enhancement"
   "${RUN_EXC_DETECT_DIR}/stt"
@@ -3257,7 +3261,8 @@ endif()
 sherpa_add_ort_provider(native_run_exception_test LINK_ORT)
 # The debug-only OOM fault injection (ort/OomInjection.h) is compiled in on the host
 # for this test; -UNDEBUG keeps it on in a Release host build.
-target_compile_definitions(native_run_exception_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+target_compile_definitions(native_run_exception_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1
+  SHERPAONNX_EMBEDDING_WAIT_HOST_TEST=1)
 target_compile_options(native_run_exception_test PRIVATE -UNDEBUG)
 add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)
 

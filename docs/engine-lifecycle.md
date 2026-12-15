@@ -58,7 +58,7 @@ One rule for every module. The quiesce of a re-init or a destroy cancels every c
 
 | Module | Cancellable at the quiesce | Code | No hook (finishes on its lease) |
 | --- | --- | --- | --- |
-| Diarization offline | `diarize` (also `cancelDiarization`, the `signal`) | `DIARIZATION_CANCELLED` | `recluster`, `getClusterEmbeddings` |
+| Diarization offline | `diarize` (`signal`, destroy, re-init) | `DIARIZATION_CANCELLED` | `recluster`, `getClusterEmbeddings` |
 | OCR | every `recognize` (queued ones reject at once) | `OCR_CANCELLED` | none |
 | TTS | `synthesize` with an `operationId` (stops at the next chunk) | `TTS_CANCELLED` | a synthesis without an `operationId`, `getSampleRate`, ... |
 | Speaker embedding | an extractor compute with an `operationId` | `SPEAKER_EMBEDDING_CANCELLED` | a compute without an `operationId`; managers have no cancellable run |
