@@ -250,15 +250,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     int rangeStart = -1;
     int rangeEnd = -1;
     if (hasStart) {
-      const int start = std::max(0, static_cast<int>(std::floor([startSample doubleValue])));
-      const int endRaw = std::max(start, static_cast<int>(std::floor([endSample doubleValue])));
-      const int end = std::min(endRaw, inNumSamples);
-      if (end <= start) {
+      // The shared clamp (so_clamp_sample_range), the same as Android and the other modules.
+      SoSampleRange range;
+      range.has = true;
+      range.start = [startSample doubleValue];
+      range.end = [endSample doubleValue];
+      if (!so_clamp_sample_range(range, inNumSamples, &rangeStart, &rangeEnd)) {
         resolve(@{ @"embedding": @[] });
         return;
       }
-      rangeStart = start;
-      rangeEnd = end;
     }
 
     PaOfflineSampleView pcmView;
@@ -365,15 +365,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     int rangeStart = -1;
     int rangeEnd = -1;
     if (hasStart) {
-      const int start = std::max(0, static_cast<int>(std::floor([startSample doubleValue])));
-      const int endRaw = std::max(start, static_cast<int>(std::floor([endSample doubleValue])));
-      const int end = std::min(endRaw, inNumSamples);
-      if (end <= start) {
+      // The shared clamp (so_clamp_sample_range), the same as Android and the other modules.
+      SoSampleRange range;
+      range.has = true;
+      range.start = [startSample doubleValue];
+      range.end = [endSample doubleValue];
+      if (!so_clamp_sample_range(range, inNumSamples, &rangeStart, &rangeEnd)) {
         resolve(@{ @"name": @"" });
         return;
       }
-      rangeStart = start;
-      rangeEnd = end;
     }
 
     PaOfflineSampleView pcmView;
@@ -469,15 +469,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     int rangeStart = -1;
     int rangeEnd = -1;
     if (hasStart) {
-      const int start = std::max(0, static_cast<int>(std::floor([startSample doubleValue])));
-      const int endRaw = std::max(start, static_cast<int>(std::floor([endSample doubleValue])));
-      const int end = std::min(endRaw, inNumSamples);
-      if (end <= start) {
+      // The shared clamp (so_clamp_sample_range), the same as Android and the other modules.
+      SoSampleRange range;
+      range.has = true;
+      range.start = [startSample doubleValue];
+      range.end = [endSample doubleValue];
+      if (!so_clamp_sample_range(range, inNumSamples, &rangeStart, &rangeEnd)) {
         resolve(@{ @"ok": @NO });
         return;
       }
-      rangeStart = start;
-      rangeEnd = end;
     }
 
     PaOfflineSampleView pcmView;
@@ -619,16 +619,13 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                    nil);
             return;
           }
-          const int start =
-              std::max(0, static_cast<int>(std::floor([(NSNumber *)startObj doubleValue])));
-          const int endRaw =
-              std::max(start, static_cast<int>(std::floor([(NSNumber *)endObj doubleValue])));
-          const int end = std::min(endRaw, inNumSamples);
-          if (end <= start) {
+          SoSampleRange range;
+          range.has = true;
+          range.start = [(NSNumber *)startObj doubleValue];
+          range.end = [(NSNumber *)endObj doubleValue];
+          if (!so_clamp_sample_range(range, inNumSamples, &rangeStart, &rangeEnd)) {
             continue;
           }
-          rangeStart = start;
-          rangeEnd = end;
         }
       }
       PaOfflineSampleView pcmView;
@@ -811,15 +808,19 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       int unknownCount = 0;
 
       for (const auto &span : speechSpans) {
-        const int start = std::max(0, span.startSample);
-        const int end = std::min(span.endSample, inNumSamples);
-        const int frameCount = std::max(0, end - start);
+        SoSampleRange spanRange;
+        spanRange.has = true;
+        spanRange.start = span.startSample;
+        spanRange.end = span.endSample;
+        int start = 0;
+        int end = 0;
+        const bool hasFrames = so_clamp_sample_range(spanRange, inNumSamples, &start, &end);
 
         PaOfflineSampleView pcmView;
         std::string sliceErrCode;
         std::string sliceErrMsg;
         bool havePcm = false;
-        if (frameCount > 0) {
+        if (hasFrames) {
           if (!pa_acquire_offline_sample_view(audioInIdStr, start, end, &pcmView, &sliceErrCode,
                                               &sliceErrMsg)) {
             // The shared coded error of a failed view (OfflineAudioViewError.h).

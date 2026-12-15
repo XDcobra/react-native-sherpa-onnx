@@ -376,7 +376,7 @@ import type {
 | Code | Meaning |
 | --- | --- |
 | `AUDIO_VISUALIZATION_INVALID_INPUT` | Input shape or handle/source is invalid. |
-| `AUDIO_VISUALIZATION_INVALID_OPTIONS` | Options are invalid (kind/ranges/finiteness). |
+| `AUDIO_INVALID_ARGUMENT` | Options are invalid (kind/ranges/finiteness), or a pipeline buffer id is malformed. |
 | `AUDIO_VISUALIZATION_INVALID_PROFILE` | Profile payload for save is incomplete. |
 | `AUDIO_VISUALIZATION_SIDECAR_INVALID` | Sidecar bytes are truncated or corrupt. |
 | `AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED` | Magic/version/kind rejected (`strict`). |

@@ -1683,7 +1683,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
     val value = options.getDouble(key)
     if (!value.isFinite()) {
-      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "$key must be a finite number")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "$key must be a finite number")
     }
     return value
   }
@@ -1691,7 +1691,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   private fun parseVisualizationOptions(options: ReadableMap): VisualizationOptions {
     val kind = options.getString("kind") ?: "spectrum_bars"
     if (kind != "spectrum_bars") {
-      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "kind must be 'spectrum_bars'")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "kind must be 'spectrum_bars'")
     }
 
     val timeAggregate = options.getString("timeAggregate") ?: "max_hold"
@@ -1701,7 +1701,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       else -> -1
     }
     if (aggregateCode < 0) {
-      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "timeAggregate must be 'max_hold' or 'mean'")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "timeAggregate must be 'max_hold' or 'mean'")
     }
 
     val requestedBars = if (options.hasKey("barCount") && !options.isNull("barCount")) {
@@ -1740,7 +1740,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     if (hasFrameCount) {
       frameCount = frameCountRaw.toInt()
       if (frameCount < 8 || frameCount > 512) {
-        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameCount must be between 8 and 512")
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "frameCount must be between 8 and 512")
       }
     }
 
@@ -1749,7 +1749,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val raw = parseOptionalNumber(options, "frameDurationUs") ?: 0.0
       frameDurationUs = raw
       if (frameDurationUs < 50_000.0 || frameDurationUs > 10_000_000.0) {
-        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameDurationUs must be between 50000 and 10000000")
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "frameDurationUs must be between 50000 and 10000000")
       }
     }
 
@@ -1780,7 +1780,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           raw == 0.0 -> 0.0
           raw in 4000.0..96000.0 -> raw
           else ->
-            throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "analysisSampleRateHz must be 0 or between 4000 and 96000")
+            throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "analysisSampleRateHz must be 0 or between 4000 and 96000")
         }
       } else {
         0.0
@@ -2124,7 +2124,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       try {
         val destination = persist.getMap("destination")
           ?: throw com.sherpaonnx.errors.NativeCodedException(
-            "AUDIO_VISUALIZATION_INVALID_OPTIONS", "persist.destination is required",
+            "AUDIO_INVALID_ARGUMENT", "persist.destination is required",
           )
         val includeFramesExplicit =
           persist.hasKey("includeFrames") && !persist.isNull("includeFrames")

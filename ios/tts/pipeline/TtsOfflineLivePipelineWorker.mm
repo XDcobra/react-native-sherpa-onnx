@@ -94,7 +94,7 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
     // A failed generate is reported with its code (TTS_OUT_OF_MEMORY stops the pipeline;
     // off cpu TTS_PROVIDER_FAILED, with the provider in the text); an empty-output result
     // stays silent.
-    if (!audio.errorCode.empty() && audio.errorCode != "TTS_EMPTY_OUTPUT") {
+    if (!audio.errorCode.empty() && audio.errorCode != sherpaonnx::kTtsErrorEmptyOutput) {
       throw SoCodedError(audio.errorCode, audio.errorMessage);
     }
     return;

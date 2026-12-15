@@ -64,19 +64,13 @@ function normalizePersist(persist: PersistAudioVisualizationProfile): {
   overwrite: boolean;
 } {
   if (!isPlainObject(persist) || persist.destination == null) {
-    throw sdkError(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
-      'persist.destination is required'
-    );
+    throw sdkError('AUDIO_INVALID_ARGUMENT', 'persist.destination is required');
   }
   assertFileDestinationSupportedOnPlatform(persist.destination);
 
   const format = persist.format ?? DEFAULT_FORMAT;
   if (format !== DEFAULT_FORMAT) {
-    throw sdkError(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
-      `unsupported format ${format}`
-    );
+    throw sdkError('AUDIO_INVALID_ARGUMENT', `unsupported format ${format}`);
   }
 
   return {

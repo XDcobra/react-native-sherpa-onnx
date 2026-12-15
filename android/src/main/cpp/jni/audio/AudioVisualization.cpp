@@ -183,7 +183,7 @@ AudioVisualizationAccumulator::AudioVisualizationAccumulator(
     if (timelineFrameCountHint_ < kMinFrameCount ||
         timelineFrameCountHint_ > kMaxFrameCount) {
       throw SoCodedError(
-          "AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameCount must be between 8 and 512");
+          "AUDIO_INVALID_ARGUMENT", "frameCount must be between 8 and 512");
     }
     if (static_cast<int64_t>(timelineFrameCountHint_) *
             static_cast<int64_t>(barCount_) >
@@ -199,7 +199,7 @@ AudioVisualizationAccumulator::AudioVisualizationAccumulator(
     if (timelineFrameDurationUsHint_ < kMinFrameDurationUs ||
         timelineFrameDurationUsHint_ > kMaxFrameDurationUs) {
       throw SoCodedError(
-          "AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameDurationUs must be between 50000 and 10000000");
+          "AUDIO_INVALID_ARGUMENT", "frameDurationUs must be between 50000 and 10000000");
     }
   }
 }
@@ -362,11 +362,11 @@ AudioVisualizationProfile AudioVisualizationAccumulator::finish() {
     if (resolvedFrameCount < kMinFrameCount ||
         resolvedFrameCount > kMaxFrameCount) {
       throw SoCodedError(
-          "AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameCount must be between 8 and 512");
+          "AUDIO_INVALID_ARGUMENT", "frameCount must be between 8 and 512");
     }
   } else if (resolvedFrameCount > kMaxFrameCount) {
     throw SoCodedError(
-        "AUDIO_VISUALIZATION_INVALID_OPTIONS", "resolved frameCount exceeds 512");
+        "AUDIO_INVALID_ARGUMENT", "resolved frameCount exceeds 512");
   }
 
   if (static_cast<int64_t>(resolvedFrameCount) *

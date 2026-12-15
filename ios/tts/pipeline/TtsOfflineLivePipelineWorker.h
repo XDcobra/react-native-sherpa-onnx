@@ -3,6 +3,7 @@
 #include "../../livePipeline/OfflineLivePipelineWorker.h"
 #include "../engine/TtsEngineStore.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
+#include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-generation-options.h"
 
 #include <memory>
@@ -31,11 +32,11 @@ public:
 
 protected:
   void onSegmentCommitted(const CommittedSegmentRef &segment) override;
-  std::string outOfMemoryCode() const override { return "TTS_OUT_OF_MEMORY"; }
-  std::string failureCode() const override { return "TTS_GENERATE_FAILED"; }
+  std::string outOfMemoryCode() const override { return sherpaonnx::kTtsErrorOom; }
+  std::string failureCode() const override { return sherpaonnx::kTtsErrorGenerate; }
   // Native TTS codes (TTS_LEXICON_MISSING, ...) are kept as the pipeline error code.
   // Without a lexicon every plain-text segment fails the same way.
-  std::vector<std::string> fatalFailureCodes() const override { return {"TTS_LEXICON_MISSING"}; }
+  std::vector<std::string> fatalFailureCodes() const override { return {sherpaonnx::kTtsErrorLexiconMissing}; }
 
 protected:
   /** The lease ends with the run, so a re-init or destroy of the instance can go on. */

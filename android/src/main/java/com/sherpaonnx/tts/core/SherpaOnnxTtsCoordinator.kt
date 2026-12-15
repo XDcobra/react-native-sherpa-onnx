@@ -29,7 +29,7 @@ import com.sherpaonnx.tts.service.TtsBatchGenerationService
 import com.sherpaonnx.tts.service.TtsInitializationService
 import com.sherpaonnx.tts.service.TtsLifecycleService
 import java.util.UUID
-import java.util.concurrent.Executors
+import com.sherpaonnx.lifecycle.SettlingSerialExecutor
 
 /** Thin coordinator that wires TTS services behind module-facing facades. */
 internal class SherpaOnnxTtsCoordinator(
@@ -64,9 +64,7 @@ internal class SherpaOnnxTtsCoordinator(
 
   private val initializationService = TtsInitializationService(mainHandler, ::stopPipelineForInstance, ::isPipelineRunning)
 
-  private val ttsSynthesisExecutor = Executors.newSingleThreadExecutor { runnable ->
-    Thread(runnable, "SherpaOnnx-tts-synthesis")
-  }
+  private val ttsSynthesisExecutor = SettlingSerialExecutor("SherpaOnnx-tts-synthesis")
 
   private val batchGenerationService =
     TtsBatchGenerationService(reactContext, ttsSynthesisExecutor)
@@ -78,8 +76,9 @@ internal class SherpaOnnxTtsCoordinator(
   )
 
   fun shutdown() {
-    // Queued syntheses are dropped; a running one finishes before its engine is released.
-    ttsSynthesisExecutor.shutdownNow()
+    // Queued syntheses settle as TTS_CANCELLED and close their cancel leases; a running one finishes
+    // before its engine is released. This is per module instance (each instance owns its executor).
+    ttsSynthesisExecutor.shutdown()
     lifecycleService.shutdown()
   }
 
@@ -215,6 +214,7 @@ internal class SherpaOnnxTtsCoordinator(
       val refBufferId = options.getString("referenceAudioBufferId")?.trim().orEmpty()
       var referenceHold = 0L
       if (refBufferId.isNotEmpty()) {
+        // Kotlin reads the entry to answer the voice-clone code (the hold's own failure carries another).
         val refEntry = PipelineAudioRegistry.getOffline(refBufferId)
         if (refEntry == null) {
           promise.reject("TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND", "Reference audio buffer not found: $refBufferId")

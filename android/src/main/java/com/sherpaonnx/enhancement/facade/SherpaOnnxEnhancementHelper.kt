@@ -177,13 +177,13 @@ internal class SherpaOnnxEnhancementHelper(
       rejectCoded(promise, e)
       return
     }
-    val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
+    // Kotlin owns the write into the output entry (the input is read natively under the lease).
     val audioOutEntry = PipelineAudioRegistry.getOffline(audioOutBufferId) as? OfflineEntry.InMemory
-    if (audioInEntry == null || audioOutEntry == null) {
+    if (audioOutEntry == null) {
       // Released between the preflight and here.
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: ${if (audioInEntry == null) audioInBufferId else audioOutBufferId}",
+        "Offline audio buffer not found: $audioOutBufferId",
       )
       return
     }
@@ -240,15 +240,6 @@ internal class SherpaOnnxEnhancementHelper(
       OfflineRun.preflight(OfflineRun.ENHANCEMENT, bufferId)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
-      return
-    }
-    val audioInEntry = PipelineAudioRegistry.getOffline(bufferId)
-    if (audioInEntry == null) {
-      // Released between the preflight and here.
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: $bufferId",
-      )
       return
     }
 

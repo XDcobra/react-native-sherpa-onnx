@@ -193,10 +193,7 @@ function normalizePositiveNumber(
     return fallback;
   }
   if (!Number.isFinite(value)) {
-    throw sdkError(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
-      'expected finite number'
-    );
+    throw sdkError('AUDIO_INVALID_ARGUMENT', 'expected finite number');
   }
   return Math.max(min, value);
 }
@@ -209,10 +206,7 @@ function normalizeFiniteNonNegative(
     return fallback;
   }
   if (!Number.isFinite(value)) {
-    throw sdkError(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
-      'expected finite number'
-    );
+    throw sdkError('AUDIO_INVALID_ARGUMENT', 'expected finite number');
   }
   return Math.max(0, value);
 }
@@ -252,10 +246,7 @@ function normalizeOptions(
 ): NativeVisualizationOptions {
   const kind = options?.kind ?? DEFAULT_KIND;
   if (kind !== DEFAULT_KIND) {
-    throw sdkError(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
-      `unsupported kind ${kind}`
-    );
+    throw sdkError('AUDIO_INVALID_ARGUMENT', `unsupported kind ${kind}`);
   }
 
   const requestedBarCount = Math.trunc(options?.barCount ?? DEFAULT_BAR_COUNT);
@@ -281,7 +272,7 @@ function normalizeOptions(
   const timeAggregate = options?.timeAggregate ?? DEFAULT_TIME_AGGREGATE;
   if (timeAggregate !== 'max_hold' && timeAggregate !== 'mean') {
     throw sdkError(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+      'AUDIO_INVALID_ARGUMENT',
       'timeAggregate must be max_hold or mean'
     );
   }
@@ -306,7 +297,7 @@ function normalizeOptions(
       frameCount = requestedFrameCount!;
       if (frameCount < MIN_FRAME_COUNT || frameCount > MAX_FRAME_COUNT) {
         throw sdkError(
-          'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+          'AUDIO_INVALID_ARGUMENT',
           'frameCount must be between 8 and 512'
         );
       }
@@ -327,7 +318,7 @@ function normalizeOptions(
         frameDurationUs > MAX_FRAME_DURATION_US
       ) {
         throw sdkError(
-          'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+          'AUDIO_INVALID_ARGUMENT',
           'frameDurationUs must be between 50000 and 10000000'
         );
       }
@@ -364,7 +355,7 @@ function normalizeOptions(
       analysisSampleRateHz > MAX_ANALYSIS_SAMPLE_RATE_HZ)
   ) {
     throw sdkError(
-      'AUDIO_VISUALIZATION_INVALID_OPTIONS',
+      'AUDIO_INVALID_ARGUMENT',
       `analysisSampleRateHz must be 0 (source rate) or between ${MIN_ANALYSIS_SAMPLE_RATE_HZ} and ${MAX_ANALYSIS_SAMPLE_RATE_HZ}`
     );
   }
@@ -393,9 +384,8 @@ function normalizeOptions(
  * Compute a spectrum-bars visualization profile from a file, offline buffer, or live handle.
  * When `options.persist` is set, the profile is also written and `saved` is returned.
  * @throws {Error} `AUDIO_VISUALIZATION_INVALID_INPUT` — input is not a FileSource, `off_*` buffer, or `live_*` handle.
- * @throws {Error} `AUDIO_VISUALIZATION_INVALID_OPTIONS` — options are out of range or unsupported.
  * @throws {Error} `AUDIO_VISUALIZATION_PAYLOAD_TOO_LARGE` — `frameCount * barCount` exceeds 131072.
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — pipeline buffer id is malformed.
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` — options are out of range or unsupported, or a pipeline buffer id is malformed.
  * @throws {Error} `AUDIO_BUFFER_NOT_FOUND` — buffer was released while computing.
  * @throws {Error} `AUDIO_BUFFER_SOURCE_MODIFIED` — buffer source file was modified while computing.
  * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before the native call or before `persist` writes.

@@ -53,12 +53,15 @@ jobject OkMap(JNIEnv* env, bool ok) {
 
 /** The embedding of a compute as a result map; a failed one carries its code and message. */
 jobject ComputeResultMap(JNIEnv* env, const std::vector<float>& embedding,
-                         const sherpaonnx::SpeakerEmbeddingExtractorWrapper& extractor) {
+                         const sherpaonnx::SpeakerEmbeddingExtractorWrapper& extractor,
+                         int sampleRate = 0) {
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   const bool ok = !embedding.empty();
   sherpaonnx::PutBoolean(env, map, mapPut, "success", ok);
+  // The rate of the buffer a buffer run read (the caller converts samples to time with it).
+  if (sampleRate > 0) sherpaonnx::PutInt(env, map, mapPut, "sampleRate", sampleRate);
   if (!ok) {
     sherpaonnx::PutString(env, map, mapPut, "error",
                           extractor.lastError().empty() ? "Speaker embedding compute failed" : extractor.lastError());
@@ -152,7 +155,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeComputeEmbeddingFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
-    jint startSample, jint endSampleExclusive, jstring operationId) {
+    jboolean hasRange, jdouble startSample, jdouble endSample, jstring operationId) {
   // An empty operation id registers nothing and can never be cancelled.
   sherpaonnx::cancel::ScopedCancel operation(sherpaonnx::JStringToUtf8(env, operationId),
                                              sherpaonnx::cancel::Early::kHonour);
@@ -167,10 +170,23 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   if (!extractor) return nullptr;
 
   PaOfflineSampleView view;
+  bool rangeEmpty = false;
   // A failed view throws the shared coded error (OfflineAudioViewError.h): a missing buffer is
-  // SPEAKER_EMBEDDING_BUFFER_NOT_FOUND, a changed mapped file AUDIO_BUFFER_SOURCE_MODIFIED.
-  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kSpeakerEmbedding, bufferId, startSample, endSampleExclusive, &view)) {
+  // SPEAKER_EMBEDDING_BUFFER_NOT_FOUND, a changed mapped file AUDIO_BUFFER_SOURCE_MODIFIED. The range
+  // is clamped in C++ (so_clamp_sample_range), the bridge passes the raw numbers.
+  if (!JniAcquireOfflineInputRangeOrThrow(env, so_offline_run::kSpeakerEmbedding, bufferId, hasRange,
+                                          startSample, endSample, &view, &rangeEmpty)) {
     return nullptr;
+  }
+  if (rangeEmpty) {
+    // A range without a sample: no embedding, no compute (not an error).
+    jmethodID mapPut = nullptr;
+    jobject map = NewHashMap(env, &mapPut);
+    if (!map) return nullptr;
+    sherpaonnx::PutBoolean(env, map, mapPut, "success", true);
+    sherpaonnx::PutBoolean(env, map, mapPut, "rangeEmpty", true);
+    sherpaonnx::PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(view.sampleRate));
+    return map;
   }
   if (view.sampleRate <= 0) {
     jmethodID mapPut = nullptr;
@@ -186,7 +202,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
       env,
       extractor->computeFromSamples(view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
                                     view.sampleRate, operation.token().get()),
-      *extractor);
+      *extractor, static_cast<int>(view.sampleRate));
 }
 
 // Whether the id has a usable engine in the shared registry (a lease taken and dropped at once).

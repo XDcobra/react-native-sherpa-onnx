@@ -164,15 +164,6 @@ internal class SherpaOnnxDiarizationHelper(
       try {
         // One shared preflight (the input: kind, existence, not empty), the same on both platforms.
         OfflineRun.preflight(OfflineRun.DIARIZATION, audioInBufferId)
-        val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
-        if (audioInEntry == null) {
-          // Released between the preflight and here.
-          promise.reject(
-            DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
-            "Offline audio buffer not found: $audioInBufferId",
-          )
-          return@run
-        }
         if (!segmentsOutBufferId.startsWith("seg_off_")) {
           promise.reject(
             DiarizationErrorCodes.DIARIZATION_BUFFER_KIND_MISMATCH,
@@ -195,8 +186,7 @@ internal class SherpaOnnxDiarizationHelper(
         Log.i(
           DiarizationErrorCodes.TAG,
           "diarizeOffline: instanceId=$instanceId audioIn=$audioInBufferId " +
-            "segmentsOut=$segmentsOutBufferId " +
-            "numSamples=${audioInEntry.numSamples} sampleRate=${audioInEntry.sampleRate}",
+            "segmentsOut=$segmentsOutBufferId",
         )
         val result = nativeProcessDiarizationFromBuffer(
           instanceId,
@@ -226,7 +216,8 @@ internal class SherpaOnnxDiarizationHelper(
 
         val sampleRate =
           (result["sampleRate"] as? Number)?.toInt()?.takeIf { it > 0 }
-            ?: audioInEntry.sampleRate
+            ?: (result["inputSampleRate"] as? Number)?.toInt()?.takeIf { it > 0 }
+            ?: throw IllegalStateException("Diarization result carries no sample rate")
         @Suppress("UNCHECKED_CAST")
         val segments =
           result["segments"] as? ArrayList<HashMap<String, Any>> ?: arrayListOf()
@@ -753,14 +744,6 @@ internal class SherpaOnnxDiarizationHelper(
       nativeStreamingInstanceInfo(instanceId)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
-      return
-    }
-    val inEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
-    if (inEntry == null) {
-      promise.reject(
-        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
-        "Audio buffer not found: $audioInBufferId",
-      )
       return
     }
 

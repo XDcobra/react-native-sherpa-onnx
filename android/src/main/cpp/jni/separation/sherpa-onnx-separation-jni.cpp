@@ -177,12 +177,6 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kSeparation, bufferId, -1, -1, &view)) {
       return nullptr;
     }
-    if (view.data == nullptr || view.count == 0 || view.sampleRate <= 0) {
-      sherpaonnx::JniThrowCoded(env, "SEPARATION_BUFFER_EMPTY",
-                                "Input offline audio buffer is empty: " +
-                                    sherpaonnx::JStringToUtf8(env, bufferId));
-      return nullptr;
-    }
     const int32_t n = static_cast<int32_t>(view.count);
     LOGI(
         "nativeProcessSeparationFromBuffer: instanceId=%s n=%d sampleRate=%d",

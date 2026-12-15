@@ -421,7 +421,7 @@ describe('no *_INVALID_OPTIONS code beside INVALID_ARGUMENT', () => {
           : []
       );
 
-  it.each(['vad', 'speaker-identification'])(
+  it.each(['vad', 'speaker-identification', 'visualization'])(
     '%s reports invalid options as INVALID_ARGUMENT',
     (dir) => {
       const offenders = walk(path.join(__dirname, '..', dir)).filter((f) =>

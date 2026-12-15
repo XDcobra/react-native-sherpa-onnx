@@ -252,6 +252,8 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeRunOffline(
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   PutInt(env, map, mapPut, "chunks", chunks);
+  // The samples the run read (the buffer's own count).
+  PutInt(env, map, mapPut, "frameCount", static_cast<jint>(n));
   PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(lease->sampleRate()));
   jobject list = SegmentList(env, segments);
   if (list != nullptr) {

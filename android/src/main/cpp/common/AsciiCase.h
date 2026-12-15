@@ -7,7 +7,6 @@
  * touched.
  */
 
-#include <cctype>
 #include <string>
 #include <string_view>
 
@@ -15,7 +14,10 @@ namespace sherpaonnx {
 
 inline std::string ToLower(std::string_view value) {
   std::string out(value);
-  for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  // Explicit A-Z (not std::tolower): independent of the process locale.
+  for (char& c : out) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
   return out;
 }
 

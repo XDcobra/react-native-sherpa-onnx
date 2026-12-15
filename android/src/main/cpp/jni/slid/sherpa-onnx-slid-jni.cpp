@@ -174,20 +174,31 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeSpansFro
 
   for (jsize i = 0; i < count; ++i) {
     PaOfflineSampleView view;
-    // The coded failure of the buffer itself (missing, file changed, bad range).
-    if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kLanguageId, bufferId, startValues[i], endValues[i],
-                                       &view)) {
+    bool rangeEmpty = false;
+    // The coded failure of the buffer itself (missing, file changed). Every span is clamped in C++
+    // (so_clamp_sample_range) against the buffer, like the single-range run.
+    if (!JniAcquireOfflineInputRangeOrThrow(env, so_offline_run::kLanguageId, bufferId, JNI_TRUE,
+                                            static_cast<jdouble>(startValues[i]),
+                                            static_cast<jdouble>(endValues[i]), &view, &rangeEmpty)) {
       env->DeleteLocalRef(list);
       return nullptr;
     }
-    const auto result = inst->compute(view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
-                                      view.sampleRate);
+    sherpaonnx::SlidComputeResult result;
+    if (rangeEmpty) {
+      // A span without a sample (past the end of the buffer): no language, no compute.
+      result.success = true;
+    } else {
+      result = inst->compute(view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
+                             view.sampleRate);
+    }
     jmethodID mapPut = nullptr;
     jobject map = NewHashMap(env, &mapPut);
     if (!map) {
       env->DeleteLocalRef(list);
       return nullptr;
     }
+    // The rate of the buffer: the caller converts the span samples to time with it.
+    sherpaonnx::PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(view.sampleRate));
     PutComputeResult(env, map, mapPut, result);
     env->CallBooleanMethod(list, listAdd, map);
     env->DeleteLocalRef(map);

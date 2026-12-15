@@ -208,7 +208,8 @@ internal class SherpaOnnxAudioTaggingHelper {
         @Suppress("UNCHECKED_CAST")
         val events = mapEvents(raw["events"] as? List<*>)
 
-        val elapsedMs = (SystemClock.uptimeMillis() - t0).toDouble()
+        // A range without a sample ran no compute: 0 ms, as on iOS.
+        val elapsedMs = if ((raw["frameCount"] as? Number)?.toLong() == 0L) 0.0 else (SystemClock.uptimeMillis() - t0).toDouble()
         Log.d(
           AudioTaggingErrorCodes.TAG,
           "tagOffline done instanceId=$instanceId eventCount=${events.size} elapsedMs=$elapsedMs",

@@ -18,7 +18,8 @@ import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
-import java.util.concurrent.ExecutorService
+import com.sherpaonnx.lifecycle.SettlingSerialExecutor
+import com.sherpaonnx.tts.core.TtsErrorCodes
 import java.util.concurrent.RejectedExecutionException
 
 internal class TtsBatchGenerationService(
@@ -29,14 +30,14 @@ internal class TtsBatchGenerationService(
    * on one engine never overlap, as before.
    *
    * This is deliberately not an [com.sherpaonnx.lifecycle.InstanceQueues] run chain: one
-   * process-wide thread also serializes the synthesis of different TTS instances, which caps the
+   * thread per module instance (not process-wide: a second module instance has its own) also serializes the synthesis of different TTS instances, which caps the
    * memory and CPU a model run takes at once on a small phone (the per-instance queues of the
    * other modules run different instances in parallel). The cancel lease of an `operationId` is
    * taken on the module thread before the task is queued, so a cancel always finds it. Native
    * re-init and destroy do not depend on this queue (they cancel or wait through the engine
    * registry lease). See docs/engine-lifecycle.md ("Documented queue exceptions").
    */
-  private val synthesisExecutor: ExecutorService,
+  private val synthesisExecutor: SettlingSerialExecutor,
 ) {
 
   /**
@@ -57,16 +58,24 @@ internal class TtsBatchGenerationService(
     val operationId = operationIdOf(options)
     val cancelLease = if (operationId.isEmpty()) null else NativeCancel.lease(operationId)
     try {
-      synthesisExecutor.execute {
-        try {
-          synthesizeTtsNow(instanceId, textInBufferId, audioOutBufferId, options, promise, cancelLease)
-        } finally {
+      synthesisExecutor.execute(
+        {
+          try {
+            synthesizeTtsNow(instanceId, textInBufferId, audioOutBufferId, options, promise, cancelLease)
+          } finally {
+            cancelLease?.close()
+          }
+        },
+        // The module shuts down with this synthesis still queued: it settles as cancelled (the
+        // code a destroy gives a cancelled run) and its lease is closed.
+        {
           cancelLease?.close()
-        }
-      }
+          rejectCancelled(promise)
+        },
+      )
     } catch (e: RejectedExecutionException) {
       cancelLease?.close()
-      promise.reject("TTS_GENERATE_FAILED", "TTS is shutting down", e)
+      promise.reject(TtsErrorCodes.GENERATE_FAILED, "TTS is shutting down", e)
     }
   }
 
@@ -103,7 +112,7 @@ internal class TtsBatchGenerationService(
       // The instance first (blank id, no usable engine: coded), under a native lease.
       val info = TtsNative.nativeInstanceInfo(instanceId)
         ?: run {
-          promise.reject("TTS_GENERATE_FAILED", "native instance info returned null")
+          promise.reject(TtsErrorCodes.GENERATE_FAILED, "native instance info returned null")
           return
         }
       val modelSampleRate = (info["sampleRate"] as? Number)?.toInt() ?: 0
@@ -129,6 +138,7 @@ internal class TtsBatchGenerationService(
       }
 
       OfflineRun.preflight(OfflineRun.TTS, "", audioOutBufferId = audioOutBufferId)
+      // Kotlin owns the write into the output entry (and checks its rate against the model's).
       val audioEntry = PipelineAudioRegistry.getOffline(audioOutBufferId) as? OfflineEntry.InMemory
       if (audioEntry == null) {
         // Released between the preflight and here.
@@ -212,7 +222,7 @@ internal class TtsBatchGenerationService(
     } catch (e: Throwable) {
       // Off the module thread an escaping Throwable would leave the promise unsettled.
       Log.e("SherpaOnnxTts", "synthesizeTts error: ${e.message}", e)
-      promise.reject("TTS_GENERATE_FAILED", e.message ?: "Failed to synthesize speech", e)
+      promise.reject(TtsErrorCodes.GENERATE_FAILED, e.message ?: "Failed to synthesize speech", e)
     }
   }
 

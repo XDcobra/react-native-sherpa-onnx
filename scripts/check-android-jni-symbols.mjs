@@ -62,15 +62,26 @@ const expectedSymbols = new Set();
 const errors = [];
 let count = 0;
 
-for (const file of walk(KT_ROOT, /\.kt$/)) {
-  const src = blank(fs.readFileSync(file, 'utf8'));
+// Only annotations and modifiers may sit between @JvmStatic and `external fun`; a @JvmStatic on an
+// ordinary function must never be matched across that function's body to a later external.
+const EXTERNAL_TOKEN =
+  /@JvmStatic(?:\s+@\w+(?:\([^)]*\))?)*\s+(?:(?:private|internal|public|protected)\s+)*external\s+fun\s+(\w+)|\bexternal\s+fun\s+(\w+)/;
+
+// Checks one Kotlin source; `file` is only used for messages. Returns the number of external funs.
+function checkKotlinSource(file, text, defined, expectedSymbols, errors) {
+  const src = blank(text);
   const pkg = /^\s*package\s+([\w.]+)/m.exec(src)?.[1];
-  if (!pkg) continue;
-  const tokens =
-    /\b(companion\s+object|object\s+(\w+)|(?:class|interface)\s+(\w+))|(\{)|(\})|(@JvmStatic\b[^]*?\bexternal\s+fun\s+(\w+)|\bexternal\s+fun\s+(\w+))/g;
+  if (!pkg) return 0;
+  const tokens = new RegExp(
+    '\\b(companion\\s+object|object\\s+(\\w+)|(?:class|interface)\\s+(\\w+))|(\\{)|(\\})|(' +
+      EXTERNAL_TOKEN.source +
+      ')',
+    'g'
+  );
   const stack = []; // { kind: 'companion'|'object'|'class', name, depth }
   let depth = 0;
   let pending = null;
+  let found = 0;
   for (const m of src.matchAll(tokens)) {
     if (m[1]) {
       if (/^companion/.test(m[1]))
@@ -86,16 +97,14 @@ for (const file of walk(KT_ROOT, /\.kt$/)) {
     } else if (m[5]) {
       if (stack.length && stack[stack.length - 1].depth === depth) stack.pop();
       depth--;
-    } else if (m[6] || m[7]) {
-      count++;
+    } else if (m[6]) {
+      found++;
       const jvmStatic = m[6].startsWith('@JvmStatic');
       const name = m[7] || m[8];
       const line = src.slice(0, m.index).split('\n').length;
       const chain = stack.map((s) => s);
       if (!chain.length) {
-        errors.push(
-          `${rel(file)}:${line}: external fun ${name} outside a class`
-        );
+        errors.push(`${file}:${line}: external fun ${name} outside a class`);
         continue;
       }
       const inner = chain[chain.length - 1];
@@ -121,13 +130,78 @@ for (const file of walk(KT_ROOT, /\.kt$/)) {
           hint = ` The C++ defines ${companionSymbol}: remove @JvmStatic or rename the C++ function.`;
         }
         errors.push(
-          `${rel(
-            file
-          )}:${line}: external fun ${name} expects the JNI symbol ${expected}, which no C++ file defines.${hint}`
+          `${file}:${line}: external fun ${name} expects the JNI symbol ${expected}, which no C++ file defines.${hint}`
         );
       }
     }
   }
+  return found;
+}
+
+// Self-test on fixture strings: an annotated ordinary function followed by an external fun
+// without @JvmStatic must fail (the old regex matched across the function body), the correct
+// forms must pass.
+function selfTest() {
+  const wrap = (body) =>
+    `package com.x\nclass Outer {\n  companion object {\n${body}\n  }\n}\n`;
+  const staticSym = 'Java_com_x_Outer_nativeA';
+  const companionSym = 'Java_com_x_Outer_00024Companion_nativeA';
+  const cases = [
+    {
+      name: 'external without @JvmStatic after an annotated ordinary fun fails',
+      body: '    @JvmStatic fun helper() { val x = 1 }\n    external fun nativeA(): Int',
+      defined: [staticSym],
+      ok: false,
+    },
+    {
+      name: 'companion external without @JvmStatic matches the companion symbol',
+      body: '    @JvmStatic fun helper() { val x = 1 }\n    external fun nativeA(): Int',
+      defined: [companionSym],
+      ok: true,
+    },
+    {
+      name: '@JvmStatic external matches the static symbol',
+      body: '    @JvmStatic external fun nativeA(): Int',
+      defined: [staticSym],
+      ok: true,
+    },
+    {
+      name: '@JvmStatic with further annotations and a modifier still counts',
+      body: '    @JvmStatic\n    @Keep\n    private external fun nativeA(): Int',
+      defined: [staticSym],
+      ok: true,
+    },
+  ];
+  const failures = [];
+  for (const c of cases) {
+    const errs = [];
+    const found = checkKotlinSource(
+      'fixture.kt',
+      wrap(c.body),
+      new Set(c.defined),
+      new Set(),
+      errs
+    );
+    if (found !== 1 || (errs.length === 0) !== c.ok) {
+      failures.push(`${c.name} (found ${found}, errors: ${errs.length})`);
+    }
+  }
+  if (failures.length) {
+    console.error('check-android-jni-symbols self-test failed:');
+    for (const f of failures) console.error(' - ' + f);
+    process.exit(1);
+  }
+}
+selfTest();
+
+for (const file of walk(KT_ROOT, /\.kt$/)) {
+  count += checkKotlinSource(
+    rel(file),
+    fs.readFileSync(file, 'utf8'),
+    defined,
+    expectedSymbols,
+    errors
+  );
 }
 
 // The reverse direction: a JNI export that no Kotlin `external fun` expects.

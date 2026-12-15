@@ -9,7 +9,6 @@ import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.audio.pipeline.OfflineRun
-import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
@@ -48,6 +47,12 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     liveManagerOfInstance[instanceId] = managerId
   }
 
+  /**
+   * The quiesce step of a manager create / destroy. It runs synchronously on the module thread
+   * (the call that holds the manager), so these two calls do not settle at once while a live
+   * speaker identification pipeline of the manager is still stopping; the other manager
+   * operations never stop a pipeline.
+   */
   private fun stopLivePipelinesOfManager(managerId: String) {
     for ((instanceId, id) in liveManagerOfInstance.entries.toList()) {
       if (id == managerId) livePipelines.stopActive(instanceId)
@@ -163,13 +168,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       rejectCoded(promise, e)
       return
     }
-    val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
-    if (audioInEntry == null) {
-      // Released between the preflight and here.
-      promise.reject(BUFFER_NOT_FOUND, "Offline audio buffer not found: $audioBufferId")
-      return
-    }
-
     val hasStart = startSample != null
     val hasEnd = endSample != null
     if (hasStart != hasEnd) {
@@ -180,26 +178,19 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       return
     }
 
-    val (start, end) = offlineSampleRange(startSample, endSample, audioInEntry.numSamples)
-    if (start >= 0 && end <= start) {
-      val out = Arguments.createMap()
-      out.putArray("embedding", Arguments.createArray())
-      promise.resolve(out)
-      return
-    }
-
     // A cancel that reaches native code before the compute starts is kept by
     // the native registry and applied when the compute registers its id.
     try {
       computeExecutor.execute {
         try {
+          // A range without a sample (native clamps it) is an empty embedding, not an error.
           val embedding = computeEmbeddingFromBuffer(
             instanceId,
             audioBufferId,
-            start,
-            end,
+            startSample,
+            endSample,
             operationId,
-          )
+          ).embedding ?: FloatArray(0)
           val arr = Arguments.createArray()
           for (v in embedding) {
             arr.pushDouble(v.toDouble())
@@ -252,13 +243,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       rejectCoded(promise, e)
       return
     }
-    val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
-    if (audioInEntry == null) {
-      // Released between the preflight and here.
-      promise.reject(BUFFER_NOT_FOUND, "Offline audio buffer not found: $audioBufferId")
-      return
-    }
-
     val hasStart = startSample != null
     val hasEnd = endSample != null
     if (hasStart != hasEnd) {
@@ -273,22 +257,21 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     try {
       computeExecutor.execute {
       try {
-        val (start, end) = offlineSampleRange(startSample, endSample, audioInEntry.numSamples)
-        if (start >= 0 && end <= start) {
+        val embedding =
+          computeEmbeddingFromBuffer(
+            instanceId,
+            audioBufferId,
+            startSample,
+            endSample,
+            operationId,
+          ).embedding
+        if (embedding == null) {
+          // The range clamps to no sample: no speaker, not an error.
           val out = Arguments.createMap()
           out.putString("name", "")
           promise.resolve(out)
           return@execute
         }
-
-        val embedding =
-          computeEmbeddingFromBuffer(
-            instanceId,
-            audioBufferId,
-            start,
-            end,
-            operationId,
-          )
         val name = searchSpeaker(managerId, embedding, threshold.toFloat())
         val out = Arguments.createMap()
         out.putString("name", name)
@@ -323,13 +306,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       rejectCoded(promise, e)
       return
     }
-    val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
-    if (audioInEntry == null) {
-      // Released between the preflight and here.
-      promise.reject(BUFFER_NOT_FOUND, "Offline audio buffer not found: $audioBufferId")
-      return
-    }
-
     val hasStart = startSample != null
     val hasEnd = endSample != null
     if (hasStart != hasEnd) {
@@ -341,19 +317,18 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     }
 
     try {
-      val (start, end) = offlineSampleRange(startSample, endSample, audioInEntry.numSamples)
-      if (start >= 0 && end <= start) {
-        promise.resolve(okMap(false))
-        return
-      }
-
       val embedding =
         computeEmbeddingFromBuffer(
           instanceId,
           audioBufferId,
-          start,
-          end,
-        )
+          startSample,
+          endSample,
+        ).embedding
+      if (embedding == null) {
+        // The range clamps to no sample: nothing to verify, not an error.
+        promise.resolve(okMap(false))
+        return
+      }
       val ok = verifySpeaker(managerId, name, embedding, threshold.toFloat())
       promise.resolve(okMap(ok))
     } catch (e: Exception) {
@@ -423,15 +398,9 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
           rejectCoded(promise, e)
           return
         }
-        val audioInEntry = PipelineAudioRegistry.getOffline(audioBufferId)
-        if (audioInEntry == null) {
-          // Released between the preflight and here.
-          promise.reject(BUFFER_NOT_FOUND, "Offline audio buffer not found: $audioBufferId")
-          return
-        }
 
-        val start: Int
-        val end: Int
+        val rangeStart: Double?
+        val rangeEnd: Double?
         if (!hasStarts || startSamples!!.isNull(i)) {
           val endIsNull = !hasStarts || endSamples!!.isNull(i)
           if (hasStarts && startSamples!!.isNull(i) != endIsNull) {
@@ -441,8 +410,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
             )
             return
           }
-          start = -1
-          end = -1
+          rangeStart = null
+          rangeEnd = null
         } else {
           if (endSamples!!.isNull(i)) {
             promise.reject(
@@ -451,25 +420,13 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
             )
             return
           }
-          val rangeStart =
-            kotlin.math.floor(startSamples.getDouble(i)).toInt().coerceAtLeast(0)
-          val endRaw =
-            kotlin.math.floor(endSamples.getDouble(i)).toInt().coerceAtLeast(rangeStart)
-          val rangeEnd = endRaw.coerceAtMost(audioInEntry.numSamples)
-          if (rangeEnd <= rangeStart) {
-            continue
-          }
-          start = rangeStart
-          end = rangeEnd
+          // The raw numbers: native clamps the range once.
+          rangeStart = startSamples.getDouble(i)
+          rangeEnd = endSamples.getDouble(i)
         }
-        embeddings.add(
-          computeEmbeddingFromBuffer(
-            instanceId,
-            audioBufferId,
-            start,
-            end,
-          ),
-        )
+        // A range without a sample (null) is skipped, as before.
+        computeEmbeddingFromBuffer(instanceId, audioBufferId, rangeStart, rangeEnd).embedding
+          ?.let { embeddings.add(it) }
       }
 
       if (embeddings.isEmpty()) {
@@ -759,12 +716,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       rejectCoded(promise, e)
       return
     }
-    val audioInEntry = PipelineAudioRegistry.getOffline(audioInId)
-    if (audioInEntry == null) {
-      // Released between the preflight and here.
-      promise.reject(BUFFER_NOT_FOUND, "Offline audio buffer not found: $audioInId")
-      return
-    }
 
     if (!segmentsInId.startsWith("seg_off_")) {
       promise.reject(
@@ -801,7 +752,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
 
     computeExecutor.execute {
       try {
-        val sampleRate = audioInEntry.sampleRate
+        // The buffer's rate arrives with the first compute (native answers it, empty spans too).
+        var sampleRate = 0
         val allSegments = segmentsInEntry.snapshotSegments()
         val speechSpans = allSegments.filter { it.kind == "speech" && it.endSample > it.startSample }
 
@@ -819,12 +771,18 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         var unknownCount = 0
 
         for (span in speechSpans) {
-          val start = span.startSample.coerceAtLeast(0)
-          val end = span.endSample.coerceAtMost(audioInEntry.numSamples)
+          // Native clamps the span to the buffer (so_clamp_sample_range).
+          val run = computeEmbeddingFromBuffer(
+            instanceId,
+            audioInId,
+            span.startSample.toDouble(),
+            span.endSample.toDouble(),
+          )
+          if (run.sampleRate > 0) sampleRate = run.sampleRate
+          val embedding = run.embedding
 
           val speakerName: String?
-          if (end > start) {
-            val embedding = computeEmbeddingFromBuffer(instanceId, audioInId, start, end)
+          if (embedding != null) {
             val name = searchSpeaker(managerId, embedding, threshold.toFloat()).trim()
             if (name.isNotEmpty()) {
               speakerName = name
@@ -883,19 +841,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     }
   }
 
-  /** Full buffer is -1,-1. A non-negative range with end <= start is empty. */
-  private fun offlineSampleRange(
-    startSample: Double?,
-    endSample: Double?,
-    numSamples: Int,
-  ): Pair<Int, Int> {
-    if (startSample == null || endSample == null) return -1 to -1
-    val start = kotlin.math.floor(startSample).toInt().coerceAtLeast(0)
-    val endRaw = kotlin.math.floor(endSample).toInt().coerceAtLeast(start)
-    val end = endRaw.coerceAtMost(numSamples)
-    return start to end
-  }
-
   /**
    * Rejects a failed offline run: a coded native failure ([NativeCodedException]: the shared
    * offline view's codes, `SPEAKER_EMBEDDING_*`, a provider failure with its provider in
@@ -918,15 +863,17 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
   fun computeEmbeddingFromBuffer(
     instanceId: String,
     bufferId: String,
-    startSample: Int,
-    endSampleExclusive: Int,
+    startSample: Double?,
+    endSample: Double?,
     operationId: String? = null,
-  ): FloatArray {
+  ): BufferEmbedding {
+    // Native clamps the range (so_clamp_sample_range); both bounds or none (the callers check).
     val result = nativeComputeEmbeddingFromBuffer(
       instanceId,
       bufferId,
-      startSample,
-      endSampleExclusive,
+      startSample != null && endSample != null,
+      startSample ?: 0.0,
+      endSample ?: 0.0,
       operationId,
     ) ?: throw IllegalStateException("Speaker embedding compute returned null")
     if (result["success"] as? Boolean != true) {
@@ -937,9 +884,16 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
           ?: "Speaker embedding compute failed"
       throw NativeCodedException(code, error)
     }
-    return result["embedding"] as? FloatArray
+    val sampleRate = (result["sampleRate"] as? Number)?.toInt() ?: 0
+    // A range that clamps to no sample answers success without an embedding.
+    if (result["rangeEmpty"] as? Boolean == true) return BufferEmbedding(null, sampleRate)
+    val embedding = result["embedding"] as? FloatArray
       ?: throw IllegalStateException("Speaker embedding compute missing embedding")
+    return BufferEmbedding(embedding, sampleRate)
   }
+
+  /** An offline buffer compute: the embedding (null for a range without a sample) and the buffer's rate. */
+  class BufferEmbedding(val embedding: FloatArray?, val sampleRate: Int)
 
   /**
    * Synchronous compute for offline-live workers (worker thread; not Promise/TM). One native lease
@@ -1093,8 +1047,9 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     private external fun nativeComputeEmbeddingFromBuffer(
       instanceId: String,
       bufferId: String,
-      startSample: Int,
-      endSampleExclusive: Int,
+      hasRange: Boolean,
+      startSample: Double,
+      endSample: Double,
       operationId: String?,
     ): HashMap<String, Any>?
 
