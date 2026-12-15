@@ -1,5 +1,7 @@
 #include "sherpa-onnx-validate-slid.h"
 
+#include "init/SoRequiredPaths.h"
+
 #include <cstddef>
 
 namespace sherpaonnx {
@@ -44,12 +46,7 @@ LanguageIdValidationResult ValidateLanguageIdPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("LanguageId ") + LanguageIdModelKindDisplayName(kind) +
-                       ": missing required files in " + modelDir + ": ";
-        for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-            if (i > 0) result.error += ", ";
-            result.error += result.missingRequired[i];
-        }
+        result.error = FormatMissingRequiredKeys(LanguageIdModelKindDisplayName(kind), modelDir, result.missingRequired);
     }
     return result;
 }

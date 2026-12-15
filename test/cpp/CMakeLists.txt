@@ -112,6 +112,9 @@ add_executable(model_detect_test
   # The shared speaker embedding init (extractor rows, envelope, kind, detect + validate; the manager dim).
   "${CMAKE_CURRENT_SOURCE_DIR}/speaker-embedding/speaker_embedding_init_resolve_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/speaker-embedding/sherpa-onnx-speaker-embedding-init.cpp"
+  # The shared language identification init (rows, envelope, kind, detect + validate).
+  "${CMAKE_CURRENT_SOURCE_DIR}/slid/language_id_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/slid/sherpa-onnx-language-id-init.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -148,6 +151,7 @@ target_include_directories(model_detect_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/enhancement"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/separation"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/slid"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/speaker-embedding"
 )
 
@@ -2525,6 +2529,8 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(slid_host_test PRIVATE
     "${SLID_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
     "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT}"
   )

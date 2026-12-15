@@ -577,11 +577,45 @@ TEST_F(NativeRunExceptionTest, AudioTaggingCreateErrorRejects) {
   EXPECT_FALSE(tagger.initialize("ced", "/m/ced.onnx", "/m/labels.csv", 5, 1, "cpu", false).success);
 }
 
+namespace {
+sherpaonnx::LanguageIdEngineConfig SlidCfg(const std::string& encoder, const std::string& decoder,
+                                           const std::string& provider) {
+  sherpaonnx::LanguageIdEngineConfig c;
+  c.modelType = "whisper";
+  c.paths.encoder = encoder;
+  c.paths.decoder = decoder;
+  c.provider = provider;
+  return c;
+}
+}  // namespace
+
+TEST_F(NativeRunExceptionTest, LanguageIdEngineConfigInvariants) {
+  std::string error;
+  sherpaonnx::LanguageIdEngineConfig c;
+  EXPECT_FALSE(sherpaonnx::LanguageIdEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("encoder"), std::string::npos) << error;
+  c.paths.encoder = "/m/enc.onnx";
+  EXPECT_FALSE(sherpaonnx::LanguageIdEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("decoder"), std::string::npos) << error;
+  c.paths.decoder = "/m/dec.onnx";
+  EXPECT_TRUE(sherpaonnx::LanguageIdEngineConfigInvariants(c, &error));
+  c.numThreads = 0;
+  EXPECT_FALSE(sherpaonnx::LanguageIdEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("numThreads >= 1"), std::string::npos) << error;
+  c.numThreads = 1;
+  c.provider.clear();
+  EXPECT_FALSE(sherpaonnx::LanguageIdEngineConfigInvariants(c, &error));
+  // A wrapper rejects a config that breaks one (no clamping, no second detection).
+  sherpaonnx::SpokenLanguageIdWrapper slid;
+  EXPECT_FALSE(slid.initialize(c).success);
+  EXPECT_FALSE(slid.isInitialized());
+}
+
 // ---- spoken language identification ----------------------------------------
 
 TEST_F(NativeRunExceptionTest, SlidRunErrorRejectsWithoutLeak) {
   sherpaonnx::SpokenLanguageIdWrapper slid;
-  ASSERT_TRUE(slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, "cpu", false).success);
+  ASSERT_TRUE(slid.initialize(SlidCfg("/m/enc.onnx", "/m/dec.onnx", "cpu")).success);
   S().run = Throw::kRuntimeError;
   const auto r = slid.compute(kPcm, 16000);
   EXPECT_FALSE(r.success);
@@ -595,7 +629,7 @@ TEST_F(NativeRunExceptionTest, SlidRunErrorRejectsWithoutLeak) {
 TEST_F(NativeRunExceptionTest, SlidCreateErrorRejects) {
   sherpaonnx::SpokenLanguageIdWrapper slid;
   S().create = Throw::kRuntimeError;
-  EXPECT_FALSE(slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, "cpu", false).success);
+  EXPECT_FALSE(slid.initialize(SlidCfg("/m/enc.onnx", "/m/dec.onnx", "cpu")).success);
 }
 
 // ---- keyword spotting and VAD (create) ---------------------------------------
@@ -870,7 +904,7 @@ std::vector<Engine> AllEngines() {
        [] { tagger.release(); }},
       {"language id",
        [](const std::string& p) {
-         auto r = slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, p, false);
+         auto r = slid.initialize(SlidCfg("/m/enc.onnx", "/m/dec.onnx", p));
          return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] {
@@ -1158,7 +1192,7 @@ TEST_F(NativeRunExceptionTest, InvalidInputOffCpuIsNoProviderFailure) {
 
   sherpaonnx::SpokenLanguageIdWrapper slid;
   S().run = Throw::kNone;
-  ASSERT_TRUE(slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, "xnnpack", false).success);
+  ASSERT_TRUE(slid.initialize(SlidCfg("/m/enc.onnx", "/m/dec.onnx", "xnnpack")).success);
   S().run = Throw::kRuntimeError;
   const auto slidOut = slid.compute(nullptr, 0, 16000);
   EXPECT_EQ(slidOut.errorCode.find("_PROVIDER_FAILED"), std::string::npos) << slidOut.errorCode;
@@ -1567,11 +1601,11 @@ TEST_F(NativeRunExceptionTest, AudioTaggingOutOfMemoryFlag) {
 TEST_F(NativeRunExceptionTest, SlidOutOfMemoryFlag) {
   sherpaonnx::SpokenLanguageIdWrapper slid;
   S().create = Throw::kBadAlloc;
-  const auto init = slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, "cpu", false);
+  const auto init = slid.initialize(SlidCfg("/m/enc.onnx", "/m/dec.onnx", "cpu"));
   EXPECT_FALSE(init.success);
   EXPECT_TRUE(init.outOfMemory);
   S().create = Throw::kNone;
-  ASSERT_TRUE(slid.initialize("/m/enc.onnx", "/m/dec.onnx", -1, 1, "cpu", false).success);
+  ASSERT_TRUE(slid.initialize(SlidCfg("/m/enc.onnx", "/m/dec.onnx", "cpu")).success);
   S().run = Throw::kBadAlloc;
   EXPECT_TRUE(slid.compute(kPcm, 16000).outOfMemory);
   S().run = Throw::kRuntimeError;

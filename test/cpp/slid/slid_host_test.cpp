@@ -9,6 +9,14 @@
 
 namespace {
 
+sherpaonnx::LanguageIdEngineConfig Cfg(const std::string& encoder, const std::string& decoder) {
+  sherpaonnx::LanguageIdEngineConfig c;
+  c.modelType = "whisper";
+  c.paths.encoder = encoder;
+  c.paths.decoder = decoder;
+  return c;
+}
+
 bool FileExists(const std::string& path) {
   std::ifstream in(path);
   return in.good();
@@ -39,7 +47,7 @@ bool HaveSlidFixture(std::string* encoder, std::string* decoder) {
 
 TEST(SlidHost, InitRejectsEmptyPaths) {
   sherpaonnx::SpokenLanguageIdWrapper slid;
-  const auto r = slid.initialize("", "", -1, 1, "cpu", false);
+  const auto r = slid.initialize(Cfg("", ""));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(r.error.empty());
   EXPECT_FALSE(slid.isInitialized());
@@ -47,8 +55,7 @@ TEST(SlidHost, InitRejectsEmptyPaths) {
 
 TEST(SlidHost, InitRejectsMissingFiles) {
   sherpaonnx::SpokenLanguageIdWrapper slid;
-  const auto r = slid.initialize("/no/such/encoder.onnx", "/no/such/decoder.onnx",
-                                 -1, 1, "cpu", false);
+  const auto r = slid.initialize(Cfg("/no/such/encoder.onnx", "/no/such/decoder.onnx"));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(slid.isInitialized());
 }
@@ -73,7 +80,7 @@ TEST(SlidHost, InitComputeDestroyWithRealModel) {
   }
 
   sherpaonnx::SpokenLanguageIdWrapper slid;
-  const auto init = slid.initialize(encoder, decoder, -1, 1, "cpu", false);
+  const auto init = slid.initialize(Cfg(encoder, decoder));
   ASSERT_TRUE(init.success) << init.error;
   ASSERT_TRUE(slid.isInitialized());
 

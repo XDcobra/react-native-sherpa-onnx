@@ -233,6 +233,7 @@ set(SOURCES
     jni/model_detect/slid/sherpa-onnx-validate-slid.cpp
     jni/model_detect/slid/sherpa-onnx-slid-detect-wrapper.cpp
     slid/sherpa-onnx-slid-wrapper.cpp
+    slid/sherpa-onnx-language-id-init.cpp
     jni/slid/sherpa-onnx-slid-jni.cpp
     jni/model_detect/kws/sherpa-onnx-model-detect-kws.cpp
     jni/model_detect/kws/sherpa-onnx-validate-kws.cpp

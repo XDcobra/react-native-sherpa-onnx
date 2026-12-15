@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <utility>
 
@@ -31,34 +32,47 @@
 
 namespace sherpaonnx {
 
+bool LanguageIdEngineConfigInvariants(const LanguageIdEngineConfig& config, std::string* error) {
+  const char* broken = nullptr;
+  if (config.paths.encoder.empty()) broken = "an encoder path";
+  else if (config.paths.decoder.empty()) broken = "a decoder path";
+  else if (config.numThreads < 1) broken = "numThreads >= 1";
+  else if (config.provider.empty()) broken = "a provider";
+  if (broken != nullptr) {
+    *error = std::string("Language identification engine config breaks an invariant (") + broken + ")";
+    return false;
+  }
+  return true;
+}
+
 class SpokenLanguageIdWrapper::Impl {
  public:
   ~Impl() { release(); }
 
-  SlidInitializeResult initialize(const std::string& encoder,
-                                  const std::string& decoder,
-                                  int32_t tailPaddings, int32_t numThreads,
-                                  const std::string& provider, bool debug) {
+  SlidInitializeResult initialize(const LanguageIdEngineConfig& resolved) {
     release();
     SlidInitializeResult out;
-    if (encoder.empty() || decoder.empty()) {
-      out.error = "encoder and decoder paths are required";
+    // The config is resolved (ResolveLanguageIdInit, or a caller that builds it itself): its
+    // invariants are checked, never clamped or detected again.
+    std::string invalid;
+    if (!LanguageIdEngineConfigInvariants(resolved, &invalid)) {
+      out.error = invalid;
       SLID_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
 
-    encoder_ = encoder;
-    decoder_ = decoder;
-    provider_ = provider.empty() ? "cpu" : provider;
+    encoder_ = resolved.paths.encoder;
+    decoder_ = resolved.paths.decoder;
+    provider_ = resolved.provider;
     requestedProvider_ = provider_;
 
     SherpaOnnxSpokenLanguageIdentificationConfig config;
     std::memset(&config, 0, sizeof(config));
     config.whisper.encoder = encoder_.c_str();
     config.whisper.decoder = decoder_.c_str();
-    config.whisper.tail_paddings = tailPaddings;
-    config.num_threads = numThreads > 0 ? numThreads : 1;
-    config.debug = debug ? 1 : 0;
+    config.whisper.tail_paddings = resolved.tailPaddings;
+    config.num_threads = resolved.numThreads;
+    config.debug = resolved.debug ? 1 : 0;
 
     const auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider_, "language identification",
@@ -82,6 +96,7 @@ class SpokenLanguageIdWrapper::Impl {
     if (!ladder.ok) {
       out.error = ladder.error;
       out.outOfMemory = ladder.out_of_memory;
+      out.providerFailed = ladder.provider_failed;
       SLID_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
@@ -98,6 +113,8 @@ class SpokenLanguageIdWrapper::Impl {
   SlidComputeResult compute(const float* samples, int32_t numSamples,
                             int32_t sampleRate) {
     SlidComputeResult out;
+    // The engine has no lock of its own: one compute at a time per engine.
+    std::lock_guard<std::mutex> runLock(runMutex_);
     if (handle_ == nullptr) {
       out.error = "SLID not initialized";
       return out;
@@ -194,6 +211,7 @@ class SpokenLanguageIdWrapper::Impl {
   }
 
  private:
+  std::mutex runMutex_;
   const SherpaOnnxSpokenLanguageIdentification* handle_ = nullptr;
   std::string encoder_;
   std::string decoder_;
@@ -210,11 +228,8 @@ SpokenLanguageIdWrapper::SpokenLanguageIdWrapper()
 SpokenLanguageIdWrapper::~SpokenLanguageIdWrapper() = default;
 
 SlidInitializeResult SpokenLanguageIdWrapper::initialize(
-    const std::string& encoder, const std::string& decoder,
-    int32_t tailPaddings, int32_t numThreads, const std::string& provider,
-    bool debug) {
-  return pImpl->initialize(encoder, decoder, tailPaddings, numThreads, provider,
-                           debug);
+    const LanguageIdEngineConfig& config) {
+  return pImpl->initialize(config);
 }
 
 SlidComputeResult SpokenLanguageIdWrapper::compute(const float* samples,
