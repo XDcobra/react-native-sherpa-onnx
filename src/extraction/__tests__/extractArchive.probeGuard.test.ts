@@ -120,4 +120,28 @@ describe('extractArchive probe → native guard', () => {
       true
     );
   });
+
+  it('maps a failed native extract to AbortError only when the signal aborted, not by message text', async () => {
+    mockProbeArchive.mockResolvedValue({
+      ok: true,
+      fileSize: 100,
+      format: 'tar.zst',
+    });
+    const archive = {
+      modelId: 'fixture',
+      archivePath: '/tmp/ok.tar.zst',
+      format: 'tar.zst' as const,
+      fileSize: 100,
+    };
+    mockExtractArchiveNative.mockResolvedValue({
+      success: false,
+      reason: 'Extraction was cancelled',
+    } as never);
+    await expect(
+      extractArchive(archive, '/tmp/out', { showNotificationsEnabled: false })
+    ).rejects.toMatchObject({ code: DOWNLOAD_ERROR_CODES.EXTRACT_FAILED });
+    await expect(
+      extractArchive(archive, '/tmp/out', { showNotificationsEnabled: false })
+    ).rejects.not.toMatchObject({ name: 'AbortError' });
+  });
 });

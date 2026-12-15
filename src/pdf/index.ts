@@ -28,6 +28,7 @@ import {
   type RasterizePdfPagesResult,
 } from './types';
 import { sdkError } from '../sdkError';
+import { sdkAbortError } from '../pipeline/operationProgress';
 import {
   nativeErrorCode,
   nativeErrorMessage,
@@ -160,7 +161,7 @@ export async function extractPdfTextLayer(
   const textOutId = resolveOfflineTextBufferId(textOut);
 
   if (options?.signal?.aborted) {
-    throw sdkError(PdfErrorCode.CANCELLED, `cancelled`);
+    throw sdkAbortError(PdfErrorCode.CANCELLED);
   }
 
   const nativeOptions: {
@@ -241,7 +242,7 @@ export async function rasterizePdfPages(
   assertFileSource(source);
 
   if (options?.signal?.aborted) {
-    throw sdkError(PdfErrorCode.CANCELLED, `cancelled`);
+    throw sdkAbortError(PdfErrorCode.CANCELLED);
   }
 
   const strategy = options?.strategy ?? 'rasterize-all';
