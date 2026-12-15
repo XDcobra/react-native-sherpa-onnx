@@ -5,10 +5,16 @@ jest.mock('../../NativeSherpaOnnx', () => ({
       success: true,
       paths: { model: '/tmp/alignment-model/model.onnx' },
     }),
-    initializeAlignment: jest.fn().mockResolvedValue({
-      instanceId: 'alignment_x',
-      hasModel: false,
-    }),
+    // The native init answers hasModel from what it was given (a model folder or paths).
+    initializeAlignment: jest.fn(
+      async (
+        instanceId: string,
+        options: { modelDir?: string; modelPaths?: object }
+      ) => ({
+        instanceId,
+        hasModel: Boolean(options?.modelDir || options?.modelPaths),
+      })
+    ),
     destroyAlignment: jest.fn().mockResolvedValue(undefined),
     alignOfflineTextToAudio: jest.fn().mockResolvedValue({
       outputSegmentBufferId: 'seg_out',

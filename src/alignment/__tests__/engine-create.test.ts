@@ -57,12 +57,27 @@ jest.mock('../customConfig', () => ({
   })),
 }));
 
+jest.mock('../alignTextToAudio', () => ({
+  ...jest.requireActual('../alignTextToAudio'),
+  runAlignTextToAudio: jest.fn().mockResolvedValue({
+    outputSegmentBufferId: 'seg_out',
+    segmentsWritten: 1,
+  }),
+}));
+
+jest.mock('../resolveAlignmentOnnxPath', () => ({
+  ...jest.requireActual('../resolveAlignmentOnnxPath'),
+  profileWithVocabRomanizer: jest.fn(async () => ({ sentinel: 'profile' })),
+}));
+
 jest.mock('../../utils', () => ({
   resolveBundledAssetPath: jest.fn().mockResolvedValue('/tmp/alignment-model'),
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { createAlignment } from '../engine';
+import { runAlignTextToAudio } from '../alignTextToAudio';
+import { profileWithVocabRomanizer } from '../resolveAlignmentOnnxPath';
 
 describe('createAlignment', () => {
   beforeEach(() => {
@@ -124,6 +139,36 @@ describe('createAlignment', () => {
     ).not.toHaveBeenCalled();
     expect(engine.executionProvider).toBe('cpu');
     expect(engine.providerAttempts).toHaveLength(1);
+  });
+
+  it('builds the profile from the vocabPath of the init result and hands it to the run', async () => {
+    native.initializeAlignment.mockResolvedValueOnce({
+      instanceId: 'x',
+      hasModel: true,
+      vocabPath: '/m/detected/vocab.json',
+      executionProvider: 'cpu',
+      providerAttempts: [],
+    });
+    const engine = await createAlignment({
+      model: { modelSource: { kind: 'fs', path: '/m' } },
+    });
+    expect(profileWithVocabRomanizer).toHaveBeenCalledWith(
+      '/m',
+      '/m/detected/vocab.json'
+    );
+    await engine.alignTextToAudio('txt', 'aud', 'seg', {
+      mode: 'accurate',
+    } as never);
+    expect(runAlignTextToAudio).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instanceId: engine.instanceId,
+        profile: { sentinel: 'profile' },
+      }),
+      'txt',
+      'aud',
+      'seg',
+      expect.anything()
+    );
   });
 
   it('sends the quantization of an auto model and the paths of a custom model to the native init', async () => {
@@ -194,13 +239,16 @@ describe('createAlignment', () => {
     expect(native.initializeAlignment).not.toHaveBeenCalled();
   });
 
-  it('rejects an engine busy answer of the native init as ALIGNMENT_INSTANCE_BUSY', async () => {
+  it('rejects an instance busy answer of the native init as ALIGNMENT_INSTANCE_BUSY without a retry or destroy', async () => {
     native.initializeAlignment.mockRejectedValueOnce(
       Object.assign(new Error('busy'), { code: 'ALIGNMENT_INSTANCE_BUSY' })
     );
     await expect(createAlignment()).rejects.toMatchObject({
       code: 'ALIGNMENT_INSTANCE_BUSY',
     });
+    // The busy engine is not ours to free: no second init, no destroy of the id.
+    expect(native.initializeAlignment).toHaveBeenCalledTimes(1);
+    expect(native.destroyAlignment).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid provider before model detection and any native call', async () => {

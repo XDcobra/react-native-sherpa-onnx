@@ -8141,14 +8141,14 @@ async function alignmentInitChecks(): Promise<CaseResult[]> {
       options: [
         ['num_threads', { numThreads: 2 }],
         ['num_threads_one', { numThreads: 1 }],
+        // 0 and negatives are ONNX Runtime's own choice (the engine default), valid options.
+        ['num_threads_zero', { numThreads: 0 }],
+        ['num_threads_negative', { numThreads: -1 }],
         ['provider_cpu', { provider: 'cpu' }],
         ['provider_list_ends_in_cpu', { provider: ['cpu'] }],
       ],
       invalid: [
         ['num_threads_not_whole', { numThreads: 1.5 }],
-        // Unlike the other engines 0 is not "the default" here: unset is, 0 is rejected.
-        ['num_threads_zero', { numThreads: 0 }],
-        ['num_threads_negative', { numThreads: -1 }],
         [
           'num_threads_negative_infinity',
           { numThreads: Number.NEGATIVE_INFINITY },
@@ -8157,12 +8157,13 @@ async function alignmentInitChecks(): Promise<CaseResult[]> {
       // The pack has the int8 file only: another variant falls back per file.
       quantization: { quantization: 'fp16' },
       quantizationHit: { quantization: 'int8' },
-      // 60 s of noise and a long text: an accurate run that takes a while on its engine.
+      // 25 s of noise (~1250 CTC frames at 20 ms) and a text of ~720 tokens: a run that takes a
+      // while on its engine yet fits low-RAM phones and resolves (tokens < frames).
       longRun: (_n, id) =>
         accurate(
           id,
-          60,
-          Array.from({ length: 400 }, () => 'hello world').join(' ')
+          25,
+          Array.from({ length: 60 }, () => 'hello world').join(' ')
         ),
     }))
   );

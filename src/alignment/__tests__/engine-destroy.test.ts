@@ -1,10 +1,16 @@
 jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
-    initializeAlignment: jest.fn().mockResolvedValue({
-      instanceId: 'alignment_x',
-      hasModel: false,
-    }),
+    // The native init answers hasModel from what it was given (a model folder or paths).
+    initializeAlignment: jest.fn(
+      async (
+        instanceId: string,
+        options: { modelDir?: string; modelPaths?: object }
+      ) => ({
+        instanceId,
+        hasModel: Boolean(options?.modelDir || options?.modelPaths),
+      })
+    ),
     destroyAlignment: jest.fn().mockResolvedValue(undefined),
   },
 }));
