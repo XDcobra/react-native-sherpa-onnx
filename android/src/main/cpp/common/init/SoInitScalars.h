@@ -1,10 +1,10 @@
 /**
  * SoInitScalars.h
  *
- * The string helpers of every engine init and the scalar helpers of the inits that read a request
- * struct of optionals (online STT, KWS) instead of the option table (SoInitOptionTable.h). Both
- * apply the one rule layer of OptionMap.h (option_rule): one message per condition, one
- * non-finite rule. Header-only.
+ * The string and scalar helpers every engine init reads its options with: the rows of the option
+ * table (SoInitOptionTable.h) and the string options of the STT init and the TTS generation
+ * options. They apply the one rule layer of OptionMap.h (option_rule): one message per condition,
+ * one non-finite rule. Header-only.
  *
  * - An unset number gives the default; a number the caller set that is not finite is an error.
  * - A whole-number option below its minimum gives the default; one that is not whole (1.5) or

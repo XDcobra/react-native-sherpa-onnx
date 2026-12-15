@@ -1172,8 +1172,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     "sherpa-model-lifecycle",
   ) { t -> android.util.Log.e(NAME, "model lifecycle task failed: ${t.message}", t) }
 
-  // Migrated engine modules (VAD, STT, TTS, punctuation, enhancement, separation, speaker
-  // embedding): init/re-init/destroy of an instance share one queue, its runs another, so a
+  // All engine modules: init/re-init/destroy of an instance share one queue, its runs another, so a
   // destroy never waits for a run (the engine is freed when the run's lease ends) but still
   // follows a queued init of the same id.
   private val instanceQueues = com.sherpaonnx.lifecycle.InstanceQueues(modelLifecycleRunner)

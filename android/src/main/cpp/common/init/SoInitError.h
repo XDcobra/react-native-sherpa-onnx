@@ -13,8 +13,9 @@
  *   kModel, kDetect, kLoad -> <MOD>_INIT_FAILED  the model files (missing path, detection, load)
  *   kOutOfMemory   -> <MOD>_OUT_OF_MEMORY
  *   kProvider      -> <MOD>_PROVIDER_FAILED    every provider attempt failed, the last not cpu
- *   kBusy          -> <MOD>_INSTANCE_BUSY      another init / destroy of the id runs, or a use of
- *                                              the engine did not end within the drain wait
+ *   kBusy          -> <MOD>_INSTANCE_BUSY      init only: another init of the id runs, or a use of
+ *                                              the engine did not end within the drain wait of a
+ *                                              re-init (a destroy never answers it)
  *   kInstance      -> <MOD>_INSTANCE_NOT_FOUND  no usable engine for this id: never initialized,
  *                                              destroyed, or its re-init failed
  */
