@@ -1,4 +1,3 @@
-import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
   resolvePipelineAudioBufferId,
@@ -17,7 +16,11 @@ import type {
   VisualizationProgressEvent,
   VisualizationProgressPhase,
 } from './types';
-import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
+import {
+  OrchestrationErrorCode,
+  throwIfOrchestrationAborted,
+} from '../pipeline/cancellation';
+import { withNativeOperation } from '../pipeline/operationProgress';
 import { takeVisualizationFrames } from './jsi';
 import { saveAudioVisualizationProfile } from './persist';
 import { sdkError } from '../sdkError';
@@ -36,10 +39,6 @@ const MIN_FRAME_DURATION_US = 50_000;
 const MAX_FRAME_DURATION_US = 10_000_000;
 const DEFAULT_FRAME_DURATION_US = 500_000;
 const MAX_FRAME_PAYLOAD_FLOATS = 131_072;
-
-let visualizationProgressOpCounter = 0;
-
-type NativeSubscription = { remove: () => void };
 
 function parseVisualizationProgressPhase(
   value: unknown
@@ -431,140 +430,120 @@ export async function computeAudioVisualizationProfile(
   const signal = analysisOptions.signal;
   throwIfOrchestrationAborted(signal);
 
-  const progressOperationId = onProgress
-    ? `viz_${Date.now()}_${++visualizationProgressOpCounter}`
-    : undefined;
+  const profile = await withNativeOperation<
+    VisualizationProgressEvent,
+    AudioVisualizationProfile
+  >({
+    prefix: 'viz',
+    signal,
+    cancelledCode: OrchestrationErrorCode.CANCELLED,
+    eventName: 'visualizationProgress',
+    mapEvent: (raw, operationId) =>
+      (raw as { operationId?: string } | null)?.operationId === operationId
+        ? mapNativeVisualizationProgressEvent(raw as Record<string, unknown>)
+        : null,
+    onProgress,
+    run: async (operationId) => {
+      const nativeOptions: Record<string, unknown> = {
+        ...normalizedOptions,
+      };
+      if (onProgress) {
+        nativeOptions.progressOperationId = operationId;
+      }
 
-  let progressSubscription: NativeSubscription | null = null;
-
-  try {
-    if (onProgress && progressOperationId) {
-      const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
-      progressSubscription = emitter.addListener(
-        'visualizationProgress',
-        (event: {
-          operationId?: string;
-          phase?: string;
-          phasePercent?: number;
-          framesDecoded?: number;
-          totalFramesEstimate?: number;
-          stftWindowsDone?: number;
-          stftWindowsTotal?: number;
-        }) => {
-          if (event?.operationId !== progressOperationId) {
-            return;
-          }
-          const mapped = mapNativeVisualizationProgressEvent(
-            event as Record<string, unknown>
-          );
-          if (mapped) {
-            onProgress(mapped);
-          }
-        }
+      const nativeResult = await SherpaOnnx.computeAudioVisualizationProfile(
+        normalizedInput as Object,
+        nativeOptions as Object
       );
-    }
 
-    const nativeOptions: Record<string, unknown> = {
-      ...normalizedOptions,
-    };
-    if (progressOperationId) {
-      nativeOptions.progressOperationId = progressOperationId;
-    }
+      const barCount =
+        typeof nativeResult?.barCount === 'number' &&
+        Number.isFinite(nativeResult.barCount)
+          ? Math.max(1, Math.trunc(nativeResult.barCount))
+          : normalizedOptions.barCount;
 
-    const nativeResult = await SherpaOnnx.computeAudioVisualizationProfile(
-      normalizedInput as Object,
-      nativeOptions as Object
-    );
+      const sourceLevels = Array.isArray(nativeResult?.levels)
+        ? nativeResult.levels
+        : [];
 
-    const barCount =
-      typeof nativeResult?.barCount === 'number' &&
-      Number.isFinite(nativeResult.barCount)
-        ? Math.max(1, Math.trunc(nativeResult.barCount))
-        : normalizedOptions.barCount;
+      const levels = Array.from({ length: barCount }, (_, i) =>
+        toUnitFloat(sourceLevels[i])
+      );
 
-    const sourceLevels = Array.isArray(nativeResult?.levels)
-      ? nativeResult.levels
-      : [];
+      const sampleRate =
+        typeof nativeResult?.sampleRate === 'number' &&
+        Number.isFinite(nativeResult.sampleRate)
+          ? Math.max(0, Math.trunc(nativeResult.sampleRate))
+          : 0;
 
-    const levels = Array.from({ length: barCount }, (_, i) =>
-      toUnitFloat(sourceLevels[i])
-    );
+      const durationUs =
+        typeof nativeResult?.durationUs === 'number' &&
+        Number.isFinite(nativeResult.durationUs)
+          ? Math.max(0, nativeResult.durationUs)
+          : 0;
 
-    const sampleRate =
-      typeof nativeResult?.sampleRate === 'number' &&
-      Number.isFinite(nativeResult.sampleRate)
-        ? Math.max(0, Math.trunc(nativeResult.sampleRate))
-        : 0;
+      const nativeFrameCount =
+        typeof nativeResult?.frameCount === 'number' &&
+        Number.isFinite(nativeResult.frameCount)
+          ? Math.max(0, Math.trunc(nativeResult.frameCount))
+          : 0;
 
-    const durationUs =
-      typeof nativeResult?.durationUs === 'number' &&
-      Number.isFinite(nativeResult.durationUs)
-        ? Math.max(0, nativeResult.durationUs)
-        : 0;
+      const frameCount = nativeFrameCount;
 
-    const nativeFrameCount =
-      typeof nativeResult?.frameCount === 'number' &&
-      Number.isFinite(nativeResult.frameCount)
-        ? Math.max(0, Math.trunc(nativeResult.frameCount))
-        : 0;
+      const frameDurationUs =
+        frameCount > 0 &&
+        typeof nativeResult?.frameDurationUs === 'number' &&
+        Number.isFinite(nativeResult.frameDurationUs)
+          ? Math.max(0, nativeResult.frameDurationUs)
+          : 0;
 
-    const frameCount = nativeFrameCount;
+      const expectedFramesLength = frameCount * barCount;
+      let frames: Float32Array | undefined;
 
-    const frameDurationUs =
-      frameCount > 0 &&
-      typeof nativeResult?.frameDurationUs === 'number' &&
-      Number.isFinite(nativeResult.frameDurationUs)
-        ? Math.max(0, nativeResult.frameDurationUs)
-        : 0;
+      const framesTransferId =
+        typeof nativeResult?.framesTransferId === 'string'
+          ? nativeResult.framesTransferId.trim()
+          : '';
 
-    const expectedFramesLength = frameCount * barCount;
-    let frames: Float32Array | undefined;
-
-    const framesTransferId =
-      typeof nativeResult?.framesTransferId === 'string'
-        ? nativeResult.framesTransferId.trim()
-        : '';
-
-    if (frameCount > 0 && framesTransferId.length > 0) {
-      const buffer = takeVisualizationFrames(framesTransferId);
-      let data = new Float32Array(buffer);
-      if (data.length !== expectedFramesLength) {
-        if (data.length > expectedFramesLength) {
-          data = data.slice(0, expectedFramesLength);
-        } else {
-          const padded = new Float32Array(expectedFramesLength);
-          padded.set(data);
-          data = padded;
+      if (frameCount > 0 && framesTransferId.length > 0) {
+        const buffer = takeVisualizationFrames(framesTransferId);
+        let data = new Float32Array(buffer);
+        if (data.length !== expectedFramesLength) {
+          if (data.length > expectedFramesLength) {
+            data = data.slice(0, expectedFramesLength);
+          } else {
+            const padded = new Float32Array(expectedFramesLength);
+            padded.set(data);
+            data = padded;
+          }
         }
+
+        for (let i = 0; i < data.length; i += 1) {
+          data[i] = toUnitFloat(data[i]);
+        }
+        frames = data;
       }
 
-      for (let i = 0; i < data.length; i += 1) {
-        data[i] = toUnitFloat(data[i]);
-      }
-      frames = data;
-    }
+      return {
+        kind: DEFAULT_KIND,
+        sampleRate,
+        durationUs,
+        barCount,
+        levels,
+        frameCount,
+        frameDurationUs,
+        frames,
+      };
+    },
+  });
 
-    const profile: AudioVisualizationProfile = {
-      kind: DEFAULT_KIND,
-      sampleRate,
-      durationUs,
-      barCount,
-      levels,
-      frameCount,
-      frameDurationUs,
-      frames,
-    };
-
-    if (persist != null) {
-      throwIfOrchestrationAborted(signal);
-      const saved = await saveAudioVisualizationProfile(profile, persist);
-      return { ...profile, saved };
-    }
-
-    return profile;
-  } finally {
-    progressSubscription?.remove();
+  if (persist != null) {
+    throwIfOrchestrationAborted(signal);
+    const saved = await saveAudioVisualizationProfile(profile, persist);
+    return { ...profile, saved };
   }
+
+  return profile;
 }
 
 export {

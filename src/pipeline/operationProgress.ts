@@ -99,8 +99,11 @@ export type WithNativeOperationOptions<TProgress, TResult> = {
   eventName?: string;
   mapEvent?: (raw: unknown, operationId: string) => TProgress | null;
   onProgress?: (progress: TProgress) => void;
-  /** Native cancel for the operation id; its rejection is ignored. */
-  cancel: (operationId: string) => Promise<unknown> | void;
+  /**
+   * Native cancel for the operation id; its rejection is ignored. Omit for an operation native
+   * code cannot stop: `signal` is then only checked before `run`.
+   */
+  cancel?: (operationId: string) => Promise<unknown> | void;
   /** The native call. Receives the operation id to pass to native code. */
   run: (operationId: string) => Promise<TResult>;
   /** Default true: reject with the `AbortError` when `signal` is already aborted before `run`. */
@@ -143,8 +146,9 @@ export async function withNativeOperation<TProgress, TResult>(
   let onAbort: (() => void) | null = null;
   try {
     const pending = opts.run(operationId);
-    if (signal) {
-      onAbort = () => cancelNativeOperation(() => opts.cancel(operationId));
+    if (signal && opts.cancel) {
+      const cancel = opts.cancel;
+      onAbort = () => cancelNativeOperation(() => cancel(operationId));
       signal.addEventListener('abort', onAbort);
       if (signal.aborted) onAbort();
     }
