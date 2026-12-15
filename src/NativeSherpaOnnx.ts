@@ -438,6 +438,16 @@ export type UnifiedDetectNativeResult = {
 };
 
 export interface Spec extends TurboModule {
+  getConstants(): { noBackupDir: string };
+
+  /**
+   * Atomic, same-volume rename of a QNN source, model directory or sidecar.
+   * Rejects with DOWNLOAD_QNN_STORAGE_RENAME_FAILED and the errno detail.
+   *
+   * @internal Used by the SDK's download migration.
+   */
+  renameQnnStorageEntry(relativePath: string): Promise<void>;
+
   /**
    * Test method to verify sherpa-onnx native library is loaded.
    */

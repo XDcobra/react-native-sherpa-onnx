@@ -10,7 +10,6 @@ import {
   exists,
   mkdir,
   moveFile,
-  readDir,
   readFile,
   stat,
   writeFile,
@@ -46,11 +45,14 @@ import {
   getArchivePath,
   getDownloadStatePath,
   getModelDir,
+  getModelSourceDir,
   getReadyMarkerPath,
-  getSourceModelsBaseDir,
   ACTIVE_TEMP_DIR_TOKEN,
   getTempModelDir,
+  listSourceStorageNames,
+  rebaseStoredModelPath,
 } from './paths';
+import { ensureQnnStorage } from './qnnStorage';
 import { resolveSourceIdForCategory } from './sourceResolution';
 import { runPostDownloadProcessing } from './postDownloadProcessing';
 import { getArchiveBytes } from './modelBytes';
@@ -424,6 +426,7 @@ async function downloadModelOnce(
     throw createAbortError();
   }
 
+  await ensureQnnStorage(category);
   const model = await getModelById(category, id, {
     source: requestedSourceId,
   });
@@ -450,7 +453,7 @@ async function downloadModelOnce(
     );
   }
 
-  const baseDir = getSourceModelsBaseDir(category, sourceId);
+  const baseDir = getModelSourceDir(category, id, sourceId);
   await mkdir(baseDir);
 
   const downloadPath = getArchivePath(
@@ -839,16 +842,9 @@ async function listDownloadStateModelIds(
   category: ModelCategory,
   sourceId: string
 ): Promise<string[]> {
-  const baseDir = getSourceModelsBaseDir(category, sourceId);
-  if (!(await exists(baseDir))) {
-    return [];
-  }
-
-  const entries = await readDir(baseDir);
   const ids: string[] = [];
 
-  for (const entry of entries) {
-    const name = entry.name;
+  for (const name of await listSourceStorageNames(category, sourceId)) {
     if (
       !name.startsWith(DOWNLOAD_STATE_PREFIX) ||
       !name.endsWith(DOWNLOAD_STATE_SUFFIX)
@@ -876,6 +872,7 @@ export async function getIncompleteDownloads(
   category: ModelCategory,
   options?: { source?: string | 'default' }
 ): Promise<IncompleteDownload[]> {
+  await ensureQnnStorage(category);
   const statesByModelId = new Map<string, InterruptedDownload>();
 
   const sourceId = resolveSourceIdForCategory(category, options?.source);
@@ -903,21 +900,23 @@ export async function getIncompleteDownloads(
         continue;
       }
 
+      const storedPath =
+        state.downloadPath ??
+        (state as DownloadStateFile & { archivePath?: string }).archivePath;
       statesByModelId.set(modelId, {
         modelId,
         category,
         phase: 'downloading',
         startedAt: state.startedAt ?? new Date().toISOString(),
-        downloadPath:
-          state.downloadPath ??
-          (state as DownloadStateFile & { archivePath?: string }).archivePath ??
-          getArchivePath(
-            category,
-            modelId,
-            state.model.layout,
-            state.model.assets,
-            effectiveSourceId
-          ),
+        downloadPath: storedPath
+          ? rebaseStoredModelPath(category, modelId, sourceId, storedPath)
+          : getArchivePath(
+              category,
+              modelId,
+              state.model.layout,
+              state.model.assets,
+              effectiveSourceId
+            ),
         model: state.model,
         totalBytes: state.totalBytes ?? state.model.bytes,
       });
@@ -1043,6 +1042,7 @@ export async function resumeDownload(
     throw createAbortError();
   }
 
+  await ensureQnnStorage(category);
   const failed = await readFailedDownload(category, id, sourceId);
   if (failed?.retryFrom === 'finish') {
     return finishInstallFromKept(failed, opts);
@@ -1107,6 +1107,7 @@ export async function deleteIncompleteDownload(
   id: string,
   source = 'default'
 ): Promise<void> {
+  await ensureQnnStorage(category);
   const sourceId = resolveSourceIdForCategory(category, source);
   const taskId = makeDownloadTaskId(category, id, sourceId);
 
@@ -1129,7 +1130,14 @@ export async function deleteIncompleteDownload(
     if (await exists(statePath)) {
       const raw = await readFile(statePath, 'utf8');
       const parsed = JSON.parse(raw) as DownloadStateFile;
-      downloadPath = parsed.downloadPath;
+      if (parsed.downloadPath) {
+        downloadPath = rebaseStoredModelPath(
+          category,
+          id,
+          sourceId,
+          parsed.downloadPath
+        );
+      }
     }
   } catch {
     // ignore

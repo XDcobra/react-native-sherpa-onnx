@@ -36,6 +36,10 @@
 #include "ort/CoreMlConfig.h"
 #include "ort/ProviderProbe.h"
 #include "ort/QnnRuntime.h"
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
 #if __has_include("SherpaOnnx-Swift.h")
 #import "SherpaOnnx-Swift.h"
 #endif
@@ -56,6 +60,99 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 + (NSString *)moduleName
 {
     return @"SherpaOnnx";
+}
+
+static NSURL *SherpaNoBackupURL(void)
+{
+    NSURL *support = [[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory
+                                                            inDomains:NSUserDomainMask].firstObject;
+    return [support URLByAppendingPathComponent:@"sherpa-onnx-nobackup" isDirectory:YES];
+}
+
+static NSString *SherpaQnnNoBackupPath(void)
+{
+    static NSString *excludedPath;
+    @synchronized (SherpaOnnx.class) {
+        if (excludedPath) return excludedPath;
+
+        NSFileManager *manager = [NSFileManager defaultManager];
+        NSURL *root = SherpaNoBackupURL();
+        if (!root) return @"";
+
+        NSError *error = nil;
+        BOOL isDirectory = NO;
+        [manager fileExistsAtPath:root.path isDirectory:&isDirectory];
+        if (!isDirectory) {
+            [manager createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:&error];
+            [manager fileExistsAtPath:root.path isDirectory:&isDirectory];
+        }
+        if (!isDirectory) {
+            RCTLogWarn(@"[SherpaOnnx] Could not create QNN storage: %@", error);
+            return @"";
+        }
+
+        if ([root setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&error]) {
+            excludedPath = root.path;
+        } else {
+            RCTLogWarn(@"[SherpaOnnx] Could not exclude QNN storage from backup: %@", error);
+        }
+        return root.path;
+    }
+}
+
+- (facebook::react::ModuleConstants<JS::NativeSherpaOnnx::Constants::Builder>)constantsToExport
+{
+    return [self getConstants];
+}
+
+- (facebook::react::ModuleConstants<JS::NativeSherpaOnnx::Constants::Builder>)getConstants
+{
+    using Constants = JS::NativeSherpaOnnx::Constants;
+    return (facebook::react::ModuleConstants<Constants::Builder>)
+        facebook::react::typedConstants<Constants>({.noBackupDir = SherpaQnnNoBackupPath()});
+}
+
+static int SherpaRenameQnnStorageEntry(NSString *relativePath)
+{
+    NSArray<NSString *> *segments = [relativePath componentsSeparatedByString:@"/"];
+    if (segments.count < 2 || segments.count > 3 || ![segments[0] isEqualToString:@"sources"]) {
+        return EINVAL;
+    }
+    NSCharacterSet *nul = [NSCharacterSet characterSetWithRange:NSMakeRange(0, 1)];
+    for (NSString *segment in segments) {
+        if (segment.length == 0 || [segment isEqualToString:@"."] || [segment isEqualToString:@".."] ||
+            [segment containsString:@"\\"] || [segment rangeOfCharacterFromSet:nul].location != NSNotFound) {
+            return EINVAL;
+        }
+    }
+
+    NSURL *documents = [[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory
+                                                             inDomains:NSUserDomainMask].firstObject;
+    NSString *from = [documents.URLByResolvingSymlinksInPath.path
+        stringByAppendingPathComponent:[@"sherpa-onnx/models/qnn" stringByAppendingPathComponent:relativePath]];
+    NSURL *support = SherpaNoBackupURL().URLByDeletingLastPathComponent;
+    NSString *to = [support.URLByResolvingSymlinksInPath.path
+        stringByAppendingPathComponent:[@"sherpa-onnx-nobackup/models/qnn" stringByAppendingPathComponent:relativePath]];
+    if (!from || !to) return ENOENT;
+
+    struct stat status;
+    for (NSString *parent in @[from.stringByDeletingLastPathComponent, to.stringByDeletingLastPathComponent]) {
+        if (stat(parent.fileSystemRepresentation, &status) != 0) return errno;
+        if (!S_ISDIR(status.st_mode)) return ENOTDIR;
+        if (![parent isEqualToString:parent.stringByResolvingSymlinksInPath]) return ELOOP;
+    }
+
+    if (lstat(from.fileSystemRepresentation, &status) != 0) return errno;
+    if (S_ISLNK(status.st_mode)) return ELOOP;
+    NSString *name = segments.lastObject;
+    BOOL sidecar = segments.count == 3 &&
+        ([name hasSuffix:@".tar.bz2"] || [name hasSuffix:@".onnx"] ||
+         ([name hasSuffix:@".json"] && ([name hasPrefix:@".download-state-"] ||
+          [name hasPrefix:@".download-failed-"] || [name hasPrefix:@".extraction-state-"])));
+    if (!S_ISDIR(status.st_mode) && !(sidecar && S_ISREG(status.st_mode))) return ENOTDIR;
+
+    if (renamex_np(from.fileSystemRepresentation, to.fileSystemRepresentation, RENAME_EXCL) != 0) return errno;
+    return 0;
 }
 
 - (instancetype)init
@@ -467,6 +564,23 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
         if (error != nil) {
             NSString *code = error.userInfo[@"code"];
             reject(code.length > 0 ? code : @"FILEIO_WRITE_FAILED", error.localizedDescription, error);
+            return;
+        }
+        resolve(nil);
+    });
+}
+
+- (void)renameQnnStorageEntry:(NSString *)relativePath
+                     resolve:(RCTPromiseResolveBlock)resolve
+                      reject:(RCTPromiseRejectBlock)reject
+{
+    dispatch_async(SherpaArchiveWorkQueue(), ^{
+        int renameError = SherpaRenameQnnStorageEntry(relativePath);
+        if (renameError != 0) {
+            NSString *message = [NSString stringWithFormat:@"errno %d: %s", renameError, strerror(renameError)];
+            RCTLogWarn(@"[SherpaOnnx] QNN storage rename failed for %@: %@", relativePath, message);
+            NSError *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:renameError userInfo:nil];
+            reject(@"DOWNLOAD_QNN_STORAGE_RENAME_FAILED", message, error);
             return;
         }
         resolve(nil);

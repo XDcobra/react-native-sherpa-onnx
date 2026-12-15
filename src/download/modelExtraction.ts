@@ -4,13 +4,7 @@ import {
   createDownloadAbortError,
   DownloadTaskErrorCode,
 } from './sources/errors';
-import {
-  exists,
-  mkdir,
-  readDir,
-  readFile,
-  stat,
-} from '@dr.pogodin/react-native-fs';
+import { exists, mkdir, readFile, stat } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { probeArchiveIntegrity } from '../extraction/archiveIntegrity';
 import { makeModelOperationKey } from './activeModelOperations';
@@ -24,9 +18,12 @@ import {
   getArchivePath,
   getExtractionStatePath,
   getModelDir,
+  getModelSourceDir,
   getReadyMarkerPath,
-  getSourceModelsBaseDir,
+  listSourceStorageNames,
+  rebaseStoredModelPath,
 } from './paths';
+import { ensureQnnStorage } from './qnnStorage';
 import { resolveSourceIdForCategory } from './sourceResolution';
 import { runPostDownloadProcessing } from './postDownloadProcessing';
 import { getArchiveBytes } from './modelBytes';
@@ -113,6 +110,7 @@ async function runExtraction(
   opts?: ExtractOptions,
   resumeState?: ExtractionState
 ): Promise<DownloadResult> {
+  await ensureQnnStorage(category);
   const requestedSourceId = resolveSourceId(opts?.source);
   const sourceId = resolveSourceId(
     resumeState?.model.sourceId ?? requestedSourceId
@@ -173,7 +171,7 @@ async function runExtraction(
     });
   }
 
-  await mkdir(getSourceModelsBaseDir(category, sourceId));
+  await mkdir(getModelSourceDir(category, id, sourceId));
 
   const key = makeModelOperationKey(category, id, sourceId);
   pendingExplicitPauseRequests.delete(key);
@@ -273,23 +271,19 @@ export async function getIncompleteExtractions(
   category: ModelCategory,
   options?: { source?: string | 'default' }
 ): Promise<ExtractionState[]> {
+  await ensureQnnStorage(category);
   const sourceId = resolveSourceIdForCategory(category, options?.source);
-  const baseDir = getSourceModelsBaseDir(category, sourceId);
-  if (!(await exists(baseDir))) {
-    return [];
-  }
 
-  let entries: Array<{ name: string; isDirectory: () => boolean }>;
+  let names: string[];
   try {
-    entries = await readDir(baseDir);
+    names = await listSourceStorageNames(category, sourceId);
   } catch {
     return [];
   }
 
   const results: ExtractionState[] = [];
 
-  for (const entry of entries) {
-    const name = entry.name;
+  for (const name of names) {
     if (
       !name.startsWith(EXTRACTION_STATE_PREFIX) ||
       !name.endsWith(EXTRACTION_STATE_SUFFIX)
@@ -306,7 +300,12 @@ export async function getIncompleteExtractions(
     let state: ExtractionState;
     try {
       const raw = await readFile(statePath, 'utf8');
-      state = JSON.parse(raw) as ExtractionState;
+      state = rebaseExtractionState(
+        category,
+        modelId,
+        sourceId,
+        JSON.parse(raw) as ExtractionState
+      );
     } catch {
       continue;
     }
@@ -336,6 +335,24 @@ export async function getIncompleteExtractions(
   return results;
 }
 
+function rebaseExtractionState(
+  category: ModelCategory,
+  id: string,
+  sourceId: string,
+  state: ExtractionState
+): ExtractionState {
+  return {
+    ...state,
+    archivePath: rebaseStoredModelPath(
+      category,
+      id,
+      sourceId,
+      state.archivePath
+    ),
+    modelDir: rebaseStoredModelPath(category, id, sourceId, state.modelDir),
+  };
+}
+
 /**
  * Resume an incomplete extraction.
  */
@@ -344,6 +361,7 @@ export async function resumeExtraction(
   id: string,
   opts?: ExtractOptions
 ): Promise<DownloadResult> {
+  await ensureQnnStorage(category);
   const sourceId = resolveSourceIdForCategory(category, opts?.source);
   const statePath = getExtractionStatePath(category, id, sourceId);
   if (!(await exists(statePath))) {
@@ -353,7 +371,12 @@ export async function resumeExtraction(
   let state: ExtractionState;
   try {
     const raw = await readFile(statePath, 'utf8');
-    state = JSON.parse(raw) as ExtractionState;
+    state = rebaseExtractionState(
+      category,
+      id,
+      sourceId,
+      JSON.parse(raw) as ExtractionState
+    );
   } catch {
     return extractModel(category, id, opts);
   }
@@ -391,6 +414,7 @@ export async function deleteIncompleteExtraction(
   id: string,
   source = 'default'
 ): Promise<void> {
+  await ensureQnnStorage(category);
   const sourceId = resolveSourceIdForCategory(category, source);
   const statePath = getExtractionStatePath(category, id, sourceId);
   if (await exists(statePath)) {

@@ -9,7 +9,7 @@ import {
 } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { removeFileTree } from './removeFileTree';
-import { ACTIVE_TEMP_DIR_TOKEN, getSourceModelsBaseDir } from './paths';
+import { ACTIVE_TEMP_DIR_TOKEN, getModelSourceDir } from './paths';
 import type { ModelCategory } from './types';
 
 export type ValidationError =
@@ -53,7 +53,7 @@ export async function removeModelTempDirs(
   sourceId: string
 ): Promise<void> {
   try {
-    const baseDir = getSourceModelsBaseDir(category, sourceId);
+    const baseDir = getModelSourceDir(category, modelId, sourceId);
     if (!(await exists(baseDir))) {
       return;
     }

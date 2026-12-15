@@ -3,7 +3,11 @@ import {
   deleteIncompleteDownload,
   getIncompleteDownloads,
 } from './downloadTask';
-import { deleteModel, listDownloadedModels } from './localModels';
+import {
+  deleteModel,
+  listDownloadedModels,
+  listInstalledSourceIds,
+} from './localModels';
 import {
   deleteIncompleteExtraction,
   getIncompleteExtractions,
@@ -41,9 +45,29 @@ export async function purgeAll(opts?: {
   };
 
   const categories = allModelCategories();
+  let qnnSourceIds: string[] = [];
+  let qnnFailure: { error: unknown } | undefined;
 
-  for (const category of categories) {
+  async function runPhase(run: (category: ModelCategory) => Promise<void>) {
+    for (const category of categories) {
+      if (category !== ModelCategory.Qnn) {
+        await run(category);
+      } else if (!qnnFailure) {
+        try {
+          await run(category);
+        } catch (error) {
+          qnnFailure = { error };
+        }
+      }
+    }
+  }
+
+  await runPhase(async (category) => {
     const downloaded = await listDownloadedModels(category);
+    if (category === ModelCategory.Qnn) {
+      // A source with only partial artifacts may not have any ready models.
+      qnnSourceIds = await listInstalledSourceIds(category);
+    }
 
     for (const model of downloaded) {
       const sourceId = model.sourceId;
@@ -56,14 +80,16 @@ export async function purgeAll(opts?: {
       await deleteModel(category, model.id, sourceId);
       result.deletedComplete += 1;
     }
-  }
+  });
 
-  for (const category of categories) {
+  await runPhase(async (category) => {
     const downloaded = await listDownloadedModels(category);
     const sourceIds = new Set<string>(
       downloaded.map((model) => model.sourceId)
     );
     sourceIds.add('default');
+    if (category === ModelCategory.Qnn)
+      qnnSourceIds.forEach((id) => sourceIds.add(id));
 
     for (const sourceId of sourceIds) {
       const incomplete = await getIncompleteDownloads(category, {
@@ -78,17 +104,23 @@ export async function purgeAll(opts?: {
         }
 
         await deleteIncompleteDownload(category, state.modelId, sourceId);
+        if (category === ModelCategory.Qnn) {
+          // Also remove any matching artifacts in the other storage root.
+          await deleteModel(category, state.modelId, sourceId);
+        }
         result.deletedIncompleteDownloads += 1;
       }
     }
-  }
+  });
 
-  for (const category of categories) {
+  await runPhase(async (category) => {
     const downloaded = await listDownloadedModels(category);
     const sourceIds = new Set<string>(
       downloaded.map((model) => model.sourceId)
     );
     sourceIds.add('default');
+    if (category === ModelCategory.Qnn)
+      qnnSourceIds.forEach((id) => sourceIds.add(id));
 
     for (const sourceId of sourceIds) {
       const extractions = await getIncompleteExtractions(category, {
@@ -126,10 +158,14 @@ export async function purgeAll(opts?: {
           // non-fatal
         }
 
+        if (category === ModelCategory.Qnn) {
+          await deleteModel(category, extraction.modelId, effectiveSourceId);
+        }
         result.deletedIncompleteExtractions += 1;
       }
     }
-  }
+  });
 
+  if (qnnFailure) throw qnnFailure.error;
   return result;
 }

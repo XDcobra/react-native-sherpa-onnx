@@ -27,6 +27,7 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.alignment.facade.SherpaOnnxAlignmentHelper
 import com.sherpaonnx.archive.core.SherpaOnnxExtractionNotificationHelper
 import com.sherpaonnx.archive.facade.SherpaOnnxArchiveHelper
+import com.sherpaonnx.download.QnnStorage
 import com.sherpaonnx.assets.facade.SherpaOnnxAssetHelper
 import com.sherpaonnx.download.ForegroundDownloader
 import com.sherpaonnx.audiotagging.facade.SherpaOnnxAudioTaggingHelper
@@ -65,6 +66,19 @@ import org.json.JSONObject
 class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   NativeSherpaOnnxSpec(reactContext) {
 
+  override fun getTypedExportedConstants(): Map<String, Any> =
+    mapOf("noBackupDir" to QnnStorage.noBackupDir(reactApplicationContext.noBackupFilesDir).absolutePath)
+
+  override fun renameQnnStorageEntry(relativePath: String, promise: Promise) {
+    runDetect(promise, "DOWNLOAD_QNN_STORAGE_RENAME_FAILED") {
+      QnnStorage.renameEntry(
+        reactApplicationContext.filesDir,
+        reactApplicationContext.noBackupFilesDir,
+        relativePath,
+      )
+      promise.resolve(null)
+    }
+  }
 
   private val memoryPressureMonitor =
     com.sherpaonnx.memory.MemoryPressureMonitor(reactContext)
