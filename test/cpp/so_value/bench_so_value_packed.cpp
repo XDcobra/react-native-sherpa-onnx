@@ -110,7 +110,8 @@ void MeasureResults(JNIEnv* env, int dim, int n, bool compute, bool checkTiming)
   auto measure = [&](bool packed) {
     // Each result owns its vectors, as returned by inference. Exclude fixture creation.
     std::vector<Clusters> inputs(reps, rows);
-    return BatchNs(env, 1, reps, [&](int) {
+    const auto start = std::chrono::steady_clock::now();
+    for (int rep = 0; rep < reps; ++rep) {
       if (env->PushLocalFrame(16) < 0) throw std::runtime_error("local frame failed");
       auto& input = inputs.back();
       jobject out;
@@ -126,13 +127,16 @@ void MeasureResults(JNIEnv* env, int dim, int n, bool compute, bool checkTiming)
           }
           out = sherpaonnx::SoValueToJObject(env, value);
         }
+        Checked(env, out);
       } catch (...) {
         env->PopLocalFrame(nullptr);
         throw;
       }
+      env->PopLocalFrame(nullptr);
       inputs.pop_back();
-      return Checked(env, env->PopLocalFrame(out));
-    });
+    }
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    return std::chrono::duration<double, std::nano>(elapsed).count() / reps;
   };
   std::vector<double> manualTimes, packedTimes;
   for (int round = 0; round < 17; ++round) {

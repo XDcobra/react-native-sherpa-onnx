@@ -10,6 +10,8 @@ internal class DiarizationWrittenResult(raw: HashMap<String, Any>) {
   val payload: Map<String, Any> = raw
 
   init {
-    check(segments.size == raw["segmentCount"]) { "Diarization segment count mismatch" }
+    check((raw["segmentCount"] as? Number)?.toLong() == segments.size.toLong()) {
+      "Diarization segment count mismatch"
+    }
   }
 }
