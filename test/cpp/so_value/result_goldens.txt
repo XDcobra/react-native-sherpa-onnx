@@ -1,0 +1,16 @@
+# b1cfea002 Android WritableMap / iOS NSDictionary results. KWS is the worker input.
+slid_init {"executionProvider"=s:"cpu","providerAttempts"=[{"durationMs"=d:3,"outcome"=s:"created","provider"=s:"cpu"}],"success"=b:1}
+slid_empty {"audioDurationUs"=d:0,"elapsedMs"=d:0,"lang"=s:""}
+slid_identify {"audioDurationUs"=d:500000,"elapsedMs"=d:2.5,"lang"=s:"en"}
+slid_no_speech {"distribution"={},"dominantLanguage"=s:"","labeledCount"=i:0,"segments"=[],"switches"=[]}
+slid_labels {"distribution"={"en"=d:0.75,"fr"=d:0.25},"dominantLanguage"=s:"en","labeledCount"=i:3,"segments"=[{"durationUs"=d:750000,"endUs"=d:500000,"lang"=s:"en","segmentIndex"=i:0,"startUs"=d:0},{"durationUs"=d:250000,"endUs"=d:750000,"lang"=s:"","segmentIndex"=i:1,"startUs"=d:500000},{"durationUs"=d:250000,"endUs"=d:1000000,"lang"=s:"fr","segmentIndex"=i:2,"startUs"=d:750000}],"switches"=[{"atUs"=d:0,"from"=null,"segmentIndex"=i:0,"to"=s:"en"},{"atUs"=d:750000,"from"=s:"en","segmentIndex"=i:2,"to"=s:"fr"}]}
+tag_empty {"audioDurationUs"=d:0,"elapsedMs"=d:0,"events"=[],"topK"=i:5}
+tag_compute {"audioDurationUs"=d:500000,"elapsedMs"=d:2.5,"events"=[{"index"=i:3,"name"=s:"Speech","prob"=d:0.75},{"index"=i:0,"name"=s:"","prob"=d:0.125}],"topK"=i:2}
+vad_init {"executionProvider"=s:"cpu","providerAttempts"=[]}
+vad_empty {"chunksProcessed"=d:1,"segmentCount"=d:0,"speechDurationUs"=d:0,"unitsRead"=d:16,"unitsWritten"=d:0}
+vad_run {"chunksProcessed"=d:4,"segmentCount"=d:2,"speechDurationUs"=d:75000,"unitsRead"=d:2000,"unitsWritten"=d:2}
+vad_pop [{"durationUs"=i:75000,"endSample"=i:4294968496,"startSample"=i:4294967296}]
+kws_empty {"keyword"=s:"","startUs"=i:0,"timestampsUs"=[],"tokens"=[]}
+kws_hit {"keyword"=s:"hello","startUs"=i:4294967296,"timestampsUs"=[i:0,i:4294967300],"tokens"=[s:"he",s:"llo"]}
+punct_offline {"detectedModels"=[],"executionProvider"=s:"cpu","modelType"=s:"ct_transformer","providerAttempts"=[],"success"=b:1}
+punct_online {"detectedModels"=[{"modelDir"=s:"/models","type"=s:"cnn_bilstm"}],"executionProvider"=s:"cpu","modelType"=s:"cnn_bilstm","providerAttempts"=[{"durationMs"=d:2,"message"=s:"unsupported","outcome"=s:"unavailable","provider"=s:"coreml","reason"=s:"platform"},{"durationMs"=d:3,"outcome"=s:"created","provider"=s:"cpu"}],"success"=b:1}

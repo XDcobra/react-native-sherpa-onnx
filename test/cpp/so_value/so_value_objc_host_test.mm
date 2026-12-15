@@ -14,6 +14,7 @@
 #include "SoValueObjC.h"
 #include "live_event_samples.h"
 #include "so_value_snapshot.h"
+#include "result_samples.h"
 
 namespace {
 
@@ -103,5 +104,30 @@ TEST(SoValueObjC, NullMapEntryIsAbsentNullArrayElementIsNSNull) {
     NSDictionary *dict = SoValueToNSDictionary(map);
     EXPECT_EQ(dict[@"gone"], nil);
     EXPECT_EQ(((NSArray *)dict[@"list"])[0], [NSNull null]);
+  }
+}
+
+TEST(SoValueObjC, PackedRowsAreNumericArrays) {
+  @autoreleasepool {
+    auto map = so::Value::MakeMap();
+    map.Set("scores", so::Value::Float32Array({0.125f, -0.1f, 2.f}));
+    map.Set("ids", so::Value::Int32Array({INT32_MIN, -1, INT32_MAX}));
+    map.Set("empty", so::Value::Float32Array({}));
+    NSDictionary *out = SoValueToNSDictionary(map);
+    EXPECT_TRUE([out[@"scores"] isEqualToArray:(@[@0.125f, @(-0.1f), @2.f])]);
+    EXPECT_TRUE([out[@"ids"] isEqualToArray:(@[@(INT32_MIN), @(-1), @(INT32_MAX)])]);
+    EXPECT_TRUE([out[@"empty"] isEqualToArray:@[]]);
+    EXPECT_TRUE([SoValueToObjC(so::Value::Int32Array({})) isEqualToArray:@[]]);
+  }
+}
+
+TEST(SoValueObjC, ResultsMatchFrozenWire) {
+  const auto goldens = result_test::Goldens();
+  const auto samples = result_test::All();
+  ASSERT_EQ(goldens.size(), samples.size());
+  for (const auto &[name, value] : samples) {
+    @autoreleasepool {
+      EXPECT_EQ(Snapshot(SoValueToObjC(value)), goldens.at(name)) << name;
+    }
   }
 }

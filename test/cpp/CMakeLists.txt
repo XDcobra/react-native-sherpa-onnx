@@ -691,11 +691,31 @@ target_compile_definitions(live_event_js_value_host_test PRIVATE ${LIVE_EVENT_GO
 target_link_libraries(live_event_js_value_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
 add_test(NAME live_event_js_value_host_test COMMAND $<TARGET_FILE:live_event_js_value_host_test>)
 
+# Result builders and both platform converters share the pre-migration wire fixtures.
+add_library(result_fixtures INTERFACE)
+target_include_directories(result_fixtures INTERFACE
+  "${CMAKE_CURRENT_SOURCE_DIR}/so_value" "${JNI_DIR}/.." "${JNI_DIR}/../common"
+  "${MODEL_DETECT_DIR}/common")
+target_compile_definitions(result_fixtures INTERFACE
+  RESULT_GOLDEN_FILE="${CMAKE_CURRENT_SOURCE_DIR}/so_value/result_goldens.txt")
+add_executable(result_js_value_host_test "so_value/result_js_value_host_test.cpp")
+target_link_libraries(result_js_value_host_test PRIVATE result_fixtures ${SPEAKER_EMBEDDING_GTEST_LIBS})
+add_test(NAME result_js_value_host_test COMMAND result_js_value_host_test)
+
 # so::Value -> platform converters: the Android one (jni/jni_so_value.cpp) against a fake JNIEnv
 # (needs a JDK for jni.h), the iOS one (ios/common/SoValueObjC.h) on macOS. Both must give the
 # structure of test/cpp/so_value/so_value_snapshot.h.
 find_package(JNI QUIET)
 if(JNI_FOUND)
+  if(JAVA_JVM_LIBRARY)
+    add_executable(bench_so_value_packed
+      "so_value/bench_so_value_packed.cpp" "${JNI_DIR}/jni_so_value.cpp")
+    target_include_directories(bench_so_value_packed PRIVATE
+      "${JNI_DIR}/.." "${JNI_DIR}/../common" ${JNI_INCLUDE_DIRS})
+    target_compile_options(bench_so_value_packed PRIVATE -O2)
+    target_link_libraries(bench_so_value_packed PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} ${JAVA_JVM_LIBRARY})
+    add_test(NAME bench_so_value_packed COMMAND bench_so_value_packed)
+  endif()
   add_executable(jni_so_value_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/so_value/jni_so_value_host_test.cpp"
     "${JNI_DIR}/jni_so_value.cpp"
@@ -704,7 +724,7 @@ if(JNI_FOUND)
     ${LIVE_EVENT_INCLUDE_DIRS}
     ${JNI_INCLUDE_DIRS})
   target_compile_definitions(jni_so_value_host_test PRIVATE ${LIVE_EVENT_GOLDEN_DEFINE})
-  target_link_libraries(jni_so_value_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+  target_link_libraries(jni_so_value_host_test PRIVATE result_fixtures ${SPEAKER_EMBEDDING_GTEST_LIBS})
   add_test(NAME jni_so_value_host_test COMMAND $<TARGET_FILE:jni_so_value_host_test>)
 else()
   message(STATUS "jni_so_value_host_test skipped: no JNI headers (set JAVA_HOME)")
@@ -720,7 +740,7 @@ if(APPLE)
     ${LIVE_EVENT_INCLUDE_DIRS}
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/common")
   target_compile_definitions(so_value_objc_host_test PRIVATE ${LIVE_EVENT_GOLDEN_DEFINE})
-  target_link_libraries(so_value_objc_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS}
+  target_link_libraries(so_value_objc_host_test PRIVATE result_fixtures ${SPEAKER_EMBEDDING_GTEST_LIBS}
     "-framework Foundation")
   add_test(NAME so_value_objc_host_test COMMAND $<TARGET_FILE:so_value_objc_host_test>)
 endif()

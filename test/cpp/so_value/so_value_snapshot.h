@@ -50,8 +50,16 @@ inline std::string DoubleText(double v) {
   return buf;
 }
 
+template <class T>
+std::string PackedSnapshot(const char* kind, const std::vector<T>& items) {
+  std::string out = std::string(kind) + ":[" + std::to_string(items.size());
+  if (!items.empty()) out += "," + DoubleText(items.front()) + "," + DoubleText(items.back());
+  return out + "]";
+}
+
 inline std::string ExpectedSnapshot(const so::Value& value) {
   switch (value.kind()) {
+    case so::Value::Kind::ExplicitNull:
     case so::Value::Kind::Null:
       return "null";
     case so::Value::Kind::Bool:
@@ -62,6 +70,10 @@ inline std::string ExpectedSnapshot(const so::Value& value) {
       return "d:" + DoubleText(value.AsDouble());
     case so::Value::Kind::String:
       return "s:" + EscapeUtf8Lenient(value.AsString());
+    case so::Value::Kind::Float32Array:
+      return PackedSnapshot("f32", value.AsFloat32Array());
+    case so::Value::Kind::Int32Array:
+      return PackedSnapshot("i32", value.AsInt32Array());
     case so::Value::Kind::Array: {
       std::string out = "[";
       bool first = true;
