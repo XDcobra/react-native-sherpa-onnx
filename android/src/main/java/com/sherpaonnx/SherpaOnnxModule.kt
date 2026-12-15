@@ -8001,6 +8001,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyAlignment(instanceId: String, promise: Promise) {
+    // Lifecycle chain (after a queued init of the id); the runs are on the run chain and a
+    // destroy never waits for them (deferred-free in the native registry).
     runOffModuleThread("alignment:$instanceId", promise, "ALIGNMENT_DESTROY_FAILED") {
       alignmentHelper.destroyAlignment(instanceId, promise)
     }
@@ -8016,16 +8018,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    alignmentHelper.alignOfflineTextToAudio(
-      instanceId,
-      textInBufferId,
-      audioInBufferId,
-      segmentOutBufferId,
-      mode,
-      granularity,
-      options,
-      promise
-    )
+    runOffModuleRun("alignment:$instanceId", promise, "ALIGNMENT_FAILED") {
+      alignmentHelper.alignOfflineTextToAudio(
+        instanceId,
+        textInBufferId,
+        audioInBufferId,
+        segmentOutBufferId,
+        mode,
+        granularity,
+        options,
+        promise
+      )
+    }
   }
 
   override fun alignAccurateForcedCtcFromPcm(
@@ -8037,15 +8041,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     language: String?,
     promise: Promise,
   ) {
-    alignmentHelper.alignAccurateForcedCtcFromPcm(
-      instanceId,
-      windowText,
-      pcm,
-      sampleRate,
-      granularity,
-      language,
-      promise,
-    )
+    runOffModuleRun("alignment:$instanceId", promise, "ALIGNMENT_FORCED_CTC_FAILED") {
+      alignmentHelper.alignAccurateForcedCtcFromPcm(
+        instanceId,
+        windowText,
+        pcm,
+        sampleRate,
+        granularity,
+        language,
+        promise,
+      )
+    }
   }
 
   override fun alignAccurateFromPcm(
@@ -8057,15 +8063,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     language: String?,
     promise: Promise,
   ) {
-    alignmentHelper.alignAccurateFromPcm(
-      instanceId,
-      text,
-      pcm,
-      sampleRate,
-      granularity,
-      language,
-      promise,
-    )
+    runOffModuleRun("alignment:$instanceId", promise, "ALIGNMENT_NATIVE_ACCURATE_FAILED") {
+      alignmentHelper.alignAccurateFromPcm(
+        instanceId,
+        text,
+        pcm,
+        sampleRate,
+        granularity,
+        language,
+        promise,
+      )
+    }
   }
 
   override fun startTtsOfflineLivePipeline(
