@@ -48,7 +48,7 @@ Use this file to pick a proven chain quickly. For full per-feature API details, 
 
 An offline run on an offline audio buffer (STT, audio tagging, language identification, speaker embedding, separation, enhancement, diarization, TTS reference audio, VAD, alignment) checks its buffers in one order, the same on both platforms:
 
-1. the engine exists (diarization and speaker embedding look the engine up when the run starts, so they check the buffers first and report a missing engine after them);
+1. the engine exists (blank id: `<MODULE>_INVALID_ARGUMENT`, no usable engine: `<MODULE>_INSTANCE_NOT_FOUND`), for every module, before any buffer is looked at;
 2. the audio input is an offline audio buffer (another kind: `<MODULE>_BUFFER_KIND_MISMATCH`);
 3. it exists and its range is valid (`<MODULE>_BUFFER_NOT_FOUND`, `AUDIO_INVALID_ARGUMENT`, `AUDIO_BUFFER_SOURCE_MODIFIED`);
 4. it holds samples (`<MODULE>_BUFFER_EMPTY`; `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` for language identification);

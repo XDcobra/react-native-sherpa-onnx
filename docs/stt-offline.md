@@ -488,7 +488,6 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `STT_OUT_OF_MEMORY` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
 | `TEXT_ALREADY_POPULATED` | `textOut` already filled; use a new empty buffer |
 | `AUDIO_BUFFER_SOURCE_MODIFIED` | The offline audio buffer maps a file that was changed in place |
-| `STT_INTERNAL_ERROR` | The native release (`destroy`) failed |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |
 | `ORCHESTRATION_CONSUMER_FAILED` | A consumer of the offline orchestration cannot write to its output buffer. |
 | `ORCHESTRATION_INTERNAL_ERROR` | An unexpected internal failure of the offline orchestration. |
