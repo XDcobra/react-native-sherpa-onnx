@@ -20,6 +20,7 @@
 #include "jni/jni_common.h"
 #include "jni/jni_native_guard.h"
 #include "jni/jni_option_map.h"
+#include "jni/jni_init_value.h"
 #include "jni/jni_utf8.h"
 #include "ort/NativeRunGuard.h"
 #include "sherpa-onnx-detect-jni-common.h"
@@ -29,6 +30,7 @@
 
 #include <exception>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace sherpaonnx {
@@ -84,7 +86,7 @@ inline jobject JniInitExceptionResult(JNIEnv* env, const SoModuleCodes& codes, b
  * with `load(engine, config) -> Result` (Result: success, executionProvider, providerReport) and
  * `loadError(result)` for a failed load. Returns the result map: success and the provider fields, on
  * failure `code` (the module's code row) and `error`, on success what `describe(env, map, put,
- * config, result)` adds (the model facts).
+ * config, result)` adds (the model facts), or a complete success payload from describe(config, result).
  */
 template <class Config, class Result, class Engine, class Resolve, class Load, class LoadError, class Describe>
 jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, const SoModuleCodes& codes,
@@ -108,12 +110,17 @@ jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, con
       error = resolve(optionMap, pathMap, &config);
     }
   }
+  constexpr bool buildsValue = std::is_invocable_r_v<so::Value, Describe, const Config&, const Result&>;
+  jobject success = nullptr;
   if (!error.failed()) {
     // No C++ exception crosses the JNI boundary: bad_alloc -> OUT_OF_MEMORY, other -> INIT_FAILED.
     error = SoReinitGuarded(
         registry, module, id,
         [&](Engine& engine) {
           result = load(engine, config);
+          if constexpr (buildsValue) {
+            if (result.success) success = JniInitSuccess(env, describe(config, result));
+          }
           return result.success;
         },
         [&] { JniRunRunnable(env, quiesce); }, [&] { return loadError(result); });
@@ -123,6 +130,12 @@ jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, con
                         error.message.c_str());
   } else {
     __android_log_print(ANDROID_LOG_INFO, logTag, "nativeInitialize ok id=%s", id.c_str());
+  }
+
+  if constexpr (buildsValue) {
+    if (!error.failed()) return success;
+    // A concurrent destroy may have invalidated the candidate after conversion.
+    if (success) env->DeleteLocalRef(success);
   }
 
   jmethodID mapPut = nullptr;
@@ -136,7 +149,7 @@ jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, con
     PutString(env, map, mapPut, "error", error.message);
     return map;
   }
-  describe(env, map, mapPut, config, result);
+  if constexpr (!buildsValue) describe(env, map, mapPut, config, result);
   return map;
 } catch (const std::exception& e) {
   return JniInitExceptionResult(env, codes, IsOutOfMemory(e));
