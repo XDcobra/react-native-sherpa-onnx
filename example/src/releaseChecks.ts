@@ -118,6 +118,7 @@ import {
 } from 'react-native-sherpa-onnx/punctuation';
 import { createAudioTagging } from 'react-native-sherpa-onnx/audio-tagging';
 import { createSpeakerIdentification } from 'react-native-sherpa-onnx/speaker-identification';
+import { detectSpeakerEmbeddingModel } from 'react-native-sherpa-onnx/speaker-embedding';
 import { createLanguageId } from 'react-native-sherpa-onnx/language-identification';
 import { createOcr } from 'react-native-sherpa-onnx/ocr';
 import {
@@ -6476,7 +6477,7 @@ type ModuleInitSpec = {
   /** Case-name prefix (`punctuation_offline`). */
   prefix: string;
   /** The module code prefix (`PUNCTUATION`). */
-  code: string;
+  codePrefix: string;
   /** Creates an engine through the public API; `extra` is merged over the bundled model source. */
   create: (
     extra: Record<string, unknown>
@@ -6546,7 +6547,7 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
     const r = await attempt(extra);
     cases.push({
       name: name(`init_${option}_rejects`),
-      ok: r.code === `${spec.code}_INVALID_ARGUMENT`,
+      ok: r.code === `${spec.codePrefix}_INVALID_ARGUMENT`,
       got: r.code,
       message: r.message,
     });
@@ -6554,7 +6555,7 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
   const quantization = await attempt(spec.quantization);
   cases.push({
     name: name('init_quantization_is_honoured_on_auto_init'),
-    ok: quantization.code === `${spec.code}_INIT_FAILED`,
+    ok: quantization.code === `${spec.codePrefix}_INIT_FAILED`,
     got: quantization.code,
     message: quantization.message,
   });
@@ -6577,7 +6578,7 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
     cases.push({
       name: name('reinit_with_an_invalid_option_keeps_the_old_engine'),
       ok:
-        invalidReinit === `${spec.code}_INVALID_ARGUMENT` &&
+        invalidReinit === `${spec.codePrefix}_INVALID_ARGUMENT` &&
         keptAfterInvalid === 'resolved',
       invalidReinit,
       keptAfterInvalid,
@@ -6590,8 +6591,8 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
     cases.push({
       name: name('failed_reinit_leaves_the_instance_without_an_engine'),
       ok:
-        failed === `${spec.code}_INIT_FAILED` &&
-        afterFailed === `${spec.code}_INSTANCE_NOT_FOUND`,
+        failed === `${spec.codePrefix}_INIT_FAILED` &&
+        afterFailed === `${spec.codePrefix}_INSTANCE_NOT_FOUND`,
       failed,
       afterFailed,
     });
@@ -6610,8 +6611,8 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
     cases.push({
       name: name('instance_codes_blank_is_invalid_unknown_is_not_found'),
       ok:
-        blank === `${spec.code}_INVALID_ARGUMENT` &&
-        unknown === `${spec.code}_INSTANCE_NOT_FOUND`,
+        blank === `${spec.codePrefix}_INVALID_ARGUMENT` &&
+        unknown === `${spec.codePrefix}_INSTANCE_NOT_FOUND`,
       blank,
       unknown,
     });
@@ -6624,7 +6625,8 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
     cases.push({
       name: name('destroy_during_a_use_resolves_and_later_uses_find_no_engine'),
       ok:
-        destroyed === 'resolved' && after === `${spec.code}_INSTANCE_NOT_FOUND`,
+        destroyed === 'resolved' &&
+        after === `${spec.codePrefix}_INSTANCE_NOT_FOUND`,
       destroyed,
       after,
     });
@@ -6672,7 +6674,7 @@ async function punctuationInitChecks(): Promise<CaseResult[]> {
   cases.push(
     ...(await moduleInitChecks({
       prefix: 'punctuation_offline',
-      code: 'PUNCTUATION',
+      codePrefix: 'PUNCTUATION',
       create: (extra) =>
         createPunctuation({
           modelSource: offlineSource,
@@ -6701,7 +6703,7 @@ async function punctuationInitChecks(): Promise<CaseResult[]> {
   cases.push(
     ...(await moduleInitChecks({
       prefix: 'punctuation_streaming',
-      code: 'PUNCTUATION',
+      codePrefix: 'PUNCTUATION',
       create: (extra) =>
         createStreamingPunctuation({
           modelSource: onlineSource,
@@ -6752,7 +6754,7 @@ async function enhancementInitChecks(): Promise<CaseResult[]> {
   cases.push(
     ...(await moduleInitChecks({
       prefix: 'enhancement_offline',
-      code: 'ENHANCEMENT',
+      codePrefix: 'ENHANCEMENT',
       create: (extra) =>
         createEnhancement({
           modelSource: source,
@@ -6775,7 +6777,7 @@ async function enhancementInitChecks(): Promise<CaseResult[]> {
   cases.push(
     ...(await moduleInitChecks({
       prefix: 'enhancement_streaming',
-      code: 'ENHANCEMENT',
+      codePrefix: 'ENHANCEMENT',
       create: (extra) =>
         createStreamingEnhancement({
           modelSource: source,
@@ -6803,7 +6805,7 @@ async function separationInitChecks(): Promise<CaseResult[]> {
   const source = getBundledModelFileSource('sherpa-onnx-spleeter-2stems-fp16');
   return moduleInitChecks({
     prefix: 'separation',
-    code: 'SEPARATION',
+    codePrefix: 'SEPARATION',
     create: (extra) =>
       createSeparation({
         modelSource: source,
@@ -6841,6 +6843,109 @@ async function separationInitChecks(): Promise<CaseResult[]> {
     ],
     quantization: { quantization: 'int8' },
   });
+}
+
+/**
+ * The speaker embedding init rules (extractor of a speaker identification engine) on the bundled
+ * titanet pack, then the manager rules: a dimension that is not a whole number of at least 1
+ * rejects, a manager id never created or destroyed is `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND`.
+ */
+async function speakerEmbeddingInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource('nemo_en_titanet_small');
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'speaker_embedding',
+      codePrefix: 'SPEAKER_EMBEDDING',
+      create: (extra) =>
+        createSpeakerIdentification({
+          modelSource: source,
+          ...extra,
+        } as Parameters<typeof createSpeakerIdentification>[0]),
+      // The instance check of a compute: a usable engine gets past it (the unknown buffer then
+      // rejects with its own code, which still proves the engine was found).
+      use: async (n, id) => {
+        try {
+          await n.computeSpeakerEmbeddingOffline(id, 'init-check-no-buffer');
+        } catch (e) {
+          const code = codeOf(e);
+          if (
+            code === 'SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND' ||
+            code === 'SPEAKER_EMBEDDING_INVALID_ARGUMENT'
+          ) {
+            throw e;
+          }
+        }
+      },
+      nativeInit: (n, id, extra, modelPath) =>
+        n.initializeSpeakerEmbeddingExtractor(id, {
+          initMode: 'custom',
+          modelType: 'nemo',
+          modelPaths: { model: modelPath },
+          ...extra,
+        }),
+      modelPath: async () =>
+        (
+          await detectSpeakerEmbeddingModel(source, { modelType: 'auto' })
+        ).paths?.model,
+      options: [
+        ['num_threads', { numThreads: 2 }],
+        ['provider_cpu', { provider: 'cpu' }],
+        ['debug', { debug: true }],
+        ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+      ],
+      invalid: [
+        ['num_threads_not_whole', { numThreads: 1.5 }],
+        [
+          'num_threads_negative_infinity',
+          { numThreads: Number.NEGATIVE_INFINITY },
+        ],
+      ],
+      quantization: { quantization: 'fp16' },
+    }))
+  );
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  const managerId = 'speaker-embedding-init-check-manager';
+  const badDims = await Promise.all(
+    [0, -1, 1.5, Number.NaN].map((dim) =>
+      outcome(native.createSpeakerEmbeddingManager(managerId, dim))
+    )
+  );
+  const created = await outcome(
+    native.createSpeakerEmbeddingManager(managerId, 192)
+  );
+  const used = await outcome(
+    native.speakerEmbeddingManagerNumSpeakers(managerId)
+  );
+  const destroyed = await outcome(
+    native.destroySpeakerEmbeddingManager(managerId)
+  );
+  const afterDestroy = await outcome(
+    native.speakerEmbeddingManagerNumSpeakers(managerId)
+  );
+  const blank = await outcome(native.speakerEmbeddingManagerNumSpeakers(' '));
+  cases.push({
+    name: 'speaker_embedding_manager_rules',
+    ok:
+      badDims.every((c) => c === 'SPEAKER_EMBEDDING_INVALID_ARGUMENT') &&
+      created === 'resolved' &&
+      used === 'resolved' &&
+      destroyed === 'resolved' &&
+      afterDestroy === 'SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND' &&
+      blank === 'SPEAKER_EMBEDDING_INVALID_ARGUMENT',
+    badDims,
+    created,
+    used,
+    destroyed,
+    afterDestroy,
+    blank,
+  });
+  return cases;
 }
 
 /**
@@ -8399,6 +8504,23 @@ export async function runReleaseChecks(): Promise<void> {
       console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
+    if (only === 'speaker_embedding_init') {
+      // The shared speaker embedding init: defaults, every option, invalid values, quantization, re-init and manager rules.
+      await step('speaker_embedding_init', async () => {
+        cases.push(...(await speakerEmbeddingInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'vad_init') {
       // The shared VAD init: defaults, every option, invalid values and the failed re-init.
       await step('vad_init', async () => {
@@ -8571,6 +8693,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('separation_init', async () => {
       cases.push(...(await separationInitChecks()));
+    });
+    await step('speaker_embedding_init', async () => {
+      cases.push(...(await speakerEmbeddingInitChecks()));
     });
     await step('pipeline_control_after_complete', async () => {
       cases.push(...(await pipelineControlAfterCompleteChecks()));
