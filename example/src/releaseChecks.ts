@@ -7482,6 +7482,7 @@ async function languageIdResultChecks(
       endSample: 48000,
       sampleRate: 16000,
       durationUs: 3_000_000,
+      payload: { source: 'manual' },
     });
     await finalizeLiveSegmentBuffer(live);
     const spans = await createOfflineSegmentBufferFromLive(live);
