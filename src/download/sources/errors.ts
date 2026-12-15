@@ -1,4 +1,5 @@
 import { sdkError, type SdkError } from '../../sdkError';
+import { sdkAbortError } from '../../pipeline/operationProgress';
 import type { ModelCategory } from '../types';
 
 export const DOWNLOAD_ERROR_CODES = {
@@ -80,9 +81,7 @@ export class DownloadError extends Error {
  * `name` is `'AbortError'`, `code` is `DOWNLOAD_CANCELLED`.
  */
 export function createDownloadAbortError(message: string): SdkError {
-  return sdkError(DOWNLOAD_ERROR_CODES.CANCELLED, message, {
-    assign: { name: 'AbortError' },
-  });
+  return sdkAbortError(DOWNLOAD_ERROR_CODES.CANCELLED, message);
 }
 
 /**

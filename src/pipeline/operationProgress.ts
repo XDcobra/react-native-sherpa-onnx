@@ -35,6 +35,11 @@ export function sdkAbortError(
   });
 }
 
+/** True for an error built by {@link sdkAbortError} (or any error named `'AbortError'`). */
+export function isAbortError(err: unknown): boolean {
+  return (err as { name?: unknown } | null)?.name === 'AbortError';
+}
+
 /** Runs a native cancel call, ignoring a rejection and a synchronous throw. */
 export function cancelNativeOperation(
   cancel: () => Promise<unknown> | void
@@ -114,10 +119,6 @@ export type WithNativeOperationOptions<TProgress, TResult> = {
    */
   abortedSignalWins?: boolean;
 };
-
-function isAbortError(err: unknown): boolean {
-  return (err as { name?: unknown } | null)?.name === 'AbortError';
-}
 
 /**
  * Runs one native operation with the shared progress / cancel wiring:

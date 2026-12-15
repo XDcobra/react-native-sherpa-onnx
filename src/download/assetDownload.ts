@@ -58,10 +58,6 @@ export function createAbortError(): Error {
   return createDownloadAbortError('Download aborted');
 }
 
-export function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
-}
-
 export async function trackAssetDownloadTask(params: {
   category: ModelCategory;
   id: string;

@@ -20,12 +20,12 @@ import {
   activeDownloadOperations,
   activeDownloadTasks,
   createAbortError,
-  isAbortError,
   makeDownloadTaskId,
   resolveDownloadHeaders,
   trackAssetDownloadTask,
   verifyDownloadedAssetChecksum,
 } from './assetDownload';
+import { isAbortError } from '../pipeline/operationProgress';
 import { runAssetIndicesWithConcurrency } from './downloadConcurrency';
 import {
   cancelForegroundDownload,

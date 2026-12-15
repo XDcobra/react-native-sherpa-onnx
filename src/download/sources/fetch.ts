@@ -4,6 +4,7 @@ import {
   DOWNLOAD_ERROR_CODES,
   isDownloadError,
 } from './errors';
+import { isAbortError } from '../../pipeline/operationProgress';
 import type { RequestPolicy, SourceFetchContext } from './types';
 
 export interface SourceFetchOptions {
@@ -44,10 +45,6 @@ function normalizePolicy(input?: RequestPolicy): NormalizedPolicy {
 function computeBackoffMs(attempt: number, policy: NormalizedPolicy): number {
   const delay = policy.initialDelayMs * Math.pow(2, Math.max(0, attempt - 1));
   return Math.min(delay, policy.maxDelayMs);
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
 }
 
 function retriableHttpStatus(status: number): boolean {
