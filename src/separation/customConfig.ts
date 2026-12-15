@@ -17,9 +17,10 @@ export const SeparationErrorCode = {
    */
   INSTANCE_NOT_FOUND: 'SEPARATION_INSTANCE_NOT_FOUND',
   /**
-   * An init of the same instance id already runs, or a running use of its engine did not end
-   * within the wait of a re-init: nothing was released or loaded, the engine is still usable. A
-   * destroy is never busy.
+   * An init of the same instance id already runs, or a running use of its engine (or the release of
+   * a destroyed instance's engine) did not end within 10 s. Any init waits like this, a first init
+   * too. Nothing was released or loaded, the engine is still usable. A destroy never waits and is
+   * never busy.
    */
   INSTANCE_BUSY: 'SEPARATION_INSTANCE_BUSY',
   BUFFER_NOT_FOUND: 'SEPARATION_BUFFER_NOT_FOUND',

@@ -18,9 +18,10 @@ export const SpeakerEmbeddingErrorCode = {
    */
   INSTANCE_NOT_FOUND: 'SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND',
   /**
-   * An init of the same extractor id already runs, or a running use of its engine did not end
-   * within the wait of a re-init: nothing was released or loaded, the engine is still usable. A
-   * destroy is never busy.
+   * An init of the same extractor id (or a create of the same manager id) already runs, or a
+   * running use of its engine (or the release of a destroyed instance's engine) did not end within
+   * 10 s. Any init or create waits like this, a first one too. Nothing was released or loaded, the
+   * engine is still usable. A destroy never waits and is never busy.
    */
   INSTANCE_BUSY: 'SPEAKER_EMBEDDING_INSTANCE_BUSY',
   /** `extractFromOfflineAudio` was stopped through `signal`; `name` is `'AbortError'`. */
