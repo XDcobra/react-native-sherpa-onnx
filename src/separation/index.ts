@@ -33,7 +33,6 @@ import {
 } from '../audiobuffer';
 import type {
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
   OfflineAudioBufferIdSource,
 } from '../audiobuffer/types';
 import { validateLiveOfflinePipelineOptions } from '../livePipeline/validation';
@@ -69,22 +68,9 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import { isLiveAudioSource } from '../livePipeline/sources';
 
 const nextSeparationInstanceId = createInstanceIdFactory('separation');
-
-function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
 
 async function separateLiveOverload(
   instanceId: string,

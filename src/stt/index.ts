@@ -23,14 +23,12 @@ import type {
   OfflineAudioBufferRef,
   OfflineBufferHandle,
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
 } from '../audiobuffer/types';
 import type { PipelineAudioBufferIdSource } from '../audiobuffer/types';
 import type {
   OfflineTextBufferRef,
   OfflineTextBufferHandle,
   LiveTextBufferIdSource,
-  LiveTextBufferRef,
 } from '../textbuffer/types';
 import type { PipelineTextBufferIdSource } from '../textbuffer/types';
 import type {
@@ -83,36 +81,9 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 
 const nextSttInstanceId = createInstanceIdFactory('stt');
-
-function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function isLiveTextSource(buffer: unknown): buffer is LiveTextBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('txt_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveTextBufferRef).info === 'object' &&
-    (buffer as LiveTextBufferRef).info?.kind === 'liveTextBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
 
 async function transcribeLiveOverload(
   instanceId: string,

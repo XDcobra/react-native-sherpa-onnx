@@ -26,7 +26,6 @@ import type {
   OfflineTextBufferIdSource,
   OfflineTextBufferRef,
   LiveTextBufferIdSource,
-  LiveTextBufferRef,
   PipelineTextBufferIdSource,
 } from '../textbuffer/types';
 import type {
@@ -47,22 +46,9 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import { isLiveTextSource } from '../livePipeline/sources';
 
 const nextOfflinePunctInstanceId = createInstanceIdFactory('punc_off');
-
-function isLiveTextSource(buffer: unknown): buffer is LiveTextBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('txt_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveTextBufferRef).info === 'object' &&
-    (buffer as LiveTextBufferRef).info?.kind === 'liveTextBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
 
 async function punctuateLiveOverload(
   instanceId: string,

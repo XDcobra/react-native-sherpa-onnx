@@ -8,7 +8,8 @@ import type {
 } from '../audiobuffer/types';
 import type { LiveTextBufferIdSource } from '../textbuffer/types';
 import { buildAudioTaggingInitBridgeOptions } from './audioTaggingNativeBridge';
-import { isLiveAudioSource, isLiveTextSource, tagLiveOverload } from './live';
+import { tagLiveOverload } from './live';
+import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 import {
   normalizeAudioTaggingNativeResult,
   runOfflineAudioTaggingSegmentation,
