@@ -33,13 +33,11 @@ using AlignmentInitRows = SoInitRows<AlignmentEngineConfig, AlignmentNoContext>;
 
 /**
  * The alignment options (public TS names = bridge keys): a new option is one row here. Rules per
- * kind in common/init/SoInitOptionTable.h: numThreads unset is 0 (ONNX Runtime's own choice) and a
- * set value must be a whole number >= 1 (PositiveWhole: 0 is not "the default" here); blank text
- * takes the default.
+ * kind in common/init/SoInitOptionTable.h: numThreads unset, 0 or negative is 0 (ONNX Runtime's own
+ * choice), a value that is not whole or not finite is invalid; blank text takes the default.
  */
 inline constexpr AlignmentInitRows::Row kAlignmentInitRows[] = {
-    AlignmentInitRows::PositiveWhole("numThreads", &AlignmentEngineConfig::numThreads,
-                                     AlignmentInitDefaults::kNumThreads),
+    AlignmentInitRows::NumThreads(&AlignmentEngineConfig::numThreads, AlignmentInitDefaults::kNumThreads),
     AlignmentInitRows::Provider(&AlignmentEngineConfig::provider, AlignmentInitDefaults::kProvider),
 };
 

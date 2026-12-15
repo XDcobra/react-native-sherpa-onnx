@@ -21,6 +21,13 @@ SoInitError ResolveAlignmentInit(const OptionMap& options, const OptionMap& mode
   const bool custom = envelope.initMode == SoInitMode::kCustom;
   // No model folder and no model paths: an engine without a model (no detection, nothing to load).
   if (!custom && !envelope.modelDir.has_value() && envelope.modelPaths.empty()) {
+    // A model-specific option without a model would be silently dropped: name it instead.
+    if (envelope.modelType.has_value() && !model_kinds::IsAutoModelType(*envelope.modelType)) {
+      return SoInitError::Invalid("modelType", "option 'modelType' needs modelDir (an engine without a model has no kind)");
+    }
+    if (envelope.quantization.has_value()) {
+      return SoInitError::Invalid("quantization", "option 'quantization' needs modelDir (an engine without a model has no files)");
+    }
     *out = std::move(config);
     return {};
   }

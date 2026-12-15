@@ -34,8 +34,9 @@ export type AlignmentAccurateModelAuto = {
    */
   provider?: ProviderRequest;
   /**
-   * ONNX Runtime intra-op threads: a whole number >= 1. Default: 0 (not set: ONNX Runtime picks
-   * its own count). 0 itself is not a valid value to pass.
+   * ONNX Runtime intra-op threads: a whole number. Default: 0 (ONNX Runtime picks its own count,
+   * not 1 like the other engines); 0 and negative values mean the default too. A value that is
+   * not whole or not finite is rejected with `ALIGNMENT_INVALID_ARGUMENT`.
    */
   numThreads?: number;
 };
@@ -51,8 +52,9 @@ export type AlignmentAccurateModelCustom = {
    */
   provider?: ProviderRequest;
   /**
-   * ONNX Runtime intra-op threads: a whole number >= 1. Default: 0 (not set: ONNX Runtime picks
-   * its own count). 0 itself is not a valid value to pass.
+   * ONNX Runtime intra-op threads: a whole number. Unset, 0 or negative: 0 (ONNX Runtime picks
+   * its own count, not 1 like the other engines). A value that is not whole or not finite is
+   * rejected with `ALIGNMENT_INVALID_ARGUMENT`.
    */
   numThreads?: number;
 };

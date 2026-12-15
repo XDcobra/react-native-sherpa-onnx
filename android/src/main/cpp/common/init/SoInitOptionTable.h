@@ -12,9 +12,6 @@
  *   rows) is kInvalidOption naming the key;
  * - kCount (a count, rate or size): a whole value below the row minimum takes the default
  *   (`numThreads: 0` is "the default", as in the inits not migrated yet);
- * - kPositiveWhole: a whole value >= 1 or absent; a set value below 1 is kInvalidOption naming the
- *   key (the value 0 is not "the default": the row default is what an absent option means, e.g.
- *   the alignment numThreads 0 = ONNX Runtime's own choice);
  * - kFloat: any finite value the float can hold, negative ones included (a score);
  * - kRangedFloat: a finite value inside the row range (the lower bound may be exclusive); a value
  *   outside is kInvalidOption naming the key ("option 'x' is out of range"), never clamped;
@@ -44,7 +41,6 @@ namespace sherpaonnx {
 
 enum class SoInitRowKind {
   kCount,             // whole int32; below `minimum` -> default
-  kPositiveWhole,     // whole int32 >= 1; a set value below 1 is invalid, absent -> default
   kNonNegativeWhole,  // whole int32 >= 0 (durations in ms)
   kNonNegativeFloat,  // finite float >= 0 (thresholds)
   kFloat,             // finite float, negative values kept (scores)
@@ -97,15 +93,6 @@ struct SoInitRows {
                                int32_t (*dfltOf)(const Ctx&)) {
     Row r = Count(key, field, minimum, 0);
     r.defaultIntOf = dfltOf;
-    return r;
-  }
-  /** A whole number >= 1 when set (0 and negatives are invalid); `dflt` is what an absent option means. */
-  static constexpr Row PositiveWhole(const char* key, int32_t Config::* field, int32_t dflt) {
-    Row r{};
-    r.kind = SoInitRowKind::kPositiveWhole;
-    r.key = key;
-    r.i32 = field;
-    r.defaultInt = dflt;
     return r;
   }
   static constexpr Row NonNegativeWhole(const char* key, int32_t Config::* field, int32_t dflt) {
@@ -214,14 +201,6 @@ SoInitError ReadInitRows(const SoInitRow<Config, Ctx> (&rows)[N], const OptionMa
         } else {
           config->*row.i32 = row.defaultInt;
         }
-        break;
-      }
-      case SoInitRowKind::kPositiveWhole: {
-        const std::optional<int32_t> v = r.int32(row.key);
-        if (v.has_value() && *v < 1) {
-          return SoInitError::Invalid(row.key, option_rule::NotPositive(row.key));
-        }
-        config->*row.i32 = v.value_or(row.defaultInt);
         break;
       }
       case SoInitRowKind::kNonNegativeWhole:

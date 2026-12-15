@@ -77,9 +77,18 @@ TEST(AlignmentInitResolve, NoModelIsAnEngineWithoutASessionAndRunsNoDetection) {
   EXPECT_EQ(c.numThreads, 0);
   EXPECT_EQ(c.provider, "cpu");
   // Options without a model are checked too: an invalid scalar is not silently dropped.
-  e = ResolveAlignmentInit(Opts({{"numThreads", N(0)}}), {}, &c);
+  e = ResolveAlignmentInit(Opts({{"numThreads", N(1.5)}}), {}, &c);
   EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
   EXPECT_EQ(e.key, "numThreads");
+  // A model-specific option without modelDir/model is invalid, not silently dropped.
+  e = ResolveAlignmentInit(Opts({{"modelType", S("wav2vec2")}}), {}, &c);
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.key, "modelType");
+  e = ResolveAlignmentInit(Opts({{"quantization", S("int8")}}), {}, &c);
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.key, "quantization");
+  e = ResolveAlignmentInit(Opts({{"modelType", S("auto")}}), {}, &c);
+  EXPECT_FALSE(e.failed()) << e.message;
   // Blank strings of the envelope are unset: still no model.
   e = ResolveAlignmentInit(Opts({{"modelDir", S("  ")}, {"modelType", S(" ")}}), {}, &c);
   ASSERT_FALSE(e.failed()) << e.message;
@@ -112,7 +121,7 @@ TEST(AlignmentInitResolve, CustomInitDefaults) {
   EXPECT_EQ(c.vocabPath, "");
 }
 
-TEST(AlignmentInitResolve, NumThreadsUnsetIsZeroAndASetValueIsAWholeNumberFromOne) {
+TEST(AlignmentInitResolve, NumThreadsUnsetZeroOrNegativeIsOrtsChoiceAndASetValueIsWhole) {
   AlignmentEngineConfig c;
   ASSERT_FALSE(ResolveAlignmentInit(Custom(), kPaths, &c).failed());
   EXPECT_EQ(c.numThreads, 0);
@@ -120,7 +129,12 @@ TEST(AlignmentInitResolve, NumThreadsUnsetIsZeroAndASetValueIsAWholeNumberFromOn
   EXPECT_EQ(c.numThreads, 2);
   ASSERT_FALSE(ResolveAlignmentInit(Custom({{"numThreads", N(1)}}), kPaths, &c).failed());
   EXPECT_EQ(c.numThreads, 1);
-  for (double bad : {1.5, 0.0, -1.0, kNaN, kInf, -kInf}) {
+  // 0 and negatives are valid: ONNX Runtime picks the thread count.
+  for (double zero : {0.0, -1.0}) {
+    ASSERT_FALSE(ResolveAlignmentInit(Custom({{"numThreads", N(zero)}}), kPaths, &c).failed()) << zero;
+    EXPECT_EQ(c.numThreads, 0) << zero;
+  }
+  for (double bad : {1.5, kNaN, kInf, -kInf}) {
     const SoInitError e = ResolveAlignmentInit(Custom({{"numThreads", N(bad)}}), kPaths, &c);
     EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption) << bad;
     EXPECT_EQ(e.key, "numThreads") << bad;

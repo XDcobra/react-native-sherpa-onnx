@@ -2240,7 +2240,8 @@ export interface Spec extends TurboModule {
   /**
    * Create (or re-init) an alignment engine. With `options.modelDir` (auto) or `options.modelPaths`
    * (custom) the engine owns its alignment model (an ONNX Runtime session, built here under
-   * `options.provider` with `options.numThreads`) until `destroyAlignment`; without them the
+   * `options.provider` with `options.numThreads`: unset, 0 or negative lets ONNX Runtime choose, a
+   * value that is not whole is invalid) until `destroyAlignment`; without them the
    * engine runs the modes that need no model. One native call: the shared resolve (rows, kind,
    * detection with `options.quantization`, custom path validation) runs before anything is
    * released. Initializing an id that already exists is a re-init (the old model is released
