@@ -3,6 +3,7 @@
 
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-enhancement.h"
+#include "init/SoRequiredPaths.h"
 #include "../ort/NativeRunGuard.h"
 #include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
@@ -13,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <string>
 
@@ -45,10 +47,6 @@ std::string PathBaseName(const std::string& path) {
     return pos == std::string::npos ? path : path.substr(pos + 1);
 }
 
-std::string RequestedProvider(const std::optional<std::string>& provider) {
-    return (provider.has_value() && !provider->empty()) ? *provider : "cpu";
-}
-
 struct DenoiserOwnedStrings {
     std::string model;
     std::string enrollModel;
@@ -61,14 +59,14 @@ void FillModelConfig(
     EnhancementModelKind kind,
     const EnhancementModelPaths& paths,
     int32_t numThreads,
-    const std::optional<std::string>& provider,
+    const std::string& provider,
     bool debug,
     DenoiserOwnedStrings& owned
 ) {
     std::memset(&model, 0, sizeof(model));
     model.num_threads = numThreads;
     model.debug = debug ? 1 : 0;
-    owned.provider = RequestedProvider(provider);
+    owned.provider = provider;
     model.provider = owned.provider.c_str();
     owned.model = paths.model;
     owned.enrollModel = paths.enrollModel;
@@ -250,6 +248,28 @@ EnhancedAudioResult GuardedDenoise(const char* operation, const std::string& exe
 
 }  // namespace
 
+bool EnhancementEngineConfigInvariants(const EnhancementEngineConfig& config, std::string* error) {
+    const EnhancementModelKind kind = ParseEnhancementModelType(config.modelType);
+    if (kind == EnhancementModelKind::kUnknown) {
+        *error = "Enhancement engine config: modelType must be " + EnhancementModelKindChoices();
+        return false;
+    }
+    const EnhancementValidationResult validation =
+        ValidateEnhancementPaths(kind, config.paths, "the engine config");
+    if (!validation.ok) {
+        *error = validation.error;
+        return false;
+    }
+    const char* broken = nullptr;
+    if (config.numThreads < 1) broken = "numThreads >= 1";
+    else if (config.provider.empty()) broken = "a provider";
+    if (broken != nullptr) {
+        *error = std::string("Enhancement engine config breaks an invariant (") + broken + ")";
+        return false;
+    }
+    return true;
+}
+
 class EnhancementWrapper::Impl {
 public:
     bool initialized = false;
@@ -258,6 +278,8 @@ public:
     const SherpaOnnxOfflineSpeechDenoiser* denoiser = nullptr;
     DenoiserOwnedStrings owned;
     std::string modelKind;
+    /** The denoiser has no lock of its own: one run (or voice sample) at a time per engine. */
+    std::mutex runMutex;
 
     void destroy() {
         if (denoiser != nullptr) {
@@ -274,48 +296,37 @@ EnhancementWrapper::EnhancementWrapper() : pImpl(std::make_unique<Impl>()) {}
 
 EnhancementWrapper::~EnhancementWrapper() { release(); }
 
-EnhancementInitializeResult EnhancementWrapper::initialize(
-    const std::string& modelDir,
-    const std::string& modelType,
-    int32_t numThreads,
-    const std::optional<std::string>& provider,
-    bool debug
-) {
+EnhancementInitializeResult EnhancementWrapper::initialize(const EnhancementEngineConfig& engineConfig) {
     EnhancementInitializeResult result;
     if (pImpl->initialized) {
         release();
     }
-    if (modelDir.empty()) {
-        result.error = "Enhancement model directory is empty";
+    // The config is resolved (ResolveEnhancementInit, or a caller that builds it itself): its
+    // invariants are checked, never clamped or detected again.
+    std::string invalid;
+    if (!EnhancementEngineConfigInvariants(engineConfig, &invalid)) {
+        result.error = invalid;
+        ENH_LOGE("%s", result.error.c_str());
         return result;
     }
+    const EnhancementModelKind kind = ParseEnhancementModelType(engineConfig.modelType);
+    result.modelType = EnhancementModelKindToString(kind);
+    result.detectedModels = engineConfig.detectedModels;
 
-    auto detect = DetectEnhancementModel(
-        std::optional<std::string>(modelDir),
-        std::nullopt,
-        modelType
-    );
-    result.detectedModels = detect.detectedModels;
-    result.modelType = EnhancementModelKindToString(detect.selectedKind);
-    if (!detect.ok) {
-        result.error = detect.error;
-        return result;
-    }
     SherpaOnnxOfflineSpeechDenoiserConfig config;
     std::memset(&config, 0, sizeof(config));
     FillModelConfig(
         config.model,
-        detect.selectedKind,
-        detect.paths,
-        numThreads,
-        provider,
-        debug,
+        kind,
+        engineConfig.paths,
+        engineConfig.numThreads,
+        engineConfig.provider,
+        engineConfig.debug,
         pImpl->owned
     );
     const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
-    const std::string requestedProvider = RequestedProvider(provider);
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, "offline enhancement",
+        engineConfig.provider, "offline enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
             config.model.provider = pImpl->owned.provider.c_str();
@@ -337,6 +348,7 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;
+        result.providerFailed = ladder.provider_failed;
         ENH_LOGE("%s", result.error.c_str());
         pImpl->owned = {};
         return result;
@@ -347,84 +359,6 @@ EnhancementInitializeResult EnhancementWrapper::initialize(
     pImpl->initialized = true;
     pImpl->modelKind = result.modelType;
     ENH_LOGI("enhancement Create ok");
-
-    result.success = true;
-    result.sampleRate = SherpaOnnxOfflineSpeechDenoiserGetSampleRate(created);
-    return result;
-}
-
-EnhancementInitializeResult EnhancementWrapper::initializeCustom(
-    const std::string& modelType,
-    const EnhancementModelPaths& paths,
-    int32_t numThreads,
-    const std::optional<std::string>& provider,
-    bool debug
-) {
-    EnhancementInitializeResult result;
-    if (pImpl->initialized) {
-        release();
-    }
-
-    const EnhancementModelKind selectedKind =
-        ParseEnhancementModelType(modelType);
-    if (selectedKind == EnhancementModelKind::kUnknown) {
-        result.error = "Unsupported custom enhancement model type";
-        return result;
-    }
-
-    auto validation = ValidateEnhancementPaths(selectedKind, paths, "custom");
-    if (!validation.ok) {
-        result.error = validation.error;
-        return result;
-    }
-    result.modelType = EnhancementModelKindToString(selectedKind);
-    result.detectedModels.push_back({result.modelType, "custom"});
-    SherpaOnnxOfflineSpeechDenoiserConfig config;
-    std::memset(&config, 0, sizeof(config));
-    FillModelConfig(
-        config.model,
-        selectedKind,
-        paths,
-        numThreads,
-        provider,
-        debug,
-        pImpl->owned
-    );
-    const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
-    const std::string requestedProvider = RequestedProvider(provider);
-    const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, "offline enhancement",
-        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
-            pImpl->owned.provider = step.engine_provider;
-            config.model.provider = pImpl->owned.provider.c_str();
-            if (!GuardNativeRunRethrowOom("SherpaOnnxCreateOfflineSpeechDenoiser", error, [&] {
-                    SHERPAONNX_INJECT_OOM("enhancement", kInit);
-                    created = SherpaOnnxCreateOfflineSpeechDenoiser(&config);
-                })) {
-                created = nullptr;
-                return false;
-            }
-            if (created == nullptr) {
-                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOfflineSpeechDenoiser");
-                return false;
-            }
-            return true;
-        },
-            sherpa_onnx::EngineKind::kSherpa);
-    result.providerReport = ladder.ReportJson();
-    if (!ladder.ok) {
-        result.error = ladder.error;
-        result.outOfMemory = ladder.out_of_memory;
-        ENH_LOGE("%s", result.error.c_str());
-        pImpl->owned = {};
-        return result;
-    }
-    pImpl->executionProvider = ladder.execution_provider;
-    result.executionProvider = ladder.execution_provider;
-    pImpl->denoiser = created;
-    pImpl->initialized = true;
-    pImpl->modelKind = result.modelType;
-    ENH_LOGI("enhancement custom Create ok");
 
     result.success = true;
     result.sampleRate = SherpaOnnxOfflineSpeechDenoiserGetSampleRate(created);
@@ -442,6 +376,7 @@ EnhancedAudioResult EnhancementWrapper::runSamples(
     if (samples == nullptr || numSamples <= 0) {
         return {};
     }
+    std::lock_guard<std::mutex> lock(pImpl->runMutex);
     return GuardedDenoise("SherpaOnnxOfflineSpeechDenoiserRun", pImpl->executionProvider, [&] {
         return SherpaOnnxOfflineSpeechDenoiserRun(
             pImpl->denoiser,
@@ -465,6 +400,7 @@ SetVoiceSampleResult EnhancementWrapper::setVoiceSample(
     int32_t numSamples,
     int32_t sampleRate
 ) {
+    std::lock_guard<std::mutex> lock(pImpl->runMutex);
     return CallSetVoiceSample(
         "enhancement",
         pImpl->modelKind,
@@ -530,48 +466,37 @@ OnlineEnhancementWrapper::OnlineEnhancementWrapper()
 
 OnlineEnhancementWrapper::~OnlineEnhancementWrapper() { release(); }
 
-EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
-    const std::string& modelDir,
-    const std::string& modelType,
-    int32_t numThreads,
-    const std::optional<std::string>& provider,
-    bool debug
-) {
+EnhancementInitializeResult OnlineEnhancementWrapper::initialize(const EnhancementEngineConfig& engineConfig) {
     EnhancementInitializeResult result;
     if (pImpl->initialized) {
         release();
     }
-    if (modelDir.empty()) {
-        result.error = "Enhancement model directory is empty";
+    // The config is resolved (ResolveEnhancementInit, or a caller that builds it itself): its
+    // invariants are checked, never clamped or detected again.
+    std::string invalid;
+    if (!EnhancementEngineConfigInvariants(engineConfig, &invalid)) {
+        result.error = invalid;
+        ENH_LOGE("%s", result.error.c_str());
         return result;
     }
+    const EnhancementModelKind kind = ParseEnhancementModelType(engineConfig.modelType);
+    result.modelType = EnhancementModelKindToString(kind);
+    result.detectedModels = engineConfig.detectedModels;
 
-    auto detect = DetectEnhancementModel(
-        std::optional<std::string>(modelDir),
-        std::nullopt,
-        modelType
-    );
-    result.detectedModels = detect.detectedModels;
-    result.modelType = EnhancementModelKindToString(detect.selectedKind);
-    if (!detect.ok) {
-        result.error = detect.error;
-        return result;
-    }
     SherpaOnnxOnlineSpeechDenoiserConfig config;
     std::memset(&config, 0, sizeof(config));
     FillModelConfig(
         config.model,
-        detect.selectedKind,
-        detect.paths,
-        numThreads,
-        provider,
-        debug,
+        kind,
+        engineConfig.paths,
+        engineConfig.numThreads,
+        engineConfig.provider,
+        engineConfig.debug,
         pImpl->owned
     );
     const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
-    const std::string requestedProvider = RequestedProvider(provider);
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, "online enhancement",
+        engineConfig.provider, "online enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
             config.model.provider = pImpl->owned.provider.c_str();
@@ -593,6 +518,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;
+        result.providerFailed = ladder.provider_failed;
         ENH_LOGE("%s", result.error.c_str());
         pImpl->owned = {};
         return result;
@@ -603,86 +529,6 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(
     pImpl->initialized = true;
     pImpl->modelKind = result.modelType;
     ENH_LOGI("online-enhancement Create ok");
-
-    result.success = true;
-    result.sampleRate = SherpaOnnxOnlineSpeechDenoiserGetSampleRate(created);
-    result.frameShiftInSamples =
-        SherpaOnnxOnlineSpeechDenoiserGetFrameShiftInSamples(created);
-    return result;
-}
-
-EnhancementInitializeResult OnlineEnhancementWrapper::initializeCustom(
-    const std::string& modelType,
-    const EnhancementModelPaths& paths,
-    int32_t numThreads,
-    const std::optional<std::string>& provider,
-    bool debug
-) {
-    EnhancementInitializeResult result;
-    if (pImpl->initialized) {
-        release();
-    }
-
-    const EnhancementModelKind selectedKind =
-        ParseEnhancementModelType(modelType);
-    if (selectedKind == EnhancementModelKind::kUnknown) {
-        result.error = "Unsupported custom enhancement model type";
-        return result;
-    }
-
-    auto validation = ValidateEnhancementPaths(selectedKind, paths, "custom");
-    if (!validation.ok) {
-        result.error = validation.error;
-        return result;
-    }
-    result.modelType = EnhancementModelKindToString(selectedKind);
-    result.detectedModels.push_back({result.modelType, "custom"});
-    SherpaOnnxOnlineSpeechDenoiserConfig config;
-    std::memset(&config, 0, sizeof(config));
-    FillModelConfig(
-        config.model,
-        selectedKind,
-        paths,
-        numThreads,
-        provider,
-        debug,
-        pImpl->owned
-    );
-    const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
-    const std::string requestedProvider = RequestedProvider(provider);
-    const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, "online enhancement",
-        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
-            pImpl->owned.provider = step.engine_provider;
-            config.model.provider = pImpl->owned.provider.c_str();
-            if (!GuardNativeRunRethrowOom("SherpaOnnxCreateOnlineSpeechDenoiser", error, [&] {
-                    SHERPAONNX_INJECT_OOM("enhancement", kInit);
-                    created = SherpaOnnxCreateOnlineSpeechDenoiser(&config);
-                })) {
-                created = nullptr;
-                return false;
-            }
-            if (created == nullptr) {
-                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOnlineSpeechDenoiser");
-                return false;
-            }
-            return true;
-        },
-            sherpa_onnx::EngineKind::kSherpa);
-    result.providerReport = ladder.ReportJson();
-    if (!ladder.ok) {
-        result.error = ladder.error;
-        result.outOfMemory = ladder.out_of_memory;
-        ENH_LOGE("%s", result.error.c_str());
-        pImpl->owned = {};
-        return result;
-    }
-    pImpl->executionProvider = ladder.execution_provider;
-    result.executionProvider = ladder.execution_provider;
-    pImpl->denoiser = created;
-    pImpl->initialized = true;
-    pImpl->modelKind = result.modelType;
-    ENH_LOGI("online-enhancement custom Create ok");
 
     result.success = true;
     result.sampleRate = SherpaOnnxOnlineSpeechDenoiserGetSampleRate(created);

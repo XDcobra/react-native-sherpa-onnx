@@ -180,6 +180,7 @@ set(SOURCES
     jni/model_detect/enhancement/sherpa-onnx-validate-enhancement.cpp
     jni/model_detect/enhancement/sherpa-onnx-enhancement-detect-wrapper.cpp
     enhancement/sherpa-onnx-enhancement-wrapper.cpp
+    enhancement/sherpa-onnx-enhancement-init.cpp
     jni/enhancement/sherpa-onnx-enhancement-jni.cpp
     jni/model_detect/separation/sherpa-onnx-model-detect-separation.cpp
     jni/model_detect/separation/sherpa-onnx-validate-separation.cpp

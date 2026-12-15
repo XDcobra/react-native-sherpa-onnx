@@ -285,13 +285,47 @@ TEST_F(NativeRunExceptionTest, OnlinePunctuationCreateErrorRejects) {
   EXPECT_FALSE(punct.initialize(PunctOnline("/m/cnn.onnx", "/m/bpe.vocab", "cpu")).success);
 }
 
+namespace {
+sherpaonnx::EnhancementEngineConfig EnhCfg(const std::string& kind, const sherpaonnx::EnhancementModelPaths& paths,
+                                           const std::string& provider) {
+  sherpaonnx::EnhancementEngineConfig c;
+  c.modelType = kind;
+  c.paths = paths;
+  c.provider = provider;
+  return c;
+}
+}  // namespace
+
+TEST_F(NativeRunExceptionTest, EnhancementEngineConfigInvariants) {
+  std::string error;
+  sherpaonnx::EnhancementEngineConfig c;
+  EXPECT_FALSE(sherpaonnx::EnhancementEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("modelType"), std::string::npos) << error;
+  c.modelType = "voxlock";
+  c.paths.enrollModel = "/m/e.onnx";
+  EXPECT_FALSE(sherpaonnx::EnhancementEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("chunkModel"), std::string::npos) << error;
+  c.paths.chunkModel = "/m/c.onnx";
+  EXPECT_TRUE(sherpaonnx::EnhancementEngineConfigInvariants(c, &error));
+  c.numThreads = 0;
+  EXPECT_FALSE(sherpaonnx::EnhancementEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("numThreads >= 1"), std::string::npos) << error;
+  c.numThreads = 1;
+  c.provider.clear();
+  EXPECT_FALSE(sherpaonnx::EnhancementEngineConfigInvariants(c, &error));
+  // A wrapper rejects a config that breaks one (no clamping, no second detection).
+  sherpaonnx::EnhancementWrapper enh;
+  EXPECT_FALSE(enh.initialize(c).success);
+  EXPECT_FALSE(enh.isInitialized());
+}
+
 // ---- offline enhancement (the reported crash, dpdfnet8 + CoreML) ------------
 
 TEST_F(NativeRunExceptionTest, OfflineEnhancementRunErrorRejects) {
   sherpaonnx::EnhancementWrapper enh;
   sherpaonnx::EnhancementModelPaths paths;
   paths.model = "/m/dpdfnet8.onnx";
-  ASSERT_TRUE(enh.initializeCustom("dpdfnet", paths, 1, std::string("xnnpack"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("dpdfnet", paths, "xnnpack")).success);
   S().run = Throw::kRuntimeError;
   const auto r = enh.runSamples(kPcm, 16000);
   EXPECT_FALSE(r.error.empty());
@@ -308,7 +342,7 @@ TEST_F(NativeRunExceptionTest, OfflineEnhancementOutOfMemoryRejects) {
   sherpaonnx::EnhancementWrapper enh;
   sherpaonnx::EnhancementModelPaths paths;
   paths.model = "/m/gtcrn.onnx";
-  ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("gtcrn", paths, "cpu")).success);
   S().run = Throw::kBadAlloc;
   EXPECT_FALSE(enh.runSamples(kPcm, 16000).error.empty());
 }
@@ -351,7 +385,7 @@ TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleShorterThanTheModelsLengthIsRep
   sherpaonnx::EnhancementModelPaths paths;
   paths.enrollModel = enrollPath;
   paths.chunkModel = "/m/chunk.onnx";
-  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("cpu"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("voxlock", paths, "cpu")).success);
   S().voiceSampleRc = -1;
   const auto r = enh.setVoiceSample(VoiceSample(16000 * 2), 16000);
   EXPECT_FALSE(r.success);
@@ -367,7 +401,7 @@ TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleLongEnoughForTheModelIsAnEngine
   sherpaonnx::EnhancementModelPaths paths;
   paths.enrollModel = enrollPath;
   paths.chunkModel = "/m/chunk.onnx";
-  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("cpu"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("voxlock", paths, "cpu")).success);
   S().voiceSampleRc = -1;
   const auto r = enh.setVoiceSample(VoiceSample(16000 * 5), 16000);
   EXPECT_FALSE(r.success);
@@ -382,7 +416,7 @@ TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleEngineFailureIsNotReportedAsToo
   sherpaonnx::EnhancementModelPaths paths;
   paths.enrollModel = "/m/enroll.onnx";
   paths.chunkModel = "/m/chunk.onnx";
-  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("xnnpack"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("voxlock", paths, "xnnpack")).success);
   S().voiceSampleRc = -1;
   const auto r = enh.setVoiceSample(VoiceSample(16000 * 5), 16000);
   EXPECT_FALSE(r.success);
@@ -397,7 +431,7 @@ TEST_F(NativeRunExceptionTest, OnlineVoxLockVoiceSampleEngineFailureUnderAProvid
   sherpaonnx::EnhancementModelPaths paths;
   paths.enrollModel = "/m/enroll.onnx";
   paths.chunkModel = "/m/chunk.onnx";
-  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("xnnpack"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("voxlock", paths, "xnnpack")).success);
   S().voiceSampleRc = -1;
   const auto r = enh.setVoiceSample(VoiceSample(16000 * 5), 16000);
   EXPECT_FALSE(r.success);
@@ -413,7 +447,7 @@ TEST_F(NativeRunExceptionTest, OnlineVoxLockTooShortClipUnderAProviderIsNotProvi
   sherpaonnx::EnhancementModelPaths paths;
   paths.enrollModel = enrollPath;
   paths.chunkModel = "/m/chunk.onnx";
-  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("xnnpack"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("voxlock", paths, "xnnpack")).success);
   S().voiceSampleRc = -1;
   const auto r = enh.setVoiceSample(VoiceSample(16000 * 2), 16000);
   EXPECT_FALSE(r.success);
@@ -431,7 +465,7 @@ TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleEngineFailureOnCpuHasNoProvider
   sherpaonnx::EnhancementModelPaths paths;
   paths.enrollModel = "/m/enroll.onnx";
   paths.chunkModel = "/m/chunk.onnx";
-  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("cpu"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("voxlock", paths, "cpu")).success);
   S().voiceSampleRc = -1;
   const auto r = enh.setVoiceSample(VoiceSample(16000 * 5), 16000);
   EXPECT_FALSE(r.success);
@@ -445,7 +479,7 @@ TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleSwallowedAllocationFailureIsOut
   sherpaonnx::EnhancementModelPaths paths;
   paths.enrollModel = "/m/enroll.onnx";
   paths.chunkModel = "/m/chunk.onnx";
-  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("xnnpack"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("voxlock", paths, "xnnpack")).success);
   S().voiceSampleRc = -1;
   S().voiceSampleAllocFailure = true;
   const auto r = enh.setVoiceSample(VoiceSample(16000 * 5), 16000);
@@ -459,7 +493,7 @@ TEST_F(NativeRunExceptionTest, VoxLockVoiceSampleOfRequiredLengthIsStored) {
   sherpaonnx::EnhancementModelPaths paths;
   paths.enrollModel = "/m/enroll.onnx";
   paths.chunkModel = "/m/chunk.onnx";
-  ASSERT_TRUE(enh.initializeCustom("voxlock", paths, 1, std::string("cpu"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("voxlock", paths, "cpu")).success);
   EXPECT_TRUE(enh.setVoiceSample(VoiceSample(16000 * 3), 16000).success);
 }
 
@@ -468,7 +502,7 @@ TEST_F(NativeRunExceptionTest, OfflineEnhancementCreateErrorRejects) {
   sherpaonnx::EnhancementModelPaths paths;
   paths.model = "/m/gtcrn.onnx";
   S().create = Throw::kRuntimeError;
-  const auto r = enh.initializeCustom("gtcrn", paths, 1, std::string("xnnpack"), false);
+  const auto r = enh.initialize(EnhCfg("gtcrn", paths, "xnnpack"));
   EXPECT_FALSE(r.success);
   EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
 }
@@ -477,7 +511,7 @@ TEST_F(NativeRunExceptionTest, OnlineEnhancementRunFlushResetReject) {
   sherpaonnx::OnlineEnhancementWrapper enh;
   sherpaonnx::EnhancementModelPaths paths;
   paths.model = "/m/gtcrn.onnx";
-  ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("gtcrn", paths, "cpu")).success);
   S().run = Throw::kRuntimeError;
   EXPECT_FALSE(enh.runSamples(kPcm, 16000).error.empty());
   EXPECT_FALSE(enh.flush().error.empty());
@@ -721,7 +755,7 @@ std::vector<Engine> AllEngines() {
        [](const std::string& p) {
          sherpaonnx::EnhancementModelPaths paths;
          paths.model = "/m/gtcrn.onnx";
-         auto r = enh.initializeCustom("gtcrn", paths, 1, p, false);
+         auto r = enh.initialize(EnhCfg("gtcrn", paths, p));
          return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] { return enh.runSamples(kPcm, 16000).errorCode; }, [] { enh.release(); }},
@@ -729,7 +763,7 @@ std::vector<Engine> AllEngines() {
        [](const std::string& p) {
          sherpaonnx::EnhancementModelPaths paths;
          paths.model = "/m/gtcrn.onnx";
-         auto r = onlineEnh.initializeCustom("gtcrn", paths, 1, p, false);
+         auto r = onlineEnh.initialize(EnhCfg("gtcrn", paths, p));
          return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] { return onlineEnh.runSamples(kPcm, 16000).errorCode; },
@@ -1017,7 +1051,7 @@ TEST_F(NativeRunExceptionTest, InvalidInputOffCpuIsNoProviderFailure) {
   sherpaonnx::EnhancementModelPaths paths;
   paths.model = "/m/gtcrn.onnx";
   S().run = Throw::kNone;
-  ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("xnnpack"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("gtcrn", paths, "xnnpack")).success);
   S().run = Throw::kRuntimeError;
   const auto enhOut = enh.runSamples(std::vector<float>{}, 16000);
   EXPECT_EQ(enhOut.errorCode.find("_PROVIDER_FAILED"), std::string::npos) << enhOut.errorCode;
@@ -1239,7 +1273,7 @@ TEST_F(NativeRunExceptionTest, InitOutOfMemoryOnAProviderStepKeepsTheFlag) {
   sherpaonnx::EnhancementWrapper enh;
   sherpaonnx::EnhancementModelPaths paths;
   paths.model = "/m/gtcrn.onnx";
-  const auto en = enh.initializeCustom("gtcrn", paths, 1, "coreml", false);
+  const auto en = enh.initialize(EnhCfg("gtcrn", paths, "coreml"));
   EXPECT_FALSE(en.success);
   EXPECT_TRUE(en.outOfMemory) << en.error;
   sherpaonnx::speaker_embedding::SpeakerEmbeddingRunner runner;
@@ -1408,11 +1442,11 @@ TEST_F(NativeRunExceptionTest, EnhancementOutOfMemoryFlag) {
   sherpaonnx::EnhancementModelPaths paths;
   paths.model = "/m/gtcrn.onnx";
   S().create = Throw::kBadAlloc;
-  const auto init = enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false);
+  const auto init = enh.initialize(EnhCfg("gtcrn", paths, "cpu"));
   EXPECT_FALSE(init.success);
   EXPECT_TRUE(init.outOfMemory);
   S().create = Throw::kNone;
-  ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("gtcrn", paths, "cpu")).success);
   S().run = Throw::kBadAlloc;
   const auto oom = enh.runSamples(kPcm, 16000);
   EXPECT_TRUE(oom.outOfMemory);
@@ -1622,11 +1656,11 @@ TEST_F(NativeRunExceptionTest, InjectedOutOfMemoryIsHandledLikeARealOne) {
   sherpaonnx::EnhancementModelPaths paths;
   paths.model = "/m/gtcrn.onnx";
   setenv("SHERPA_ONNX_INJECT_OOM", "enhancement:init", 1);
-  const auto init = enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false);
+  const auto init = enh.initialize(EnhCfg("gtcrn", paths, "cpu"));
   EXPECT_FALSE(init.success);
   EXPECT_TRUE(init.outOfMemory) << init.error;
   unsetenv("SHERPA_ONNX_INJECT_OOM");
-  ASSERT_TRUE(enh.initializeCustom("gtcrn", paths, 1, std::string("cpu"), false).success);
+  ASSERT_TRUE(enh.initialize(EnhCfg("gtcrn", paths, "cpu")).success);
   setenv("SHERPA_ONNX_INJECT_OOM", "enhancement", 1);
   const auto run = enh.runSamples(kPcm, 16000);
   EXPECT_TRUE(run.outOfMemory) << run.error;

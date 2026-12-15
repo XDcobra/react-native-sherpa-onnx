@@ -103,6 +103,9 @@ add_executable(model_detect_test
   # validate, engine config invariants).
   "${CMAKE_CURRENT_SOURCE_DIR}/punctuation/punctuation_init_resolve_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation/sherpa-onnx-punctuation-init.cpp"
+  # The shared enhancement init (offline + streaming: rows, envelope, kind, detect + validate).
+  "${CMAKE_CURRENT_SOURCE_DIR}/enhancement/enhancement_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/enhancement/sherpa-onnx-enhancement-init.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -137,6 +140,7 @@ target_include_directories(model_detect_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/vad"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/enhancement"
 )
 
 find_package(GTest QUIET)

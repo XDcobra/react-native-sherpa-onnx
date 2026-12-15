@@ -1,5 +1,7 @@
 #include "sherpa-onnx-validate-enhancement.h"
 
+#include "init/SoRequiredPaths.h"
+
 #include <cstddef>
 
 namespace sherpaonnx {
@@ -52,12 +54,7 @@ EnhancementValidationResult ValidateEnhancementPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("Enhancement ") + EnhancementModelKindDisplayName(kind) +
-                       ": missing required files in " + modelDir + ": ";
-        for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-            if (i > 0) result.error += ", ";
-            result.error += result.missingRequired[i];
-        }
+        result.error = FormatMissingRequiredKeys(EnhancementModelKindDisplayName(kind), modelDir, result.missingRequired);
     }
     return result;
 }
