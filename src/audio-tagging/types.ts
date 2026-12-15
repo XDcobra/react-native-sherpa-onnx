@@ -160,6 +160,7 @@ export type AudioTaggingResult = {
   primary?: AudioTaggingEvent;
   /** Length of the tagged audio, in µs. */
   audioDurationUs: number;
+  /** For one-shot offline runs, native inference time only, in milliseconds. */
   elapsedMs: number;
   topK: number;
 };

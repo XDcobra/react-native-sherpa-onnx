@@ -3,8 +3,8 @@ package com.sherpaonnx.audiotagging.facade
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
-import android.os.SystemClock
 import android.util.Log
+import com.sherpaonnx.bridge.JniWritables
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
@@ -13,7 +13,7 @@ import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.bridge.typedOptionMap
 import com.facebook.react.bridge.ReadableType
 import com.sherpaonnx.livePipeline.InstancePipelines
-import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.bridge.computePayload
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
 import java.util.concurrent.atomic.AtomicBoolean
@@ -50,34 +50,12 @@ internal class SherpaOnnxAudioTaggingHelper(moduleInvalidated: AtomicBoolean) {
     sampleRate: Int,
     topK: Int,
   ): List<Map<String, Any>> {
-    @Suppress("UNCHECKED_CAST")
-    val raw = nativeCompute(instanceId, samples, sampleRate, topK) as? HashMap<String, Any>
-      ?: throw IllegalStateException("nativeCompute returned null")
-    val success = raw["success"] as? Boolean ?: false
-    if (!success) {
-      ProviderErrors.throwIfProviderFailure(raw)
-      val err = raw["error"] as? String ?: "compute failed"
-      NativeFailures.throwIfOutOfMemory(raw, err)
-      (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
-      throw IllegalStateException(err)
-    }
-    @Suppress("UNCHECKED_CAST")
-    val events = raw["events"] as? List<*>
-    return mapEvents(events)
-  }
-
-  private fun mapEvents(events: List<*>?): List<Map<String, Any>> {
-    if (events == null) return emptyList()
-    val out = ArrayList<Map<String, Any>>(events.size)
-    for (item in events) {
+    val raw = computePayload(nativeCompute(instanceId, samples, sampleRate, topK))
+    val events = raw["events"] as? List<*> ?: error("Missing native tagging events")
+    return events.map { item ->
       @Suppress("UNCHECKED_CAST")
-      val map = item as? Map<String, Any> ?: continue
-      val name = map["name"] as? String ?: ""
-      val index = (map["index"] as? Number)?.toInt() ?: 0
-      val prob = (map["prob"] as? Number)?.toDouble() ?: 0.0
-      out.add(mapOf("name" to name, "index" to index, "prob" to prob))
+      item as? Map<String, Any> ?: error("Invalid native tagging event")
     }
-    return out
   }
 
   /**
@@ -175,62 +153,22 @@ internal class SherpaOnnxAudioTaggingHelper(moduleInvalidated: AtomicBoolean) {
 
     run {
       try {
-        val t0 = SystemClock.uptimeMillis()
         // One native lease for the whole buffer read and compute call (coded failure when the engine is gone).
-        @Suppress("UNCHECKED_CAST")
-        val raw = nativeComputeFromBuffer(
+        val raw = computePayload(nativeComputeFromBuffer(
           instanceId,
           audioBufferId,
           hasStart,
           startSample ?: 0.0,
           endSample ?: 0.0,
           requestedTopK,
-        )
-          as? HashMap<String, Any>
-          ?: throw IllegalStateException("nativeCompute returned null")
-        val success = raw["success"] as? Boolean ?: false
-        if (!success) {
-          ProviderErrors.throwIfProviderFailure(raw)
-          val err = raw["error"] as? String ?: "compute failed"
-          NativeFailures.throwIfOutOfMemory(raw, err)
-          (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
-          throw IllegalStateException(err)
-        }
-        // The frames the compute ran on and their rate (native clamps the range once).
-        val audioDurationUs = com.sherpaonnx.segment.pipeline.SegmentRecord.framesToUs(
-          (raw["frameCount"] as? Number)?.toLong() ?: 0L,
-          (raw["sampleRate"] as? Number)?.toInt() ?: 0,
-        )
+        ))
+        check(raw["topK"] is Number) { "native result carries no topK" }
+        val events = raw["events"] as? List<*> ?: error("Missing native tagging events")
         Log.d(
           AudioTaggingErrorCodes.TAG,
-          "tagOffline instanceId=$instanceId bufferId=$audioBufferId topK=$requestedTopK " +
-            "frameCount=${raw["frameCount"]} sampleRate=${raw["sampleRate"]}",
+          "tagOffline done instanceId=$instanceId eventCount=${events.size} elapsedMs=${raw["elapsedMs"]}",
         )
-        @Suppress("UNCHECKED_CAST")
-        val events = mapEvents(raw["events"] as? List<*>)
-
-        // A range without a sample ran no compute: 0 ms, as on iOS.
-        val elapsedMs = if ((raw["frameCount"] as? Number)?.toLong() == 0L) 0.0 else (SystemClock.uptimeMillis() - t0).toDouble()
-        Log.d(
-          AudioTaggingErrorCodes.TAG,
-          "tagOffline done instanceId=$instanceId eventCount=${events.size} elapsedMs=$elapsedMs",
-        )
-
-        val eventArray = Arguments.createArray()
-        for (event in events) {
-          val map = Arguments.createMap()
-          map.putString("name", event["name"] as? String ?: "")
-          map.putInt("index", (event["index"] as? Number)?.toInt() ?: 0)
-          map.putDouble("prob", (event["prob"] as? Number)?.toDouble() ?: 0.0)
-          eventArray.pushMap(map)
-        }
-
-        val result = Arguments.createMap()
-        result.putArray("events", eventArray)
-        result.putDouble("audioDurationUs", audioDurationUs.toDouble())
-        result.putDouble("elapsedMs", elapsedMs)
-        result.putInt("topK", (raw["topK"] as? Number)?.toInt() ?: throw IllegalStateException("native result carries no topK"))
-        promise.resolve(result)
+        promise.resolve(JniWritables.soValueMap(raw, AudioTaggingErrorCodes.TAG_FAILED))
       } catch (e: NativeCodedException) {
         // The audio buffer itself failed (missing, file changed in place, bad range).
         rejectCoded(promise, e)

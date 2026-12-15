@@ -1,6 +1,8 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "SoLifecycleGuard.h"
+#include "SoValueObjC.h"
+#include "AudioTaggingJsValue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -171,26 +173,22 @@ AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromise
         return;
       }
       if (rangeEmpty) {
-        resolve(@{
-          @"events": @[],
-          @"audioDurationUs": @(0.0),
-          @"elapsedMs": @(0.0),
-          @"topK": @(effectiveTopK),
-        });
+        resolve(SoValueToNSDictionary(sherpaonnx::BuildAudioTaggingJsValue({}, effectiveTopK, 0, 0)));
         return;
       }
       const int sampleRate = pcmView.sampleRate;
 
-      const auto t0 = std::chrono::steady_clock::now();
       const int64_t audioDurationUs =
           seg_frames_to_us(static_cast<int64_t>(pcmView.count), sampleRate);
 
       RCTLogInfo(@"[SherpaOnnx:audioTagging] tagOffline instanceId=%@ bufferId=%@ sampleRate=%d numSamples=%zu topK=%d",
                  instanceId, audioBufferId, sampleRate, pcmView.count, (int)effectiveTopK);
 
+      const auto t0 = std::chrono::steady_clock::now();
       const auto computed = (*engine)->compute(
           pcmView.data, static_cast<int32_t>(pcmView.count), sampleRate,
           std::optional<int32_t>(effectiveTopK));
+      const auto t1 = std::chrono::steady_clock::now();
       if (!computed.success) {
         NSString *msg = computed.error.empty()
             ? @"Audio tagging compute failed"
@@ -201,28 +199,14 @@ AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromise
         return;
       }
 
-      NSMutableArray *events = [NSMutableArray arrayWithCapacity:computed.events.size()];
-      for (const auto &ev : computed.events) {
-        [events addObject:@{
-          @"name": [NSString stringWithUTF8String:ev.name.c_str()] ?: @"",
-          @"index": @(ev.index),
-          @"prob": @(ev.prob),
-        }];
-      }
-
-      const auto t1 = std::chrono::steady_clock::now();
       const double elapsedMs =
           std::chrono::duration<double, std::milli>(t1 - t0).count();
 
       RCTLogInfo(@"[SherpaOnnx:audioTagging] tagOffline done instanceId=%@ eventCount=%lu elapsedMs=%.1f",
-                 instanceId, (unsigned long)events.count, elapsedMs);
+                 instanceId, (unsigned long)computed.events.size(), elapsedMs);
 
-      resolve(@{
-        @"events": events,
-        @"audioDurationUs": @((double)audioDurationUs),
-        @"elapsedMs": @(elapsedMs),
-        @"topK": @(effectiveTopK),
-      });
+      resolve(SoValueToNSDictionary(sherpaonnx::BuildAudioTaggingJsValue(
+          computed.events, effectiveTopK, audioDurationUs, elapsedMs)));
     } @catch (NSException *exception) {
       reject(@"AUDIO_TAGGING_TAG_FAILED",
              [NSString stringWithFormat:@"Audio tagging failed: %@", exception.reason],

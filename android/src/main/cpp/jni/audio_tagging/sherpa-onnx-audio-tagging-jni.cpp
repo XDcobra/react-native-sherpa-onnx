@@ -1,6 +1,9 @@
 #include "sherpa-onnx-audio-tagging-init.h"
 #include "sherpa-onnx-audio-tagging-wrapper.h"
 #include "sherpa-onnx-detect-jni-common.h"
+#include "AudioTaggingJsValue.h"
+#include "jni/jni_result.h"
+#include "segmentbuffer/SegTypes.h"
 #include "init/SoEngineRegistry.h"
 #include "jni/jni_engine_registry.h"
 #include "jni/jni_native_guard.h"
@@ -9,6 +12,7 @@
 #include <android/log.h>
 #include <jni.h>
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,7 +20,6 @@
 #include "jni/jni_common.h"
 #include "jni/jni_utf8.h"
 
-using sherpaonnx::NewHashMap;
 using sherpaonnx::CopyFloatArray;
 
 #define AT_JNI_TAG "SherpaOnnx:audioTagging"
@@ -34,23 +37,6 @@ using sherpaonnx::kAudioTaggingCodes;
 
 AtLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
   return sherpaonnx::JniAcquireOrThrow(env, g_audio_tagging, kAudioTaggingCodes, "audio tagging", instanceId);
-}
-
-jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  if (!listClass) return nullptr;
-  jmethodID init = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID add =
-      env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  if (!init || !add) {
-    env->DeleteLocalRef(listClass);
-    return nullptr;
-  }
-  jobject list = env->NewObject(listClass, init);
-  env->DeleteLocalRef(listClass);
-  if (!list) return nullptr;
-  *outAdd = add;
-  return list;
 }
 
 bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
@@ -77,68 +63,17 @@ bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
   return true;
 }
 
-bool PutDouble(JNIEnv* env, jobject map, jmethodID putId, const char* key,
-               jdouble value) {
-  jclass dblClass = env->FindClass("java/lang/Double");
-  if (!dblClass) return false;
-  jmethodID valueOf =
-      env->GetStaticMethodID(dblClass, "valueOf", "(D)Ljava/lang/Double;");
-  if (!valueOf) {
-    env->DeleteLocalRef(dblClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(dblClass, valueOf, value);
-  env->DeleteLocalRef(dblClass);
-  if (!boxed) return false;
-  jstring jkey = env->NewStringUTF(key);
-  if (!jkey) {
-    env->DeleteLocalRef(boxed);
-    return false;
-  }
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
-/**
- * The result map of a tag call: success, error and codes, the events and the effective topK (the
- * call's own, or the engine default when the call passed none), read under the compute lease.
- */
-void PutTagResult(JNIEnv* env, jobject map, jmethodID mapPut, const sherpaonnx::AudioTaggingComputeResult& result,
-                  int32_t effectiveTopK) {
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (!result.success) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          result.outOfMemory ? std::string("AUDIO_TAGGING_OUT_OF_MEMORY")
-                          : result.errorCode.empty() ? std::string("AUDIO_TAGGING_TAG_FAILED")
-                                                     : result.errorCode);
-    if (result.outOfMemory) {
-      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+jobject TagResult(JNIEnv* env, const sherpaonnx::AudioTaggingComputeResult& result,
+                  int32_t topK, int64_t durationUs, double elapsedMs) {
+  return sherpaonnx::JniResult(env, [&] {
+    if (!result.success) {
+      return sherpaonnx::JniComputeFailure(result, kAudioTaggingCodes.outOfMemory,
+                                           "AUDIO_TAGGING_TAG_FAILED");
     }
-  }
-
-  jmethodID listAdd = nullptr;
-  jobject list = NewArrayList(env, &listAdd);
-  if (list) {
-    for (const auto& ev : result.events) {
-      jmethodID eventPut = nullptr;
-      jobject eventMap = NewHashMap(env, &eventPut);
-      if (!eventMap) continue;
-      sherpaonnx::PutString(env, eventMap, eventPut, "name", ev.name);
-      PutInt(env, eventMap, eventPut, "index", ev.index);
-      PutDouble(env, eventMap, eventPut, "prob", static_cast<jdouble>(ev.prob));
-      env->CallBooleanMethod(list, listAdd, eventMap);
-      env->DeleteLocalRef(eventMap);
-    }
-    jstring key = env->NewStringUTF("events");
-    env->CallObjectMethod(map, mapPut, key, list);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(list);
-  }
-
-  PutInt(env, map, mapPut, "topK", effectiveTopK);
+    auto out = sherpaonnx::BuildAudioTaggingJsValue(result.events, topK, durationUs, elapsedMs);
+    out.Set("success", so::Value::Bool(true));
+    return out;
+  });
 }
 
 }  // namespace
@@ -184,10 +119,6 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   AtLease inst = AcquireOrThrow(env, instanceId);
   if (!inst) return nullptr;
 
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
   const auto pcm = CopyFloatArray(env, samples);
   std::optional<int32_t> topKOpt;
   if (topK > 0) {
@@ -195,8 +126,7 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   }
   const auto result = inst->compute(pcm.data(), static_cast<int32_t>(pcm.size()),
                                     sampleRate, topKOpt);
-  PutTagResult(env, map, mapPut, result, topKOpt.value_or(inst->defaultTopK()));
-  return map;
+  return TagResult(env, result, topKOpt.value_or(inst->defaultTopK()), 0, 0);
 }
 
 JNIEXPORT jobject JNICALL
@@ -207,10 +137,6 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   // buffer read and the compute call.
   AtLease inst = AcquireOrThrow(env, instanceId);
   if (!inst) return nullptr;
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
 
   std::optional<int32_t> topKOpt;
   if (topK > 0) {
@@ -225,22 +151,17 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
     return nullptr;
   }
 
-  // The frames the compute ran on and their rate: the caller derives the audio duration from them.
-  PutInt(env, map, mapPut, "frameCount", static_cast<jint>(rangeEmpty ? 0 : view.count));
-  PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(view.sampleRate));
+  const auto top = topKOpt.value_or(inst->defaultTopK());
   if (rangeEmpty) {
-    // A range without a sample: no events, the effective topK under this lease like any other call.
     sherpaonnx::AudioTaggingComputeResult empty;
     empty.success = true;
-    PutTagResult(env, map, mapPut, empty, topKOpt.value_or(inst->defaultTopK()));
-    return map;
+    return TagResult(env, empty, top, 0, 0);
   }
-
+  const auto start = std::chrono::steady_clock::now();
   const auto result = inst->compute(view.count > 0 ? view.data : nullptr,
-                                    static_cast<int32_t>(view.count),
-                                    view.sampleRate, topKOpt);
-  PutTagResult(env, map, mapPut, result, topKOpt.value_or(inst->defaultTopK()));
-  return map;
+                                    static_cast<int32_t>(view.count), view.sampleRate, topKOpt);
+  const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+  return TagResult(env, result, top, seg_frames_to_us(view.count, view.sampleRate), elapsed.count());
 }
 
 // Destroy, deferred-free: the id is gone at once (a new use is AUDIO_TAGGING_INSTANCE_NOT_FOUND),
