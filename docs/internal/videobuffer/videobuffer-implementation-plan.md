@@ -337,7 +337,7 @@ Behaviour contract the player will implement:
 
 Two executables so the core does not need FFmpeg:
 - `videobuffer_core_host_test` (no FFmpeg): convert, slab, cache, budget, pressure, timeline, seek, thinning, iterator, ring, spool, live state machine, cursors, packet reader, registry, image bridge — all with synthetic streams + `FakeDecoderBackend`.
-- `videobuffer_demux_host_test` (system libav via pkg-config, like `audio_f32le_to_format_host_test`): real fixtures through `FfmpegDemuxer`, `LiveIngest`.
+- `videobuffer_demux_host_test` (system libav via pkg-config, like `audio_decode_session_host_test`): real fixtures through `FfmpegDemuxer`, `LiveIngest`.
 - Optional `videobuffer_vt_host_test` (macOS only): compiles `ios/videobuffer/VideoToolboxDecoder.mm` (no UIKit) and decodes the H.264/HEVC fixtures on the Mac → real decode of the iOS backend without a device. Skipped elsewhere.
 
 | Area | Must prove |
