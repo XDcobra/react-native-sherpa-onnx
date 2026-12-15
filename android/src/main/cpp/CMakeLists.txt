@@ -324,6 +324,7 @@ set(SOURCES
     ocr/OcrReadingOrder.cpp
     ocr/OcrTextData.cpp
     ocr/OcrTextPopulate.cpp
+    ocr/OcrRecognizeJsValue.cpp
     ocr/OcrRecognizeContext.cpp
     ocr/OcrRecognizeSpec.cpp
     ocr/OcrCapabilities.cpp
