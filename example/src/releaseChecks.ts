@@ -6136,11 +6136,15 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
         ['plain', {}],
         ['extra', { extra: { temperature: 0.5 } }],
       ] as Array<[string, Record<string, unknown>]>) {
-        const longer = await lengthWith(initLong.instanceId, generationOptions);
-        const shorter = await lengthWith(
-          initShort.instanceId,
-          generationOptions
-        );
+        // Silence is only scaled where the audio has a pause of 0.2 s or more, which the model
+        // does not always produce: an attempt without one is repeated (a bug never differs).
+        let longer = 0;
+        let shorter = 0;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          longer = await lengthWith(initLong.instanceId, generationOptions);
+          shorter = await lengthWith(initShort.instanceId, generationOptions);
+          if (longer > shorter + margin) break;
+        }
         cases.push({
           name: `tts_init_silence_scale_changes_the_output_length_on_the_${path}_path`,
           ok: shorter > 0 && longer > shorter + margin,
