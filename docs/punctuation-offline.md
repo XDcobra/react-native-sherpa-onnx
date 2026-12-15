@@ -336,7 +336,7 @@ console.log(engine.instanceId); // e.g. punc_off_1
 
 ### `engine.destroy()`
 
-Releases the native CT-Transformer instance. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `PUNCTUATION_INSTANCE_NOT_FOUND`), the live pipeline of the engine ends as `stopped`, a run that is already going finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
+Releases the native CT-Transformer instance. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `PUNCTUATION_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `PUNCTUATION_DESTROYED` in JS), the live pipeline of the engine ends as `stopped`, a run that is already going finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -466,7 +466,7 @@ See [textbuffer-offline.md](textbuffer-offline.md).
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `PUNCTUATION_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model or punctuating. The message keeps the native text. |
 | `PUNCTUATION_FAILED` | Punctuation **inference** or unexpected runtime failure (e.g. `addPunctuation` threw on native). |
-| `PUNCTUATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, **destroyed**, or its re-init failed. |
+| `PUNCTUATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `PUNCTUATION_DESTROYED` in JS instead (no native call). |
 | `PUNCTUATION_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (or the release of a destroyed instance's engine) did not end within 10 s, for an init of any kind, a first one too; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `PUNCTUATION_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, unknown `modelType` or `initMode`, required custom paths missing), or a live/offline overload mismatch. |
 | `TEXT_BUFFER_NOT_FOUND` | `textIn` or `textOut` id is missing from the text registry. |

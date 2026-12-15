@@ -521,7 +521,7 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | --- | --- |
 | `OCR_DETECT_FAILED` | `detectOcrModel` failed (native validation / layout). |
 | `OCR_DESTROYED` | A call on an engine after `destroy()`. |
-| `OCR_INSTANCE_NOT_FOUND` | The id has no usable engine: never initialized, destroyed, or its re-init failed. |
+| `OCR_INSTANCE_NOT_FOUND` | The id has no usable engine: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `OCR_DESTROYED` in JS instead (no native call). |
 | `OCR_INSTANCE_BUSY` | `createOcr` on an id whose init is already running, or whose engine is still used by a recognize that did not end in time. A destroy is never busy. |
 | `OCR_INVALID_ARGUMENT` | Bad options (e.g. invalid frame index, a non-integer / negative `maxNewTokens` or `paddleocrVl.maxPixels`). |
 | `OCR_INSTRUCTION_MODEL_TYPE_MISMATCH` | Recognize spec `modelType` does not match the loaded engine. |

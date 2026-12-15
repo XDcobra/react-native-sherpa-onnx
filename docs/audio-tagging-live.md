@@ -255,7 +255,7 @@ Engine, detect, and offline result types: [audio-tagging-offline.md](audio-taggi
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. Also when `attachedSegmentationEngineId` or `segmentLiveBufferId` is missing. |
 | `AUDIO_TAGGING_INVALID_ARGUMENT` | Non-live audio/text, bad span policy, non-live `targetSegmentBuffer`, or a blank `instanceId`. |
-| `AUDIO_TAGGING_INSTANCE_NOT_FOUND` | No usable engine for the instance: destroyed, or its re-init failed (also when that happens while the pipeline starts). A live pipeline whose engine is destroyed or re-initialized ends quietly with completion reason `stopped`. |
+| `AUDIO_TAGGING_INSTANCE_NOT_FOUND` | No usable engine for the instance: destroyed, or its re-init failed (also when that happens while the pipeline starts). A live pipeline whose engine is destroyed or re-initialized ends quietly with completion reason `stopped`. A method of an engine object after its own `destroy()` throws `AUDIO_TAGGING_DESTROYED` in JS instead (no native call). |
 | `AUDIO_TAGGING_BUFFER_NOT_FOUND` | A live audio, text or segment buffer id is unknown or released. |
 | `AUDIO_TAGGING_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
 | `AUDIO_TAGGING_BUFFER_NOT_RECORDING` | The live audio input, live text output or target segment output is not recording. |

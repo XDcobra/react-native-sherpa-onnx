@@ -556,7 +556,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_PIPELINE_ALREADY_RUNNING` | A second live `process` on the same engine while the previous pipeline is still running (checked in JS, before the buffer check), or the live pipeline did not stop in time to be replaced (the new start does not run) |
 | `VAD_SAMPLE_RATE_MISMATCH` | The live input sample rate differs from the model rate; nothing starts |
 | `VAD_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (see `createStreamingVad`), or malformed inputs |
-| `VAD_INSTANCE_NOT_FOUND` | No usable engine for this instance id: never initialized, destroyed, or its re-init failed (the same on both platforms) |
+| `VAD_INSTANCE_NOT_FOUND` | No usable engine for this instance id: never initialized, destroyed natively, or its re-init failed (the same on both platforms). A method of an engine object after its own `destroy()` throws `VAD_DESTROYED` in JS instead (no native call). |
 | `VAD_INSTANCE_BUSY` | An init of the same instance id is already running, or a running use of its engine (an offline run) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy |
 | `VAD_DESTROYED` | A call on an engine after `destroy()` |
 | `VAD_INIT_FAILED` | The model could not be found, detected or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one); every init rejection carries `attempts`. |
@@ -571,7 +571,6 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_DESTROY_FAILED` | The native release (`destroy`) failed (Android only: the iOS release always resolves). |
 | `VAD_DETECT_FAILED` | `detectVadModel`: native model detection failed. |
 | `VAD_FAILED` | Native voice activity detection failed in a way no more specific code covers. |
-| `VAD_INVALID_OPTIONS` | An option of the VAD run is invalid (for example `onProgress` is not a function). |
 
 ## Deterministic lifecycle contract
 

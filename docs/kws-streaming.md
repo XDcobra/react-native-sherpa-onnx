@@ -299,7 +299,7 @@ const pipeline = await engine.spot(audioIn, textOut, {
 
 ### `engine.destroy()`
 
-Releases the native KeywordSpotter. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `KWS_INSTANCE_NOT_FOUND`), the active pipeline ends as `stopped`, and the engine is released when its last running use ends. Idempotent; destroying an unknown id resolves.
+Releases the native KeywordSpotter. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `KWS_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `KWS_DESTROYED` in JS), the active pipeline ends as `stopped`, and the engine is released when its last running use ends. Idempotent; destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -417,7 +417,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | Code | Typical reason |
 | --- | --- |
 | `KWS_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, a required model path missing), custom config / keywords override malformed or not a `FileSource` |
-| `KWS_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed, or its re-init failed (also when that happens while a pipeline starts; `getStatus()` carries it as `errorCode` in that case). A running pipeline whose engine is destroyed or re-initialized ends quietly with completion reason `stopped`. |
+| `KWS_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed (also when that happens while a pipeline starts; `getStatus()` carries it as `errorCode` in that case). A running pipeline whose engine is destroyed or re-initialized ends quietly with completion reason `stopped`. A method of an engine object after its own `destroy()` throws `KWS_DESTROYED` in JS instead (no native call). |
 | `KWS_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `KWS_INIT_FAILED` | Native keyword spotter init failed (model files that cannot be found or loaded, or an engine problem). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `KWS_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |

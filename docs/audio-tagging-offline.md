@@ -238,7 +238,7 @@ Live overload `tag(liveAudio, liveText, options)`: [audio-tagging-live.md](audio
 
 ### `tagger.destroy()`
 
-Releases the native instance. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `AUDIO_TAGGING_INSTANCE_NOT_FOUND`), the live pipeline of the engine ends as `stopped`, a tag run that is already running finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
+Releases the native instance. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `AUDIO_TAGGING_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `AUDIO_TAGGING_DESTROYED` in JS), the live pipeline of the engine ends as `stopped`, a tag run that is already running finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -347,7 +347,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | Error code | Explanation |
 | --- | --- |
 | `AUDIO_TAGGING_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, required custom paths missing), bad buffer kind / unsupported segmentation / missing required fields. |
-| `AUDIO_TAGGING_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed, or its re-init failed. |
+| `AUDIO_TAGGING_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `AUDIO_TAGGING_DESTROYED` in JS instead (no native call). |
 | `AUDIO_TAGGING_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (a tag run) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `AUDIO_TAGGING_INIT_FAILED` | The model could not be found, detected (no kind) or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `AUDIO_TAGGING_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |

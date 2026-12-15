@@ -226,7 +226,7 @@ Batch, streaming and live synthesis of one instance share one native engine regi
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or `mode` is `'off'`. |
 | `TTS_INVALID_ARGUMENT` | Live/offline overload mismatch (mixed buffer kinds). |
 | `TTS_DESTROYED` | A method was called after `destroy()`. |
-| `TTS_INSTANCE_NOT_FOUND` | No usable engine for the instance: unknown, destroyed, or its re-create failed. A re-create or a destroy of the instance stops its running pipeline (it completes with reason `stopped`). |
+| `TTS_INSTANCE_NOT_FOUND` | No usable engine for the instance: unknown, destroyed, or its re-create failed. A re-create or a destroy of the instance stops its running pipeline (it completes with reason `stopped`). A method of an engine object after its own `destroy()` throws `TTS_DESTROYED` in JS instead (no native call). |
 | `TTS_BUFFER_NOT_FOUND` | Input live text, output live audio or segment buffer id is missing, unknown or released. |
 | `TTS_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
 | `AUDIO_BUFFER_INVALIDATED` | The output live audio buffer was moved into an offline buffer before the pipeline started; the start rejects and nothing runs. |

@@ -198,7 +198,7 @@ End-to-end example (3 enrolled speakers + meeting with an unknown guest): **[dia
 
 ### `engine.destroy()`
 
-Releases the native diarization instance. Methods throw after this call. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `DIARIZATION_INSTANCE_NOT_FOUND`), a `diarize` run in flight is cancelled (it rejects with `DIARIZATION_CANCELLED`; `recluster` and `getClusterEmbeddings` have no cancel hook and finish on their engine), and the engine is released when the last such use ends. Destroying an unknown id resolves.
+Releases the native diarization instance. Methods throw after this call. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `DIARIZATION_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `DIARIZATION_DESTROYED` in JS), a `diarize` run in flight is cancelled (it rejects with `DIARIZATION_CANCELLED`; `recluster` and `getClusterEmbeddings` have no cancel hook and finish on their engine), and the engine is released when the last such use ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -325,7 +325,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `DIARIZATION_INIT_FAILED` | Engine init failed (missing model / ORT). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `DIARIZATION_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
-| `DIARIZATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed, or its re-init failed. |
+| `DIARIZATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `DIARIZATION_DESTROYED` in JS instead (no native call). |
 | `DIARIZATION_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (a diarize run) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `DIARIZATION_CANCELLED` | Operation cancelled. Through `signal` the call rejects with `name: 'AbortError'` (before or during the run), like the other offline engines; a cancel without the signal (`cancelDiarization`, a `destroy()` or a re-init of the instance during the run) rejects with `DIARIZATION_CANCELLED` and `name: 'AbortError'` too (one shape for every cancel); a run that never started because the instance was destroyed first rejects `DIARIZATION_INSTANCE_NOT_FOUND`. |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Audio or segment buffer id missing/released |

@@ -279,7 +279,7 @@ await engine.reset();
 
 ### `engine.destroy()`
 
-Unloads the native ONNX Runtime session, frees C++ DSP scratch buffers, and unregisters the native instance. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `DIARIZATION_INSTANCE_NOT_FOUND`), the running pipeline of the engine ends with completion reason `stopped`, and the engine is released when the last running use ends. Destroying an unknown id resolves.
+Unloads the native ONNX Runtime session, frees C++ DSP scratch buffers, and unregisters the native instance. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `DIARIZATION_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `DIARIZATION_DESTROYED` in JS), the running pipeline of the engine ends with completion reason `stopped`, and the engine is released when the last running use ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -510,7 +510,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | `DIARIZATION_PIPELINE_ALREADY_RUNNING` | A running pipeline of this engine did not stop in time to be replaced (the new start does not run). |
 | `DIARIZATION_SAMPLE_RATE_MISMATCH` | The live input sample rate differs from the model rate; nothing starts. |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs. `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
-| `DIARIZATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed, or its re-init failed (also when that happens while a pipeline starts; a running pipeline whose engine is destroyed or re-initialized ends quietly as `stopped`). |
+| `DIARIZATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed (also when that happens while a pipeline starts; a running pipeline whose engine is destroyed or re-initialized ends quietly as `stopped`). A method of an engine object after its own `destroy()` throws `DIARIZATION_DESTROYED` in JS instead (no native call). |
 | `DIARIZATION_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `DIARIZATION_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, out of range, model path missing), or malformed parameters (e.g. non-live buffer passed to `startPipeline`). |
 | `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |

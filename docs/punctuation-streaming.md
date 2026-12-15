@@ -201,7 +201,7 @@ Notes:
 
 ### `engine.destroy()`
 
-Releases the native online punctuation instance. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `PUNCTUATION_INSTANCE_NOT_FOUND`), the streaming pipeline of the engine ends as `stopped`, a chunk that is already being punctuated finishes on its engine, and the engine is released when it ends. Destroying an unknown id resolves.
+Releases the native online punctuation instance. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `PUNCTUATION_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `PUNCTUATION_DESTROYED` in JS), the streaming pipeline of the engine ends as `stopped`, a chunk that is already being punctuated finishes on its engine, and the engine is released when it ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -355,7 +355,7 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `PUNCTUATION_FAILED` | Runtime inference/pipeline failure in native punctuation processing |
 | `PUNCTUATION_OUT_OF_MEMORY` | A punctuation run or the streaming pipeline ran out of memory (a `std::bad_alloc`, or an allocation failure the engine swallowed); the pipeline stops |
-| `PUNCTUATION_INSTANCE_NOT_FOUND` | No usable engine for the instance id: never initialized, destroyed, or its re-init failed |
+| `PUNCTUATION_INSTANCE_NOT_FOUND` | No usable engine for the instance id: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `PUNCTUATION_DESTROYED` in JS instead (no native call). |
 | `PUNCTUATION_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (or the release of a destroyed instance's engine) did not end within 10 s, for an init of any kind, a first one too; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `PUNCTUATION_BUFFER_NOT_FOUND` | Input or output live text buffer id is missing, unknown or released |
 | `PUNCTUATION_BUFFER_KIND_MISMATCH` | Buffer kind is not `txt_live_*` where live text is required |

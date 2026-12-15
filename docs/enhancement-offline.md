@@ -254,7 +254,7 @@ const sr = await enhancement.getSampleRate();
 
 ### `enhancement.destroy()`
 
-Frees the native denoiser. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `ENHANCEMENT_INSTANCE_NOT_FOUND`), the live pipeline of the engine ends as `stopped`, a run that is already going finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
+Frees the native denoiser. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `ENHANCEMENT_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `ENHANCEMENT_DESTROYED` in JS), the live pipeline of the engine ends as `stopped`, a run that is already going finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 await enhancement.destroy();
@@ -382,7 +382,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `ENHANCEMENT_FAILED` | Generic runtime failure during enhancement, or the engine could not prepare a VoxLock voice sample (`setVoiceSample`). |
 | `ENHANCEMENT_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, unknown `modelType` or `initMode`, required custom paths missing), a live/offline overload mismatch, or a `setVoiceSample` clip shorter than the model requires after resample. |
-| `ENHANCEMENT_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed, or its re-init failed. |
+| `ENHANCEMENT_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `ENHANCEMENT_DESTROYED` in JS instead (no native call). |
 | `ENHANCEMENT_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (or the release of a destroyed instance's engine) did not end within 10 s, for an init of any kind, a first one too; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). Live overload: a live audio or segment buffer id is unknown or released. |
 | `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed to the live overload was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |

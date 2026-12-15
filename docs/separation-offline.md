@@ -240,7 +240,7 @@ const n = await sep.getNumStems();
 
 ### `sep.destroy()`
 
-Releases the native separation instance and unloads model weights from memory. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `SEPARATION_INSTANCE_NOT_FOUND`), the live pipeline of the engine ends as `stopped`, a separation that is already running finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
+Releases the native separation instance and unloads model weights from memory. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `SEPARATION_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `SEPARATION_DESTROYED` in JS), the live pipeline of the engine ends as `stopped`, a separation that is already running finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -370,7 +370,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `SEPARATION_OUT_OF_MEMORY` | Not enough memory for offline separation. Prefer `segmentation.mode: 'auto'` for long inputs. See [segmentation-engine.md](./segmentation-engine.md) · [memory-and-models.md](./memory-and-models.md). |
 | `SEPARATION_INVALID_ARGUMENT` | TypeScript-side validation (e.g. wrong stem count, unsupported offline segmentation mode); native: a blank `instanceId`, or an init option that is not usable (wrong type, not whole, not finite, unknown `modelType` or `initMode`, required custom paths missing). |
-| `SEPARATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed, or its re-init failed. |
+| `SEPARATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `SEPARATION_DESTROYED` in JS instead (no native call). |
 | `SEPARATION_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (a separation) (or the release of a destroyed instance's engine) did not end within 10 s, for an init of any kind, a first one too; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
 | `SEPARATION_DESTROY_FAILED` | The native release (`destroy`) failed unexpectedly (Android only: the iOS release always resolves). |

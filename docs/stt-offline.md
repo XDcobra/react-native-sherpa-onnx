@@ -181,12 +181,12 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory 
 | --- | --- | --- |
 | `transducer`, `nemo_transducer` | `encoder*.onnx`, `decoder*.onnx`, `joiner*.onnx`, `tokens.txt` (optional `bpeVocab`) | `encoder`, `decoder`, `joiner`, `tokens` |
 | `paraformer` | `model*.onnx` or paraformer model, `tokens.txt` | `paraformerModel` or `encoder`+`decoder`, `tokens` |
-| `zipformer_ctc`, `ctc`, `nemo_ctc`, `wenet_ctc`, `sense_voice`, `telespeech_ctc` | `model*.onnx`, `tokens.txt` | `ctcModel`, `tokens` |
+| `zipformer_ctc`, `ctc`, `nemo_ctc`, `wenet_ctc`, `sense_voice`, `telespeech_ctc`, `tone_ctc` | `model*.onnx`, `tokens.txt` | `ctcModel`, `tokens` |
 | `whisper` | `encoder*.onnx`, `decoder*.onnx`, `tokens.txt` | `whisperEncoder`, `whisperDecoder`, `tokens` |
 | `qwen3_asr` | qwen3 frontend / encoder / decoder / tokenizer files | family-specific keys |
 | `cohere_transcribe` | cohere encoder / decoder, `tokens.txt` | family-specific keys |
 | `fire_red_asr`, `canary` | encoder, decoder | family-specific keys |
-| `moonshine`, `dolphin`, `omnilingual`, `medasr`, `funasr_nano` | model-family specific | query `getCustomModelPathRequirements('stt', modelType)` |
+| `moonshine`, `moonshine_v2`, `dolphin`, `omnilingual`, `medasr`, `funasr_nano` | model-family specific | query `getCustomModelPathRequirements('stt', modelType)` |
 | QNN pack of `sense_voice`, `zipformer_ctc` / `ctc`, `nemo_ctc` | `model.bin`, `tokens.txt` | `qnnModel`, `tokens` |
 | QNN pack of `paraformer` | `encoder.bin`, `predictor.bin`, `decoder.bin`, `tokens.txt` | `qnnEncoder`, `qnnPredictor`, `qnnDecoder`, `tokens` |
 | QNN pack of `transducer`, `nemo_transducer` | `encoder.bin`, `decoder.bin`, `joiner.bin`, `tokens.txt` | `qnnEncoder`, `qnnDecoder`, `qnnJoiner`, `tokens` |
@@ -473,7 +473,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `STT_CONFIG_FAILED` | `setConfig` failed (hotwords unsupported or invalid, rule FST/FAR paths could not be applied) |
 | `STT_INVALID_ARGUMENT` | An init or `setConfig` option that is not usable (see `createStt`), among them a malformed `modelOptions` value, a `hotwordsFile` the model cannot use or that is not a valid hotwords file (the message starts with `STT_HOTWORDS_UNSUPPORTED` / `STT_HOTWORDS_FILE_INVALID`) and a `modelingUnit` that is unknown or needs a `bpeVocab` that is missing (`STT_MODELING_UNIT_INVALID` / `STT_BPE_VOCAB_REQUIRED`); custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live overload started natively without `attachedSegmentationEngineId` / `segmentLiveBufferId`; an empty or missing `instanceId` on any call (both platforms; an unknown id is `STT_INSTANCE_NOT_FOUND`) |
 | `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |
-| `STT_INSTANCE_NOT_FOUND` | No usable engine for the instance id: never initialized, destroyed, or its re-init failed (the id stays registered without an engine); the same on both platforms and on every use (`transcribe`, `setConfig`, a live start) |
+| `STT_INSTANCE_NOT_FOUND` | No usable engine for the instance id: never initialized, destroyed natively, or its re-init failed (the id stays registered without an engine); the same on both platforms and on every use (`transcribe`, `setConfig`, a live start). A method of an engine object after its own `destroy()` throws `STT_DESTROYED` in JS instead (no native call). |
 | `STT_INSTANCE_BUSY` | A create of the same instance id already runs, or a running use of its engine did not end within the wait of a re-create: nothing was released or loaded, the engine is still usable. A destroy is never busy |
 | `STT_DESTROYED` | The engine was used after `destroy()` |
 | `STT_TRANSCRIBE_FAILED` | Native decode / recognizer failure |

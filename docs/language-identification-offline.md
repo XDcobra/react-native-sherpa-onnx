@@ -238,7 +238,7 @@ console.log(labeled.labeledCount, labeled.dominantLanguage);
 
 ### `slid.destroy()`
 
-Releases the native instance. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `LANGUAGE_ID_INSTANCE_NOT_FOUND`), the live pipeline of the engine ends as `stopped`, an identify that is already running finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
+Releases the native instance. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `LANGUAGE_ID_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `LANGUAGE_ID_DESTROYED` in JS), the live pipeline of the engine ends as `stopped`, an identify that is already running finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -349,7 +349,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | Error code | Explanation |
 | --- | --- |
 | `LANGUAGE_ID_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, required custom paths missing), bad buffer kind / missing required fields. |
-| `LANGUAGE_ID_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed, or its re-init failed. |
+| `LANGUAGE_ID_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `LANGUAGE_ID_DESTROYED` in JS instead (no native call). |
 | `LANGUAGE_ID_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (an identify) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `LANGUAGE_ID_BUFFER_NOT_FOUND` | Audio buffer id missing from the registry. |
 | `LANGUAGE_ID_BUFFER_KIND_MISMATCH` | The id names a buffer that is not an offline audio buffer (a live, text or segment buffer). `error.userInfo` names it: `bufferId`, `bufferRole`, `bufferKind` (the kind it is). |
