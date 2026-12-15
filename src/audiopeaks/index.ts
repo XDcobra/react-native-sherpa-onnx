@@ -22,6 +22,10 @@ import type {
 import { getOfflineImageBufferInfo } from '../imagebuffer';
 import { createEngineLifecycle } from '../engine/engineLifecycle';
 import { sdkError } from '../sdkError';
+import {
+  sdkAbortError,
+  withNativeOperation,
+} from '../pipeline/operationProgress';
 
 export type {
   AudioPeaks,
@@ -35,8 +39,6 @@ export type {
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
-
-let operationCounter = 0;
 
 function invalid(message: string): Error {
   return sdkError('AUDIO_PEAKS_INVALID_ARGUMENT', message);
@@ -161,25 +163,19 @@ export async function computeAudioPeaks(
   ];
   const encoded = encodeSource(source);
   const signal = o.signal;
-  if (signal?.aborted) {
-    throw sdkError('AUDIO_PEAKS_CANCELLED', 'aborted');
-  }
-  const operationId = `peaks_${Date.now().toString(36)}_${++operationCounter}`;
   const native = getNative();
-  const onAbort = () => {
-    native.cancelAudioPeaks(operationId).catch(() => {});
-  };
-  signal?.addEventListener('abort', onAbort);
-  let raw: Record<string, unknown>;
-  try {
-    raw = (await native.computeAudioPeaks({
-      ...encoded,
-      numbers,
-      operationId,
-    } as unknown as Object)) as Record<string, unknown>;
-  } finally {
-    signal?.removeEventListener('abort', onAbort);
-  }
+  const raw = await withNativeOperation<never, Record<string, unknown>>({
+    prefix: 'peaks',
+    signal,
+    cancelledCode: 'AUDIO_PEAKS_CANCELLED',
+    cancel: (operationId) => native.cancelAudioPeaks(operationId),
+    run: async (operationId) =>
+      (await native.computeAudioPeaks({
+        ...encoded,
+        numbers,
+        operationId,
+      } as unknown as Object)) as Record<string, unknown>,
+  });
   if (signal?.aborted) {
     // The abort came while the call finished: its result is nobody's.
     if (raw.peaksId != null) {
@@ -189,7 +185,7 @@ export async function computeAudioPeaks(
         // already gone
       }
     }
-    throw sdkError('AUDIO_PEAKS_CANCELLED', 'aborted');
+    throw sdkAbortError('AUDIO_PEAKS_CANCELLED');
   }
   const peaksId = String(raw.peaksId ?? '');
   const bucketCount = Number(raw.bucketCount ?? 0);
