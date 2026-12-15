@@ -4,7 +4,7 @@ import android.util.Log
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.sherpaonnx.fileio.ApkAssetCache
-import com.sherpaonnx.fileio.installedApkStamp
+import com.sherpaonnx.fileio.apkStamp
 import java.io.File
 
 internal class AssetPathResolver(
@@ -12,11 +12,14 @@ internal class AssetPathResolver(
   private val logTag: String,
 ) {
   private val assetCache by lazy {
+    val apk = context.packageManager.getPackageInfo(context.packageName, 0)
     ApkAssetCache(
       File(context.filesDir, "sherpa_bundled_assets"),
-      context.installedApkStamp(),
+      apk.apkStamp(),
       { context.assets.open(it) },
       { Log.w(logTag, it) },
+      legacyFilesDir = context.filesDir.takeIf { apk.firstInstallTime < apk.lastUpdateTime },
+      legacyBeforeMs = apk.lastUpdateTime,
     )
   }
 

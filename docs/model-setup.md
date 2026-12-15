@@ -92,7 +92,9 @@ Use **`bundledModelFileSource('models/my-pack')`** when you know the model ships
 
 Android materializes bundled files and model folders into an SDK-managed directory and refreshes
 the copies after an APK update. Resolve the bundled source again after an update to get its
-current files.
+current files. On the first APK version using this cache, the resolver can move a legacy
+copy into the cache when its path and contents match the requested asset. It leaves
+different files and symbolic links in place.
 
 ---
 
