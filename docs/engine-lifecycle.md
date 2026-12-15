@@ -11,16 +11,16 @@ An instance id names one native engine in a process-wide registry per module (th
 The native init (the first one of an id and every later one) does these steps, in this order:
 
 1. **Resolve before release.** The new options are resolved completely first (envelope, option rows, model kind, model detection with the quantization, path validation). An invalid option or a model that is not found rejects with `<MOD>_INVALID_ARGUMENT` / `<MOD>_INIT_FAILED` and leaves a running engine of the id untouched.
-2. **Busy check.** A second init of an id while one runs, rejects with `<MOD>_INSTANCE_BUSY`. Busy is an init answer only: a destroy never answers it.
+2. **One init at a time.** The registry answers `<MOD>_INSTANCE_BUSY` to an init of an id while another init of it runs. From JS this does not happen: the bridges run lifecycle calls one after another (see [Call order of lifecycle calls](#call-order-of-lifecycle-calls)), so a second init waits for the first instead. Busy is an init answer only: a destroy never answers it.
 3. **Quiesce.** The live pipeline of the id is stopped (it ends as `stopped`, never as `<MOD>_CANCELLED`) and every cancellable offline run of the id is cancelled (see the cancel table below).
-4. **Drain.** The init waits for the uses of the old engine (and for the release of a destroyed instance's engine that is still in use) to end, at most 10 s. A wait that times out rejects with `<MOD>_INSTANCE_BUSY`; nothing is released or loaded, the engine is as it was.
+4. **Drain.** The init waits for the uses of the old engine, and for every deferred release of a destroyed id of the module's registry (a destroyed engine that is still in use), to end, at most 10 s together. A wait that times out rejects with `<MOD>_INSTANCE_BUSY`; nothing is released or loaded, the engine is as it was. This drain timeout is the only way an init from JS ends as busy.
 5. **Release, then load.** The old engine is released and only then the new one is loaded, so two copies of a model never coexist (a large model next to the old one could exhaust the memory of a low-RAM phone). Loads of one registry run one after the other.
 
-When the load fails the id stays registered without an engine: every call on it rejects with `<MOD>_INSTANCE_NOT_FOUND` until an init succeeds or the id is destroyed.
+When the load of a re-init fails the id stays registered without an engine: every call on it rejects with `<MOD>_INSTANCE_NOT_FOUND` until an init succeeds or the id is destroyed. A failed first init leaves no id behind.
 
 ## Destroy
 
-A destroy is immediate and never busy. The id is gone at once, a live pipeline of it stops, a cancellable run is cancelled, and the engine is freed when the last use that is still running ends (a run without a cancel hook finishes on its lease). An init that was still loading when the destroy came releases what it loaded and rejects with `<MOD>_INSTANCE_NOT_FOUND`.
+A destroy is immediate and never busy. The id is gone at once, a live pipeline of it stops, a cancellable run is cancelled, and the engine is freed when the last use that is still running ends (a run without a cancel hook finishes on its lease). A destroy that is called while an init of the id is still loading waits for that init (call order below) and then removes the id it created. Only a caller that bypasses the bridges' lifecycle order reaches the registry's own handling of that race (the loading init releases what it loaded and answers `<MOD>_INSTANCE_NOT_FOUND`).
 
 ## JS after destroy versus native unknown id
 
@@ -30,6 +30,23 @@ Two codes, one rule for every module:
 | --- | --- | --- |
 | `<MOD>_DESTROYED` | the TypeScript engine object | A method of an engine object after its own `destroy()` (no native call is made). |
 | `<MOD>_INSTANCE_NOT_FOUND` | native | An id without a usable engine: never initialized, destroyed natively, or its re-init failed. |
+
+## Call order of lifecycle calls
+
+Init, re-init and destroy are serialized by the bridge before they reach the registry, so JS sees one order per call sequence:
+
+- **iOS**: one serial queue per feature (`SherpaOnnxRunModelLifecycle`, for example `vad`, `stt`, `streamingStt`). Lifecycle calls of different instance ids of one feature run one after another, so two inits of different ids load one after the other, never together; features do not wait for each other.
+- **Android**: one lifecycle chain per instance (see [Android queues](#android-queues)); inits of different ids run in parallel.
+
+On both platforms a second init of an id waits for the first (it is not rejected as busy), and a destroy waits for an init that is queued before it. Runs and stream calls are not lifecycle calls: a destroy never waits for them.
+
+## Callbacks
+
+One rule for every callback an SDK call takes:
+
+- **Notifications** (`onProgress`, `onLanguageChanged`, event listeners): a throw is ignored (development builds warn once), so a listener never fails the operation it observes. `onProgress` goes through `reportProgress`, listeners through `dispatchSafely`.
+- **Data consumers** (`onSegment` of the offline language-id and audio-tagging runs, `onLabeled`, `onVerified`, `onDocument`): the caller builds its result from what they receive, so a throw fails the run with `ORCHESTRATION_CONSUMER_FAILED` (the message names the callback and keeps the original message, the original error is `cause`). Calls go through `callDataConsumer`.
+- The segment callbacks of the transcription, voice-activity and offline text-to-speech runs (`onSegment`, `onNonSpeakableSegment`) are notifications: their result is the output buffer, so a throw is ignored.
 
 ## Cancel at the quiesce step
 
@@ -67,4 +84,4 @@ Two call groups on Android are deliberately not on `InstanceQueues`:
 
 ## iOS
 
-The iOS bridges run the same native registries and cancel rule. A module `invalidate` (JS reload) removes every engine of the process registry of a module with a bounded wait for the runs that still use one: the reloaded JS context cannot reach the old ids, and engines left behind would keep their models in memory.
+The iOS bridges run the same native registries and cancel rule; lifecycle calls run on one serial queue per feature (see [Call order of lifecycle calls](#call-order-of-lifecycle-calls)). A module `invalidate` (JS reload) removes every engine of the process registry of a module with a bounded wait for the runs that still use one: the reloaded JS context cannot reach the old ids, and engines left behind would keep their models in memory.
