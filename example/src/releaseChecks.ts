@@ -117,7 +117,10 @@ import {
   createStreamingPunctuation,
   detectPunctuationModel,
 } from 'react-native-sherpa-onnx/punctuation';
-import { createAudioTagging } from 'react-native-sherpa-onnx/audio-tagging';
+import {
+  createAudioTagging,
+  detectAudioTaggingModel,
+} from 'react-native-sherpa-onnx/audio-tagging';
 import { createSpeakerIdentification } from 'react-native-sherpa-onnx/speaker-identification';
 import { detectSpeakerEmbeddingModel } from 'react-native-sherpa-onnx/speaker-embedding';
 import {
@@ -6266,7 +6269,7 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
  *   with the default window of silero_vad and with an explicit windowSize 512 (silero v5 takes
  *   only 512 at 16 kHz, so no other window can be shown with the bundled model);
  * - an option that is not usable (not whole, negative) rejects with `VAD_INVALID_ARGUMENT`;
- * - quantization is honoured on an auto init (int8 is not in the bundled folder: VAD_INIT_FAILED);
+ * - quantization is a per-file preference on an auto init (int8 is not in the bundled folder: the detection falls back to the file it has);
  * - a re-init with an invalid option leaves the old engine usable (resolved before any release);
  * - a re-init whose load fails releases first and leaves the id without an engine: every use
  *   (isSpeechDetected, runVadOffline, a pipeline start) answers `VAD_INSTANCE_NOT_FOUND`, and a
@@ -6428,12 +6431,10 @@ async function vadInitChecks(): Promise<CaseResult[]> {
   for (const [name, extra] of invalid) {
     await rejects(`vad_init_${name}_rejects`, extra, 'VAD_INVALID_ARGUMENT');
   }
-  await rejects(
-    'vad_init_quantization_is_honoured_on_auto_init',
-    { quantization: 'int8' },
-    'VAD_INIT_FAILED',
-    'quantization'
-  );
+  // int8 is not in the bundled folder: the detection falls back per file to the file it has.
+  await load('vad_init_quantization_missing_in_the_pack_falls_back_per_file', {
+    quantization: 'int8',
+  });
 
   // Re-init: an invalid option keeps the old engine; a failed load leaves the id without one.
   let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
@@ -6556,7 +6557,7 @@ type ModuleInitSpec = {
   options: Array<[string, Record<string, unknown>]>;
   /** Options that are not usable: `<CODE>_INVALID_ARGUMENT`. */
   invalid: Array<[string, Record<string, unknown>]>;
-  /** The quantization option of an auto init whose pack has no such file: it is honoured. */
+  /** The quantization option of an auto init whose pack has no such file: it falls back per file. */
   quantization: Record<string, unknown>;
   /** The quantization option that matches a file of the bundled pack: the init resolves (positive echo). */
   quantizationHit?: Record<string, unknown>;
@@ -6662,10 +6663,12 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
       message: r.message,
     });
   }
+  // A quantization the pack has no file of falls back per file to the files it has (the detection
+  // preference rule, docs/model-detect.md): the init resolves, it is not a failure.
   const quantization = await attempt(spec.quantization);
   cases.push({
-    name: name('init_quantization_is_honoured_on_auto_init'),
-    ok: quantization.code === `${spec.codePrefix}_INIT_FAILED`,
+    name: name('init_quantization_missing_in_the_pack_falls_back_per_file'),
+    ok: quantization.code === 'resolved',
     got: quantization.code,
     message: quantization.message,
   });
@@ -7262,6 +7265,169 @@ async function languageIdInitChecks(): Promise<CaseResult[]> {
     },
     liveStarter: 'language_id_live',
   });
+}
+
+/**
+ * The audio tagging init rules on the bundled audio tagging pack: every option (topK included),
+ * the invalid ones (a non-whole topK, a custom init without a concrete type), the quantization,
+ * the re-init rules, a destroy and a re-init during a tag run and the live worker ending
+ * `stopped`. The resolved default topK echoes back from the init (`topK`) and from a tag run
+ * that sets none.
+ */
+async function audioTaggingInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource(
+    'sherpa-onnx-ced-mini-audio-tagging-2024-04-19'
+  );
+  const detected = async () =>
+    (await detectAudioTaggingModel(source, { modelType: 'auto' })).paths;
+  const cases = await moduleInitChecks({
+    prefix: 'audio_tagging',
+    codePrefix: 'AUDIO_TAGGING',
+    create: (extra) =>
+      createAudioTagging({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createAudioTagging>[0]),
+    use: async (native, id) => {
+      try {
+        await native.tagAudioOffline(
+          id,
+          'off_init_check_unknown',
+          null,
+          null,
+          null
+        );
+      } catch (e) {
+        const code = codeOf(e);
+        if (
+          code === 'AUDIO_TAGGING_INSTANCE_NOT_FOUND' ||
+          code === 'AUDIO_TAGGING_INVALID_ARGUMENT'
+        ) {
+          throw e;
+        }
+      }
+    },
+    nativeInit: async (native, id, extra, modelPath) => {
+      const labels = (await detected())?.labels;
+      return native.initializeAudioTagging(id, {
+        initMode: 'custom',
+        modelType: 'ced',
+        modelPaths: { model: modelPath, labels: labels ?? modelPath },
+        ...extra,
+      });
+    },
+    modelPath: async () => (await detected())?.model,
+    options: [
+      ['top_k', { topK: 3 }],
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+      ['top_k_below_one_is_the_default', { topK: 0 }],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+    ],
+    invalid: [
+      ['top_k_not_whole', { topK: 2.5 }],
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      ['top_k_infinity', { topK: Number.POSITIVE_INFINITY }],
+    ],
+    quantization: { quantization: 'fp16' },
+    longRun: async (native, id) => {
+      const input = noiseBuffer(16000, 30);
+      try {
+        return await native.tagAudioOffline(
+          id,
+          input.bufferId,
+          null,
+          null,
+          null
+        );
+      } finally {
+        await releasePipelineAudioBuffer(input).catch(() => undefined);
+      }
+    },
+    liveStarter: 'audio_tagging_live',
+  });
+  // The resolved default topK: 5 with no option, the option value when set; a tag call without
+  // topK takes it (the echo of the effective option).
+  const echo = async (extra: Record<string, unknown>) => {
+    let engine: Awaited<ReturnType<typeof createAudioTagging>> | undefined;
+    const input = noiseBuffer(16000, 3);
+    try {
+      engine = await createAudioTagging({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createAudioTagging>[0]);
+      const native = NativeModules.SherpaOnnx as any;
+      const r = await native.tagAudioOffline(
+        engine.instanceId,
+        input.bufferId,
+        null,
+        null,
+        null
+      );
+      return r?.topK;
+    } catch (e) {
+      return codeOf(e);
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+      await releasePipelineAudioBuffer(input).catch(() => undefined);
+    }
+  };
+  const defaultTopK = await echo({});
+  const setTopK = await echo({ topK: 3 });
+  const belowOne = await echo({ topK: 0 });
+  cases.push({
+    name: 'audio_tagging_init_top_k_echoes_the_resolved_default',
+    ok: defaultTopK === 5 && setTopK === 3 && belowOne === 5,
+    defaultTopK,
+    setTopK,
+    belowOne,
+  });
+  // A model type the kind table does not know rejects as an invalid option (no silent "ced").
+  const noKind = async (
+    modelType?: string,
+    extra: Record<string, unknown> = {}
+  ) => {
+    let engine: Awaited<ReturnType<typeof createAudioTagging>> | undefined;
+    try {
+      engine = await createAudioTagging({
+        modelSource: source,
+        ...(modelType ? { modelType } : {}),
+        ...extra,
+      } as Parameters<typeof createAudioTagging>[0]);
+      return 'resolved';
+    } catch (e) {
+      return codeOf(e);
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  // The quantization preference reaches the native detection on both platforms: the detect echoes
+  // the file it picks and the init loads with each preference.
+  for (const quant of ['int8', 'fp32'] as const) {
+    let picked = 'none';
+    try {
+      picked = String(
+        (await detectAudioTaggingModel(source, { quantization: quant })).paths
+          ?.model ?? ''
+      );
+    } catch (e) {
+      picked = codeOf(e);
+    }
+    const loaded = await noKind(undefined, { quantization: quant });
+    cases.push({
+      name: `audio_tagging_init_quantization_${quant}_loads_the_picked_file`,
+      ok: picked.length > 0 && loaded === 'resolved',
+      picked,
+      loaded,
+    });
+  }
+  cases.push({
+    name: 'audio_tagging_init_unknown_model_type_rejects',
+    ok: (await noKind('spleeter')) === 'AUDIO_TAGGING_INVALID_ARGUMENT',
+    got: await noKind('spleeter'),
+  });
+  return cases;
 }
 
 /**
@@ -8914,6 +9080,23 @@ export async function runReleaseChecks(): Promise<void> {
       // The shared separation init: defaults, every option, invalid values, quantization and both re-init rules.
       await step('separation_init', async () => {
         cases.push(...(await separationInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'audio_tagging_init') {
+      // The shared audio tagging init: defaults, every option, invalid values, quantization, the topK echo and both re-init rules.
+      await step('audio_tagging_init', async () => {
+        cases.push(...(await audioTaggingInitChecks()));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
