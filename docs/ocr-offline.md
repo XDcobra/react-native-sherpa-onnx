@@ -536,7 +536,7 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_FRAME_READ_FAILED` | Could not read a requested frame. |
 | `OCR_RECOGNIZE_FAILED` | Native recognize / backend failure. |
 | `OCR_ALREADY_POPULATED` | `textOut` was already populated; output must be **empty**. |
-| `OCR_CANCELLED` | `AbortSignal` aborted at a progress hook (phase / decode step / rec box). |
+| `OCR_CANCELLED` | `AbortSignal` aborted at a progress hook (phase / decode step / rec box); `name` is `'AbortError'`. |
 | `OCR_INTERNAL_ERROR` | Unexpected native failure, also a malformed native recognize result. |
 | `OCR_INIT_FAILED` | `createOcr`: no attempt created the engine and the last attempt was cpu (a model problem, e.g. missing contrib ops such as `GroupQueryAttention`), or the call failed before the first attempt. `error.userInfo.attempts` lists the attempts made (empty before the first one). |
 | `OCR_PROVIDER_FAILED` | `createOcr`: every attempt failed and the last one was not cpu (`error.userInfo.phase: 'init'`, `provider` is that last attempt, `attempts` lists all; e.g. `paddleocr-vl-1.6-fp16` + `xnnpack`). A run: the engine runs on a provider other than cpu and the run failed (`phase: 'run'`; re-create the engine with `provider: 'cpu'`). See [execution-providers.md](execution-providers.md#errors-module_provider_failed). |

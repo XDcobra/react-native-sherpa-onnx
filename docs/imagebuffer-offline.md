@@ -495,7 +495,7 @@ import { ImageErrorCode } from 'react-native-sherpa-onnx/imagebuffer';
 | `IMAGE_HW_ENCODER_UNAVAILABLE` | `hardware` encode with no platform encoder (Android JPEG/PNG/WebP before API 30; HEIC off iOS) |
 | `IMAGE_SW_ENCODER_UNAVAILABLE` | `software` encode with no bundled encoder (HEIC) |
 | `IMAGE_BUFFER_NOT_FOUND` | Unknown buffer id or frame |
-| `IMAGE_CANCELLED` | Create cancelled via `AbortSignal` |
+| `IMAGE_CANCELLED` | Create cancelled via `AbortSignal` (`name: 'AbortError'`) |
 | `IMAGE_INTERNAL_ERROR` | Generic failure |
 | `IMAGE_ENCODE_FAILED` | Encoding an image failed. |
 | `IMAGE_HW_DECODER_UNAVAILABLE` | The hardware image decoder is not available. |

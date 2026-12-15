@@ -732,7 +732,7 @@ import {
 | `DECODE_CODEC_UNSUPPORTED` | Ingest source codec could not be initialized/decoded |
 | `DECODE_FAILED` | Ingest decode loop failed while reading frames |
 | `DECODE_RESAMPLE_FAILED` | Ingest resample/downmix stage failed |
-| `DECODE_CANCELLED` | Ingest/decode cancelled via signal or cancel call |
+| `DECODE_CANCELLED` | Ingest/decode cancelled via signal or cancel call (`name: 'AbortError'`) |
 | `DECODE_INTERNAL_ERROR` | Generic native decode/ingest failure |
 
 ---

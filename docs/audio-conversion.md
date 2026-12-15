@@ -339,7 +339,7 @@ Promise rejections use `AUDIO_SAVE_*` codes:
 | `AUDIO_SAVE_ENCODE_FAILED` | Native decode or encode processing failed. |
 | `AUDIO_SAVE_FILE_WRITE_FAILED` | The destination file could not be written. |
 | `AUDIO_SAVE_DESTINATION_INVALID` | Destination resolution produced an invalid output path. |
-| `AUDIO_SAVE_CANCELLED` | The operation was cancelled via `AbortSignal`. |
+| `AUDIO_SAVE_CANCELLED` | The operation was cancelled via `AbortSignal` (`name: 'AbortError'`). |
 | `ENCODE_ALREADY_FINISHED` | An encode session was written to after it finished. |
 | `ENCODE_CANCELLED` | The encode was cancelled. |
 | `ENCODE_CODEC_INIT_FAILED` | The encoder could not be allocated or opened. |

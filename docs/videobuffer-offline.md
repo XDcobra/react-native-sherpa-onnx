@@ -1095,7 +1095,7 @@ Rejections are an `Error` whose `code` is the `VIDEO_…` code, from JS checks a
 | `VIDEO_COMPOSE_TEXT_FAILED` | The platform text engine is missing or failed on one of the `texts`: change or drop the texts. |
 | `VIDEO_COMPOSE_INTERNAL_ERROR` | A compositor or encoder invariant failed. An SDK bug: report it with the message; running the export again may work. |
 | `VIDEO_INTERNAL_ERROR` | An internal native failure outside the compositor. An SDK bug: report it with the message. |
-| `VIDEO_CANCELLED` | `signal` aborted image-from-video, audio extract or `exportVideo`. |
+| `VIDEO_CANCELLED` | `signal` aborted image-from-video, audio extract or `exportVideo` (`name: 'AbortError'`). |
 | `VIDEO_MEMORY_BUDGET_EXCEEDED` | Decode / RGB copy over the decoded-frame cap. See [Budgets](#budgets). |
 
 Live-buffer codes: [videobuffer-streaming.md](videobuffer-streaming.md#error-codes). Preview codes (`VIDEO_PREVIEW_…`): [videopreview.md](videopreview.md).
