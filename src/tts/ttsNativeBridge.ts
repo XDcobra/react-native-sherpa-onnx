@@ -171,7 +171,13 @@ async function buildTtsInitBridgeOptionsUnchecked(
     options.modelType,
     modelOptionsBagFromInit(options)
   );
-  const scalarFields = appendTtsScalarBridgeFields(options, flat);
+  // The shape of the scalar options first: a wrong type is named before any path is resolved.
+  const scalarFields = assertInitBridgeShape(
+    appendTtsScalarBridgeFields(options, flat),
+    TTS_INIT_SHAPE,
+    'TTS_INVALID_ARGUMENT',
+    'TTS init'
+  );
 
   if (options.initMode === 'custom') {
     const customOptions = options as TtsCustomInitializeOptions;
