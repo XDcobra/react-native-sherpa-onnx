@@ -1,7 +1,6 @@
 #include "SeparationOfflineLivePipelineWorker.h"
 #include "ort/ProviderError.h"
 
-#include "../separation/core/SeparationBridgeState.h"
 #include "sherpa-onnx-separation-wrapper.h"
 
 #include <algorithm>
@@ -14,7 +13,7 @@ SeparationOfflineLivePipelineWorker::SeparationOfflineLivePipelineWorker(
   std::shared_ptr<PaLiveEntry> audioInput,
   std::string audioSegmentInputBufferId,
   std::vector<std::shared_ptr<PaLiveEntry>> audioOutputs,
-  std::string separationInstanceId
+  sherpaonnx::SoEngineLease<sherpaonnx::SeparationWrapper> engine
 ) : OfflineLivePipelineWorker(
       std::move(pipelineId),
       std::move(attachedSegmentationEngineId),
@@ -23,7 +22,7 @@ SeparationOfflineLivePipelineWorker::SeparationOfflineLivePipelineWorker(
       nullptr
     ),
     audioOutputs_(std::move(audioOutputs)),
-    separationInstanceId_(std::move(separationInstanceId))
+    engine_(std::move(engine))
 {
   SoLiveOutputs outputs(StartCodesId::Separation);
   for (const auto &out : audioOutputs_) {
@@ -48,27 +47,11 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
     samples = audioInput()->getSamplesSlice(speech.startSample, frameCount);
     if (samples.empty()) return;
 
-    {
-      // Lookup only under the feature mutex; the run holds this engine's own lock.
-      std::shared_ptr<sherpaonnx::SeparationWrapper> wrapper;
-      std::shared_ptr<std::mutex> engineMutex;
-      {
-        std::lock_guard<std::mutex> lock(
-            sherpaonnx::separation::bridge::g_separation_mutex);
-        auto it = sherpaonnx::separation::bridge::g_separation_instances.find(
-            separationInstanceId_);
-        if (it == sherpaonnx::separation::bridge::g_separation_instances.end() ||
-            it->second->wrapper == nullptr) {
-          throw SoCodedError("SEPARATION_FAILED", "Separation instance not found");
-        }
-        wrapper = it->second->wrapper;
-        engineMutex = it->second->engineMutex;
-      }
-      std::lock_guard<std::mutex> engineLock(*engineMutex);
-      processResult = wrapper->processMonoSamples(
-          samples,
-          static_cast<int32_t>(speech.sampleRate));
+    if (!engine_) {
+      throw std::runtime_error("Invalid separation live pipeline worker state");
     }
+    // The engine is leased for the whole run (the wrapper serializes its runs).
+    processResult = engine_->processMonoSamples(samples, static_cast<int32_t>(speech.sampleRate));
   } catch (const std::bad_alloc &) {
     throw SoCodedError("SEPARATION_OUT_OF_MEMORY",
                        "Not enough memory for offline source separation");
@@ -122,13 +105,6 @@ void SeparationOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSegm
   }
 }
 
-void SeparationOfflineLivePipelineWorker::onRelease() {
-  std::lock_guard<std::mutex> lock(
-      sherpaonnx::separation::bridge::g_separation_mutex);
-  auto it = sherpaonnx::separation::bridge::g_separation_instances.find(
-      separationInstanceId_);
-  if (it != sherpaonnx::separation::bridge::g_separation_instances.end() &&
-      it->second->activeLivePipelineId == pipelineId) {
-    it->second->activeLivePipelineId.clear();
-  }
+void SeparationOfflineLivePipelineWorker::onRunEnded() {
+  engine_.reset();
 }
