@@ -138,7 +138,7 @@ describe('chunkedForcedCtc/driver options', () => {
         },
         granularity: 'word',
       })
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_OPTIONS_INVALID' });
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_INVALID_ARGUMENT' });
   });
 
   test('fails when an anchor exceeds audio bounds', async () => {

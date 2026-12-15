@@ -67,7 +67,7 @@ function asOfflineTextBufferInfo(
     return info as OfflineTextBufferInfo;
   }
   throw sdkError(
-    'ALIGNMENT_OPTIONS_INVALID',
+    'ALIGNMENT_INVALID_ARGUMENT',
     `${fieldName} must resolve to an offline text buffer.`
   );
 }
@@ -81,7 +81,7 @@ function asOfflineAudioBufferInfo(info: unknown): OfflineAudioBufferInfo {
     return info as OfflineAudioBufferInfo;
   }
   throw sdkError(
-    'ALIGNMENT_OPTIONS_INVALID',
+    'ALIGNMENT_INVALID_ARGUMENT',
     'audioIn must resolve to an offline audio buffer.'
   );
 }
@@ -98,7 +98,7 @@ function asOfflineSegmentBufferInfo(
     return info as OfflineSegmentBufferInfo;
   }
   throw sdkError(
-    'ALIGNMENT_OPTIONS_INVALID',
+    'ALIGNMENT_INVALID_ARGUMENT',
     `${fieldName} must resolve to an offline segment buffer.`
   );
 }
@@ -339,7 +339,7 @@ function toAggregatedSegments(
 const NATIVE_ALIGNMENT_CODES: ReadonlySet<string> = new Set([
   'ALIGNMENT_OUT_OF_MEMORY',
   'ALIGNMENT_MODEL_MISSING',
-  'ALIGNMENT_DESTROYED',
+  'ALIGNMENT_INSTANCE_NOT_FOUND',
   'ALIGNMENT_ANCHOR_OUT_OF_RANGE',
   'ALIGNMENT_NATIVE_ACCURATE_FAILED',
   'ALIGNMENT_PROVIDER_FAILED',
@@ -437,7 +437,7 @@ export async function runAccurateAsrMediated(
   );
   if ((segmentOutInfo.segmentCount ?? 0) > 0) {
     throw sdkError(
-      'ALIGNMENT_OPTIONS_INVALID',
+      'ALIGNMENT_INVALID_ARGUMENT',
       'segmentOut must be an empty offline segment buffer for asrMediated output materialization.'
     );
   }
@@ -592,7 +592,7 @@ export async function runAccurateAsrMediated(
         );
       } catch (error) {
         throw sdkError(
-          'ALIGNMENT_OPTIONS_INVALID',
+          'ALIGNMENT_INVALID_ARGUMENT',
           'Failed to materialize asrMediated output into caller-provided segmentOut buffer.',
           { cause: error }
         );

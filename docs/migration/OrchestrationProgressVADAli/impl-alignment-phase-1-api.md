@@ -106,7 +106,7 @@ export function createAlignmentProgressSession(
 
 **File:** [`src/alignment/engine.ts`](../../../src/alignment/engine.ts) — `validateAlignTextToAudioOptions`
 
-- If `onProgress` present: must be **function** or **undefined**; reject non-functions with `ALIGNMENT_OPTIONS_INVALID` (consistent with other engines’ callback validation patterns — grep `onProgress` validation in `src/stt` if exists).
+- If `onProgress` present: must be **function** or **undefined**; reject non-functions with `ALIGNMENT_INVALID_ARGUMENT` (consistent with other engines’ callback validation patterns — grep `onProgress` validation in `src/stt` if exists).
 
 ---
 
