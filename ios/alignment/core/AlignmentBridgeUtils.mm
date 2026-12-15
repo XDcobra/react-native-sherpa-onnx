@@ -1,23 +1,38 @@
 #import <Foundation/Foundation.h>
 
 #include "AlignmentBridgeUtils.h"
+#include "alignment/alignment-options.h"
 #include "SoError.h"
+#include "SoObjC.h"
 
-#include <algorithm>
 #include <cmath>
-#include <stdexcept>
+#include <limits>
 
 namespace sherpaonnx {
 namespace alignment {
 namespace bridge {
 
-std::vector<int32_t> ParseSegmentSampleCounts(NSDictionary *options) {
-  if (options == nil) {
-    throw SoCodedError("ALIGNMENT_CHUNKS_MISSING", "Provide options.segmentSampleCounts for estimated mode.");
-  }
+namespace {
 
-  id raw = options[@"segmentSampleCounts"];
-  if (raw == nil) {
+double ReadNumber(id value) {
+  if (![value isKindOfClass:[NSNumber class]] ||
+      CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  return [(NSNumber *)value doubleValue];
+}
+
+std::string TrimmedUtf8(id value) {
+  if (![value isKindOfClass:[NSString class]]) return {};
+  return Utf8FromNSString([value
+      stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]);
+}
+
+}  // namespace
+
+std::vector<int32_t> ParseSegmentSampleCounts(NSDictionary *options) {
+  id raw = options != nil ? options[@"segmentSampleCounts"] : nil;
+  if (![raw isKindOfClass:[NSArray class]]) {
     id chunks = options[@"chunks"];
     if ([chunks isKindOfClass:[NSDictionary class]]) {
       raw = ((NSDictionary *)chunks)[@"segmentSampleCounts"];
@@ -25,43 +40,14 @@ std::vector<int32_t> ParseSegmentSampleCounts(NSDictionary *options) {
   }
 
   if (![raw isKindOfClass:[NSArray class]]) {
-    throw SoCodedError("ALIGNMENT_CHUNKS_MISSING", "Provide options.segmentSampleCounts for estimated mode.");
+    throw SoCodedError("ALIGNMENT_CHUNKS_MISSING", kMissingSegmentSampleCounts);
   }
 
   NSArray *arr = (NSArray *)raw;
   std::vector<int32_t> out;
   out.reserve(arr.count);
-  for (id v in arr) {
-    if (![v isKindOfClass:[NSNumber class]]) {
-      out.push_back(0);
-      continue;
-    }
-    double x = [(NSNumber *)v doubleValue];
-    if (!std::isfinite(x)) {
-      out.push_back(0);
-      continue;
-    }
-    int32_t n = static_cast<int32_t>(x);
-    out.push_back(std::max<int32_t>(0, n));
-  }
-  return out;
-}
-
-std::vector<float> ParseFloatSamples(NSArray *samples) {
-  if (![samples isKindOfClass:[NSArray class]]) {
-    throw SoCodedError("ALIGNMENT_FORCED_CTC_FAILED", "samples must be an array of numbers.");
-  }
-
-  NSArray *arr = (NSArray *)samples;
-  std::vector<float> out;
-  out.reserve(arr.count);
   for (id value in arr) {
-    if (![value isKindOfClass:[NSNumber class]]) {
-      out.push_back(0.0f);
-      continue;
-    }
-    double x = [(NSNumber *)value doubleValue];
-    out.push_back(std::isfinite(x) ? static_cast<float>(x) : 0.0f);
+    out.push_back(SanitizeSampleCount(ReadNumber(value)));
   }
   return out;
 }
@@ -70,109 +56,33 @@ int32_t ParseEstimatedSampleRate(
     NSDictionary *options,
     int32_t fallbackSampleRate) {
   if (options != nil) {
-    id direct = options[@"sampleRate"];
-    if ([direct isKindOfClass:[NSNumber class]]) {
-      double v = [(NSNumber *)direct doubleValue];
-      if (std::isfinite(v) && v > 0) {
-        return static_cast<int32_t>(v);
-      }
-    }
+    const double direct = ReadNumber(options[@"sampleRate"]);
+    if (std::isfinite(direct) && direct > 0) return SanitizeSampleCount(direct);
 
     id chunks = options[@"chunks"];
     if ([chunks isKindOfClass:[NSDictionary class]]) {
-      id nested = ((NSDictionary *)chunks)[@"sampleRate"];
-      if ([nested isKindOfClass:[NSNumber class]]) {
-        double v = [(NSNumber *)nested doubleValue];
-        if (std::isfinite(v) && v > 0) {
-          return static_cast<int32_t>(v);
-        }
-      }
+      const double nested = ReadNumber(((NSDictionary *)chunks)[@"sampleRate"]);
+      if (std::isfinite(nested) && nested > 0) return SanitizeSampleCount(nested);
     }
   }
 
   return fallbackSampleRate;
 }
 
-PcmSliceDescriptor ParsePcmSliceDescriptor(NSDictionary *pcm) {
-  if (pcm == nil) {
-    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm slice descriptor is required.");
-  }
-
-  NSString *audioBufferId = [pcm[@"audioBufferId"] isKindOfClass:[NSString class]]
-      ? pcm[@"audioBufferId"]
-      : nil;
-  NSString *trimmedId = audioBufferId != nil
-      ? [audioBufferId stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
-      : @"";
-  if (trimmedId.length == 0) {
-    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm.audioBufferId is required.");
-  }
-
-  id startRaw = pcm[@"startSample"];
-  id countRaw = pcm[@"sampleCount"];
-  if (![startRaw isKindOfClass:[NSNumber class]] || ![countRaw isKindOfClass:[NSNumber class]]) {
-    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm.startSample and pcm.sampleCount are required.");
-  }
-
-  const double startValue = [(NSNumber *)startRaw doubleValue];
-  const double countValue = [(NSNumber *)countRaw doubleValue];
-  if (!std::isfinite(startValue) || !std::isfinite(countValue)) {
-    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm.startSample and pcm.sampleCount must be finite numbers.");
-  }
-
-  const int32_t startSample = static_cast<int32_t>(startValue);
-  const int32_t sampleCount = static_cast<int32_t>(countValue);
-  if (startValue != static_cast<double>(startSample) ||
-      countValue != static_cast<double>(sampleCount)) {
-    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm.startSample and pcm.sampleCount must be integers.");
-  }
-
-  if (startSample < 0 || sampleCount <= 0) {
-    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm slice must be within offline buffer bounds.");
-  }
-
-  return PcmSliceDescriptor{
-      std::string([trimmedId UTF8String]),
-      startSample,
-      sampleCount,
-  };
-}
-
 std::string ParseSegmentationBufferId(NSDictionary *options) {
-  if (options == nil) {
-    throw SoCodedError("ALIGNMENT_FAILED", "options.segmentationBufferId is required for mode=vad.");
-  }
-  NSString *value = [options[@"segmentationBufferId"] isKindOfClass:[NSString class]]
-      ? options[@"segmentationBufferId"]
-      : nil;
-  NSString *trimmed = value != nil
-      ? [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
-      : @"";
-  if (trimmed.length > 0) {
-    return std::string([trimmed UTF8String]);
+  if (options != nil) {
+    auto value = TrimmedUtf8(options[@"segmentationBufferId"]);
+    if (!value.empty()) return value;
   }
   throw SoCodedError("ALIGNMENT_FAILED", "options.segmentationBufferId is required for mode=vad.");
 }
 
 std::string NormalizeMode(NSString *mode) {
-  NSString *m = [mode isKindOfClass:[NSString class]]
-      ? [[mode lowercaseString] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
-      : @"";
-  if ([m isEqualToString:@"proportional"]) return "proportional";
-  if ([m isEqualToString:@"estimated"]) return "estimated";
-  if ([m isEqualToString:@"accurate"]) return "accurate";
-  if ([m isEqualToString:@"vad"]) return "vad";
-  throw std::runtime_error("Unsupported alignment mode");
+  return NormalizeAlignmentMode(TrimmedUtf8(mode));
 }
 
 std::string NormalizeGranularity(NSString *granularity) {
-  NSString *g = [granularity isKindOfClass:[NSString class]]
-      ? [[granularity lowercaseString] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
-      : @"";
-  if (g == nil || g.length == 0 || [g isEqualToString:@"sentence"]) return "sentence";
-  if ([g isEqualToString:@"word"]) return "word";
-  if ([g isEqualToString:@"character"]) return "character";
-  throw std::runtime_error("Unsupported alignment granularity");
+  return NormalizeAlignmentGranularity(TrimmedUtf8(granularity));
 }
 
 }  // namespace bridge

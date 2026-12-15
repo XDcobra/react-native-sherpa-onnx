@@ -1,5 +1,6 @@
 #include "sherpa-onnx-speaker-embedding-init.h"
 
+#include "init/SoInitErrors.h"
 #include "init/SoInitRequest.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-speaker-embedding.h"
@@ -22,19 +23,17 @@ SoInitError ResolveSpeakerEmbeddingInit(const OptionMap& options, const OptionMa
   const bool autoType = !envelope.modelType.has_value() || model_kinds::IsAutoModelType(*envelope.modelType);
   SpeakerEmbeddingModelKind kind = SpeakerEmbeddingModelKind::kUnknown;
   if (!autoType) {
-    kind = ParseSpeakerEmbeddingModelType(*envelope.modelType);
-    if (kind == SpeakerEmbeddingModelKind::kUnknown) {
-      return SoInitError::Invalid("modelType", "option 'modelType' must be " + SpeakerEmbeddingModelKindChoices() +
-                                                   (custom ? "" : " (or auto)"));
+    if (auto e = so_init::ParseKindOrError(*envelope.modelType, ParseSpeakerEmbeddingModelType,
+                                           SpeakerEmbeddingModelKindChoices, !custom, &kind); e.failed()) {
+      return e;
     }
   }
 
   if (custom) {
     if (autoType) {
-      return SoInitError::Invalid("modelType",
-                                  "a custom init needs a concrete modelType: " + SpeakerEmbeddingModelKindChoices());
+      return so_init::CustomNeedsConcreteType(SpeakerEmbeddingModelKindChoices());
     }
-    if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
+    if (envelope.modelPaths.empty()) return so_init::CustomNeedsPaths();
     FillSpeakerEmbeddingModelPathsFromStringMap(envelope.modelPaths, config.paths);
     const SpeakerEmbeddingValidationResult validation =
         ValidateSpeakerEmbeddingPaths(kind, config.paths, "modelPaths");
@@ -42,14 +41,12 @@ SoInitError ResolveSpeakerEmbeddingInit(const OptionMap& options, const OptionMa
     if (!validation.ok) return SoInitError::Invalid("modelPaths", validation.error);
     config.detectedModels.push_back({SpeakerEmbeddingModelKindToString(kind), "custom"});
   } else {
-    if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
+    if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     const SpeakerEmbeddingDetectResult detect = DetectSpeakerEmbeddingModel(
         envelope.modelDir, std::nullopt, autoType ? "auto" : SpeakerEmbeddingModelKindToString(kind),
         envelope.quantization.value_or(""));
     if (!detect.ok || detect.selectedKind == SpeakerEmbeddingModelKind::kUnknown) {
-      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                             detect.error.empty() ? "no speaker embedding model detected in " + *envelope.modelDir
-                                                  : detect.error);
+      return so_init::DetectFailed(*envelope.modelDir, detect.error, "speaker embedding model");
     }
     kind = detect.selectedKind;
     const SpeakerEmbeddingValidationResult validation =

@@ -63,7 +63,7 @@ const ALLOWED: Record<string, Record<string, number>> = {
   [`${J}/vad/facade/SherpaOnnxVadHelper.kt`]: {
     'SegmentPipelineRegistry.getLive(': 1,
   },
-  'ios/alignment/bridge/SherpaOnnx+Alignment.mm': { '_BUFFER_NOT_FOUND"': 5 },
+  'ios/alignment/bridge/SherpaOnnx+Alignment.mm': { '_BUFFER_NOT_FOUND"': 3 },
   'ios/audio/bridge/SherpaOnnx+PipelineAudio.mm': {
     'pa_get_live_entry(': 1,
     'g_pa_live.find(': 6,

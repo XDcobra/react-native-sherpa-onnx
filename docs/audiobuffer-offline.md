@@ -29,6 +29,8 @@ When this buffer is used in a playback or mic+playback pipeline, choose input/ou
 
 ## Main API (summary)
 
+Offline inference readers, including STT and alignment, require mono PCM. An interleaved input fails with `AUDIO_INVALID_ARGUMENT`. Decode with `forceMono: true` to downmix.
+
 ### General
 
 - `getPipelineAudioBufferInfo`, `releasePipelineAudioBuffer`

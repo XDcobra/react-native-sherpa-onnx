@@ -1,5 +1,6 @@
 #include "sherpa-onnx-enhancement-init.h"
 
+#include "init/SoInitErrors.h"
 #include "init/SoInitRequest.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-enhancement.h"
@@ -22,33 +23,29 @@ SoInitError ResolveEnhancementInit(const OptionMap& options, const OptionMap& mo
   const bool autoType = !envelope.modelType.has_value() || model_kinds::IsAutoModelType(*envelope.modelType);
   EnhancementModelKind kind = EnhancementModelKind::kUnknown;
   if (!autoType) {
-    kind = ParseEnhancementModelType(*envelope.modelType);
-    if (kind == EnhancementModelKind::kUnknown) {
-      return SoInitError::Invalid("modelType", "option 'modelType' must be " + EnhancementModelKindChoices() +
-                                                   (custom ? "" : " (or auto)"));
+    if (auto e = so_init::ParseKindOrError(*envelope.modelType, ParseEnhancementModelType,
+                                           EnhancementModelKindChoices, !custom, &kind); e.failed()) {
+      return e;
     }
   }
 
   if (custom) {
     if (autoType) {
-      return SoInitError::Invalid("modelType",
-                                  "a custom init needs a concrete modelType: " + EnhancementModelKindChoices());
+      return so_init::CustomNeedsConcreteType(EnhancementModelKindChoices());
     }
-    if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
+    if (envelope.modelPaths.empty()) return so_init::CustomNeedsPaths();
     FillEnhancementModelPathsFromStringMap(envelope.modelPaths, config.paths);
     const EnhancementValidationResult validation = ValidateEnhancementPaths(kind, config.paths, "modelPaths");
     // A missing required custom path is an option the caller can fix: the same as the TS validation.
     if (!validation.ok) return SoInitError::Invalid("modelPaths", validation.error);
     config.detectedModels.push_back({EnhancementModelKindToString(kind), "custom"});
   } else {
-    if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
+    if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     const EnhancementDetectResult detect =
         DetectEnhancementModel(envelope.modelDir, std::nullopt, autoType ? "auto" : EnhancementModelKindToString(kind),
                                envelope.quantization.value_or(""));
     if (!detect.ok || detect.selectedKind == EnhancementModelKind::kUnknown) {
-      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                             detect.error.empty() ? "no enhancement model detected in " + *envelope.modelDir
-                                                  : detect.error);
+      return so_init::DetectFailed(*envelope.modelDir, detect.error, "enhancement model");
     }
     kind = detect.selectedKind;
     const EnhancementValidationResult validation = ValidateEnhancementPaths(kind, detect.paths, *envelope.modelDir);

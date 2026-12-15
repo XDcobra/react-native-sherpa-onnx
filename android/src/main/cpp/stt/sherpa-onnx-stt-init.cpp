@@ -1,5 +1,6 @@
 #include "sherpa-onnx-stt-init.h"
 
+#include "init/SoInitErrors.h"
 #include "init/SoInitRequest.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-stt-codes.h"
@@ -29,19 +30,18 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
   const bool autoType = !envelope.modelType.has_value() || model_kinds::IsAutoModelType(*envelope.modelType);
   SttModelKind kind = SttModelKind::kUnknown;
   if (!autoType) {
-    kind = ParseSttModelType(*envelope.modelType);
-    if (kind == SttModelKind::kUnknown) {
-      return SoInitError::Invalid("modelType", "option 'modelType' must be " + SttModelKindChoices() +
-                                                   (custom ? "" : " (or auto)"));
+    if (auto e = so_init::ParseKindOrError(*envelope.modelType, ParseSttModelType,
+                                           SttModelKindChoices, !custom, &kind); e.failed()) {
+      return e;
     }
   }
 
   config.custom = custom;
   if (custom) {
     if (autoType) {
-      return SoInitError::Invalid("modelType", "a custom init needs a concrete modelType: " + SttModelKindChoices());
+      return so_init::CustomNeedsConcreteType(SttModelKindChoices());
     }
-    if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
+    if (envelope.modelPaths.empty()) return so_init::CustomNeedsPaths();
     FillSttModelPathsFromStringMap(envelope.modelPaths, config.paths);
     const SttValidationResult validation = ValidateSttPaths(kind, config.paths, "modelPaths");
     // A missing required custom path (a QNN set mixed with ONNX keys or missing a role too) is an
@@ -50,14 +50,12 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
     config.detectedModels.push_back({SttModelKindToString(kind), "custom"});
     config.modelType = SttModelKindToString(kind);
   } else {
-    if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
+    if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     const SttDetectResult detect =
         DetectSttModel(envelope.modelDir, std::nullopt, autoType ? std::string("auto") : SttModelKindToString(kind),
                        envelope.quantization.value_or(""), config.debug);
     if (!detect.ok || detect.selectedKind == SttModelKind::kUnknown) {
-      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                             detect.error.empty() ? "No compatible model type detected in " + *envelope.modelDir
-                                                  : detect.error);
+      return so_init::DetectFailed(*envelope.modelDir, detect.error, "compatible model type");
     }
     kind = detect.selectedKind;
     config.paths = detect.paths;
@@ -71,8 +69,7 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
   if (!OfflineConfigSupportsKind(kind)) {
     return custom ? SoInitError::Invalid("modelType", "Unsupported custom STT model kind: " +
                                                           std::string(SttModelKindToString(kind)))
-                  : SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                                    "No compatible model type detected in " + config.modelDir);
+                  : so_init::DetectFailed(config.modelDir, "", "compatible model type");
   }
   if (const auto textError =
           CheckSttTextOptions(kind, config.paths, config.hotwordsFile, config.modelingUnit, config.bpeVocab)) {

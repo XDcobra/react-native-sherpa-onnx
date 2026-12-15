@@ -1,5 +1,6 @@
 #include "sherpa-onnx-alignment-init.h"
 
+#include "init/SoInitErrors.h"
 #include "init/SoInitRequest.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -36,19 +37,17 @@ SoInitError ResolveAlignmentInit(const OptionMap& options, const OptionMap& mode
   const bool autoType = !envelope.modelType.has_value() || model_kinds::IsAutoModelType(*envelope.modelType);
   AlignmentModelKind kind = AlignmentModelKind::kUnknown;
   if (!autoType) {
-    kind = ParseAlignmentModelType(*envelope.modelType);
-    if (kind == AlignmentModelKind::kUnknown) {
-      return SoInitError::Invalid("modelType", "option 'modelType' must be " + AlignmentModelKindChoices() +
-                                                   (custom ? "" : " (or auto)"));
+    if (auto e = so_init::ParseKindOrError(*envelope.modelType, ParseAlignmentModelType,
+                                           AlignmentModelKindChoices, !custom, &kind); e.failed()) {
+      return e;
     }
   }
 
   if (custom) {
     if (autoType) {
-      return SoInitError::Invalid("modelType",
-                                  "a custom init needs a concrete modelType: " + AlignmentModelKindChoices());
+      return so_init::CustomNeedsConcreteType(AlignmentModelKindChoices());
     }
-    if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
+    if (envelope.modelPaths.empty()) return so_init::CustomNeedsPaths();
     AlignmentModelPaths paths;
     FillAlignmentModelPathsFromStringMap(envelope.modelPaths, paths);
     const AlignmentValidationResult validation = ValidateAlignmentPaths(kind, paths, "modelPaths");
@@ -58,13 +57,11 @@ SoInitError ResolveAlignmentInit(const OptionMap& options, const OptionMap& mode
     config.vocabPath = paths.vocab;
     config.modelDir = envelope.modelDir.value_or("");
   } else {
-    if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
+    if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     const AlignmentDetectResult detect = DetectAlignmentModel(
         *envelope.modelDir, autoType ? "auto" : AlignmentModelKindToString(kind), envelope.quantization.value_or(""));
     if (!detect.ok || detect.selectedKind == AlignmentModelKind::kUnknown) {
-      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                             detect.error.empty() ? "no alignment model detected in " + *envelope.modelDir
-                                                  : detect.error);
+      return so_init::DetectFailed(*envelope.modelDir, detect.error, "alignment model");
     }
     kind = detect.selectedKind;
     const AlignmentValidationResult validation = ValidateAlignmentPaths(kind, detect.paths, *envelope.modelDir);

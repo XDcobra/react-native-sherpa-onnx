@@ -1,5 +1,6 @@
 #include "sherpa-onnx-separation-init.h"
 
+#include "init/SoInitErrors.h"
 #include "init/SoInitRequest.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-separation.h"
@@ -22,33 +23,29 @@ SoInitError ResolveSeparationInit(const OptionMap& options, const OptionMap& mod
   const bool autoType = !envelope.modelType.has_value() || model_kinds::IsAutoModelType(*envelope.modelType);
   SeparationModelKind kind = SeparationModelKind::kUnknown;
   if (!autoType) {
-    kind = ParseSeparationModelType(*envelope.modelType);
-    if (kind == SeparationModelKind::kUnknown) {
-      return SoInitError::Invalid("modelType", "option 'modelType' must be " + SeparationModelKindChoices() +
-                                                   (custom ? "" : " (or auto)"));
+    if (auto e = so_init::ParseKindOrError(*envelope.modelType, ParseSeparationModelType,
+                                           SeparationModelKindChoices, !custom, &kind); e.failed()) {
+      return e;
     }
   }
 
   if (custom) {
     if (autoType) {
-      return SoInitError::Invalid("modelType",
-                                  "a custom init needs a concrete modelType: " + SeparationModelKindChoices());
+      return so_init::CustomNeedsConcreteType(SeparationModelKindChoices());
     }
-    if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
+    if (envelope.modelPaths.empty()) return so_init::CustomNeedsPaths();
     FillSeparationModelPathsFromStringMap(envelope.modelPaths, config.paths);
     const SeparationValidationResult validation = ValidateSeparationPaths(kind, config.paths, "modelPaths");
     // A missing required custom path is an option the caller can fix: the same as the TS validation.
     if (!validation.ok) return SoInitError::Invalid("modelPaths", validation.error);
     config.detectedModels.push_back({SeparationModelKindToString(kind), "custom"});
   } else {
-    if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
+    if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     const SeparationDetectResult detect =
         DetectSeparationModel(envelope.modelDir, std::nullopt, autoType ? "auto" : SeparationModelKindToString(kind),
                                envelope.quantization.value_or(""));
     if (!detect.ok || detect.selectedKind == SeparationModelKind::kUnknown) {
-      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                             detect.error.empty() ? "no separation model detected in " + *envelope.modelDir
-                                                  : detect.error);
+      return so_init::DetectFailed(*envelope.modelDir, detect.error, "separation model");
     }
     kind = detect.selectedKind;
     const SeparationValidationResult validation = ValidateSeparationPaths(kind, detect.paths, *envelope.modelDir);

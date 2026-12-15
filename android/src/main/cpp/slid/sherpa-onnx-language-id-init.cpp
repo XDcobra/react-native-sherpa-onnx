@@ -1,5 +1,6 @@
 #include "sherpa-onnx-language-id-init.h"
 
+#include "init/SoInitErrors.h"
 #include "init/SoInitRequest.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-slid.h"
@@ -22,33 +23,29 @@ SoInitError ResolveLanguageIdInit(const OptionMap& options, const OptionMap& mod
   const bool autoType = !envelope.modelType.has_value() || model_kinds::IsAutoModelType(*envelope.modelType);
   LanguageIdModelKind kind = LanguageIdModelKind::kUnknown;
   if (!autoType) {
-    kind = ParseLanguageIdModelType(*envelope.modelType);
-    if (kind == LanguageIdModelKind::kUnknown) {
-      return SoInitError::Invalid("modelType", "option 'modelType' must be " + LanguageIdModelKindChoices() +
-                                                   (custom ? "" : " (or auto)"));
+    if (auto e = so_init::ParseKindOrError(*envelope.modelType, ParseLanguageIdModelType,
+                                           LanguageIdModelKindChoices, !custom, &kind); e.failed()) {
+      return e;
     }
   }
 
   if (custom) {
     if (autoType) {
-      return SoInitError::Invalid("modelType",
-                                  "a custom init needs a concrete modelType: " + LanguageIdModelKindChoices());
+      return so_init::CustomNeedsConcreteType(LanguageIdModelKindChoices());
     }
-    if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
+    if (envelope.modelPaths.empty()) return so_init::CustomNeedsPaths();
     FillLanguageIdModelPathsFromStringMap(envelope.modelPaths, config.paths);
     const LanguageIdValidationResult validation = ValidateLanguageIdPaths(kind, config.paths, "modelPaths");
     // A missing required custom path is an option the caller can fix: the same as the TS validation.
     if (!validation.ok) return SoInitError::Invalid("modelPaths", validation.error);
     config.detectedModels.push_back({LanguageIdModelKindToString(kind), "custom"});
   } else {
-    if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
+    if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     const LanguageIdDetectResult detect =
         DetectLanguageIdModel(envelope.modelDir, std::nullopt, autoType ? "auto" : LanguageIdModelKindToString(kind),
                               envelope.quantization.value_or(""));
     if (!detect.ok || detect.selectedKind == LanguageIdModelKind::kUnknown) {
-      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                             detect.error.empty() ? "no language identification model detected in " + *envelope.modelDir
-                                                  : detect.error);
+      return so_init::DetectFailed(*envelope.modelDir, detect.error, "language identification model");
     }
     kind = detect.selectedKind;
     const LanguageIdValidationResult validation = ValidateLanguageIdPaths(kind, detect.paths, *envelope.modelDir);

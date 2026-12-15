@@ -9,7 +9,8 @@
  *  2. the input buffer is an offline audio buffer (a buffer of another kind: `bufferKindMismatch`);
  *  3. it exists and its view can be taken (`bufferNotFound`; a bad range keeps
  *     `AUDIO_INVALID_ARGUMENT`, a mapped file changed in place `AUDIO_BUFFER_SOURCE_MODIFIED`);
- *  4. it is not empty: `sampleCount <= 0 || sampleRate <= 0` is `bufferEmpty`;
+ *  4. it is mono (`AUDIO_INVALID_ARGUMENT`) and not empty: `sampleCount <= 0 || sampleRate <= 0`
+ *     is `bufferEmpty`;
  *  5. an audio output buffer is an offline audio buffer, exists, is in memory and is still empty
  *     (`outputNotEmpty`), the same on both platforms.
  *
@@ -145,6 +146,12 @@ inline SoError Missing(const OfflineRunCodes &codes, BufFail fail, const std::st
               role);
 }
 
+inline SoError CheckMonoInput(int channelCount, const std::string &id) {
+  if (channelCount == 1) return {};
+  return Fail(BufFail::ChannelCountMismatch, "AUDIO_INVALID_ARGUMENT",
+              "Offline inference requires a mono audio buffer: " + id, id, "input");
+}
+
 }  // namespace so_offline_run_detail
 
 /**
@@ -167,6 +174,10 @@ inline SoError so_acquire_offline_input(const OfflineRunCodes &codes, const std:
     err.bufferId = bufferId;
     err.bufferRole = "input";
     err.bufferKind = "offlineAudio";
+    return err;
+  }
+  if (auto err = so_offline_run_detail::CheckMonoInput(out->entry->channelCount, bufferId)) {
+    *out = PaOfflineSampleView{};
     return err;
   }
   if (out->count == 0 || out->sampleRate <= 0 || out->data == nullptr) {
@@ -237,6 +248,7 @@ inline SoError so_acquire_offline_input(const OfflineRunCodes &codes, const std:
     return so_acquire_offline_input(codes, bufferId, start, end, out);
   }
   *out = PaOfflineSampleView{};
+  if (auto err = so_offline_run_detail::CheckMonoInput(entry->channelCount, bufferId)) return err;
   out->sampleRate = entry->sampleRate;
   *rangeEmpty = true;
   return SoError{};

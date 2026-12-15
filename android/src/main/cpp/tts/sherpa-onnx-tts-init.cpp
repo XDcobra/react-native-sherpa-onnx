@@ -1,5 +1,6 @@
 #include "sherpa-onnx-tts-init.h"
 
+#include "init/SoInitErrors.h"
 #include "init/SoInitRequest.h"
 #include "init/SoRequiredPaths.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -44,10 +45,9 @@ SoInitError ResolveTtsInit(const OptionMap& options, const OptionMap& modelPaths
   const bool autoType = !envelope.modelType.has_value() || model_kinds::IsAutoModelType(*envelope.modelType);
   TtsModelKind kind = TtsModelKind::kUnknown;
   if (!autoType) {
-    kind = ParseTtsModelType(*envelope.modelType);
-    if (kind == TtsModelKind::kUnknown) {
-      return SoInitError::Invalid("modelType", "option 'modelType' must be " + TtsModelKindChoices() +
-                                                   (custom ? "" : " (or auto)"));
+    if (auto e = so_init::ParseKindOrError(*envelope.modelType, ParseTtsModelType,
+                                           TtsModelKindChoices, !custom, &kind); e.failed()) {
+      return e;
     }
   }
   const bool hasLexicon = !config.lexicon.empty();
@@ -55,9 +55,9 @@ SoInitError ResolveTtsInit(const OptionMap& options, const OptionMap& modelPaths
 
   if (custom) {
     if (autoType) {
-      return SoInitError::Invalid("modelType", "a custom init needs a concrete modelType: " + TtsModelKindChoices());
+      return so_init::CustomNeedsConcreteType(TtsModelKindChoices());
     }
-    if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
+    if (envelope.modelPaths.empty()) return so_init::CustomNeedsPaths();
     // A custom init names its lexicon in modelPaths; the pack options are for the auto init.
     if (hasLanguage) {
       return SoInitError::Invalid("lexiconLanguageId", "option 'lexiconLanguageId' is only supported for initMode auto");
@@ -77,7 +77,7 @@ SoInitError ResolveTtsInit(const OptionMap& options, const OptionMap& modelPaths
     config.modelDir = "custom";
     config.detectedModels.push_back({TtsModelKindToString(kind), "custom"});
   } else {
-    if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
+    if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     if (hasLexicon && hasLanguage) {
       return SoInitError::Invalid("lexicon", "lexicon and lexiconLanguageId cannot be combined");
     }
@@ -90,8 +90,7 @@ SoInitError ResolveTtsInit(const OptionMap& options, const OptionMap& modelPaths
                                                   autoType ? "auto" : TtsModelKindToString(kind),
                                                   envelope.quantization.value_or(""));
     if (!detect.ok || detect.selectedKind == TtsModelKind::kUnknown) {
-      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                             detect.error.empty() ? "no TTS model detected in " + *envelope.modelDir : detect.error);
+      return so_init::DetectFailed(*envelope.modelDir, detect.error, "TTS model");
     }
     kind = detect.selectedKind;
     TtsModelPaths paths = detect.paths;
