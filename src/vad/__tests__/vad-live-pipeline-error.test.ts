@@ -43,6 +43,9 @@ jest.mock('../vadNativeBridge', () => ({
 
 jest.mock('../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: (source: unknown) => String(source),
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
   resolveOfflineRunAudioBufferId: (source: unknown) => String(source),
 }));
 

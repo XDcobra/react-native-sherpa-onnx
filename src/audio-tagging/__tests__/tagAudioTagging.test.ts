@@ -45,6 +45,9 @@ jest.mock('../../audiobuffer', () => ({
     if (source?.id) return source.id;
     throw new Error('invalid buffer source');
   }),
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
   resolveOfflineRunAudioBufferId: jest.fn((source: any) => {
     if (typeof source === 'string') return source;
     if (source?.id) return source.id;

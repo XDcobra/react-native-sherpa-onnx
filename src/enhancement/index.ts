@@ -22,9 +22,9 @@ import {
   liveAudioNotifyToSpeechSegment,
   releasePipelineAudioBuffer,
   resolvePipelineAudioBufferId,
-  resolveOfflineRunAudioBufferId,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type {
   DetectedModelEntry,
   DetectionSource,

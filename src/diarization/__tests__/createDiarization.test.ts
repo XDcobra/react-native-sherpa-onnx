@@ -41,6 +41,9 @@ jest.mock('../../audiobuffer', () => ({
     sampleRate: 16000,
   })),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
   resolveOfflineRunAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 

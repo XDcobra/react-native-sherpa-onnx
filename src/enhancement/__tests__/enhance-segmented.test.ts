@@ -27,7 +27,6 @@ jest.mock('../../model-languages', () => ({
 jest.mock('../../audiobuffer', () => ({
   releasePipelineAudioBuffer: jest.fn(),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
-  resolveOfflineRunAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
 jest.mock('../orchestrate', () => ({

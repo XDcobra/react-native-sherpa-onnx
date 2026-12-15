@@ -38,6 +38,10 @@ jest.mock('../../audiobuffer', () => ({
       ? (value as { bufferId: string }).bufferId
       : String(value)
   ),
+  releasePipelineAudioBuffer: jest.fn(),
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
   resolveOfflineRunAudioBufferId: jest.fn((value: unknown) =>
     typeof value === 'object' &&
     value !== null &&
@@ -46,7 +50,6 @@ jest.mock('../../audiobuffer', () => ({
       ? (value as { bufferId: string }).bufferId
       : String(value)
   ),
-  releasePipelineAudioBuffer: jest.fn(),
 }));
 
 jest.mock('../../textbuffer', () => ({

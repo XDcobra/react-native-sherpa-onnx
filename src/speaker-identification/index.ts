@@ -5,7 +5,7 @@ import type {
   LiveAudioBufferIdSource,
   OfflineAudioBufferIdSource,
 } from '../audiobuffer/types';
-import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import {
   appendLiveSegment,
   createEmptyLiveSegmentBuffer,

@@ -26,8 +26,8 @@ import {
   getOfflineAudioBufferSamplesSlice,
   getPipelineAudioBufferInfo,
   releasePipelineAudioBuffer,
-  resolveOfflineRunAudioBufferId,
 } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { monoInputError } from '../pipeline/monoInput';
 import { getSegments, segmentOfflineBuffer } from '../segment';

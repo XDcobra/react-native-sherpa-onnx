@@ -457,13 +457,8 @@ describe('one rejection and no JS pre-check for the offline run preflight', () =
     });
 
     it('the shape resolver has no id pattern and no lookup', () => {
-      const src = read('src/audiobuffer/index.ts');
-      const from = src.indexOf('function resolveOfflineRunAudioBufferId(');
-      expect(from).toBeGreaterThanOrEqual(0);
-      const body = src.slice(
-        from,
-        src.indexOf('function getFloat32ArrayBuffer(')
-      );
+      const body = read('src/audiobuffer/offlineRunId.ts');
+      expect(body).toContain('function resolveOfflineRunAudioBufferId(');
       expect(body).not.toMatch(
         /_PATTERN|startsWith|getPipelineAudioBufferInfo|NativeSherpaOnnx/
       );

@@ -28,10 +28,10 @@ import {
   getPipelineAudioBufferInfo,
   liveAudioNotifyToSpeechSegment,
   resolvePipelineAudioBufferId,
-  resolveOfflineRunAudioBufferId,
   releasePipelineAudioBuffer,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type {
   LiveAudioBufferIdSource,
   OfflineAudioBufferIdSource,

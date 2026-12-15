@@ -16,7 +16,7 @@ import type {
   TtsVitsModelOptions,
 } from './types';
 import type { TtsInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
-import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { resolveFileSource } from '../detect/resolveModelInput';
 import {

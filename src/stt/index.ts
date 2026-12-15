@@ -9,8 +9,8 @@ import SherpaOnnx from '../NativeSherpaOnnx';
 import {
   getPipelineAudioBufferInfo,
   resolvePipelineAudioBufferId,
-  resolveOfflineRunAudioBufferId,
 } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import {
   getOfflineTextBufferTextSlice,
   getPipelineTextBufferInfo,

@@ -3,7 +3,7 @@ import {
   createInstanceIdFactory,
 } from '../engine/engineLifecycle';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import type {
   LiveAudioBufferIdSource,

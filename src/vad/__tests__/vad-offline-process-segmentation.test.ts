@@ -38,10 +38,6 @@ jest.mock('../../audiobuffer', () => ({
     typeof source === 'string'
       ? source
       : (source as { bufferId?: string })?.bufferId ?? 'off_audio',
-  resolveOfflineRunAudioBufferId: (source: unknown) =>
-    typeof source === 'string'
-      ? source
-      : (source as { bufferId?: string })?.bufferId ?? 'off_audio',
   getOfflineAudioBufferSamplesSlice: (...args: unknown[]) =>
     mockGetOfflineAudioBufferSamplesSlice(...args),
   createOfflineAudioBufferFromSamples: (...args: unknown[]) =>
@@ -50,6 +46,13 @@ jest.mock('../../audiobuffer', () => ({
     mockReleasePipelineAudioBuffer(...args),
   getPipelineAudioBufferInfo: (...args: unknown[]) =>
     mockGetPipelineAudioBufferInfo(...args),
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
+  resolveOfflineRunAudioBufferId: (source: unknown) =>
+    typeof source === 'string'
+      ? source
+      : (source as { bufferId?: string })?.bufferId ?? 'off_audio',
 }));
 
 const mockSegmentOfflineBuffer = jest.fn();

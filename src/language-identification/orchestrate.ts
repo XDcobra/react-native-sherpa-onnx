@@ -1,6 +1,6 @@
 import { reportProgress } from '../pipeline/operationProgress';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { segmentOfflineBuffer } from '../segment';

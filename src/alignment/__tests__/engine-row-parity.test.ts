@@ -28,6 +28,9 @@ jest.mock('../../audiobuffer', () => ({
     typeof source === 'string'
       ? source
       : (source as { bufferId?: string })?.bufferId ?? 'off_audio',
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
   resolveOfflineRunAudioBufferId: (source: unknown) =>
     typeof source === 'string'
       ? source
