@@ -1,6 +1,7 @@
 #include <jni.h>
 #include "CodedSplit.h"
 #include "jni/jni_coded.h"
+#include "jni/jni_scoped_env.h"
 #include "jni/jni_so_value.h"
 #include "jni/jni_utf8.h"
 
@@ -140,9 +141,57 @@ std::vector<int64_t> jlongArrayToVector(JNIEnv *env, jlongArray arr) {
   return out;
 }
 
+// pipelineLiveTextPartial: the shared C++ gates the interval and calls this; the payload is the
+// shared builder's, delivered to LiveTextPartialDelivery.emitFromNative.
+JavaVM *g_partial_vm = nullptr;
+jclass g_partial_class = nullptr;
+jmethodID g_partial_emit = nullptr;
+
+void emitPartialToKotlin(const std::string &bufferId, const char *source, int utf16Length,
+                         int64_t revision) {
+  sherpaonnx::ScopedJniEnv scoped(g_partial_vm);
+  JNIEnv *env = scoped.env();
+  if (!env || !g_partial_class || !g_partial_emit) return;
+  const so::Value payload = sherpaonnx::events::BuildLiveTextPartialValue(
+      bufferId, source ? source : "unknown", utf16Length, revision);
+  jobject jpayload = sherpaonnx::SoValueToJObject(env, payload);
+  if (!jpayload) return;
+  env->CallStaticVoidMethod(g_partial_class, g_partial_emit, jpayload);
+  if (env->ExceptionCheck()) env->ExceptionClear();
+  env->DeleteLocalRef(jpayload);
+}
+
 }  // namespace
 
 extern "C" {
+
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeSetPartialEmitter(JNIEnv *env, jclass,
+                                                                         jboolean enabled) {
+  if (enabled != JNI_TRUE) {
+    txt_set_partial_emit_fn(nullptr);
+    return;
+  }
+  if (!g_partial_class) {
+    env->GetJavaVM(&g_partial_vm);
+    jclass local = env->FindClass("com/sherpaonnx/textbuffer/LiveTextPartialDelivery");
+    if (!local) {
+      if (env->ExceptionCheck()) env->ExceptionClear();
+      return;
+    }
+    jmethodID method = env->GetStaticMethodID(local, "emitFromNative", "(Ljava/util/HashMap;)V");
+    if (!method) {
+      if (env->ExceptionCheck()) env->ExceptionClear();
+      env->DeleteLocalRef(local);
+      return;
+    }
+    g_partial_emit = method;
+    g_partial_class = static_cast<jclass>(env->NewGlobalRef(local));
+    env->DeleteLocalRef(local);
+    if (!g_partial_class) return;
+  }
+  txt_set_partial_emit_fn(&emitPartialToKotlin);
+}
 
 // The JS payload of pipelineLiveTextSegmentAppended (a java.util.HashMap, or null when it cannot
 // be built): the shared builder, converted once.

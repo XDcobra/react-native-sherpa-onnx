@@ -7,6 +7,12 @@ internal object TextBufferNative {
   @JvmStatic external fun nativeInit(cacheDir: String)
 
   /**
+   * Installs (true) or removes (false) the native callback that delivers `pipelineLiveTextPartial`
+   * to [com.sherpaonnx.textbuffer.LiveTextPartialDelivery.emitFromNative].
+   */
+  @JvmStatic external fun nativeSetPartialEmitter(enabled: Boolean)
+
+  /**
    * The JS payload of `pipelineLiveTextSegmentAppended` (a plain map, built by the shared C++
    * builder; null when it cannot be built).
    */

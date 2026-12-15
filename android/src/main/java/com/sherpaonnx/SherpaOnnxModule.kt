@@ -79,9 +79,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       // Notify-only: pull payload via getLiveSegmentBufferSegments / readLiveSegment.
       com.sherpaonnx.events.LiveEvents.emitSegmentAppended(reactApplicationContext, payload)
     }
-    com.sherpaonnx.text.pipeline.TextPipelineRegistry.liveTextPartialEmitter = { entry, source ->
-      maybeEmitLiveTextPartial(entry, source)
-    }
+    com.sherpaonnx.textbuffer.LiveTextPartialDelivery.install(reactApplicationContext)
     tryInstallJsiBindings()
     installForegroundDownloadEvents()
   }
@@ -269,17 +267,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
   private var inputDevicesListenerRemove: (() -> Unit)? = null
   @Volatile private var micToLiveSink: com.sherpaonnx.audio.pipeline.MicToLiveBufferSink? = null
-  private fun maybeEmitLiveTextPartial(
-    entry: com.sherpaonnx.text.pipeline.LiveTextEntry,
-    source: String,
-  ) {
-    com.sherpaonnx.textbuffer.LiveTextPartialEmitPolicy.maybeEmit(
-      reactApplicationContext,
-      entry,
-      source,
-    )
-  }
-
   private fun emitLiveTextSegment(
     liveBufferId: String,
     segment: com.sherpaonnx.text.pipeline.TextSegment,
@@ -376,8 +363,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     inputDevicesListenerRemove = null
     micToLiveSink?.stop()
     micToLiveSink = null
-    com.sherpaonnx.text.pipeline.TextPipelineRegistry.liveTextPartialEmitter = null
-    com.sherpaonnx.textbuffer.LiveTextPartialEmitPolicy.clearThrottleState()
+    com.sherpaonnx.textbuffer.LiveTextPartialDelivery.uninstall(reactApplicationContext)
     modelLifecycleRunner.shutdown()
     detectExecutor.shutdown()
     sttHelper.shutdown()

@@ -19,13 +19,6 @@ object TextPipelineRegistry {
   @Volatile
   private var cacheDir: File? = null
 
-  @Volatile
-  var liveTextPartialEmitter: ((LiveTextEntry, String) -> Unit)? = null
-
-  internal fun notifyLivePartialWritten(entry: LiveTextEntry, source: String) {
-    liveTextPartialEmitter?.invoke(entry, source)
-  }
-
   fun initializeWithCacheDir(dir: File) {
     cacheDir = dir
     TextBufferNative.nativeInit(dir.absolutePath)

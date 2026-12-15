@@ -76,16 +76,15 @@ class LiveTextEntry(
    */
   fun writePartial(text: String) {
     textNative { TextBufferNative.nativeWritePartial(bufferId, text) }
-    // Engine notify: C txt_live_* → seg_engine_on_text_write (SegEngine)
-    // "replace": the documented source of a partial overwrite (as iOS sends it).
-    TextPipelineRegistry.notifyLivePartialWritten(this, "replace")
+    // Native txt_live_* notifies the segmentation engine (seg_engine_on_text_write) and emits
+    // pipelineLiveTextPartial (source "replace") itself.
     notifyAppendListeners()
   }
 
   fun appendText(text: String) {
     textNative { TextBufferNative.nativeAppendText(bufferId, text) }
-    // Engine notify: C txt_live_* → seg_engine_on_text_write (SegEngine)
-    TextPipelineRegistry.notifyLivePartialWritten(this, "append")
+    // Native txt_live_* notifies the segmentation engine and emits pipelineLiveTextPartial
+    // (source "append") itself.
     notifyAppendListeners()
   }
 
