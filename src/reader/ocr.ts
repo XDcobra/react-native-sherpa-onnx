@@ -3,6 +3,7 @@
  * document, or recognize pages page by page (around the reading position or
  * the whole book). See docs/reader.md, "Text for scans and comics".
  */
+import { callDataConsumer } from '../pipeline/consumerCallback';
 import { reportProgress } from '../pipeline/operationProgress';
 import { TurboModuleRegistry } from 'react-native';
 
@@ -251,9 +252,9 @@ export async function recognizeReaderPages(
     if (now - lastEmit >= interval) {
       lastEmit = now;
       pending = false;
-      options.onDocument?.(current);
+      callDataConsumer('onDocument', options.onDocument, current);
     }
   }
-  if (pending) options.onDocument?.(current);
+  if (pending) callDataConsumer('onDocument', options.onDocument, current);
   return current;
 }

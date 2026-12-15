@@ -132,6 +132,33 @@ describe('shared TS helpers (no local copies)', () => {
     ).toEqual([]);
   });
 
+  it('calls a data-consumer callback only through callDataConsumer', () => {
+    // onSegment of the STT / VAD / TTS-orchestration runs is a deliberate ignored feed (their
+    // result is the output buffer); every other consumer fails the run when it throws.
+    expect(
+      offenders(
+        /\b(?:onLabeled|onVerified|onDocument)(?:\?\.)?\(/,
+        (rel) =>
+          rel === 'pipeline/consumerCallback.ts' ||
+          // live-event subscribers: a throw ends in the subscription's own catch
+          rel === 'speaker-identification/live.ts'
+      )
+    ).toEqual([]);
+    for (const rel of [
+      'language-identification/orchestrate.ts',
+      'audio-tagging/orchestrate.ts',
+    ]) {
+      expect(read(rel)).not.toMatch(/\bonSegment(?:\?\.)?\(/);
+      expect(read(rel)).toMatch(/callDataConsumer\('onSegment'/);
+    }
+  });
+
+  it('calls onLanguageChanged (a notification) only through dispatchSafely', () => {
+    expect(read('language-identification/orchestrate.ts')).not.toMatch(
+      /\bonLanguageChanged(?:\?\.)?\(/
+    );
+  });
+
   it('builds an AbortError only through sdkAbortError and tests it only through isAbortError', () => {
     expect(
       offenders(

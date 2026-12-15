@@ -1,4 +1,5 @@
 import { reportProgress } from '../pipeline/operationProgress';
+import { callDataConsumer } from '../pipeline/consumerCallback';
 import SherpaOnnx, {
   type AudioTaggingProcessNativeResult,
 } from '../NativeSherpaOnnx';
@@ -172,7 +173,7 @@ export async function runOfflineAudioTaggingSegmentation(
         result,
       };
       segments.push(event);
-      options?.onSegment?.(event);
+      callDataConsumer('onSegment', options?.onSegment, event);
 
       if (stagingLiveBufferId != null) {
         await appendLiveSegment(stagingLiveBufferId, {

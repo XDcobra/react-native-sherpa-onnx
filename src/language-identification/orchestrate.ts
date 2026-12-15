@@ -1,4 +1,6 @@
 import { reportProgress } from '../pipeline/operationProgress';
+import { callDataConsumer } from '../pipeline/consumerCallback';
+import { dispatchSafely } from '../utils/dispatchSafely';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
@@ -246,7 +248,7 @@ export async function runOfflineLanguageIdSegmentation(
 
       evaluatedSpans.push({ span, lang });
 
-      options?.onSegment?.({
+      callDataConsumer('onSegment', options?.onSegment, {
         segmentIndex: i,
         totalSegments: spans.length,
         startUs,
@@ -256,12 +258,14 @@ export async function runOfflineLanguageIdSegmentation(
       });
 
       if (lang && (previousLang === null || lang !== previousLang)) {
-        options?.onLanguageChanged?.({
-          previousLang,
-          currentLang: lang,
-          atUs: startUs,
-          segmentIndex: i,
-        });
+        if (options?.onLanguageChanged) {
+          dispatchSafely(options.onLanguageChanged, {
+            previousLang,
+            currentLang: lang,
+            atUs: startUs,
+            segmentIndex: i,
+          });
+        }
         previousLang = lang;
       }
 
@@ -410,7 +414,7 @@ export async function runOfflineLanguageIdLabeling(
         payload: { source: 'languageId', lang },
       });
 
-      options?.onSegment?.({
+      callDataConsumer('onSegment', options?.onSegment, {
         segmentIndex: i,
         totalSegments: spans.length,
         startUs,
@@ -420,12 +424,14 @@ export async function runOfflineLanguageIdLabeling(
       });
 
       if (lang && (previousLang === null || lang !== previousLang)) {
-        options?.onLanguageChanged?.({
-          previousLang,
-          currentLang: lang,
-          atUs: startUs,
-          segmentIndex: i,
-        });
+        if (options?.onLanguageChanged) {
+          dispatchSafely(options.onLanguageChanged, {
+            previousLang,
+            currentLang: lang,
+            atUs: startUs,
+            segmentIndex: i,
+          });
+        }
         previousLang = lang;
       }
     }
