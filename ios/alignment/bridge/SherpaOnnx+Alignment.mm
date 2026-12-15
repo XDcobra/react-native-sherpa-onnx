@@ -364,19 +364,6 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
-  if (textInBufferId == nil || [textInBufferId length] == 0) {
-    reject(kAlignmentErrBufferNotFound, @"textInBufferId is required", nil);
-    return;
-  }
-  if (audioInBufferId == nil || [audioInBufferId length] == 0) {
-    reject(kAlignmentErrBufferNotFound, @"audioInBufferId is required", nil);
-    return;
-  }
-  if (segmentOutBufferId == nil || [segmentOutBufferId length] == 0) {
-    reject(kSegmentErrInvalidArgument, @"segmentOutBufferId is required", nil);
-    return;
-  }
-
   // The engine is looked up when the call starts to run, on the engine's queue: a destroy that
   // lands before that rejects the call, one that lands later cannot free the session under it
   // (the call holds its own reference).
@@ -384,6 +371,19 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     // The instance first, under a lease for the whole run (the engine may have no model).
     AlignmentLease engine = AcquireAlignmentOrReject(instanceId, reject);
     if (!engine) return;
+    // The buffer ids follow the engine: a destroyed engine with a blank id is an instance error.
+    if (textInBufferId == nil || [textInBufferId length] == 0) {
+      reject(kAlignmentErrBufferNotFound, @"textInBufferId is required", nil);
+      return;
+    }
+    if (audioInBufferId == nil || [audioInBufferId length] == 0) {
+      reject(kAlignmentErrBufferNotFound, @"audioInBufferId is required", nil);
+      return;
+    }
+    if (segmentOutBufferId == nil || [segmentOutBufferId length] == 0) {
+      reject(kSegmentErrInvalidArgument, @"segmentOutBufferId is required", nil);
+      return;
+    }
     std::string executionProvider;
     try {
       std::string textId = [textInBufferId UTF8String];
