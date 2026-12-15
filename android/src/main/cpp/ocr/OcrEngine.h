@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OcrBackend.h"
+#include "OcrEngineConfig.h"
 #include "OcrRecognizeContext.h"
 #include "OcrReadingOrder.h"
 #include "OcrTypes.h"
@@ -9,7 +10,6 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace sherpa_onnx {
@@ -54,11 +54,18 @@ class OcrEngine {
   OcrEngine(const OcrEngine&) = delete;
   OcrEngine& operator=(const OcrEngine&) = delete;
 
-  void Load(const std::string& model_type, const std::string& model_dir,
-            const OcrLoadOptions& options);
+  /**
+   * Loads the backend of the resolved config (ResolveOcrInit; sherpa-onnx-ocr-init.h). Never
+   * throws: the result says what happened (success, out of memory, provider failure, the attempt
+   * report). A config that breaks an invariant is rejected; num_threads / max_side_len below 1
+   * take their default (the last-line safety net for a caller that builds a config itself).
+   */
+  OcrInitializeResult Initialize(const OcrEngineConfig& config);
   RecognizeOutcome RecognizeMulti(const std::string& image_buffer_id,
                                   const RecognizeOptions& options);
   void Release();
+  /** The engine registry's release hook (common/init/SoEngineRegistry.h). */
+  void release() { Release(); }
   bool IsLoaded() const { return backend_ != nullptr; }
   const char* Family() const;
   /** The execution provider that runs: the bare name of the attempt that created the engine. */
@@ -75,25 +82,6 @@ class OcrEngine {
   std::string provider_report_;
   OcrLoadOptions options_{};
   mutable std::mutex mutex_;
-};
-
-/** Process-wide engine instances keyed by JS/native instanceId. */
-class OcrEngineRegistry {
- public:
-  static OcrEngineRegistry& Instance();
-
-  OcrEngine& Create(const std::string& instance_id);
-  OcrEngine* Get(const std::string& instance_id);
-  /**
-   * Keeps the engine alive for the caller: a Destroy during a long recognize only drops
-   * the registry's reference, the engine is freed when the recognize lets go of its own.
-   */
-  std::shared_ptr<OcrEngine> Acquire(const std::string& instance_id);
-  bool Destroy(const std::string& instance_id);
-
- private:
-  std::mutex mutex_;
-  std::unordered_map<std::string, std::shared_ptr<OcrEngine>> engines_;
 };
 
 }  // namespace ocr

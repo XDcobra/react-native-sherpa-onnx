@@ -318,6 +318,7 @@ set(SOURCES
     ocr/OcrDetect.cpp
     ocr/OcrTextUtils.cpp
     ocr/OcrEngine.cpp
+    ocr/sherpa-onnx-ocr-init.cpp
     ocr/OcrBackendLoad.cpp
     ocr/OcrReadingOrder.cpp
     ocr/OcrTextData.cpp

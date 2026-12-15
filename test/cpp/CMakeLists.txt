@@ -118,6 +118,9 @@ add_executable(model_detect_test
   # The shared audio tagging init (rows, envelope, kind, detect + validate).
   "${CMAKE_CURRENT_SOURCE_DIR}/audio_tagging/audio_tagging_init_resolve_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audio_tagging/sherpa-onnx-audio-tagging-init.cpp"
+  # The shared OCR init (rows, envelope, kind, detect + validate; engine config invariants, run tracker).
+  "${CMAKE_CURRENT_SOURCE_DIR}/ocr/ocr_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ocr/sherpa-onnx-ocr-init.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -156,6 +159,7 @@ target_include_directories(model_detect_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/separation"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/slid"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audio_tagging"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ocr"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/speaker-embedding"
 )
 
