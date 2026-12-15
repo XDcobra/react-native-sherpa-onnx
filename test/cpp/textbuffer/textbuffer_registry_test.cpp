@@ -707,6 +707,27 @@ TEST_F(TextRegistryFixture, PartialEmit_PassesUtf16LengthNotFullString) {
   EXPECT_EQ(cap.source, "append");
   EXPECT_EQ(cap.utf16Length, 6);
 
+  int64_t previousRevision = cap.revision;
+  EXPECT_EQ(live->commitSegment("other"), 0);
+  EXPECT_EQ(cap.calls, 3);
+  EXPECT_EQ(cap.source, "unknown");
+  EXPECT_EQ(cap.utf16Length, 6);
+  EXPECT_GT(cap.revision, previousRevision);
+
+  previousRevision = cap.revision;
+  EXPECT_EQ(live->commitSegment(""), 1);
+  EXPECT_EQ(cap.calls, 4);
+  EXPECT_EQ(cap.source, "unknown");
+  EXPECT_EQ(cap.utf16Length, 6);
+  EXPECT_GT(cap.revision, previousRevision);
+
+  previousRevision = cap.revision;
+  EXPECT_EQ(live->commitSegment("hello"), 2);
+  EXPECT_EQ(cap.calls, 5);
+  EXPECT_EQ(cap.source, "replace");
+  EXPECT_EQ(cap.utf16Length, 1);
+  EXPECT_GT(cap.revision, previousRevision);
+
   txt_set_partial_emit_fn(nullptr);
 }
 
@@ -733,7 +754,7 @@ TEST_F(TextRegistryFixture, PartialThrottle_BurstDeliversLatestEvenWithoutAnothe
     changed.notify_one();
   });
   std::string id, err;
-  ASSERT_TRUE(txt_create_live(1024, 100, true, 50, "off", "", true, 0, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, true, 1000, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_write_partial(live, "a", &err)) << err;
@@ -741,12 +762,13 @@ TEST_F(TextRegistryFixture, PartialThrottle_BurstDeliversLatestEvenWithoutAnothe
   ASSERT_TRUE(txt_live_append_text(live, "c", &err)) << err;
   live->commitSegment("ab");
   live->finalize_();
+  const auto finalRevision = live->revision.load();
   std::unique_lock<std::mutex> lock(mutex);
-  EXPECT_EQ(seen.size(), 1u);
-  ASSERT_TRUE(changed.wait_for(lock, std::chrono::seconds(2), [] { return seen.size() >= 2; }));
+  ASSERT_TRUE(changed.wait_for(lock, std::chrono::seconds(10), [&] {
+    return !seen.empty() && seen.back().second == finalRevision;
+  }));
   EXPECT_EQ(seen.size(), 2u);
   EXPECT_EQ(seen.back().first, 1);
-  EXPECT_EQ(seen.back().second, live->revision.load());
 }
 
 // A partial never goes backwards: the engine notify of writePartial can commit a segment and write

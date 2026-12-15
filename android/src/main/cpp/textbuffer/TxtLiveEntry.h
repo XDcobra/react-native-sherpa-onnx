@@ -798,8 +798,8 @@ struct TxtLiveEntry {
 				}
 				int charLen = txt_utf16_length(text);
 				totalCharsWritten += charLen;
-				// A commit replaces the window with its remainder, which can be empty.
-				partialSource = "replace";
+				// A commit advances the revision even when it leaves the window unchanged.
+				partialSource = "unknown";
 				revision.fetch_add(1);
 				// Match former Android LiveTextEntry.commitSegment: strip committed
 				// prefix from the live window when present.
@@ -807,6 +807,7 @@ struct TxtLiveEntry {
 					currentText.compare(0, text.size(), text) == 0) {
 					currentText = currentText.substr(text.size());
 					currentUtf16Len_ = std::max(0, currentUtf16Len_ - charLen);
+					if (!text.empty()) partialSource = "replace";
 				}
 				// Never eagerly build full snapshot when spool is off; spool I/O after unlock.
 				// Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (C12).

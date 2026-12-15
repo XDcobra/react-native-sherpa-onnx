@@ -59,10 +59,18 @@ class PartialThrottle {
       slot.pending = false;
       return true;
     }
+    if (!timer_.joinable()) {
+      try {
+        timer_ = std::thread([this] { run(); });
+      } catch (...) {
+        // The write already advanced the revision. Let the caller emit after unlocking.
+        slot.next = now + slot.interval;
+        return true;
+      }
+    }
     slot.source = source ? source : "unknown";
     slot.length = length;
     if (!slot.pending) {
-      if (!timer_.joinable()) timer_ = std::thread([this] { run(); });
       slot.pending = true;
       changed_.notify_one();
     }
