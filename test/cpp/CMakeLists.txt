@@ -654,6 +654,21 @@ set_tests_properties(ocr_instruction_host_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
+# The JS-facing recognize result (ocr/OcrRecognizeJsValue.h, common/SoValue.h): key sets per
+# family and the cost that does not grow with the spans.
+add_executable(ocr_recognize_js_value_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/ocr/ocr_recognize_js_value_host_test.cpp"
+  "${OCR_CPP_ROOT}/OcrRecognizeJsValue.cpp"
+  "${OCR_CPP_ROOT}/markup/OcrElementKind.cpp"
+)
+target_include_directories(ocr_recognize_js_value_host_test PRIVATE
+  "${OCR_CPP_ROOT}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
+)
+target_link_libraries(ocr_recognize_js_value_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+add_test(NAME ocr_recognize_js_value_host_test COMMAND $<TARGET_FILE:ocr_recognize_js_value_host_test>)
+
 if(TARGET audio_decode_session_host_test)
   add_test(NAME audio_decode_session_host_test COMMAND $<TARGET_FILE:audio_decode_session_host_test>)
 endif()
