@@ -4,6 +4,7 @@
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <mutex>
 #include <new>
 #include <stdexcept>
 
@@ -375,6 +376,11 @@ void SherpaOnnxDestroySpeechSegment(const SherpaOnnxSpeechSegment*) {}
 // ---- speaker embedding extractor (shared by SID and diarization) ------------
 const SherpaOnnxSpeakerEmbeddingExtractor* SherpaOnnxCreateSpeakerEmbeddingExtractor(
     const SherpaOnnxSpeakerEmbeddingExtractorConfig* c) {
+  // The hook may block. Serialize only the fake engine's counters and step list.
+  const auto& hook = fake_engine::S().beforeEmbeddingCreate;
+  if (hook) hook(c->model);
+  static std::mutex createMutex;
+  std::lock_guard<std::mutex> lock(createMutex);
   fake_engine::MaybeThrowCreate(c->provider);
   return NewHandle<SherpaOnnxSpeakerEmbeddingExtractor>();
 }

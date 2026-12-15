@@ -6,7 +6,10 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
 #include <functional>
+#include <future>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -2005,4 +2008,58 @@ TEST_F(NativeRunExceptionTest, ASpeakerEmbeddingCacheHitReportsTheSharedExtracto
   EXPECT_EQ(second.executionProvider(), "cpu");
   second.Release();
   first.Release();
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingLoadsOtherKeysWhileSharingOneCreate) {
+  using namespace sherpaonnx::speaker_embedding;
+  using namespace std::chrono_literals;
+  EmbeddingRunnerOptions a, b;
+  a.model_path = "/m/blocked.onnx";
+  b.model_path = "/m/independent.onnx";
+  std::promise<void> entered, resume, joining;
+  auto gate = resume.get_future().share();
+  std::atomic<int> creates{0};
+  S().beforeEmbeddingCreate = [&](const char* path) {
+    if (a.model_path != path) return;
+    if (++creates == 1) entered.set_value();
+    gate.wait();
+  };
+
+  SpeakerEmbeddingRunner first, second, other;
+  auto loading = std::async(std::launch::async, [&] { return first.Acquire(a); });
+  EXPECT_EQ(entered.get_future().wait_for(5s), std::future_status::ready);
+  auto same = std::async(std::launch::async, [&] {
+    joining.set_value();
+    return second.Acquire(a);
+  });
+  EXPECT_EQ(joining.get_future().wait_for(5s), std::future_status::ready);
+  auto different = std::async(std::launch::async, [&] { return other.Acquire(b); });
+  // A global lock across create would block this until the gate opened.
+  EXPECT_EQ(different.wait_for(5s), std::future_status::ready);
+  EXPECT_EQ(same.wait_for(0s), std::future_status::timeout);
+  resume.set_value();
+  EXPECT_TRUE(loading.get().ok);
+  EXPECT_TRUE(same.get().ok);
+  EXPECT_TRUE(different.get().ok);
+  EXPECT_EQ(creates.load(), 1);
+  EXPECT_EQ(first.providerReport(), second.providerReport());
+  first.Release();
+  EXPECT_TRUE(second.isReady());
+  second.Release();
+  EXPECT_TRUE(first.Acquire(a).ok);
+  EXPECT_EQ(creates.load(), 2);  // the completed future did not pin the model
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingFailedLoadCanBeRetried) {
+  using namespace sherpaonnx::speaker_embedding;
+  EmbeddingRunnerOptions opts;
+  opts.model_path = "/m/retry.onnx";
+  SpeakerEmbeddingRunner runner;
+  S().create = Throw::kBadAlloc;
+  EXPECT_EQ(runner.Acquire(opts).code, kErrOutOfMemory);
+  EXPECT_FALSE(runner.isReady());
+  EXPECT_FALSE(runner.providerReport().empty());
+  S().create = Throw::kNone;
+  EXPECT_TRUE(runner.Acquire(opts).ok);
+  EXPECT_EQ(S().createdSteps.size(), 2u);
 }

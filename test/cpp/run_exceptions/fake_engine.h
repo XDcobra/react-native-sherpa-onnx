@@ -6,6 +6,7 @@
 // std::exception) when an execution provider or a Run fails, or
 // std::bad_alloc when memory runs out, and its C API does not catch either.
 
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -21,6 +22,7 @@ enum class Throw {
 };
 
 struct State {
+  std::function<void(const char*)> beforeEmbeddingCreate;
   Throw create = Throw::kNone;
   Throw run = Throw::kNone;
   // Live objects handed out by the fake engine: a leak shows as non-zero.
