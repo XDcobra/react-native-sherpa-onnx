@@ -67,10 +67,18 @@ class SoInstancePipelines {
   /** A start announces itself (first step of a migrated start, before any lease). */
   Reservation reserve(const std::string &instanceId) { return tracker_.reserve(instanceId); }
 
-  /** Remembers `pipelineId` as the live pipeline of `instanceId` (after it started). */
+  /**
+   * Remembers `pipelineId` as the live pipeline of `instanceId`. Not for a start: a start records
+   * its pipeline through `reservation.commit(pipelineId)`, which tracks it only when no quiesce
+   * ran since the reservation (a bare track after the worker started is invisible to a concurrent
+   * destroy / re-init).
+   */
   void track(const std::string &instanceId, const std::string &pipelineId) {
     tracker_.track(instanceId, pipelineId);
   }
+
+  /** The id of the pipeline tracked for `instanceId` (a stale id of an ended one is possible), or "". */
+  std::string activeId(const std::string &instanceId) { return tracker_.activeId(instanceId); }
 
   /** True while the pipeline of `instanceId` is registered and running. */
   bool isRunning(const std::string &instanceId) {

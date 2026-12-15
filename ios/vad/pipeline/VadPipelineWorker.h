@@ -53,6 +53,9 @@ public:
   StreamingPipelineStatus getStatus() override;
   void release() override;
 
+  /** A flush control call is in flight (the status reports it). */
+  void setFlushing(bool flushing) { flushing_.store(flushing); }
+  bool isFlushingNow() const { return flushing_.load(); }
   bool isSpeechDetectedNow() const;
   int queueDepthNow() const;
   int64_t segmentCountNow() const;
@@ -108,6 +111,7 @@ private:
   SoLiveOutputs outputs_;
 
   std::atomic<int> queueDepth_{0};
+  std::atomic<bool> flushing_{false};
   std::atomic<bool> speechDetected_{false};
 
   int cursorId_ = -1;

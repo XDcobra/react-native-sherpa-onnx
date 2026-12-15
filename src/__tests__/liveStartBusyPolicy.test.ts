@@ -122,7 +122,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       'ios/vad/bridge/SherpaOnnx+VAD.mm',
       'buf_acquire_start(',
-      'so_stop_pipeline_for_replace(',
+      'VadPipelines().replaceActive(',
     ],
     [
       'ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm',

@@ -66,41 +66,14 @@ SoInstancePipelines &VadPipelines() {
   return pipelines;
 }
 
-struct VadPipelineState {
-  std::string instanceId;
-  std::shared_ptr<VadPipelineWorker> worker;
-  bool running = true;
-  bool flushing = false;
-  int queueDepth = 0;
-  std::string error;
-};
-
-std::mutex g_vad_mutex;
-std::unordered_map<std::string, VadPipelineState> g_vad_pipelines;
-std::unordered_map<std::string, std::string> g_vad_instance_to_pipeline;
-
-std::shared_ptr<VadPipelineWorker> DetachPipelineLocked(
-  const std::string &pipelineId,
-  std::string *instanceIdOut = nullptr
-) {
-  auto pipelineIt = g_vad_pipelines.find(pipelineId);
-  if (pipelineIt == g_vad_pipelines.end()) {
-    return nullptr;
-  }
-  if (instanceIdOut != nullptr) {
-    *instanceIdOut = pipelineIt->second.instanceId;
-  }
-  auto worker = pipelineIt->second.worker;
-  g_vad_pipelines.erase(pipelineIt);
-  for (auto mapping = g_vad_instance_to_pipeline.begin();
-       mapping != g_vad_instance_to_pipeline.end();) {
-    if (mapping->second == pipelineId) {
-      mapping = g_vad_instance_to_pipeline.erase(mapping);
-    } else {
-      ++mapping;
-    }
-  }
-  return worker;
+/**
+ * The VAD worker registered under `pipelineId` in the shared streaming pipeline registry (the one
+ * registry every live pipeline lives in), or none.
+ */
+std::shared_ptr<VadPipelineWorker> VadWorkerOf(const std::string &pipelineId) {
+  std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
+  const auto it = g_streaming_pipelines.find(pipelineId);
+  return it == g_streaming_pipelines.end() ? nullptr : std::dynamic_pointer_cast<VadPipelineWorker>(it->second);
 }
 
 // A reset on a finished VAD pipeline rejects with its stored error code, otherwise
@@ -114,50 +87,10 @@ void RejectFinishedVadControl(
          so_finished_pipeline_failure_error(finished));
 }
 
-// Stops (joins) and records the live pipelines of an instance, then detaches them: a concurrent
-// pipeline control call still finds the pipeline until its worker is stopped.
+// The quiesce step of a destroy / re-init: revokes the starts that are on their way (they stop their
+// own worker) and stops the pipeline the tracker knows (stop -> record -> drop from the registry).
 void StopVadPipelinesForInstance(const std::string &iid) {
-  // The quiesce step first: it revokes the starts that are on their way (they stop their own
-  // worker) and stops the pipeline the tracker knows.
   VadPipelines().stopActive(iid);
-  std::vector<std::string> pipelineIdsToStop;
-  std::vector<std::shared_ptr<VadPipelineWorker>> workersToStop;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto addPipeline = [&](const std::string &pipelineId) {
-      auto stateIt = g_vad_pipelines.find(pipelineId);
-      if (stateIt == g_vad_pipelines.end()) {
-        return;
-      }
-      pipelineIdsToStop.push_back(pipelineId);
-      workersToStop.push_back(stateIt->second.worker);
-    };
-    auto mapping = g_vad_instance_to_pipeline.find(iid);
-    if (mapping != g_vad_instance_to_pipeline.end()) {
-      addPipeline(mapping->second);
-    }
-    for (const auto &entry : g_vad_pipelines) {
-      if (entry.second.instanceId == iid &&
-          std::find(pipelineIdsToStop.begin(), pipelineIdsToStop.end(), entry.first) ==
-              pipelineIdsToStop.end()) {
-        pipelineIdsToStop.push_back(entry.first);
-        workersToStop.push_back(entry.second.worker);
-      }
-    }
-  }
-  for (auto &w : workersToStop) {
-    if (w) {
-      so_mark_streaming_pipeline_stop_requested(w->pipelineId, w);
-      w->stop();
-      so_record_stopped_streaming_pipeline(w->pipelineId, w);
-    }
-  }
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    for (const auto &pipelineId : pipelineIdsToStop) {
-      DetachPipelineLocked(pipelineId, nullptr);
-    }
-  }
 }
 } // namespace
 
@@ -328,7 +261,6 @@ void StopVadPipelinesForInstance(const std::string &iid) {
   }
   std::string aid = [audioInBufferId UTF8String];
   std::string sid = [segmentOutBufferId UTF8String];
-  std::shared_ptr<VadPipelineWorker> staleWorker;
   const int sampleRate = engine->sampleRate();
   const int windowSize = engine->windowSize();
 
@@ -351,34 +283,17 @@ void StopVadPipelinesForInstance(const std::string &iid) {
   const int chunkSize = ([options[@"chunkSize"] respondsToSelector:@selector(intValue)] ? MAX(1, [options[@"chunkSize"] intValue]) : 512);
   // Busy, after the buffers: the old pipeline of the instance stops (the shared replace path:
   // stop -> wait -> record -> drop); one that still runs after the wait is not run next to.
-  std::string stalePipelineId;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto pit = g_vad_instance_to_pipeline.find(iid);
-    if (pit != g_vad_instance_to_pipeline.end()) {
-      stalePipelineId = pit->second;
-      auto stateIt = g_vad_pipelines.find(stalePipelineId);
-      if (stateIt != g_vad_pipelines.end()) {
-        staleWorker = stateIt->second.worker;
-      }
-    }
-  }
-  // Stop and record first, then detach: a destroy that runs meanwhile still finds the pipeline
-  // and waits for its stop instead of unloading the detector under the running worker. The
-  // replaced pipeline completes with reason `stopped`.
-  if (!VadPipelines().replaceActive(iid) ||
-      (staleWorker && !so_stop_pipeline_for_replace(staleWorker->pipelineId, staleWorker))) {
+  if (!VadPipelines().replaceActive(iid)) {
     reject(@"VAD_PIPELINE_ALREADY_RUNNING",
            [NSString stringWithFormat:@"VAD pipeline already running for instance: %@ (the previous one did not stop in time)",
                                       instanceId],
            nil);
     return;
   }
-  if (!stalePipelineId.empty()) {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    DetachPipelineLocked(stalePipelineId, nullptr);
-  }
 
+  // The id of the pipeline, known once the worker exists and before its thread starts (the events
+  // below read it from the worker thread).
+  auto pipelineIdBox = std::make_shared<std::string>();
   auto worker = std::make_shared<VadPipelineWorker>(
     iid,
     lease.liveAudio(0),
@@ -391,19 +306,12 @@ void StopVadPipelinesForInstance(const std::string &iid) {
       sid,
       std::move(engine),
     },
-    [weakSelf = self, iid](const std::string &type,
+    [weakSelf = self, iid, pipelineIdBox](const std::string &type,
                            const std::unordered_map<std::string, double> &numbers,
                            const std::unordered_map<std::string, std::string> &strings,
                            const std::unordered_map<std::string, bool> &flags) {
       if (!weakSelf) return;
-      std::string pid;
-      {
-        std::lock_guard<std::mutex> lock(g_vad_mutex);
-        auto it = g_vad_instance_to_pipeline.find(iid);
-        if (it != g_vad_instance_to_pipeline.end()) {
-          pid = it->second;
-        }
-      }
+      const std::string &pid = *pipelineIdBox;
       NSString *pipelineId = [NSString stringWithUTF8String:pid.c_str()];
       NSMutableDictionary *body = [NSMutableDictionary dictionary];
       body[@"type"] = [NSString stringWithUTF8String:type.c_str()];
@@ -429,39 +337,16 @@ void StopVadPipelinesForInstance(const std::string &iid) {
   // The worker owns the cursor from here on (it releases it even if it never runs).
   lease.claimCursor(0);
 
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    VadPipelineState state;
-    state.instanceId = iid;
-    state.worker = worker;
-    state.running = true;
-    g_vad_pipelines[worker->pipelineId] = state;
-    g_vad_instance_to_pipeline[iid] = worker->pipelineId;
-  }
+  *pipelineIdBox = worker->pipelineId;
 
-  try {
-    // Registered like every streaming pipeline: the generic control calls find it and its end
-    // is reported as `streamingPipelineCompleted` (reason `stopped` after a stop or a replace).
-    so_register_and_start_streaming_pipeline(self, worker->pipelineId, worker);
-    if (!reservation.commit(worker->pipelineId)) {
-      // A destroy or re-init of the id ran since the start began and may have missed the worker.
-      so_stop_pipeline_for_replace(worker->pipelineId, worker);
-      {
-        std::lock_guard<std::mutex> lock(g_vad_mutex);
-        DetachPipelineLocked(worker->pipelineId, nullptr);
-      }
-      RejectVad(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "VAD", iid));
-      return;
-    }
-  } catch (...) {
-    // A worker that did not start leaves no pipeline behind for the instance.
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    g_vad_pipelines.erase(worker->pipelineId);
-    auto pit = g_vad_instance_to_pipeline.find(iid);
-    if (pit != g_vad_instance_to_pipeline.end() && pit->second == worker->pipelineId) {
-      g_vad_instance_to_pipeline.erase(pit);
-    }
-    throw;
+  // Registered like every streaming pipeline: the generic control calls find it and its end
+  // is reported as `streamingPipelineCompleted` (reason `stopped` after a stop or a replace).
+  so_register_and_start_streaming_pipeline(self, worker->pipelineId, worker);
+  if (!reservation.commit(worker->pipelineId)) {
+    // A destroy or re-init of the id ran since the start began and may have missed the worker.
+    so_stop_pipeline_for_replace(worker->pipelineId, worker);
+    RejectVad(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "VAD", iid));
+    return;
   }
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:worker->pipelineId.c_str()] });
   });
@@ -648,35 +533,22 @@ void StopVadPipelinesForInstance(const std::string &iid) {
 {
   SherpaOnnxRunPipelineControl(pipelineId, @"VAD_FAILED", reject, ^{
   std::string pid = pipelineId ? [pipelineId UTF8String] : "";
-  std::shared_ptr<VadPipelineWorker> worker;
-  bool workerRunning = false;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto it = g_vad_pipelines.find(pid);
-    if (it == g_vad_pipelines.end()) {
-      StreamingPipelineStatus finished;
-      if (so_find_finished_streaming_pipeline(pid, &finished)) {
-        if (!finished.hasError()) {
-          resolve(nil); // finished well: nothing left to flush
-        } else {
-          RejectFinishedVadControl(reject, pid, finished);
-        }
-        return;
+  std::shared_ptr<VadPipelineWorker> worker = VadWorkerOf(pid);
+  if (!worker) {
+    StreamingPipelineStatus finished;
+    if (so_find_finished_streaming_pipeline(pid, &finished)) {
+      if (!finished.hasError()) {
+        resolve(nil); // finished well: nothing left to flush
+      } else {
+        RejectFinishedVadControl(reject, pid, finished);
       }
-      reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD pipeline not found", nil);
       return;
     }
-    worker = it->second.worker;
-    // Read once: the same answer decides the flushing flag and the path below.
-    workerRunning = worker && worker->isRunning();
-    if (workerRunning) {
-      it->second.flushing = true;
-    }
-  }
-  if (!worker) {
-    reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD worker not found", nil);
+    reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD pipeline not found", nil);
     return;
   }
+  // Read once: the same answer decides the flushing flag and the path below.
+  const bool workerRunning = worker->isRunning();
   if (!workerRunning) {
     // Ended but not stopped yet: the same answer as after the stop, whatever the event timing.
     const StreamingPipelineStatus ended = so_streaming_pipeline_final_status(pid, worker);
@@ -687,26 +559,16 @@ void StopVadPipelinesForInstance(const std::string &iid) {
     }
     return;
   }
+  worker->setFlushing(true);
   try {
     auto future = worker->flush();
     future.get();
   } catch (const std::exception &e) {
-    {
-      std::lock_guard<std::mutex> lock(g_vad_mutex);
-      auto it = g_vad_pipelines.find(pid);
-      if (it != g_vad_pipelines.end()) it->second.flushing = false;
-    }
+    worker->setFlushing(false);
     reject(@"VAD_INTERNAL_ERROR", [NSString stringWithUTF8String:e.what()], nil);
     return;
   }
-
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto it = g_vad_pipelines.find(pid);
-    if (it != g_vad_pipelines.end()) {
-      it->second.flushing = false;
-    }
-  }
+  worker->setFlushing(false);
   resolve(nil);
   });
 }
@@ -717,23 +579,14 @@ void StopVadPipelinesForInstance(const std::string &iid) {
 {
   SherpaOnnxRunPipelineControl(pipelineId, @"VAD_FAILED", reject, ^{
   std::string pid = pipelineId ? [pipelineId UTF8String] : "";
-  std::shared_ptr<VadPipelineWorker> worker;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto it = g_vad_pipelines.find(pid);
-    if (it == g_vad_pipelines.end()) {
-      StreamingPipelineStatus finished;
-      if (so_find_finished_streaming_pipeline(pid, &finished)) {
-        RejectFinishedVadControl(reject, pid, finished);
-        return;
-      }
-      reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD pipeline not found", nil);
+  std::shared_ptr<VadPipelineWorker> worker = VadWorkerOf(pid);
+  if (!worker) {
+    StreamingPipelineStatus finished;
+    if (so_find_finished_streaming_pipeline(pid, &finished)) {
+      RejectFinishedVadControl(reject, pid, finished);
       return;
     }
-    worker = it->second.worker;
-  }
-  if (!worker) {
-    reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD worker not found", nil);
+    reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD pipeline not found", nil);
     return;
   }
   if (!worker->isRunning()) {
@@ -757,33 +610,22 @@ void StopVadPipelinesForInstance(const std::string &iid) {
 {
   SherpaOnnxRunPipelineControl(pipelineId, @"VAD_FAILED", reject, ^{
   std::string pid = [pipelineId UTF8String];
-  std::string iid;
-  std::shared_ptr<VadPipelineWorker> worker;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto it = g_vad_pipelines.find(pid);
-    if (it == g_vad_pipelines.end()) {
-      if (so_find_finished_streaming_pipeline(pid)) {
-        resolve(nil); // already stopped: stop is an idempotent no-op
-        return;
-      }
-      reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD pipeline not found", nil);
+  std::shared_ptr<VadPipelineWorker> worker = VadWorkerOf(pid);
+  if (!worker) {
+    if (so_find_finished_streaming_pipeline(pid)) {
+      resolve(nil); // already stopped: stop is an idempotent no-op
       return;
     }
-    worker = it->second.worker;
+    reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD pipeline not found", nil);
+    return;
   }
 
-  // Stop (join) first, then detach: a destroy that runs meanwhile still finds the pipeline
-  // and waits for its stop instead of unloading the detector under the running worker.
-  if (worker) {
-    so_mark_streaming_pipeline_stop_requested(pid, worker);
-    worker->stop();
-    so_record_stopped_streaming_pipeline(pid, worker);
-  }
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    DetachPipelineLocked(pid, &iid);
-  }
+  // Stop (join) first, then drop the registry entry: a destroy that runs meanwhile still finds the
+  // pipeline and waits for its stop instead of unloading the detector under the running worker.
+  so_mark_streaming_pipeline_stop_requested(pid, worker);
+  worker->stop();
+  so_record_stopped_streaming_pipeline(pid, worker);
+  so_drop_streaming_pipeline(pid, worker);
   resolve(nil);
   });
 }
@@ -792,34 +634,24 @@ void StopVadPipelinesForInstance(const std::string &iid) {
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
-  std::shared_ptr<VadPipelineWorker> worker;
-  bool isFlushing = false;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto it = g_vad_pipelines.find([pipelineId UTF8String]);
-    if (it == g_vad_pipelines.end()) {
-      StreamingPipelineStatus finished;
-      if (so_find_finished_streaming_pipeline([pipelineId UTF8String], &finished)) {
-        NSMutableDictionary *out = [so_streaming_pipeline_status_dictionary(pipelineId, finished) mutableCopy];
-        out[@"isRunning"] = @NO;
-        out[@"isFlushing"] = @NO;
-        out[@"queueDepth"] = @0;
-        resolve(out);
-        return;
-      }
-      reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD pipeline not found", nil);
+  const std::string pid = [pipelineId UTF8String];
+  std::shared_ptr<VadPipelineWorker> worker = VadWorkerOf(pid);
+  if (!worker) {
+    StreamingPipelineStatus finished;
+    if (so_find_finished_streaming_pipeline(pid, &finished)) {
+      NSMutableDictionary *out = [so_streaming_pipeline_status_dictionary(pipelineId, finished) mutableCopy];
+      out[@"isRunning"] = @NO;
+      out[@"isFlushing"] = @NO;
+      out[@"queueDepth"] = @0;
+      resolve(out);
       return;
     }
-    worker = it->second.worker;
-    isFlushing = it->second.flushing;
-  }
-  if (!worker) {
-    reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD worker not found", nil);
+    reject(@"VAD_PIPELINE_NOT_FOUND", @"VAD pipeline not found", nil);
     return;
   }
   StreamingPipelineStatus status = worker->getStatus();
   NSMutableDictionary *out = [so_streaming_pipeline_status_dictionary(pipelineId, status) mutableCopy];
-  out[@"isFlushing"] = @(isFlushing);
+  out[@"isFlushing"] = @(worker->isFlushingNow());
   out[@"queueDepth"] = @(worker->queueDepthNow());
   resolve(out);
 }
@@ -831,18 +663,9 @@ void StopVadPipelinesForInstance(const std::string &iid) {
   const std::string iid = VadInstanceIdOf(instanceId);
   VadLease instance = AcquireVadOrReject(iid, reject);
   if (!instance) return;
-  std::shared_ptr<VadPipelineWorker> worker;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto pit = g_vad_instance_to_pipeline.find(iid);
-    if (pit != g_vad_instance_to_pipeline.end()) {
-      auto p = g_vad_pipelines.find(pit->second);
-      if (p != g_vad_pipelines.end()) {
-        worker = p->second.worker;
-      }
-    }
-  }
-  if (worker) {
+  // The running pipeline of the instance answers with its own state, else the engine does.
+  std::shared_ptr<VadPipelineWorker> worker = VadWorkerOf(VadPipelines().activeId(iid));
+  if (worker && worker->isRunning()) {
     resolve(@(worker->isSpeechDetectedNow()));
     return;
   }
