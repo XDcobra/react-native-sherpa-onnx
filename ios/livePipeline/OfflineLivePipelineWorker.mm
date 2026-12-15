@@ -2,6 +2,7 @@
 #include "TxtMetaBridge.h"
 #include "ort/ProviderError.h"
 
+#include <algorithm>
 #include <chrono>
 #include <new>
 #include <stdexcept>
@@ -267,8 +268,15 @@ void OfflineLivePipelineWorker::recordFailure(const std::exception *e) {
   // sherpa_onnx::ClassifyPipelineFailure (ort/ProviderError.h): a coded failure keeps its code
   // (as in the streaming workers and on Android); out of memory by type, process allocation text
   // or the module's code, and a run that failed off cpu are fatal.
-  const sherpa_onnx::PipelineFailureKind kind =
-      sherpa_onnx::ClassifyPipelineFailure(e, oomCode, fatalFailureCodes());
+  std::vector<std::string> fatalCodes = fatalFailureCodes();
+  const std::vector<std::string> oomAliases = outOfMemoryAliasCodes();
+  fatalCodes.insert(fatalCodes.end(), oomAliases.begin(), oomAliases.end());
+  sherpa_onnx::PipelineFailureKind kind =
+      sherpa_onnx::ClassifyPipelineFailure(e, oomCode, fatalCodes);
+  if (std::find(oomAliases.begin(), oomAliases.end(), kind.module_code) != oomAliases.end()) {
+    // An engine's own out-of-memory code is this module's out-of-memory.
+    kind.out_of_memory = true;
+  }
   {
     std::lock_guard<std::mutex> statusLock(statusMtx_);
     errorCode_ = kind.out_of_memory ? oomCode

@@ -31,8 +31,8 @@ protected:
   void onRunEnded() override;
   std::string outOfMemoryCode() const override { return sherpaonnx::speaker_identification::kErrOutOfMemory; }
   std::string failureCode() const override { return sherpaonnx::speaker_identification::kErrLabelFailed; }
-  /** The extractor's own out-of-memory code (a coded native error) ends the run fatally as well. */
-  std::vector<std::string> fatalFailureCodes() const override { return {sherpaonnx::kSpeakerEmbeddingCodes.outOfMemory}; }
+  /** The extractor's own out-of-memory code (a coded native error) is this module's out-of-memory (as on Android). */
+  std::vector<std::string> outOfMemoryAliasCodes() const override { return {sherpaonnx::kSpeakerEmbeddingCodes.outOfMemory}; }
 
 protected:
 private:

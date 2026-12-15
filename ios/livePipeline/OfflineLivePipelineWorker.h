@@ -93,6 +93,12 @@ protected:
   virtual std::string failureCode() const { return ""; }
   /** Module codes that stop the pipeline: every later segment would fail the same way. */
   virtual std::vector<std::string> fatalFailureCodes() const { return {}; }
+  /**
+   * Codes of an engine the run calls (another module's out-of-memory code) that count as this
+   * module's out-of-memory: the pipeline fails with outOfMemoryCode() and stops, like Android's
+   * isModuleOutOfMemory.
+   */
+  virtual std::vector<std::string> outOfMemoryAliasCodes() const { return {}; }
 
   /**
    * The module's live outputs (set once in the subclass constructor). After a refused write
