@@ -346,9 +346,19 @@ const engine = await createAlignment({
 console.log(engine.executionProvider); // 'coreml', or 'cpu' when it fell back
 ```
 
-`model.provider` is a `ProviderRequest`: a string is one attempt, a list is tried in order, nothing is added. `model.numThreads` is an integer >= 1. `engine.executionProvider` names the attempt that created the model and `engine.providerAttempts` lists every attempt (see [Execution providers](./execution-providers.md)). Every engine owns its own model: two engines hold two models, and `destroy()` of one frees only its own.
+The model options (the same on Android and iOS: one native resolve checks them before any model file is read):
 
-A model that cannot be created rejects `createAlignment`, like every other engine: `ALIGNMENT_PROVIDER_FAILED` (every attempt failed and the last one was not `cpu`; `error.userInfo` is `{ provider, phase: 'init', attempts }`), `ALIGNMENT_INIT_FAILED` (`error.userInfo.attempts`) or `ALIGNMENT_OUT_OF_MEMORY` (`error.userInfo.attempts`). A vocabulary the engine was given (the `vocab.json` that model detection found in the model folder, or `customConfig.vocab`) that cannot be read or is not a usable vocabulary rejects `ALIGNMENT_INIT_FAILED` too, with an empty `attempts`: the engine never falls back to the English defaults for it, which would give wrong timings without a notice. Without a vocabulary the engine uses the English defaults; in custom mode a `vocab.json` next to the model is still used when it parses and ignored when it does not. A named vocabulary file that is empty is rejected like an unusable one. Memory: the model and its working memory stay allocated until `destroy()`; see [Memory and models](./memory-and-models.md).
+| Option | Description |
+| --- | --- |
+| `numThreads` | whole number >= 1, default 0 (not set: ONNX Runtime picks its own thread count). Unlike the other engines the default is not 1; passing `0` itself is rejected |
+| `provider` | `ProviderRequest`, default `'cpu'`: a string is one attempt, a list is tried in order, nothing is added |
+| `quantization` | auto model only (`modelSource`): the quantization preference of the model detection, honoured on both platforms |
+
+`model.provider` is a `ProviderRequest` (see [Execution providers](./execution-providers.md)). `engine.executionProvider` names the attempt that created the model and `engine.providerAttempts` lists every attempt. Every engine owns its own model: two engines hold two models, there is no process-wide model cache, and `destroy()` of one frees only its own. `createAlignment` makes one native init call: the model detection (auto) or the path validation (custom) runs inside it, not in a call before it.
+
+An option value that is not usable rejects with `ALIGNMENT_INVALID_ARGUMENT` naming the option, before any model file is read: `numThreads: 1.5` (never rounded), `0`, a negative or non-finite number, or a value of the wrong type; so does a custom model with a required path missing. A model that cannot be found, detected or created rejects with `ALIGNMENT_INIT_FAILED`, `ALIGNMENT_PROVIDER_FAILED` (every attempt failed and the last one was not `cpu`; `error.userInfo` is `{ provider, phase: 'init', attempts }`) or `ALIGNMENT_OUT_OF_MEMORY` (`error.userInfo.attempts`). A vocabulary the engine was given (the `vocab.json` that model detection found in the model folder, or `customConfig.vocab`) that cannot be read or is not a usable vocabulary rejects `ALIGNMENT_INIT_FAILED` too, with an empty `attempts`: the engine never falls back to the English defaults for it, which would give wrong timings without a notice. Without a vocabulary the engine uses the English defaults; in custom mode a `vocab.json` next to the model is still used when it parses and ignored when it does not. A named vocabulary file that is empty is rejected like an unusable one. Memory: the model and its working memory stay allocated until `destroy()`; see [Memory and models](./memory-and-models.md).
+
+Initializing an instance id that already exists (native module level; `createAlignment` always makes a new id) first resolves the new options completely; an invalid option or a model that is not found rejects and leaves the running engine untouched. Then it waits for running native calls of the engine to end (and for a destroyed engine's call that is still ending), releases the old model and only then loads the new one, so two copies of the model never coexist. Alignment has no live pipeline and no cancel hook: a running native call is not cancelled, it finishes on its engine. When the load fails the id stays registered but has no engine: every call on it rejects with `ALIGNMENT_INSTANCE_NOT_FOUND`, the same on both platforms, until an init succeeds or the instance is destroyed. A second init of the same id while one runs rejects with `ALIGNMENT_INSTANCE_BUSY`; so does an init whose wait for a running call times out (nothing is released then). Loads of one registry run one after the other.
 
 ### `engine.alignTextToAudio(textIn, audioIn, segmentOut, options)`
 
@@ -395,7 +405,7 @@ const run = engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 
 ### `engine.destroy()`
 
-Frees the engine's model. The `alignTextToAudio` calls of this engine that are running finish first, a `segmentation.mode: 'auto'` run with all of its anchors included; the promise resolves after the model is freed. Calls made after `destroy()` throw `ALIGNMENT_DESTROYED`. Calling it again returns the same promise. If freeing the model failed (`ALIGNMENT_DESTROY_FAILED`), calling `destroy()` again tries once more; new calls stay rejected in the meantime. `destroy()` does not cut a run short: to end a `segmentation.mode: 'auto'` run sooner, abort the `options.signal` it was started with (the run stops between anchors), then call `destroy()`. Android and iOS behave the same.
+Releases the engine's model. The `alignTextToAudio` calls of this engine that are running finish first, a `segmentation.mode: 'auto'` run with all of its anchors included; then the native destroy resolves at once and is never `ALIGNMENT_INSTANCE_BUSY`: a native call that still runs keeps the engine until it ends, and the model is freed then (a deferred free). Calls made after `destroy()` throw `ALIGNMENT_INSTANCE_NOT_FOUND`. Calling it again returns the same promise. If releasing the native resources failed unexpectedly (`ALIGNMENT_DESTROY_FAILED`), calling `destroy()` again tries once more; new calls stay rejected in the meantime. `destroy()` does not cut a run short: to end a `segmentation.mode: 'auto'` run sooner, abort the `options.signal` it was started with (the run stops between anchors), then call `destroy()`. Android and iOS behave the same.
 
 ```ts
 destroy(): Promise<void>;
@@ -561,7 +571,9 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | --- | --- |
 | `ALIGNMENT_BUFFER_NOT_FOUND` | text or audio buffer id not found |
 | `ALIGNMENT_PROVIDER_FAILED` | Thrown by `createAlignment`: no provider of `model.provider` could create the model (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them). Thrown by a call: a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a `model.provider` list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
-| `ALIGNMENT_INIT_FAILED` | Thrown by `createAlignment`: the model could not be created and the last attempt was `cpu` (or none was made), or the vocabulary it was given is unreadable or not usable; `error.userInfo.attempts` lists the attempts (empty when none was made) |
+| `ALIGNMENT_INIT_FAILED` | Thrown by `createAlignment`: the model could not be found, detected or created and the last attempt was `cpu` (or none was made), or the vocabulary it was given is unreadable or not usable; `error.userInfo.attempts` lists the attempts (empty when none was made) |
+| `ALIGNMENT_INSTANCE_NOT_FOUND` | No usable engine for this id: a call after `engine.destroy()`, an unknown id, or an engine whose re-init failed (the same on both platforms). An `accurate` call on an engine created without a model is `ALIGNMENT_MODEL_MISSING`, not this code |
+| `ALIGNMENT_INSTANCE_BUSY` | An init of the same id is already running, or the engine is still used by a native call that did not end within the wait. Only an init answers it; `engine.destroy()` never does |
 | `PROVIDER_INVALID_REQUEST` | The `model.provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `ALIGNMENT_BUFFER_KIND_MISMATCH` | expected `txt_off_*` (text) or `off_*` (audio), wrong kind |
 | `ALIGNMENT_BUFFER_EMPTY` | text buffer empty or not populated, or audio buffer has no samples |
@@ -570,8 +582,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `SEGMENT_BUFFER_KIND_MISMATCH` | expected `seg_off_*` output buffer |
 | `SEGMENT_INVALID_STATE` | output segment buffer already populated (checked before the run) |
 | `ALIGNMENT_MODEL_MISSING` | an `accurate` call on an engine created without `model`; also `createAlignment` when `model.modelSource` resolves to an empty folder |
-| `ALIGNMENT_DESTROYED` | a call after `engine.destroy()` |
-| `ALIGNMENT_DESTROY_FAILED` | `engine.destroy()`: releasing the native resources failed (Android only: also when the module is shutting down; the iOS release always resolves) |
+| `ALIGNMENT_DESTROY_FAILED` | `engine.destroy()`: the native release failed unexpectedly (Android only: also when the module is shutting down); a destroy is never busy |
 | `ALIGNMENT_CHUNKS_MISSING` | estimated mode without `segmentSampleCounts` |
 | `ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS` | ASR-mediated strategy requires timestamped hypothesis tokens |
 | `ALIGNMENT_LINKER_NO_MAPPING` | `asrMediated` linker produced no usable mapping units |
@@ -585,13 +596,12 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `ALIGNMENT_FAILED` | A run failed in a way no more specific code covers (also an invalid option reported by the native parser). |
 | `ALIGNMENT_FORCED_CTC_FAILED` | The native forced-CTC pass failed (for example an empty window text). |
 | `ALIGNMENT_GRANULARITY_INVALID` | `granularity` is not one of the supported values. |
-| `ALIGNMENT_INVALID_ARGUMENT` | Custom config or a native argument is invalid. |
+| `ALIGNMENT_INVALID_ARGUMENT` | An option is out of range, of the wrong type or inconsistent (for example `numThreads: 0`, a `numThreads` that is not a whole number, `segmentation` malformed), a custom config value is invalid, or the instance id is blank. |
 | `ALIGNMENT_LINKER_FAILED` | Building the segment link map of an accurate alignment failed. |
 | `ALIGNMENT_LINKER_INPUT_INVALID` | The linker input is invalid (for example an anchor segment buffer without a speech segment). |
-| `ALIGNMENT_MODEL_LOAD_FAILED` | The alignment model path is missing after validation or the model did not load. |
+| `ALIGNMENT_MODEL_LOAD_FAILED` | The custom alignment model path is missing after validation. |
 | `ALIGNMENT_MODEL_PATH_INVALID` | The custom model path or `modelType` is invalid (a custom model needs `modelType: 'wav2vec2'`). |
 | `ALIGNMENT_NATIVE_ACCURATE_FAILED` | The native accurate-alignment call failed (for example a null argument). |
-| `ALIGNMENT_OPTIONS_INVALID` | An option is out of range or inconsistent (for example `numThreads < 1`). |
 
 ## Use case examples
 
