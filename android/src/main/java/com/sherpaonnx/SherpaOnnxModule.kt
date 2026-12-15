@@ -35,7 +35,9 @@ import com.sherpaonnx.audiotagging.facade.SherpaOnnxAudioTaggingHelper
 import com.sherpaonnx.audiotagging.facade.SherpaOnnxAudioTaggingLivePipelineHelper
 import com.sherpaonnx.enhancement.facade.SherpaOnnxEnhancementHelper
 import com.sherpaonnx.separation.facade.SherpaOnnxSeparationHelper
+import com.sherpaonnx.speakerembedding.core.SpeakerEmbeddingErrorCodes
 import com.sherpaonnx.speakerembedding.facade.SherpaOnnxSpeakerEmbeddingHelper
+import com.sherpaonnx.speakeridentification.core.SpeakerIdentificationErrorCodes
 import com.sherpaonnx.speakeridentification.facade.SherpaOnnxSpeakerIdentificationLivePipelineHelper
 import com.sherpaonnx.diarization.facade.SherpaOnnxDiarizationHelper
 import com.sherpaonnx.punctuation.facade.SherpaOnnxOfflinePunctuationLivePipelineHelper
@@ -51,6 +53,7 @@ import com.sherpaonnx.stt.facade.SherpaOnnxOfflineSttLivePipelineHelper
 import com.sherpaonnx.stt.facade.SherpaOnnxOnlineSttHelper
 import com.sherpaonnx.stt.facade.SherpaOnnxSttHelper
 import com.sherpaonnx.tts.core.SherpaOnnxTtsCoordinator
+import com.sherpaonnx.tts.core.TtsErrorCodes
 import com.sherpaonnx.tts.facade.SherpaOnnxCommonTtsHelper
 import com.sherpaonnx.tts.facade.SherpaOnnxOfflineTtsHelper
 import com.sherpaonnx.vad.facade.SherpaOnnxVadHelper
@@ -7947,7 +7950,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise
   ) {
     // Init, param update (re-init) and destroy of one instance run serially off the module thread.
-    runOffModuleInit("tts:$instanceId", promise, "TTS_INIT_FAILED") { initPromise ->
+    runOffModuleInit("tts:$instanceId", promise, TtsErrorCodes.INIT_FAILED) { initPromise ->
       commonTtsHelper.initializeTts(instanceId, options, initPromise)
     }
   }
@@ -7977,7 +7980,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     lengthScale: Double?,
     promise: Promise
   ) {
-    runOffModuleThread("tts:$instanceId", promise, "TTS_INIT_FAILED") {
+    runOffModuleThread("tts:$instanceId", promise, TtsErrorCodes.INIT_FAILED) {
       offlineTtsHelper.updateTtsParams(instanceId, noiseScale, noiseScaleW, lengthScale, promise)
     }
   }
@@ -8188,7 +8191,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    runDetect(promise, "SPEAKER_EMBEDDING_DETECT_FAILED") {
+    runDetect(promise, SpeakerEmbeddingErrorCodes.DETECT_FAILED) {
       speakerEmbeddingHelper.detectSpeakerEmbeddingModel(modelDir, assetName, modelType, quantization, promise)
     }
   }
@@ -8697,7 +8700,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleInit("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_INIT_FAILED") { initPromise ->
+    runOffModuleInit("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.INIT_FAILED) { initPromise ->
       speakerEmbeddingHelper.initializeSpeakerEmbeddingExtractor(instanceId, options, initPromise)
     }
   }
@@ -8711,7 +8714,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise
   ) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.COMPUTE_FAILED) {
       speakerEmbeddingHelper.computeSpeakerEmbeddingOffline(
         instanceId,
         audioBufferId,
@@ -8738,7 +8741,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise
   ) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.COMPUTE_FAILED) {
       speakerEmbeddingHelper.identifySpeakerOffline(
         instanceId,
         managerId,
@@ -8762,7 +8765,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.COMPUTE_FAILED) {
       speakerEmbeddingHelper.verifySpeakerOffline(
         instanceId,
         managerId,
@@ -8785,7 +8788,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSamples: ReadableArray?,
     promise: Promise,
   ) {
-    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.COMPUTE_FAILED) {
       speakerEmbeddingHelper.enrollSpeakerOffline(
         instanceId,
         managerId,
@@ -8808,7 +8811,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise
   ) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.COMPUTE_FAILED) {
       speakerEmbeddingHelper.labelSpeakerIdentificationOfflineSegments(
         instanceId,
         managerId,
@@ -8829,7 +8832,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_IDENTIFICATION_LABEL_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerIdentificationErrorCodes.LABEL_FAILED) {
       speakerIdentificationLivePipelineHelper.startSpeakerIdentificationOfflineLivePipeline(
         instanceId = instanceId,
         managerId = managerId,
@@ -8842,7 +8845,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroySpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_DESTROY_FAILED") {
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.DESTROY_FAILED) {
       speakerEmbeddingHelper.destroySpeakerEmbeddingExtractor(instanceId, promise)
     }
   }

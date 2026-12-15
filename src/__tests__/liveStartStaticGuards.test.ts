@@ -60,9 +60,6 @@ const ALLOWED: Record<string, Record<string, number>> = {
     'TextPipelineRegistry.getLive(': 1,
   },
   [`${J}/pcm/PcmPlayerService.kt`]: { '_BUFFER_NOT_FOUND"': 1 },
-  [`${J}/speakerembedding/facade/SherpaOnnxSpeakerEmbeddingHelper.kt`]: {
-    '_BUFFER_NOT_FOUND"': 1,
-  },
   [`${J}/vad/facade/SherpaOnnxVadHelper.kt`]: {
     'SegmentPipelineRegistry.getLive(': 1,
   },

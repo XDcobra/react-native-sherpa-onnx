@@ -43,8 +43,8 @@ internal class TtsOfflineLivePipelineWorker(
   textInput = textInput,
 ) {
 
-  override val outOfMemoryCode = "TTS_OUT_OF_MEMORY"
-  override val failureCode = "TTS_GENERATE_FAILED"
+  override val outOfMemoryCode = TtsErrorCodes.OUT_OF_MEMORY
+  override val failureCode = TtsErrorCodes.GENERATE_FAILED
   override val featureName = "text-to-speech"
 
   /**
@@ -69,14 +69,14 @@ internal class TtsOfflineLivePipelineWorker(
     if (audio != null) return audio
     if (raw != null && raw["success"] as? Boolean == true) return null
     val (code, message) = TtsNative.generateError(raw)
-    if (code == "TTS_EMPTY_OUTPUT") return null
+    if (code == TtsErrorCodes.EMPTY_OUTPUT) return null
     // A generate that failed off cpu: TTS_PROVIDER_FAILED, with the provider in the text.
     ProviderErrors.throwIfProviderFailure(raw)
     throw PipelineFailureException(
       code = code,
       message = message,
       // Without a lexicon every plain-text segment fails the same way.
-      fatal = code == outOfMemoryCode || code == "TTS_LEXICON_MISSING",
+      fatal = code == outOfMemoryCode || code == TtsErrorCodes.LEXICON_MISSING,
     )
   }
 

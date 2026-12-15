@@ -1,6 +1,8 @@
 package com.sherpaonnx.speakeridentification.pipeline
 
 import android.util.Log
+import com.sherpaonnx.speakerembedding.core.SpeakerEmbeddingErrorCodes
+import com.sherpaonnx.speakeridentification.core.SpeakerIdentificationErrorCodes
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
@@ -29,8 +31,8 @@ internal class SpeakerIdentificationOfflineLivePipelineWorker(
   textInput = null,
 ) {
 
-  override val outOfMemoryCode = "SPEAKER_EMBEDDING_OUT_OF_MEMORY"
-  override val failureCode = "SPEAKER_EMBEDDING_COMPUTE_FAILED"
+  override val outOfMemoryCode = SpeakerIdentificationErrorCodes.OUT_OF_MEMORY
+  override val failureCode = SpeakerIdentificationErrorCodes.LABEL_FAILED
   override val featureName = "speaker identification"
 
   /**
@@ -39,6 +41,10 @@ internal class SpeakerIdentificationOfflineLivePipelineWorker(
    */
   override fun isEngineGone(e: Throwable) =
     e is NativeCodedException && e.code == INSTANCE_NOT_FOUND_CODE
+
+  /** The extractor's own out-of-memory code (a coded native error) ends the run as out of memory. */
+  override fun isModuleOutOfMemory(e: Throwable) =
+    e is NativeCodedException && e.code == SpeakerEmbeddingErrorCodes.OUT_OF_MEMORY
 
   private val outputs = LiveOutputs(StartCodesId.SpeakerIdentification, listOf(LiveOutput(LiveBufKind.LIVE_SEG, segmentsOutEntry.bufferId)))
   override fun liveOutputs(): LiveOutputs = outputs
@@ -106,6 +112,6 @@ internal class SpeakerIdentificationOfflineLivePipelineWorker(
     private const val TAG = "SherpaOnnx:sid-live"
 
     /** The code of the shared native instance rule (the extractor or the manager is gone). */
-    private const val INSTANCE_NOT_FOUND_CODE = "SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND"
+    private const val INSTANCE_NOT_FOUND_CODE = SpeakerEmbeddingErrorCodes.INSTANCE_NOT_FOUND
   }
 }

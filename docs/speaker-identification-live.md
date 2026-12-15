@@ -259,7 +259,8 @@ Engine, detect, enrollment, and offline result types: [speaker-identification-of
 | `AUDIO_BUFFER_INVALIDATED` | The live audio buffer passed as input was moved into an offline buffer and is no longer valid when the pipeline starts; the start rejects and nothing runs (the buffer is reported as moved, not as not found). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND` | Live start: the embedding extractor has no usable engine in the shared native registry (never initialized, destroyed or its re-init failed; both platforms). A destroy or re-init of the extractor (or of the manager) during a running pipeline ends it as `stopped`. |
 | `SPEAKER_IDENTIFICATION_MANAGER_NOT_FOUND` | Live start: the embedding manager has no usable engine in the shared native registry (both platforms). |
-| `SPEAKER_IDENTIFICATION_LABEL_FAILED` | Segmentation engine did not produce an internal segment buffer. |
+| `SPEAKER_IDENTIFICATION_LABEL_FAILED` | Segmentation engine did not produce an internal segment buffer, the start failed, or a labeling run failed. |
+| `SPEAKER_IDENTIFICATION_OUT_OF_MEMORY` | A labeling run ran out of memory (Android also maps the extractor's out-of-memory code to it); the pipeline ends fatally. |
 | `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal labeling error when native sends no module code. |
 | `SPEAKER_EMBEDDING_*` / `SEGMENT_*` | Same native / segment codes as [offline SID](speaker-identification-offline.md#error-codes). |
 

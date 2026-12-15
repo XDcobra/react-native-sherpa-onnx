@@ -11,6 +11,7 @@
 #include "SegmentRegistry.h"
 #include "../../speaker-embedding/core/SpeakerEmbeddingBridgeState.h"
 #include "speaker-embedding-registry.h"
+#include "speaker-identification-codes.h"
 #include "../pipeline/SpeakerIdentificationOfflineLivePipelineWorker.h"
 #include "sherpa-onnx-speaker-embedding-wrapper.h"
 
@@ -36,13 +37,13 @@
   NSString *segmentLiveBufferId = options.segmentLiveBufferId();
   const float threshold = static_cast<float>(options.threshold());
 
-  SherpaOnnxRunPipelineStartOnInstance(@"speakerEmbedding", instanceId, @"SPEAKER_IDENTIFICATION_LABEL_FAILED", reject, ^{
+  SherpaOnnxRunPipelineStartOnInstance(@"speakerEmbedding", instanceId, @(sherpaonnx::speaker_identification::kErrLabelFailed), reject, ^{
   if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"instanceId is required", nil);
+    reject(@(sherpaonnx::speaker_identification::kErrInvalidArgument), @"instanceId is required", nil);
     return;
   }
   if (managerId == nil || [managerId length] == 0) {
-    reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"managerId is required", nil);
+    reject(@(sherpaonnx::speaker_identification::kErrInvalidArgument), @"managerId is required", nil);
     return;
   }
 
@@ -57,7 +58,7 @@
   }
 
   if (!std::isfinite(threshold)) {
-    reject(@"SPEAKER_IDENTIFICATION_INVALID_ARGUMENT", @"options.threshold must be a finite number", nil);
+    reject(@(sherpaonnx::speaker_identification::kErrInvalidArgument), @"options.threshold must be a finite number", nil);
     return;
   }
 
@@ -90,12 +91,12 @@
   // the pipeline (the registries' quiesce steps) and the engines are released when it ended.
   auto extractor = sherpaonnx::SpeakerEmbeddingExtractors().acquire(instanceIdStr);
   if (!extractor) {
-    reject(@"SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND", @"Speaker embedding extractor not initialized", nil);
+    reject(@(sherpaonnx::speaker_identification::kErrInstanceNotFound), @"Speaker embedding extractor not initialized", nil);
     return;
   }
   auto manager = sherpaonnx::SpeakerEmbeddingManagers().acquire(managerIdStr);
   if (!manager) {
-    reject(@"SPEAKER_IDENTIFICATION_MANAGER_NOT_FOUND", @"Speaker embedding manager not found", nil);
+    reject(@(sherpaonnx::speaker_identification::kErrManagerNotFound), @"Speaker embedding manager not found", nil);
     return;
   }
 
@@ -117,7 +118,7 @@
   try {
     if (!sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().replaceActive(instanceIdStr)) {
       // The old pipeline still runs after the wait: do not run a second one on the same engine.
-      reject(@"SPEAKER_IDENTIFICATION_PIPELINE_ALREADY_RUNNING",
+      reject(@(sherpaonnx::speaker_identification::kErrPipelineAlreadyRunning),
              [NSString stringWithFormat:@"Speaker identification pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
              nil);
       return;
@@ -144,16 +145,16 @@
       // A destroy or re-init of the extractor or the manager ran since the start began and may
       // have missed the worker: stop it and answer like a start on an engine that is gone.
       so_stop_pipeline_for_replace(pipelineId, worker);
-      reject(@"SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND", @"Speaker embedding extractor or manager was destroyed or re-initialized while the pipeline started", nil);
+      reject(@(sherpaonnx::speaker_identification::kErrInstanceNotFound), @"Speaker embedding extractor or manager was destroyed or re-initialized while the pipeline started", nil);
       return;
     }
     started = true;
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
   } catch (const std::exception &e) {
-    reject(@"SPEAKER_IDENTIFICATION_LABEL_FAILED", [NSString stringWithUTF8String:e.what()], nil);
+    reject(@(sherpaonnx::speaker_identification::kErrLabelFailed), [NSString stringWithUTF8String:e.what()], nil);
   } catch (...) {
-    reject(@"SPEAKER_IDENTIFICATION_LABEL_FAILED", @"Failed to start SID live pipeline", nil);
+    reject(@(sherpaonnx::speaker_identification::kErrLabelFailed), @"Failed to start SID live pipeline", nil);
   }
   });
 }

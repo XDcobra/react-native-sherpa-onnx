@@ -9,6 +9,7 @@ import com.facebook.react.bridge.ReadableType
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.errors.ProviderErrors
+import com.sherpaonnx.tts.core.TtsErrorCodes
 import com.sherpaonnx.tts.nativeapi.TtsNative
 
 /**
@@ -43,11 +44,11 @@ internal class TtsInitializationService(
   /** The native result of an init or update on the promise (on the UI thread). */
   private fun settle(promise: Promise, raw: HashMap<String, Any>?, fallbackMessage: String) {
     if (raw == null) {
-      rejectOnUiThread(promise, "TTS_INIT_FAILED", "$fallbackMessage: native call returned null")
+      rejectOnUiThread(promise, TtsErrorCodes.INIT_FAILED, "$fallbackMessage: native call returned null")
       return
     }
     if (raw["success"] as? Boolean != true) {
-      val code = raw["code"] as? String ?: "TTS_INIT_FAILED"
+      val code = raw["code"] as? String ?: TtsErrorCodes.INIT_FAILED
       val message = raw["error"] as? String ?: fallbackMessage
       Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts reject $code: $message")
       mainHandler.post { ProviderErrors.rejectInitFailure(promise, code, message, ProviderErrors.reportOf(raw)) }
@@ -85,13 +86,13 @@ internal class TtsInitializationService(
       Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject OOM", e)
       rejectOnUiThread(
         promise,
-        "TTS_OUT_OF_MEMORY",
+        TtsErrorCodes.OUT_OF_MEMORY,
         "Not enough memory to load the TTS model. Free memory or use a smaller model.",
         e,
       )
     } catch (e: Throwable) {
       Log.e("SherpaOnnxTts", "[SherpaOnnx:init] tts Create branch=reject ${e.message}", e)
-      rejectOnUiThread(promise, "TTS_INIT_FAILED", "Failed to initialize TTS: ${e.message}", e)
+      rejectOnUiThread(promise, TtsErrorCodes.INIT_FAILED, "Failed to initialize TTS: ${e.message}", e)
     }
   }
 
@@ -115,10 +116,10 @@ internal class TtsInitializationService(
       settle(promise, raw, "Failed to update TTS params")
     } catch (e: OutOfMemoryError) {
       Log.e("SherpaOnnxTts", "tts update OOM", e)
-      rejectOnUiThread(promise, "TTS_OUT_OF_MEMORY", "Not enough memory to load the TTS model.", e)
+      rejectOnUiThread(promise, TtsErrorCodes.OUT_OF_MEMORY, "Not enough memory to load the TTS model.", e)
     } catch (e: Throwable) {
       Log.e("SherpaOnnxTts", "tts update failed: ${e.message}", e)
-      rejectOnUiThread(promise, "TTS_INIT_FAILED", "Failed to update TTS params: ${e.message}", e)
+      rejectOnUiThread(promise, TtsErrorCodes.INIT_FAILED, "Failed to update TTS params: ${e.message}", e)
     }
   }
 }

@@ -14,6 +14,7 @@ import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.segment.pipeline.SegmentRecord
+import com.sherpaonnx.speakerembedding.core.SpeakerEmbeddingErrorCodes
 import com.facebook.react.bridge.ReadableType
 import com.sherpaonnx.bridge.typedOptionMap
 import java.util.concurrent.ConcurrentHashMap
@@ -1045,15 +1046,15 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
 
   companion object {
     private const val TAG = "SherpaOnnxSpeakerEmbedding"
-    private const val DETECT_FAILED = "SPEAKER_EMBEDDING_DETECT_FAILED"
-    private const val INIT_FAILED = "SPEAKER_EMBEDDING_INIT_FAILED"
-    private const val COMPUTE_FAILED = "SPEAKER_EMBEDDING_COMPUTE_FAILED"
-    private const val MANAGER_FAILED = "SPEAKER_EMBEDDING_MANAGER_FAILED"
-    private const val BUFFER_NOT_FOUND = "SPEAKER_EMBEDDING_BUFFER_NOT_FOUND"
-    private const val INVALID_ARGUMENT = "SPEAKER_EMBEDDING_INVALID_ARGUMENT"
-    private const val CANCELLED = "SPEAKER_EMBEDDING_CANCELLED"
-    private const val OFFLINE_OOM = "SPEAKER_EMBEDDING_OUT_OF_MEMORY"
-    private const val DESTROY_FAILED = "SPEAKER_EMBEDDING_DESTROY_FAILED"
+    private const val DETECT_FAILED = SpeakerEmbeddingErrorCodes.DETECT_FAILED
+    private const val INIT_FAILED = SpeakerEmbeddingErrorCodes.INIT_FAILED
+    private const val COMPUTE_FAILED = SpeakerEmbeddingErrorCodes.COMPUTE_FAILED
+    private const val MANAGER_FAILED = SpeakerEmbeddingErrorCodes.MANAGER_FAILED
+    private const val BUFFER_NOT_FOUND = SpeakerEmbeddingErrorCodes.BUFFER_NOT_FOUND
+    private const val INVALID_ARGUMENT = SpeakerEmbeddingErrorCodes.INVALID_ARGUMENT
+    private const val CANCELLED = SpeakerEmbeddingErrorCodes.CANCELLED
+    private const val OFFLINE_OOM = SpeakerEmbeddingErrorCodes.OUT_OF_MEMORY
+    private const val DESTROY_FAILED = SpeakerEmbeddingErrorCodes.DESTROY_FAILED
 
     /**
      * The whole extractor init in one native call: `options` is the caller's option map as typed
