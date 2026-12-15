@@ -122,4 +122,32 @@ describe('shared TS helpers (no local copies)', () => {
     }
     expect(bad).toEqual([]);
   });
+
+  it('calls a user onProgress only through reportProgress', () => {
+    expect(
+      offenders(
+        /\bonProgress(?:\?\.)?\(|\.onProgress(?:\?\.)?\(/,
+        (rel) => rel === 'pipeline/operationProgress.ts'
+      )
+    ).toEqual([]);
+  });
+
+  it('builds an AbortError only through sdkAbortError and tests it only through isAbortError', () => {
+    expect(
+      offenders(
+        /assign:\s*\{\s*name:\s*'AbortError'/,
+        (rel) => rel === 'pipeline/operationProgress.ts'
+      )
+    ).toEqual([]);
+    expect(
+      offenders(
+        /\bfunction\s+isAbortError\b/,
+        (rel) => rel === 'pipeline/operationProgress.ts'
+      )
+    ).toEqual([]);
+  });
+
+  it('never decides a cancel from the message text', () => {
+    expect(offenders(/\/cancel\/i\.test\(/, () => false)).toEqual([]);
+  });
 });

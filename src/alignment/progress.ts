@@ -1,3 +1,4 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import type { OrchestrationProgress } from './types';
 import { samplesToUs } from '../pipeline/time';
 
@@ -33,7 +34,7 @@ export function createAlignmentProgressSession(
       }
 
       const fraction = totalSegments > 0 ? currentSegment / totalSegments : 1;
-      onProgress({
+      reportProgress(onProgress, {
         currentSegment,
         totalSegments,
         fraction,

@@ -46,7 +46,7 @@ import {
   isCancellationError,
   throwIfOrchestrationAborted,
 } from './cancellation';
-import { nextOperationId } from './operationProgress';
+import { nextOperationId, reportProgress } from './operationProgress';
 import { AudioTimelineWriter } from './audioTimeline';
 import type { AudioTimelineFill } from './audioTimeline';
 import { sdkError } from '../sdkError';
@@ -485,7 +485,7 @@ async function resolveOfflineTextSegmentInput(
 
 type SegmentTimeRange = { startUs: number; endUs: number };
 
-function reportProgress(
+function reportSegmentProgress(
   session: OrchestrationSession,
   config: OrchestrationConfig,
   currentSegment: number,
@@ -495,7 +495,7 @@ function reportProgress(
 ): void {
   if (!config.onProgress || config.deferProgressToConsumer) return;
   const fraction = totalSegments > 0 ? currentSegment / totalSegments : 1;
-  config.onProgress({
+  reportProgress(config.onProgress, {
     currentSegment,
     totalSegments,
     fraction,
@@ -1055,7 +1055,7 @@ async function runOfflineAudioSegmentLoop(
     for (const [i, seg] of segments.entries()) {
       throwIfOrchestrationAborted(config.signal);
       const segRange = speechSegmentTimeRange(seg, inputInfo.sampleRate);
-      reportProgress(
+      reportSegmentProgress(
         session,
         config,
         i,
@@ -1144,7 +1144,7 @@ async function runOfflineAudioSegmentLoop(
           if (strategy === 'retry' && attempts < maxRetries) {
             throwIfOrchestrationAborted(config.signal);
             attempts += 1;
-            reportProgress(
+            reportSegmentProgress(
               session,
               config,
               i,
@@ -1464,7 +1464,7 @@ export async function runOfflineTextPipeline(
       throwIfOrchestrationAborted(config.signal);
       // A text segment has no duration (its length is UTF-16 units).
       const segDurationUs = 0;
-      reportProgress(session, config, i, totalSegments, segDurationUs);
+      reportSegmentProgress(session, config, i, totalSegments, segDurationUs);
 
       let attempts = 0;
       let completed = false;
@@ -1514,7 +1514,13 @@ export async function runOfflineTextPipeline(
           if (strategy === 'retry' && attempts < maxRetries) {
             throwIfOrchestrationAborted(config.signal);
             attempts += 1;
-            reportProgress(session, config, i, totalSegments, segDurationUs);
+            reportSegmentProgress(
+              session,
+              config,
+              i,
+              totalSegments,
+              segDurationUs
+            );
             continue;
           }
 
@@ -1763,7 +1769,7 @@ export async function runOfflineTextToAudioPipeline(
       throwIfOrchestrationAborted(config.signal);
       // The segment's audio does not exist yet, and its text length is
       // UTF-16 units, not a duration.
-      reportProgress(session, config, i, totalSegments, 0);
+      reportSegmentProgress(session, config, i, totalSegments, 0);
       const segStartSample = totalSamplesAppended;
       let segSkipped = false;
       let segFailed = false;
@@ -1846,7 +1852,7 @@ export async function runOfflineTextToAudioPipeline(
           if (strategy === 'retry' && attempts < maxRetries) {
             throwIfOrchestrationAborted(config.signal);
             attempts += 1;
-            reportProgress(session, config, i, totalSegments, 0);
+            reportSegmentProgress(session, config, i, totalSegments, 0);
             continue;
           }
 
@@ -2113,7 +2119,7 @@ export async function runOfflineAudioToTextPipeline(
     for (const [i, seg] of segments.entries()) {
       throwIfOrchestrationAborted(config.signal);
       const segRange = speechSegmentTimeRange(seg, info.sampleRate);
-      reportProgress(
+      reportSegmentProgress(
         session,
         config,
         i,
@@ -2207,7 +2213,7 @@ export async function runOfflineAudioToTextPipeline(
           if (strategy === 'retry' && attempts < maxRetries) {
             throwIfOrchestrationAborted(config.signal);
             attempts += 1;
-            reportProgress(
+            reportSegmentProgress(
               session,
               config,
               i,

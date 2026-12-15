@@ -1,3 +1,4 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import type { AudioSaveProgressEvent } from './types';
 
 /** Phase order: events from an earlier phase than the last forwarded one are dropped. */
@@ -56,11 +57,8 @@ export function createAudioSaveProgressForwarder(
   };
   const forward = (event: AudioSaveProgressEvent | null) => {
     if (!event) return;
-    try {
-      onProgress(event);
-    } catch {
-      // A failing progress callback must not fail or interrupt the save.
-    }
+    // A failing progress callback must not fail or interrupt the save.
+    reportProgress(onProgress, event);
   };
 
   const map = (rawEvent: unknown): AudioSaveProgressEvent | null => {

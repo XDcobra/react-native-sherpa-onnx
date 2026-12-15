@@ -28,7 +28,7 @@ import {
   type RasterizePdfPagesResult,
 } from './types';
 import { sdkError } from '../sdkError';
-import { sdkAbortError } from '../pipeline/operationProgress';
+import { sdkAbortError, reportProgress } from '../pipeline/operationProgress';
 import {
   nativeErrorCode,
   nativeErrorMessage,
@@ -115,7 +115,7 @@ function subscribePdfProgress(
   return emitter.addListener(
     'SherpaOnnxPdfProgress',
     (ev: { done?: number; total?: number; phase?: string }) => {
-      onProgress({
+      reportProgress(onProgress, {
         done: Number(ev.done ?? 0),
         total: Number(ev.total ?? 0),
         phase: String(ev.phase ?? ''),

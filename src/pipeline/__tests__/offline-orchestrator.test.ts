@@ -1656,6 +1656,26 @@ describe('offline orchestrator', () => {
       expect(audio.transferOfflineAudioBufferFromLive).not.toHaveBeenCalled();
     });
 
+    it('ignores an onProgress that throws and still runs every segment', async () => {
+      setupAudioInput();
+      segment.getSegments.mockResolvedValue([
+        speechSegment(0, 0, 16001),
+        speechSegment(1, 16001, 40000),
+      ]);
+      const onProgress = jest.fn(() => {
+        throw new Error('listener failed');
+      });
+      const consumer = jest.fn().mockResolvedValue(undefined);
+
+      await runOfflineAudioPipeline('off_input', consumer, {
+        segmentation: { mode: 'auto' },
+        onProgress,
+      });
+
+      expect(onProgress).toHaveBeenCalledTimes(2);
+      expect(consumer).toHaveBeenCalledTimes(2);
+    });
+
     it('reports segment start and end in µs for audio input', async () => {
       setupAudioInput();
       // 16001 frames at 16 kHz = 1 000 062.5 µs: floors to the whole µs, as native does.

@@ -47,7 +47,7 @@ export function createTtsProgressEmitter(
         )
     );
     lastFraction = fraction;
-    onProgress({
+    reportProgress(onProgress, {
       segmentIndex: partial.segmentIndex,
       segmentCount: partial.segmentCount,
       generateFraction: clamp01(partial.generateFraction),

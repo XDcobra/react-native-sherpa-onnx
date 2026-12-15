@@ -660,26 +660,24 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
     expect(mockRunVadOffline.mock.calls[0]?.[1]).toBe('off_slice_0');
   });
 
-  it('propagates onProgress callback errors and does not run native VAD for that segment', async () => {
+  it('ignores an onProgress callback that throws and still runs native VAD', async () => {
     const engine = await createEngine();
     const callbackFailure = new Error('VAD_PROGRESS_CALLBACK_FAILED');
     const onProgress = jest.fn(() => {
       throw callbackFailure;
     });
 
-    await expect(
-      engine.process({
-        audioIn: 'off_audio',
-        segmentOut: 'seg_off_output',
-        options: {
-          segmentation: { mode: 'auto' },
-          onProgress,
-        },
-      })
-    ).rejects.toThrow('VAD_PROGRESS_CALLBACK_FAILED');
+    await engine.process({
+      audioIn: 'off_audio',
+      segmentOut: 'seg_off_output',
+      options: {
+        segmentation: { mode: 'auto' },
+        onProgress,
+      },
+    });
 
-    expect(onProgress).toHaveBeenCalledTimes(1);
-    expect(mockRunVadOffline).not.toHaveBeenCalled();
+    expect(onProgress).toHaveBeenCalled();
+    expect(mockRunVadOffline).toHaveBeenCalled();
   });
 
   it('emits progress before each segment run even when a later segment fails', async () => {

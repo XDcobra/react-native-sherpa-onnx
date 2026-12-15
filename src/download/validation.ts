@@ -1,3 +1,4 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import { DownloadTaskErrorCode } from './sources/errors';
 import { sdkError } from '../sdkError';
 import {
@@ -96,7 +97,7 @@ export async function calculateFileChecksum(
     if (onProgress) {
       const statResult = await stat(filePath);
       const total = statResult.size;
-      onProgress(total, total, 100);
+      reportProgress(onProgress, total, total, 100);
     }
 
     return digest.toLowerCase();

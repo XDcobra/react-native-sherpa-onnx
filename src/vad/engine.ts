@@ -1,3 +1,4 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import {
   createInstanceIdFactory,
   createEngineLifecycle,
@@ -110,7 +111,7 @@ function createVadProgressSession(
       }
 
       const fraction = totalSegments > 0 ? currentSegment / totalSegments : 1;
-      onProgress({
+      reportProgress(onProgress, {
         currentSegment,
         totalSegments,
         fraction,

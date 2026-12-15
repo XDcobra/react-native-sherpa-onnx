@@ -4,6 +4,7 @@
  * Offline batch separation via `createSeparation` + `engine.separate(audioIn, audioOuts)`.
  */
 
+import { reportProgress } from '../pipeline/operationProgress';
 import {
   createInstanceIdFactory,
   createEngineLifecycle,
@@ -346,17 +347,13 @@ export async function createSeparation(
         const onProgress = (separateOptions as SeparateOptions | undefined)
           ?.onProgress;
         const emitWhole = (fraction: number, total: number) => {
-          try {
-            onProgress?.({
-              currentSegment: fraction >= 1 ? total : 0,
-              totalSegments: total,
-              fraction,
-              currentSegmentDurationUs: 0,
-              elapsedMs: Date.now() - startedAtMs,
-            });
-          } catch {
-            // Errors thrown by the callback are ignored.
-          }
+          reportProgress(onProgress, {
+            currentSegment: fraction >= 1 ? total : 0,
+            totalSegments: total,
+            fraction,
+            currentSegmentDurationUs: 0,
+            elapsedMs: Date.now() - startedAtMs,
+          });
         };
         emitWhole(0, 1);
         const operationId = onProgress

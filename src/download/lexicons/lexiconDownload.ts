@@ -1,3 +1,4 @@
+import { reportProgress } from '../../pipeline/operationProgress';
 import {
   exists,
   mkdir,
@@ -104,7 +105,7 @@ export async function downloadLexicon(
       assetIndex: 0,
       assetCount: 1,
     };
-    options?.onProgress?.(progress);
+    reportProgress(options?.onProgress, progress);
   };
 
   try {

@@ -848,7 +848,7 @@ describe('createSpeakerIdentification', () => {
     ).rejects.toThrow(/onProgress must be a function/);
   });
 
-  it('labelOfflineSegments aborts when onProgress throws and releases staging', async () => {
+  it('labelOfflineSegments ignores an onProgress that throws and still labels', async () => {
     segs.getOfflineSegmentBufferSegments.mockResolvedValue([
       {
         id: 'a',
@@ -867,14 +867,12 @@ describe('createSpeakerIdentification', () => {
       modelSource: { kind: 'fs', path: '/models/speaker-embedding' },
     });
 
-    await expect(
-      sid.labelOfflineSegments(AUDIO_ID, SEGS_IN, SEGS_OUT, { onProgress })
-    ).rejects.toThrow(/progress failed/);
-    expect(native.identifySpeakerOffline).not.toHaveBeenCalled();
-    expect(native.computeSpeakerEmbeddingOffline).not.toHaveBeenCalled();
-    expect(segs.releasePipelineSegmentBuffer).toHaveBeenCalledWith(
-      STAGING_LIVE
-    );
+    await sid.labelOfflineSegments(AUDIO_ID, SEGS_IN, SEGS_OUT, { onProgress });
+    expect(onProgress).toHaveBeenCalled();
+    expect(
+      native.identifySpeakerOffline.mock.calls.length +
+        native.computeSpeakerEmbeddingOffline.mock.calls.length
+    ).toBeGreaterThan(0);
   });
 
   it('labelOfflineSegments with zero speech spans skips onProgress', async () => {

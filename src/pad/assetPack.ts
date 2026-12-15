@@ -4,6 +4,7 @@
  * Prefer {@link ensureAssetPackReady} over bare {@link fetchAssetPack} for app readiness.
  * @see docs/model-delivery-pad-odr.md
  */
+import { reportProgress } from '../pipeline/operationProgress';
 import { sdkError } from '../sdkError';
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
@@ -227,7 +228,7 @@ function ensureProgressListeners(): void {
         totalBytes: event.totalBytes ?? 0,
         errorCode: event.errorCode ?? 0,
       });
-      handler(state, assetPackDownloadPercent(state));
+      reportProgress(handler, state, assetPackDownloadPercent(state));
     }
   );
 }
@@ -320,7 +321,7 @@ export async function ensureAssetPackReady(
       }
     );
     const state = normalizeSnapshot(raw);
-    options?.onProgress?.(state, assetPackDownloadPercent(state));
+    reportProgress(options?.onProgress, state, assetPackDownloadPercent(state));
     return state;
   } catch (error) {
     throw classifyAssetPackDeliveryError(error, packName);

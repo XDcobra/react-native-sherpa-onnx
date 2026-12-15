@@ -1,3 +1,4 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import {
   createInstanceIdFactory,
   createEngineLifecycle,
@@ -453,7 +454,7 @@ export async function createStt(
             ? { currentSegmentStartUs: 0, currentSegmentEndUs: audioDurationUs }
             : {};
         if (onProgress) {
-          onProgress({
+          reportProgress(onProgress, {
             currentSegment: 0,
             totalSegments: 1,
             fraction: 0,
@@ -465,7 +466,7 @@ export async function createStt(
         }
         await SherpaOnnx.transcribe(instanceId, bufferId, textOutBufferId);
         if (onProgress) {
-          onProgress({
+          reportProgress(onProgress, {
             currentSegment: 0,
             totalSegments: 1,
             fraction: 1,

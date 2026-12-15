@@ -52,13 +52,13 @@ export function cancelNativeOperation(
 }
 
 /** Calls `onProgress`; whatever it throws is ignored so a listener cannot fail the operation. */
-export function reportProgress<T>(
-  onProgress: ((progress: T) => void) | undefined,
-  progress: T
+export function reportProgress<A extends unknown[]>(
+  onProgress: ((...args: A) => void) | undefined,
+  ...args: A
 ): void {
   if (!onProgress) return;
   try {
-    onProgress(progress);
+    onProgress(...args);
   } catch (error) {
     // Progress callbacks never fail the operation; a development build says so once per throw.
     warnCallbackThrew('onProgress', error);

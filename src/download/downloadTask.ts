@@ -25,7 +25,7 @@ import {
   trackAssetDownloadTask,
   verifyDownloadedAssetChecksum,
 } from './assetDownload';
-import { isAbortError } from '../pipeline/operationProgress';
+import { isAbortError, reportProgress } from '../pipeline/operationProgress';
 import { runAssetIndicesWithConcurrency } from './downloadConcurrency';
 import {
   cancelForegroundDownload,
@@ -271,7 +271,7 @@ function trackDownloadTask({
           phase: 'downloading' as const,
         };
 
-        opts?.onProgress?.(progress);
+        reportProgress(opts?.onProgress, progress);
         emitDownloadProgress(category, id, progress);
       })
       .done(async () => {
@@ -619,7 +619,7 @@ async function downloadModelOnce(
           assetIndex: activeIndex,
           assetCount: model.assets.length,
         };
-        opts?.onProgress?.(progress);
+        reportProgress(opts?.onProgress, progress);
         emitDownloadProgress(category, id, progress);
       };
 
