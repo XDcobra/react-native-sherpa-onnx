@@ -193,6 +193,7 @@ set(SOURCES
     jni/model_detect/diarization/sherpa-onnx-validate-diarization.cpp
     jni/model_detect/diarization/sherpa-onnx-diarization-detect-wrapper.cpp
     separation/sherpa-onnx-separation-wrapper.cpp
+    separation/sherpa-onnx-separation-init.cpp
     jni/separation/sherpa-onnx-separation-jni.cpp
     diarization/powerset.cpp
     diarization/pyannote-segmentation-model.cpp

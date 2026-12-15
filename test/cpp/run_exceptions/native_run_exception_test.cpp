@@ -319,6 +319,40 @@ TEST_F(NativeRunExceptionTest, EnhancementEngineConfigInvariants) {
   EXPECT_FALSE(enh.isInitialized());
 }
 
+namespace {
+sherpaonnx::SeparationEngineConfig SepCfg(const std::string& kind, const sherpaonnx::SeparationModelPaths& paths,
+                                          const std::string& provider) {
+  sherpaonnx::SeparationEngineConfig c;
+  c.modelType = kind;
+  c.paths = paths;
+  c.provider = provider;
+  return c;
+}
+}  // namespace
+
+TEST_F(NativeRunExceptionTest, SeparationEngineConfigInvariants) {
+  std::string error;
+  sherpaonnx::SeparationEngineConfig c;
+  EXPECT_FALSE(sherpaonnx::SeparationEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("modelType"), std::string::npos) << error;
+  c.modelType = "spleeter";
+  c.paths.vocals = "/m/v.onnx";
+  EXPECT_FALSE(sherpaonnx::SeparationEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("accompaniment"), std::string::npos) << error;
+  c.paths.accompaniment = "/m/a.onnx";
+  EXPECT_TRUE(sherpaonnx::SeparationEngineConfigInvariants(c, &error));
+  c.numThreads = 0;
+  EXPECT_FALSE(sherpaonnx::SeparationEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("numThreads >= 1"), std::string::npos) << error;
+  c.numThreads = 1;
+  c.provider.clear();
+  EXPECT_FALSE(sherpaonnx::SeparationEngineConfigInvariants(c, &error));
+  // A wrapper rejects a config that breaks one (no clamping, no second detection).
+  sherpaonnx::SeparationWrapper sep;
+  EXPECT_FALSE(sep.initialize(c).success);
+  EXPECT_FALSE(sep.isInitialized());
+}
+
 // ---- offline enhancement (the reported crash, dpdfnet8 + CoreML) ------------
 
 TEST_F(NativeRunExceptionTest, OfflineEnhancementRunErrorRejects) {
@@ -656,7 +690,7 @@ TEST_F(NativeRunExceptionTest, SeparationRunErrorRejects) {
   sherpaonnx::SeparationModelPaths paths;
   paths.vocals = "/m/vocals.onnx";
   paths.accompaniment = "/m/accompaniment.onnx";
-  ASSERT_TRUE(sep.initializeCustom("spleeter", paths, 1, std::string("cpu"), false).success);
+  ASSERT_TRUE(sep.initialize(SepCfg("spleeter", paths, "cpu")).success);
   S().run = Throw::kRuntimeError;
   const auto r = sep.processMonoSamples(kPcm, 44100);
   EXPECT_FALSE(r.success);
@@ -678,7 +712,7 @@ TEST_F(NativeRunExceptionTest, SeparationProgressSinkThrowDoesNotFailTheRun) {
   sherpaonnx::SeparationModelPaths paths;
   paths.vocals = "/m/vocals.onnx";
   paths.accompaniment = "/m/accompaniment.onnx";
-  ASSERT_TRUE(sep.initializeCustom("spleeter", paths, 1, std::string("cpu"), false).success);
+  ASSERT_TRUE(sep.initialize(SepCfg("spleeter", paths, "cpu")).success);
   std::vector<std::pair<int32_t, int32_t>> steps;
   const auto r = sep.processMonoSamples(kPcm, 44100, [&](int32_t done, int32_t total) {
     steps.emplace_back(done, total);
@@ -807,7 +841,7 @@ std::vector<Engine> AllEngines() {
          sherpaonnx::SeparationModelPaths paths;
          paths.vocals = "/m/vocals.onnx";
          paths.accompaniment = "/m/acc.onnx";
-         auto r = sep.initializeCustom("spleeter", paths, 1, p, false);
+         auto r = sep.initialize(SepCfg("spleeter", paths, p));
          return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] {
@@ -1522,11 +1556,11 @@ TEST_F(NativeRunExceptionTest, SeparationInitOutOfMemoryFlag) {
   paths.vocals = "/m/vocals.onnx";
   paths.accompaniment = "/m/accompaniment.onnx";
   S().create = Throw::kBadAlloc;
-  const auto init = sep.initializeCustom("spleeter", paths, 1, std::string("cpu"), false);
+  const auto init = sep.initialize(SepCfg("spleeter", paths, "cpu"));
   EXPECT_FALSE(init.success);
   EXPECT_TRUE(init.outOfMemory);
   S().create = Throw::kRuntimeError;
-  EXPECT_FALSE(sep.initializeCustom("spleeter", paths, 1, std::string("cpu"), false).outOfMemory);
+  EXPECT_FALSE(sep.initialize(SepCfg("spleeter", paths, "cpu")).outOfMemory);
 }
 
 TEST_F(NativeRunExceptionTest, SpeakerEmbeddingOutOfMemoryCode) {

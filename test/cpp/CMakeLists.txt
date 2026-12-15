@@ -106,6 +106,9 @@ add_executable(model_detect_test
   # The shared enhancement init (offline + streaming: rows, envelope, kind, detect + validate).
   "${CMAKE_CURRENT_SOURCE_DIR}/enhancement/enhancement_init_resolve_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/enhancement/sherpa-onnx-enhancement-init.cpp"
+  # The shared separation init (rows, envelope, kind, detect + validate).
+  "${CMAKE_CURRENT_SOURCE_DIR}/separation/separation_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/separation/sherpa-onnx-separation-init.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -141,6 +144,7 @@ target_include_directories(model_detect_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/enhancement"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/separation"
 )
 
 find_package(GTest QUIET)
