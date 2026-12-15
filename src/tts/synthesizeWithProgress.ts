@@ -106,7 +106,7 @@ export async function synthesizeTtsWithProgress(
     // Native stops at the model's next chunk; the call then rejects like any aborted run.
     cancelledCode: OrchestrationErrorCode.CANCELLED,
     abortedSignalWins: true,
-    eventName: onGenerateProgress ? 'ttsGenerateProgress' : undefined,
+    eventName: 'ttsGenerateProgress',
     mapEvent: (raw, operationId) => {
       const event = raw as { operationId?: string; progress?: number } | null;
       if (
@@ -118,7 +118,8 @@ export async function synthesizeTtsWithProgress(
       }
       return event.progress;
     },
-    onProgress: report,
+    // Subscribed only when the caller wants generate progress.
+    onProgress: onGenerateProgress ? report : undefined,
     cancel: (operationId) => SherpaOnnx.cancelTtsSynthesis(operationId),
     run: async (operationId) => {
       report(0);
