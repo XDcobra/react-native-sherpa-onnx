@@ -235,9 +235,11 @@ class KwsStreamingPipelineWorker internal constructor(
       ?.map { it?.toString().orEmpty() }
       ?.toTypedArray()
       ?: emptyArray()
-    val tsArr = raw?.get("timestampsUs") as? LongArray ?: longArrayOf()
+    // so::Value boxes each 64-bit timestamp as Integer or Long, depending on its range.
+    val times = raw?.get("timestampsUs") as? List<*> ?: emptyList<Number>()
+    val tsArr = LongArray(times.size) { (times[it] as Number).toLong() }
     val startUs = (raw?.get("startUs") as? Number)?.toLong() ?: 0L
-    return HitResult(keyword, tokens, tsArr.copyOf(), startUs)
+    return HitResult(keyword, tokens, tsArr, startUs)
   }
 
   private fun maybeCommitHit(result: HitResult) {
