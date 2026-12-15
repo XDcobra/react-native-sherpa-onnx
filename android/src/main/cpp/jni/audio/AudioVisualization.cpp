@@ -21,7 +21,7 @@ constexpr int kMaxFrameCount = 512;
 constexpr double kMinFrameDurationUs = 50000.0;
 constexpr double kMaxFrameDurationUs = 10000000.0;
 constexpr int64_t kMaxFramePayloadFloats = 131072;
-constexpr int kCountTimelineBucketsPerFrame = 8;
+constexpr int kTimelineBucketsPerFrame = 8;
 constexpr double kDefaultFrameDurationUs = 500000.0;
 constexpr int kDefaultLevelsMaxStftFrames = 1024;
 constexpr int kMinLevelsHopSize = 2048;
@@ -197,7 +197,8 @@ AudioVisualizationAccumulator::AudioVisualizationAccumulator(
     if (timelineFrameDurationUsHint_ <= 0.0) {
       timelineFrameDurationUsHint_ = kDefaultFrameDurationUs;
     }
-    if (timelineFrameDurationUsHint_ < kMinFrameDurationUs ||
+    if (!std::isfinite(timelineFrameDurationUsHint_) ||
+        timelineFrameDurationUsHint_ < kMinFrameDurationUs ||
         timelineFrameDurationUsHint_ > kMaxFrameDurationUs) {
       throw SoCodedError(
           "AUDIO_INVALID_ARGUMENT", "frameDurationUs must be between 50000 and 10000000");
@@ -374,33 +375,26 @@ AudioVisualizationProfile AudioVisualizationAccumulator::finish() {
 
   const int availableBuckets = static_cast<int>(timelineBuckets_.size() /
                                                 static_cast<size_t>(barCount_));
-  if (explicitFrameCount) {
-    const int64_t totalForBucketing = std::max<int64_t>(1, totalSamples_);
-    for (int i = 0; i < availableBuckets; ++i) {
-      const int64_t first = i * timelineWindowsPerBucket_;
-      const int64_t last = std::min(frameWindowIndex_ - 1, first + timelineWindowsPerBucket_ - 1);
+  for (int i = 0; i < availableBuckets; ++i) {
+    const int64_t first = i * timelineUnitsPerBucket_;
+    int bucket;
+    if (explicitFrameCount) {
+      const int64_t last = std::min(frameWindowIndex_ - 1, first + timelineUnitsPerBucket_ - 1);
       const int64_t centerSample = (first + (last - first) / 2) * hopSize_ + fftSize_ / 2;
-      const int bucket = std::min(
-          resolvedFrameCount - 1,
-          std::max(
-              0,
-              static_cast<int>((centerSample * resolvedFrameCount) /
-                               totalForBucketing)));
-      float *dst =
-          profile.frames.data() + static_cast<size_t>(bucket * barCount_);
-      const float *src = timelineBuckets_.data() + static_cast<size_t>(i * barCount_);
-      for (int b = 0; b < barCount_; ++b) {
-        dst[b] = std::max(dst[b], src[b]);
-      }
+      bucket = static_cast<int>((centerSample * resolvedFrameCount) /
+                                std::max<int64_t>(1, totalSamples_));
+    } else {
+      // Use the final spacing, including when the duration exceeds 512 frames.
+      const double centerUs = (first + timelineUnitsPerBucket_ * 0.5) *
+          timelineFrameDurationUsHint_ / kTimelineBucketsPerFrame;
+      bucket = static_cast<int>(std::min(centerUs / resolvedFrameDurationUs,
+                                         static_cast<double>(resolvedFrameCount - 1)));
     }
-  } else {
-    const int bucketsToCopy = std::min(availableBuckets, resolvedFrameCount);
-    for (int t = 0; t < bucketsToCopy; ++t) {
-      const float *src = timelineBuckets_.data() + static_cast<size_t>(t * barCount_);
-      float *dst = profile.frames.data() + static_cast<size_t>(t * barCount_);
-      for (int b = 0; b < barCount_; ++b) {
-        dst[b] = std::max(dst[b], src[b]);
-      }
+    bucket = clampInt(bucket, 0, resolvedFrameCount - 1);
+    float *dst = profile.frames.data() + static_cast<size_t>(bucket * barCount_);
+    const float *src = timelineBuckets_.data() + static_cast<size_t>(i * barCount_);
+    for (int b = 0; b < barCount_; ++b) {
+      dst[b] = std::max(dst[b], src[b]);
     }
   }
 
@@ -521,21 +515,12 @@ void AudioVisualizationAccumulator::processFrame(const float *frame) {
   }
 
   if (timelineEnabled_) {
-    if (timelineFrameCountHint_ > 0) {
-      appendTimelineWindowFrame(currentWindowIndex, barPowers);
-    } else {
-      const int bucket = std::max(
-          0,
-          static_cast<int>(std::floor(
-              (static_cast<double>(centerSample) * 1000000.0 /
-               static_cast<double>(std::max(1, sampleRate_))) /
-              timelineFrameDurationUsHint_)));
-      ensureTimelineBucket(static_cast<size_t>(bucket));
-      float *dst = timelineBuckets_.data() + static_cast<size_t>(bucket * barCount_);
-      for (int b = 0; b < barCount_; ++b) {
-        dst[b] = std::max(dst[b], barPowers[static_cast<size_t>(b)]);
-      }
-    }
+    const int64_t unit = timelineFrameCountHint_ > 0
+        ? currentWindowIndex
+        : static_cast<int64_t>(static_cast<double>(centerSample) * 1000000.0 /
+                               std::max(1, sampleRate_) / timelineFrameDurationUsHint_ *
+                               kTimelineBucketsPerFrame);
+    appendTimelineUnit(unit, barPowers);
   }
 
   ++processedFrameCount_;
@@ -568,11 +553,12 @@ void AudioVisualizationAccumulator::ensureTimelineBucket(size_t bucketIndex) {
   timelineBuckets_.resize(required, 0.0F);
 }
 
-void AudioVisualizationAccumulator::appendTimelineWindowFrame(
-    int64_t windowIndex,
+void AudioVisualizationAccumulator::appendTimelineUnit(
+    int64_t unitIndex,
     const std::vector<float> &barPowers) {
-  const int bucketLimit = timelineFrameCountHint_ * kCountTimelineBucketsPerFrame;
-  while (windowIndex / timelineWindowsPerBucket_ >= bucketLimit) {
+  const int frameLimit = timelineFrameCountHint_ > 0 ? timelineFrameCountHint_ : kMaxFrameCount;
+  const int bucketLimit = frameLimit * kTimelineBucketsPerFrame;
+  while (unitIndex / timelineUnitsPerBucket_ >= bucketLimit) {
     const size_t bucketCount = timelineBuckets_.size() / barCount_;
     for (size_t i = 0; i < bucketCount; i += 2) {
       const float *first = timelineBuckets_.data() + i * barCount_;
@@ -584,9 +570,9 @@ void AudioVisualizationAccumulator::appendTimelineWindowFrame(
       }
     }
     timelineBuckets_.resize(((bucketCount + 1) / 2) * barCount_);
-    timelineWindowsPerBucket_ *= 2;
+    timelineUnitsPerBucket_ *= 2;
   }
-  const size_t bucket = static_cast<size_t>(windowIndex / timelineWindowsPerBucket_);
+  const size_t bucket = static_cast<size_t>(unitIndex / timelineUnitsPerBucket_);
   ensureTimelineBucket(bucket);
   float *dst = timelineBuckets_.data() + bucket * barCount_;
   for (int b = 0; b < barCount_; ++b) dst[b] = std::max(dst[b], barPowers[b]);

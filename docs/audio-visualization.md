@@ -195,9 +195,12 @@ Returns:
 | Only `frameDurationUs` | `frameCount=ceil(durationUs/frameDurationUs)` |
 | Both set | `frameCount` wins; `frameDurationUs` derived from duration |
 
-With an explicit `frameCount`, native analysis merges nearby STFT windows as the input grows
-to bound memory. A peak near a frame boundary can appear in the neighboring frame. Frame spacing
-still uses the duration of the analyzed samples.
+If the requested spacing would produce more than 512 frames, the result has 512 frames
+with `frameDurationUs=durationUs/512`. For example, a ten-minute recording at the default
+spacing produces 512 frames of 1,171,875 µs each. Use the returned spacing for playback.
+
+Native analysis merges nearby STFT windows as the input grows to bound memory. A peak
+near a frame boundary can appear in the neighboring frame.
 
 ## Transport model (TurboModule + JSI)
 

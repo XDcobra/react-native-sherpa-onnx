@@ -78,6 +78,29 @@ TEST(AudioVisualizationUnits, CountTimelineKeepsEarlyAndLatePeaksAcrossCompactio
   EXPECT_GT(*std::max_element(profile.frames.end() - 16, profile.frames.end()), 0.0F);
 }
 
+TEST(AudioVisualizationUnits, DurationTimelineCoversEntireStreamAfterCompaction) {
+  sherpa::AudioVisualizationConfig cfg;
+  cfg.fftSize = 256;
+  cfg.hopSize = 128;
+  cfg.barCount = 16;
+  cfg.timeline.enabled = true;
+  cfg.timeline.frameDurationUs = 50000.0;
+  sherpa::AudioVisualizationAccumulator acc(cfg);
+  const auto tone = Sine(1600, cfg.sampleRate);
+  const std::vector<float> silence(tone.size(), 0.0F);
+  // 102.4 s of audio, four times the nominal 512-frame span.
+  for (int i = 0; i < 1024; ++i) {
+    acc.feed((i == 0 || i == 1023 ? tone : silence).data(), 1600);
+  }
+  const auto profile = acc.finish();
+  ASSERT_EQ(profile.frameCount, 512);
+  EXPECT_DOUBLE_EQ(profile.frameDurationUs, 200000.0);
+  ASSERT_EQ(profile.frames.size(), 512u * 16);
+  EXPECT_GT(*std::max_element(profile.frames.begin(), profile.frames.begin() + 16), 0.0F);
+  EXPECT_EQ(*std::max_element(profile.frames.begin() + 16, profile.frames.end() - 16), 0.0F);
+  EXPECT_GT(*std::max_element(profile.frames.end() - 16, profile.frames.end()), 0.0F);
+}
+
 TEST(AudioVisualizationUnits, SidecarKeepsMicroseconds) {
   sherpa::AudioVisualizationProfile profile;
   profile.sampleRate = 16000;
