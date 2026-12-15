@@ -3,8 +3,8 @@
 # double, both are a JS number). The host tests of the shared builders, of the Android converter
 # and of the iOS converter compare against these lines; src/__tests__/liveEventPayloadShape.test.ts
 # pins the key sets to what the JS listeners read. Change a line only with a deliberate wire change.
-segment_appended_annotated_confident	{"confidence"=d:0.875,"createdAtMs"=i:1700000000000,"durationUs"=d:1500000,"endSample"=i:48000,"kind"=s:"speech","reason"=s:"silence","sampleRate"=i:16000,"segmentBufferId"=s:"seg-buf-1","segmentId"=s:"seg-1","segmentIndex"=i:2,"source"=s:"vad","sourceAudioBufferId"=s:"audio-buf-1","startSample"=i:24000,"totalSegments"=i:3}
-segment_appended_manual_default	{"createdAtMs"=i:1700000000123,"durationUs"=d:0,"endSample"=i:200,"kind"=s:"alignment","reason"=s:"manual_commit","sampleRate"=i:16000,"segmentBufferId"=s:"seg-buf-2","segmentId"=s:"seg-2","segmentIndex"=i:0,"source"=s:"manual","sourceAudioBufferId"=s:"","startSample"=i:100,"totalSegments"=i:1}
+segment_appended_annotated_confident	{"confidence"=d:0.875,"createdAtMs"=d:1700000000000,"durationUs"=d:1500000,"endSample"=i:48000,"kind"=s:"speech","reason"=s:"silence","sampleRate"=i:16000,"segmentBufferId"=s:"seg-buf-1","segmentId"=s:"seg-1","segmentIndex"=i:2,"source"=s:"vad","sourceAudioBufferId"=s:"audio-buf-1","startSample"=i:24000,"totalSegments"=i:3}
+segment_appended_manual_default	{"createdAtMs"=d:1700000000123,"durationUs"=d:0,"endSample"=i:200,"kind"=s:"alignment","reason"=s:"manual_commit","sampleRate"=i:16000,"segmentBufferId"=s:"seg-buf-2","segmentId"=s:"seg-2","segmentIndex"=i:0,"source"=s:"manual","sourceAudioBufferId"=s:"","startSample"=i:100,"totalSegments"=i:1}
 text_segment_appended	{"liveBufferId"=s:"live-1","segmentIndex"=i:4,"source"=s:"stt","totalSegments"=i:5,"utf16Length"=i:12}
 text_partial_replace	{"liveBufferId"=s:"live-1","revision"=i:7,"source"=s:"replace","utf16Length"=i:5}
 text_partial_append_unicode_id	{"liveBufferId"=s:"l\u00EBve-\uD83D\uDE00","revision"=i:123456,"source"=s:"append","utf16Length"=i:0}

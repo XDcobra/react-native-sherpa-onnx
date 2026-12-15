@@ -50,7 +50,7 @@ TEST(LiveEventJsValue, AnnotationHitAndMissOfTheEngineStore) {
       so_test::ExpectedSnapshot(BuildLiveSegmentAppendedValue("b", rec, 0, 1, miss, 42));
   EXPECT_NE(missSnapshot.find("\"reason\"=s:\"manual_commit\""), std::string::npos);
   EXPECT_NE(missSnapshot.find("\"source\"=s:\"manual\""), std::string::npos);
-  EXPECT_NE(missSnapshot.find("\"createdAtMs\"=i:42"), std::string::npos);
+  EXPECT_NE(missSnapshot.find("\"createdAtMs\"=d:42"), std::string::npos);
 
   events_test::SetStubAnnotation("seg-x", "max_length", "text_engine", 777);
   const LiveSegmentAnnotation hit = PeekLiveSegmentAnnotation("seg-x");
@@ -59,7 +59,7 @@ TEST(LiveEventJsValue, AnnotationHitAndMissOfTheEngineStore) {
       so_test::ExpectedSnapshot(BuildLiveSegmentAppendedValue("b", rec, 0, 1, hit, 42));
   EXPECT_NE(hitSnapshot.find("\"reason\"=s:\"max_length\""), std::string::npos);
   EXPECT_NE(hitSnapshot.find("\"source\"=s:\"text_engine\""), std::string::npos);
-  EXPECT_NE(hitSnapshot.find("\"createdAtMs\"=i:777"), std::string::npos);
+  EXPECT_NE(hitSnapshot.find("\"createdAtMs\"=d:777"), std::string::npos);
   events_test::ClearStubAnnotations();
 }
 

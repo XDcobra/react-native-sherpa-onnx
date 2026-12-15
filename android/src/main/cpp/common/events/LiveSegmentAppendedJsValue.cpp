@@ -27,11 +27,11 @@ so::Value BuildLiveSegmentAppendedValue(const std::string& segmentBufferId, cons
   if (annotation.present) {
     out.Set("reason", so::Value::String(annotation.reason));
     out.Set("source", so::Value::String(annotation.source));
-    out.Set("createdAtMs", so::Value::Int(annotation.createdAtMs));
+    out.Set("createdAtMs", so::Value::Double(static_cast<double>(annotation.createdAtMs)));
   } else {
     out.Set("reason", so::Value::String("manual_commit"));
     out.Set("source", so::Value::String("manual"));
-    out.Set("createdAtMs", so::Value::Int(nowMsIfNoAnnotation));
+    out.Set("createdAtMs", so::Value::Double(static_cast<double>(nowMsIfNoAnnotation)));
   }
   // A Null entry is not converted: the key is absent without a confidence.
   out.Set("confidence",
