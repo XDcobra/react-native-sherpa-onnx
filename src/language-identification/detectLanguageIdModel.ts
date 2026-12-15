@@ -14,6 +14,10 @@ import type {
   LanguageIdDetectOptions,
   LanguageIdDetectModelResult,
 } from './types';
+import {
+  pickDetectPaths,
+  LANGUAGE_ID_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 /**
  * Detect a language-identification model layout without loading the engine.
@@ -61,18 +65,7 @@ export async function detectLanguageIdModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
   const quantization = normalizeQuantization(raw.quantization);
-  const encoderFilePath =
-    typeof raw.paths?.encoder === 'string' ? raw.paths.encoder.trim() : '';
-  const decoderFilePath =
-    typeof raw.paths?.decoder === 'string' ? raw.paths.decoder.trim() : '';
-  const paths: { encoder?: string; decoder?: string } = {};
-  if (encoderFilePath.length > 0) {
-    paths.encoder = encoderFilePath;
-  }
-  if (decoderFilePath.length > 0) {
-    paths.decoder = decoderFilePath;
-  }
-  const hasPaths = Object.keys(paths).length > 0;
+  const paths = pickDetectPaths(raw.paths, LANGUAGE_ID_DETECT_PATH_KEYS);
   const isStreaming = raw.isStreaming === true;
   return {
     success: raw.success,
@@ -85,6 +78,6 @@ export async function detectLanguageIdModel(
     ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
     ...(quantization != null ? { quantization } : {}),
     ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(hasPaths ? { paths } : {}),
+    ...(paths ? { paths } : {}),
   };
 }

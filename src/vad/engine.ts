@@ -61,6 +61,10 @@ import type { FileSource } from '../fileio/types';
 import { isDetectionSource } from './types';
 import { sdkError } from '../sdkError';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  pickDetectPaths,
+  VAD_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 const nextVadInstanceId = createInstanceIdFactory('vad');
 const SEGMENT_PAGE_SIZE = 4096;
@@ -262,13 +266,7 @@ export async function detectVadModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
   const quantization = normalizeQuantization(raw.quantization);
-  const modelPath =
-    raw.paths != null &&
-    typeof raw.paths === 'object' &&
-    typeof raw.paths.model === 'string' &&
-    raw.paths.model.length > 0
-      ? raw.paths.model
-      : undefined;
+  const paths = pickDetectPaths(raw.paths, VAD_DETECT_PATH_KEYS);
   return {
     success: raw.success,
     isStreaming: raw.isStreaming === true,
@@ -277,7 +275,7 @@ export async function detectVadModel(
     ...(raw.modelType != null && raw.modelType !== ''
       ? { modelType: raw.modelType }
       : {}),
-    ...(modelPath != null ? { paths: { model: modelPath } } : {}),
+    ...(paths ? { paths } : {}),
     ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
     ...(quantization != null ? { quantization } : {}),
     ...(detectionSources.length > 0 ? { detectionSources } : {}),

@@ -58,7 +58,6 @@ import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
 } from '../model-languages';
-import { readNonEmptyDetectPathsMap } from '../detect/detectModelOutput';
 import { ModelCategory } from '../download/types';
 import {
   isDetectionSource,
@@ -83,6 +82,10 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import {
+  pickDetectPaths,
+  STT_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 const nextSttInstanceId = createInstanceIdFactory('stt');
 
@@ -287,7 +290,7 @@ export async function detectSttModel(
   const quantization = normalizeQuantization(raw.quantization);
 
   const isStreaming = raw.isStreaming === true;
-  const paths = readNonEmptyDetectPathsMap(raw.paths);
+  const paths = pickDetectPaths(raw.paths, STT_DETECT_PATH_KEYS);
 
   return {
     success: raw.success,

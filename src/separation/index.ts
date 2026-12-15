@@ -69,6 +69,10 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import {
+  pickDetectPaths,
+  SEPARATION_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 const nextSeparationInstanceId = createInstanceIdFactory('separation');
 
@@ -171,12 +175,6 @@ async function separateLiveOverload(
   });
 }
 
-function readNonEmptyPath(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
 /**
  * Detect source separation model layout (Spleeter vs UVR) without running inference.
  * Offline only — `isStreaming` is always `false`.
@@ -228,17 +226,7 @@ export async function detectSeparationModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
   const quantization = normalizeQuantization(raw.quantization);
-  const vocals = readNonEmptyPath(raw.paths?.vocals);
-  const accompaniment = readNonEmptyPath(raw.paths?.accompaniment);
-  const model = readNonEmptyPath(raw.paths?.model);
-  const paths =
-    vocals != null || accompaniment != null || model != null
-      ? {
-          ...(vocals != null ? { vocals } : {}),
-          ...(accompaniment != null ? { accompaniment } : {}),
-          ...(model != null ? { model } : {}),
-        }
-      : undefined;
+  const paths = pickDetectPaths(raw.paths, SEPARATION_DETECT_PATH_KEYS);
   return {
     success: raw.success,
     isStreaming: false,

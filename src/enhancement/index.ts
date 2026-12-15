@@ -58,6 +58,10 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import {
+  pickDetectPaths,
+  ENHANCEMENT_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 const nextEnhancementInstanceId = createInstanceIdFactory('enhancement');
 
@@ -199,25 +203,7 @@ export async function detectEnhancementModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
   const quantization = normalizeQuantization(raw.quantization);
-  const paths: {
-    model?: string;
-    enrollModel?: string;
-    chunkModel?: string;
-  } = {};
-  const rawPaths = raw.paths;
-  if (rawPaths != null) {
-    const modelFilePath =
-      typeof rawPaths.model === 'string' ? rawPaths.model.trim() : '';
-    const enrollModel =
-      typeof rawPaths.enrollModel === 'string'
-        ? rawPaths.enrollModel.trim()
-        : '';
-    const chunkModel =
-      typeof rawPaths.chunkModel === 'string' ? rawPaths.chunkModel.trim() : '';
-    if (modelFilePath.length > 0) paths.model = modelFilePath;
-    if (enrollModel.length > 0) paths.enrollModel = enrollModel;
-    if (chunkModel.length > 0) paths.chunkModel = chunkModel;
-  }
+  const paths = pickDetectPaths(raw.paths, ENHANCEMENT_DETECT_PATH_KEYS);
   const isStreaming = raw.isStreaming === true;
   return {
     success: raw.success,
@@ -230,7 +216,7 @@ export async function detectEnhancementModel(
     ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
     ...(quantization != null ? { quantization } : {}),
     ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(Object.keys(paths).length > 0 ? { paths } : {}),
+    ...(paths ? { paths } : {}),
   };
 }
 

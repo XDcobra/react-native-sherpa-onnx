@@ -19,6 +19,10 @@ import type {
   StreamingPunctuationModelType,
 } from './streamingTypes';
 import type { PunctuationModelType } from './types';
+import {
+  pickDetectPaths,
+  PUNCTUATION_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 /**
  * Detect punctuation model layout (offline CT-Transformer vs online CNN-BiLSTM) without running inference.
@@ -75,7 +79,7 @@ export async function detectPunctuationModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
   const quantization = normalizeQuantization(raw.quantization);
-  const paths = raw.paths;
+  const paths = pickDetectPaths(raw.paths, PUNCTUATION_DETECT_PATH_KEYS);
   const isStreaming = raw.isStreaming === true;
   return {
     success: raw.success,
@@ -88,24 +92,7 @@ export async function detectPunctuationModel(
     ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
     ...(quantization != null ? { quantization } : {}),
     ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(paths != null
-      ? {
-          paths: {
-            ...(typeof paths.ct_transformer === 'string' &&
-            paths.ct_transformer.length > 0
-              ? { ct_transformer: paths.ct_transformer }
-              : {}),
-            ...(typeof paths.cnn_bilstm === 'string' &&
-            paths.cnn_bilstm.length > 0
-              ? { cnn_bilstm: paths.cnn_bilstm }
-              : {}),
-            ...(typeof paths.bpe_vocab === 'string' &&
-            paths.bpe_vocab.length > 0
-              ? { bpe_vocab: paths.bpe_vocab }
-              : {}),
-          },
-        }
-      : {}),
+    ...(paths ? { paths } : {}),
   };
 }
 
