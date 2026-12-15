@@ -1192,11 +1192,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     runOffModuleThread(key, initPromise, failCode) { block(initPromise) }
   }
 
-  private fun runOffModuleThread(key: String, promise: Promise, failCode: String, block: () -> Unit) =
+  private fun runOffModuleThread(key: String, promise: Promise, failCode: String, block: () -> Unit) {
     runQueued(promise, failCode, block) { instanceQueues.lifecycle(key, it) }
+  }
 
   /** [runOffModuleThread] for a run of an instance: its own queue, not the init/destroy one. */
-  private fun runOffModuleRun(key: String, promise: Promise, failCode: String, block: () -> Unit) =
+  private fun runOffModuleRun(key: String, promise: Promise, failCode: String, block: () -> Unit) {
+    runQueued(promise, failCode, block) { instanceQueues.run(key, it) }
+  }
+
+  /** [runOffModuleRun] that says whether the run was queued (a caller that holds a resource frees it when not). */
+  private fun runOffModuleRunAccepted(key: String, promise: Promise, failCode: String, block: () -> Unit): Boolean =
     runQueued(promise, failCode, block) { instanceQueues.run(key, it) }
 
   private fun runQueued(
@@ -1204,7 +1210,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     failCode: String,
     block: () -> Unit,
     submit: (() -> Unit) -> Boolean,
-  ) {
+  ): Boolean {
     val accepted = submit {
       try {
         block()
@@ -1214,6 +1220,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
     }
     if (!accepted) promise.reject(failCode, "module is shutting down")
+    return accepted
   }
 
   // Model detection and capability probes read and sometimes load model files (seconds on a
@@ -4455,9 +4462,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    runOffModuleThread("ocr:$instanceId", promise, "OCR_RECOGNIZE_FAILED") {
-      ocrHelper.ocrRecognize(instanceId, imageBufferId, textOutBufferId, options, promise)
-    }
+    // Started here, on the module thread, in call order: the engine lease and the cancel
+    // registration exist before the run is queued, so a cancel that follows finds the operation
+    // and a destroy resolves at once while the run goes on (and ends cancelled).
+    val handle = ocrHelper.beginRecognize(instanceId, options, promise) ?: return
+    val accepted =
+      runOffModuleRunAccepted("ocr:$instanceId", promise, "OCR_RECOGNIZE_FAILED") {
+        ocrHelper.ocrRecognize(handle, imageBufferId, textOutBufferId, options, promise)
+      }
+    if (!accepted) ocrHelper.endRecognize(handle)
   }
 
   override fun cancelOcrRecognize(operationId: String, promise: Promise) {

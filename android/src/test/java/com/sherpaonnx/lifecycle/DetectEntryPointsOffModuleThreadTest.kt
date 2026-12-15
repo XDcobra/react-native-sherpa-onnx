@@ -12,7 +12,8 @@ import org.junit.Test
 class DetectEntryPointsOffModuleThreadTest {
   /** A call queued on the instance lifecycle queue or on its run queue. */
   private fun queuedOffModuleThread(body: String) =
-    body.contains("runOffModuleThread(") || body.contains("runOffModuleRun(")
+    body.contains("runOffModuleThread(") || body.contains("runOffModuleRun(") ||
+      body.contains("runOffModuleRunAccepted(")
 
   @Test
   fun everyDetectEntryPointUsesRunDetect() {

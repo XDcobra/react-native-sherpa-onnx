@@ -1,8 +1,7 @@
 package com.sherpaonnx.ocr.facade
 
-import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.detect.DetectPaths
-import com.sherpaonnx.errors.NativeOutOfMemoryException
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -11,14 +10,12 @@ import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.SherpaOnnxModule
-import com.sherpaonnx.bridge.InitModeModelPathsParser
-import com.sherpaonnx.detect.ModelPathValidationNative
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.bridge.typedOptionMap
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.ocr.OcrNative
 import com.sherpaonnx.ocr.core.OcrErrorCodes
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
-import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import com.facebook.react.bridge.ReadableType
 
 class SherpaOnnxOcrHelper(
   private val emitProgress: (
@@ -32,20 +29,11 @@ class SherpaOnnxOcrHelper(
 ) {
   companion object {
     private const val TAG = "SherpaOnnx:ocr"
-
-    /** Sentinel objects for NativeInstanceGate keys (C++ owns real engines). */
-    private val instances = ConcurrentHashMap<String, Any>()
   }
 
+  /** Module shutdown: stops every run, then releases every idle engine. */
   fun shutdown() {
-    val ids = instances.keys.toList()
-    instances.clear()
-    for (id in ids) {
-      try {
-        OcrNative.nativeUnload(id)
-      } catch (_: Exception) {
-      }
-    }
+    OcrNative.nativeShutdownAll()
   }
 
   fun detectOcrModel(
@@ -67,153 +55,77 @@ class SherpaOnnxOcrHelper(
     }
   }
 
+  /**
+   * A converter only: the shared C++ checks the id, resolves the options
+   * (ocr/sherpa-onnx-ocr-init.h: envelope, rows, family, detect or validate), re-inits the id in
+   * the engine registry and names the code of a failure (the OCR code row).
+   */
   fun initializeOcr(instanceId: String, options: ReadableMap, promise: Promise) {
+    val optionMap = typedOptionMap(options)
+    val modelPaths = options
+      .takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
+      ?.getMap("modelPaths")
+      ?.let { typedOptionMap(it) }
     try {
-      val core = InitModeModelPathsParser.parseCore(options)
-      if (core == null) {
-        promise.reject(
-          OcrErrorCodes.INVALID_ARGUMENT,
-          if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
-            "custom init requires initMode, modelType, and modelPaths"
-          } else {
-            "auto init requires modelDir"
-          },
+      @Suppress("UNCHECKED_CAST")
+      val result = OcrNative.nativeInitialize(
+        instanceId,
+        optionMap,
+        modelPaths,
+        Runnable { OcrNative.nativeStopRuns(instanceId) },
+      ) as? HashMap<String, Any>
+      if (result == null) {
+        promise.reject(OcrErrorCodes.INIT_FAILED, "OCR initialization returned null")
+        return
+      }
+      if (result["success"] as? Boolean != true) {
+        val message = (result["error"] as? String)?.takeIf { it.isNotBlank() } ?: "OCR init failed"
+        Log.e(TAG, "initializeOcr failed: instanceId=$instanceId error=$message")
+        ProviderErrors.rejectInitFailure(
+          promise,
+          result["code"] as? String ?: OcrErrorCodes.INIT_FAILED,
+          message,
+          ProviderErrors.reportOf(result),
         )
         return
       }
-
-      val modelType = core.modelType?.trim().orEmpty().ifEmpty { "auto" }
-      // A custom init without a modelDir works from the folder of its paths (decided natively).
-      val modelDir = core.modelDir.orEmpty()
-      var pathOverrides: HashMap<String, String>? = null
-
-      if (core.initMode == "custom") {
-        // The native validation below rejects types it does not know.
-        if (isAutoModelType(modelType)) {
-          promise.reject(
-            OcrErrorCodes.INVALID_ARGUMENT,
-            "custom init requires a concrete modelType (ppocr|doctr|doc_vlm|nemotron_parse|paddleocr_vl)",
-          )
-          return
-        }
-        val pathStrings = core.modelPaths.orEmpty()
-        ModelPathValidationNative.validate("ocr", modelType, pathStrings)?.let { errorMsg ->
-          promise.reject(OcrErrorCodes.INVALID_ARGUMENT, errorMsg)
-          return
-        }
-        pathOverrides = HashMap(pathStrings)
-      }
-
-      val numThreads =
-        if (options.hasKey("numThreads")) options.getDouble("numThreads").toInt() else 4
-      val provider =
-        if (options.hasKey("provider") && !options.isNull("provider")) {
-          options.getString("provider")
-        } else {
-          "cpu"
-        }
-      val maxSideLen =
-        if (options.hasKey("maxSideLen")) options.getDouble("maxSideLen").toInt() else 960
-      val useOrientationCls =
-        if (options.hasKey("enableOrientationClassifier")) options.getBoolean("enableOrientationClassifier") else true
-      val detBoxThresh =
-        if (options.hasKey("detBoxThresh")) options.getDouble("detBoxThresh").toFloat() else -1f
-      val detBoxScoreThresh =
-        if (options.hasKey("detBoxScoreThresh")) options.getDouble("detBoxScoreThresh").toFloat() else -1f
-      val detUnclipRatio =
-        if (options.hasKey("detUnclipRatio")) options.getDouble("detUnclipRatio").toFloat() else 1.5f
-      val maxNewTokens =
-        if (options.hasKey("maxNewTokens")) options.getDouble("maxNewTokens").toInt() else 0
-      val maxPixels =
-        if (options.hasKey("maxPixels")) options.getDouble("maxPixels").toInt() else 0
-      val quantization =
-        if (options.hasKey("quantization") && !options.isNull("quantization")) {
-          options.getString("quantization")
-        } else {
-          null
-        }
-
-      val sentinel = Any()
-      instances[instanceId] = sentinel
-      try {
-        OcrNative.nativeLoad(
-          instanceId,
-          modelDir,
-          modelType,
-          numThreads,
-          provider,
-          maxSideLen,
-          useOrientationCls,
-          detBoxThresh,
-          detBoxScoreThresh,
-          detUnclipRatio,
-          maxNewTokens,
-          maxPixels,
-          quantization,
-          pathOverrides,
-        )
-      } catch (e: Exception) {
-        instances.remove(instanceId)
-        throw e
-      }
-      val caps = OcrNative.nativeGetCapabilities(instanceId)
-      val family = (caps?.get("family") as? String)?.ifBlank { null } ?: modelType
-      Log.i(
-        TAG,
-        "initialized instance=$instanceId mode=${core.initMode} type=$family dir=${modelDir.ifBlank { "(from paths)" }}",
-      )
+      val family = (result["modelType"] as? String).orEmpty()
+      Log.i(TAG, "initialized instance=$instanceId type=$family")
       val out = Arguments.createMap()
       out.putString("instanceId", instanceId)
       out.putString("modelType", family)
-      ProviderErrors.putExecutionProvider(out, caps)
+      ProviderErrors.putExecutionProvider(out, result)
       val tasks = Arguments.createArray()
-      (caps?.get("tasks") as? List<*>)?.forEach { item ->
+      (result["tasks"] as? List<*>)?.forEach { item ->
         if (item is String) tasks.pushString(item)
       }
       out.putArray("tasks", tasks)
       val granularities = Arguments.createArray()
-      (caps?.get("granularities") as? List<*>)?.forEach { item ->
+      (result["granularities"] as? List<*>)?.forEach { item ->
         if (item is String) granularities.pushString(item)
       }
       out.putArray("granularities", granularities)
-      out.putBoolean(
-        "supportsCrop",
-        (caps?.get("supportsCrop") as? Boolean) ?: true,
-      )
-      out.putBoolean(
-        "producesElements",
-        (caps?.get("producesElements") as? Boolean) ?: false,
-      )
+      out.putBoolean("supportsCrop", (result["supportsCrop"] as? Boolean) ?: true)
+      out.putBoolean("producesElements", (result["producesElements"] as? Boolean) ?: false)
       promise.resolve(out)
-    } catch (e: NativeOutOfMemoryException) {
-      Log.e(TAG, "initializeOcr out of memory", e)
-      ProviderErrors.rejectOutOfMemory(promise, OcrErrorCodes.OUT_OF_MEMORY, e.message, OcrNative.nativeProviderReport(instanceId), e)
     } catch (e: Exception) {
       Log.e(TAG, "initializeOcr failed", e)
-      ProviderErrors.rejectInitFromReport(
-        promise,
-        OcrNative.nativeProviderReport(instanceId),
-        OcrErrorCodes.INIT_FAILED,
-        e.message ?: "OCR init failed",
-        e,
-      )
+      promise.reject(OcrErrorCodes.INIT_FAILED, "OCR init failed: ${e.message}", e)
     }
   }
 
   fun destroyOcr(instanceId: String, promise: Promise) {
-    val sentinel = instances.remove(instanceId)
-    if (sentinel == null) {
+    try {
+      // Deferred-free: native drops the id at once (no new use), stops its recognize runs and
+      // releases the engine when its last running use ends. Never waits, never busy.
+      OcrNative.nativeUnload(instanceId, Runnable { OcrNative.nativeStopRuns(instanceId) })
       promise.resolve(null)
-      return
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+    } catch (e: Exception) {
+      Log.w(TAG, "destroyOcr native error: ${e.message}")
+      promise.reject(OcrErrorCodes.DESTROY_FAILED, "Failed to release resources", e)
     }
-    NativeInstanceGate.releaseWhenIdle(NativeInstanceGate.keyFor(sentinel)) {
-      try {
-        OcrNative.nativeUnload(instanceId)
-      } catch (e: Exception) {
-        Log.w(TAG, "destroyOcr native error: ${e.message}")
-      }
-    }
-    promise.resolve(null)
   }
 
   fun cancelOcrRecognize(operationId: String, promise: Promise) {
@@ -225,18 +137,56 @@ class SherpaOnnxOcrHelper(
     }
   }
 
+  /**
+   * Starts a recognize on the module thread, in call order: the run registration, the engine lease
+   * and the cancel registration (native; an earlier cancel of the operation id is dropped).
+   * Returns the handle for [ocrRecognize] (or [endRecognize] when the run never starts); rejects
+   * with the coded error and returns null when the id has no usable engine.
+   */
+  fun beginRecognize(instanceId: String, options: ReadableMap?, promise: Promise): Long? {
+    val operationId =
+      options?.takeIf { it.hasKey("operationId") && !it.isNull("operationId") }
+        ?.getString("operationId")
+        ?.trim()
+        .orEmpty()
+    return try {
+      OcrNative.nativeBeginRecognize(instanceId, operationId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+      null
+    } catch (e: Exception) {
+      promise.reject(OcrErrorCodes.RECOGNIZE_FAILED, e.message, e)
+      null
+    }
+  }
+
+  /** Frees the handle of a recognize that never started. */
+  fun endRecognize(handle: Long) = OcrNative.nativeEndRecognize(handle)
+
   fun ocrRecognize(
-    instanceId: String,
+    handle: Long,
     imageBufferId: String,
     textOutBufferId: String,
     options: ReadableMap?,
     promise: Promise,
   ) {
-    val sentinel = instances[instanceId]
-    if (sentinel == null) {
-      promise.reject(OcrErrorCodes.INSTANCE_NOT_FOUND, "OCR instance not found: $instanceId")
-      return
+    // The native call consumes the handle; until then every early return frees it.
+    var handleLive = true
+    try {
+      recognizeWith(handle, imageBufferId, textOutBufferId, options, promise) { handleLive = false }
+    } finally {
+      if (handleLive) OcrNative.nativeEndRecognize(handle)
     }
+  }
+
+  private inline fun recognizeWith(
+    handle: Long,
+    imageBufferId: String,
+    textOutBufferId: String,
+    options: ReadableMap?,
+    promise: Promise,
+    consumed: () -> Unit,
+  ) {
     val textEntry = TextPipelineRegistry.getOffline(textOutBufferId)
     if (textEntry == null) {
       promise.reject(
@@ -279,12 +229,6 @@ class SherpaOnnxOcrHelper(
         ?.takeIf { it.hasKey("readingDirection") && !it.isNull("readingDirection") }
         ?.getString("readingDirection")
 
-    val gateKey = NativeInstanceGate.keyFor(sentinel)
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      promise.reject(OcrErrorCodes.BUSY, "OCR instance is busy or releasing")
-      return
-    }
-
     if (operationId.isNotEmpty()) {
       OcrNative.registerProgressListener(operationId) { opId, done, total, phase, frameIndex, frameCount ->
         emitProgress(opId, done, total, phase, frameIndex, frameCount)
@@ -294,7 +238,7 @@ class SherpaOnnxOcrHelper(
     try {
       val raw =
         OcrNative.nativeRecognize(
-          instanceId,
+          handle.also { consumed() },
           imageBufferId,
           frameIndices,
           granularity,
@@ -348,7 +292,7 @@ class SherpaOnnxOcrHelper(
       // Native recognize already filled the text buffer (text, spans, OCR layout).
       Log.i(
         TAG,
-        "recognize ok instance=$instanceId image=$imageBufferId spans=$spanCount textLen=${text.length} rawLen=${(rawText ?: "").length}",
+        "recognize ok image=$imageBufferId spans=$spanCount textLen=${text.length} rawLen=${(rawText ?: "").length}",
       )
       val result = Arguments.createMap()
       result.putString("family", family)
@@ -386,7 +330,6 @@ class SherpaOnnxOcrHelper(
       promise.reject(OcrErrorCodes.RECOGNIZE_FAILED, e.message, e)
     } finally {
       if (operationId.isNotEmpty()) OcrNative.unregisterProgressListener(operationId)
-      NativeInstanceGate.endUse(gateKey)
     }
   }
 

@@ -23,36 +23,45 @@ internal object OcrNative {
     progressListeners.remove(operationId)
   }
 
+  /**
+   * The whole init in one call: the shared C++ resolves the options (envelope, rows, family, detect
+   * or validate), re-inits the id in the engine registry (`quiesce` stops the recognize runs of
+   * the instance first) and answers success with the model facts, or `code` and `error`, with the
+   * provider fields either way.
+   */
   @JvmStatic
-  external fun nativeLoad(
+  external fun nativeInitialize(
     instanceId: String,
-    modelDir: String,
-    modelType: String,
-    numThreads: Int,
-    provider: String?,
-    maxSideLen: Int,
-    useOrientationCls: Boolean,
-    detBoxThresh: Float = -1f,
-    detBoxScoreThresh: Float = -1f,
-    detUnclipRatio: Float = 1.5f,
-    maxNewTokens: Int = 0,
-    maxPixels: Int = 0,
-    quantization: String? = null,
-    /** Absolute path overrides keyed like ValidateOcrPaths (`det`, `rec`, …). */
-    pathOverrides: HashMap<String, String>? = null,
-  )
+    options: HashMap<String, Any>,
+    modelPaths: HashMap<String, Any>?,
+    quiesce: Runnable,
+  ): HashMap<String, Any>?
 
-  @JvmStatic external fun nativeUnload(instanceId: String)
+  /** Stops the recognize runs of the instance (the quiesce step of a destroy or re-init). */
+  @JvmStatic external fun nativeStopRuns(instanceId: String)
 
-  /** The attempt report (JSON) of the instance's last [nativeLoad], success or failure; "" when none ran. */
-  @JvmStatic external fun nativeProviderReport(instanceId: String): String
+  /**
+   * Destroy, deferred-free: the id is gone at once, `quiesce` stops its runs and the engine is
+   * released when its last use ends. Never waits, never busy.
+   */
+  @JvmStatic external fun nativeUnload(instanceId: String, quiesce: Runnable)
 
-  @JvmStatic
-  external fun nativeGetCapabilities(instanceId: String): HashMap<String, Any>?
+  @JvmStatic external fun nativeShutdownAll()
 
+  /**
+   * Starts a recognize on the module thread: the run registration, the engine lease and the cancel
+   * registration of `operationId` (an earlier cancel of the id is dropped). Throws a coded
+   * `OCR_INVALID_ARGUMENT` / `OCR_INSTANCE_NOT_FOUND` without a usable engine. The handle goes to
+   * [nativeRecognize], or to [nativeEndRecognize] when the run never starts.
+   */
+  @JvmStatic external fun nativeBeginRecognize(instanceId: String, operationId: String): Long
+
+  @JvmStatic external fun nativeEndRecognize(handle: Long)
+
+  /** Runs the recognize of [handle] (consumed by this call: lease, run and cancel end with it). */
   @JvmStatic
   external fun nativeRecognize(
-    instanceId: String,
+    handle: Long,
     imageBufferId: String,
     frameIndices: IntArray?,
     granularity: String?,
