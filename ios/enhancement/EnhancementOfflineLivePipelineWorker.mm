@@ -1,7 +1,6 @@
 #include "EnhancementOfflineLivePipelineWorker.h"
 #include "ort/ProviderError.h"
 
-#include "../enhancement/core/EnhancementBridgeState.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 
 #include <algorithm>
@@ -13,7 +12,7 @@ EnhancementOfflineLivePipelineWorker::EnhancementOfflineLivePipelineWorker(
   std::shared_ptr<PaLiveEntry> audioInput,
   std::string audioSegmentInputBufferId,
   std::shared_ptr<PaLiveEntry> audioOutput,
-  std::string enhancementInstanceId
+  sherpaonnx::SoEngineLease<sherpaonnx::EnhancementWrapper> engine
 ) : OfflineLivePipelineWorker(
       std::move(pipelineId),
       std::move(attachedSegmentationEngineId),
@@ -22,7 +21,7 @@ EnhancementOfflineLivePipelineWorker::EnhancementOfflineLivePipelineWorker(
       nullptr
     ),
     audioOutput_(std::move(audioOutput)),
-    enhancementInstanceId_(std::move(enhancementInstanceId))
+    engine_(std::move(engine))
 {
   setLiveOutputs(SoLiveOutputs(StartCodesId::Enhancement)
                      .add(SoInputKind::Audio, audioOutput_ ? audioOutput_->bufferId : std::string()));
@@ -48,28 +47,12 @@ void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSeg
   auto samples = audioInput()->getSamplesSlice(speech.startSample, frameCount);
   if (samples.empty()) return;
 
-  sherpaonnx::EnhancedAudioResult result;
-  {
-    // Lookup only under the feature mutex; the run holds this engine's own lock.
-    std::shared_ptr<sherpaonnx::EnhancementWrapper> wrapper;
-    std::shared_ptr<std::mutex> engineMutex;
-    {
-      std::lock_guard<std::mutex> lock(
-          sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-      auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(
-          enhancementInstanceId_);
-      if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end() ||
-          it->second->wrapper == nullptr) {
-        throw SoCodedError("ENHANCEMENT_FAILED", "Enhancement instance not found");
-      }
-      wrapper = it->second->wrapper;
-      engineMutex = it->second->engineMutex;
-    }
-    std::lock_guard<std::mutex> engineLock(*engineMutex);
-    result = wrapper->runSamples(
-        samples,
-        static_cast<int32_t>(speech.sampleRate));
+  if (!engine_) {
+    throw std::runtime_error("Invalid enhancement live pipeline worker state");
   }
+  // The engine is leased for the whole run (the wrapper serializes its runs).
+  const sherpaonnx::EnhancedAudioResult result =
+      engine_->runSamples(samples, static_cast<int32_t>(speech.sampleRate));
 
   if (!result.error.empty()) {
     if (result.outOfMemory) {
@@ -97,13 +80,6 @@ void EnhancementOfflineLivePipelineWorker::onSegmentCommitted(const CommittedSeg
   addUnitsWritten(static_cast<int64_t>(result.samples.size()));
 }
 
-void EnhancementOfflineLivePipelineWorker::onRelease() {
-  std::lock_guard<std::mutex> lock(
-      sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-  auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(
-      enhancementInstanceId_);
-  if (it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end() &&
-      it->second->activeLivePipelineId == pipelineId) {
-    it->second->activeLivePipelineId.clear();
-  }
+void EnhancementOfflineLivePipelineWorker::onRunEnded() {
+  engine_.reset();
 }

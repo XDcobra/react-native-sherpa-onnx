@@ -4,6 +4,7 @@
 #include "../livePipeline/SoOutputState.h"
 #include "../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "PaLiveEntry.h"
+#include "init/SoEngineRegistry.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include <condition_variable>
 #include <deque>
@@ -21,7 +22,8 @@ class EnhancementPipelineWorker : public StreamingPipelineWorker {
 public:
   /** inputCursorId: the input cursor the start opened (StartLease); the worker releases it. */
   EnhancementPipelineWorker(
-    std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> wrapper,
+    /** The engine, leased from the registry for the whole run: a re-init or destroy of the id stops the pipeline and waits for it. */
+    sherpaonnx::SoEngineLease<sherpaonnx::OnlineEnhancementWrapper> wrapper,
     std::shared_ptr<PaLiveEntry> inputEntry,
     int inputCursorId,
     std::shared_ptr<PaLiveEntry> outputEntry
@@ -48,7 +50,7 @@ private:
   void drainRemainingCommands();
   void joinThread();
 
-  std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> wrapper_;
+  sherpaonnx::SoEngineLease<sherpaonnx::OnlineEnhancementWrapper> wrapper_;
   std::shared_ptr<PaLiveEntry> inputEntry_;
   std::shared_ptr<PaLiveEntry> outputEntry_;
 

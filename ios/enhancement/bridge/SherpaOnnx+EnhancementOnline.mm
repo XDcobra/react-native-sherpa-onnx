@@ -10,19 +10,29 @@
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../EnhancementPipelineWorker.h"
+#include "sherpa-onnx-enhancement-init.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "../core/EnhancementBridgeState.h"
+#include "init/SoEngineRegistry.h"
 
 #include <memory>
 #include <mutex>
 #include <string>
 
 namespace {
-/** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
-SoInstancePipelines &EnhancementOnlinePipelines() {
-  static SoInstancePipelines pipelines;
-  return pipelines;
+
+using OnlineLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineEnhancementWrapper>;
+
+std::string EnhancementInstanceIdOf(NSString *instanceId) {
+  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
 }
+
+/** Rejects with the code of `error` (the enhancement code row of the shared C++). */
+void RejectEnhancement(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
+  reject([NSString stringWithUTF8String:sherpaonnx::kEnhancementCodes.codeFor(error.kind)],
+         [NSString stringWithUTF8String:error.message.c_str()], nil);
+}
+
 }  // namespace
 
 @implementation SherpaOnnx (Enhancement)
@@ -32,23 +42,15 @@ SoInstancePipelines &EnhancementOnlinePipelines() {
                           reject:(RCTPromiseRejectBlock)reject
 {
     SherpaOnnxRunModelLifecycle(@"streamingEnhancement", ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    resolve(nil);
+  // Deferred-free: the id is gone at once (a new use is ENHANCEMENT_INSTANCE_NOT_FOUND), the
+  // streaming pipeline stops, and the engine is released when its last running use ends. Never
+  // waits, never busy; an unknown id resolves, a blank id is ENHANCEMENT_INVALID_ARGUMENT.
+  const std::string iid = EnhancementInstanceIdOf(instanceId);
+  const sherpaonnx::SoRegistryStatus status = sherpaonnx::enhancement::bridge::g_online_enhancement_engines.remove(
+      iid, [&] { sherpaonnx::enhancement::bridge::EnhancementOnlinePipelines().stopActive(iid); });
+  if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
+    RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", iid));
     return;
-  }
-
-  std::string instanceIdStr = [instanceId UTF8String];
-  std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-  auto it = sherpaonnx::enhancement::bridge::g_online_enhancement_instances.find(instanceIdStr);
-  if (it != sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end() && it->second->wrapper != nullptr) {
-    if (it->second->wrapper.use_count() > 1) {
-      reject(@"ENHANCEMENT_DESTROY_FAILED",
-             @"Online enhancement instance is currently used by an active streaming pipeline",
-             nil);
-      return;
-    }
-    it->second->wrapper->release();
-    sherpaonnx::enhancement::bridge::g_online_enhancement_instances.erase(it);
   }
   resolve(nil);
     });
@@ -61,8 +63,14 @@ SoInstancePipelines &EnhancementOnlinePipelines() {
                           reject:(RCTPromiseRejectBlock)reject
 {
   SherpaOnnxRunPipelineStart(@"streamingEnhancement", @"PIPELINE_FAILED", reject, ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ENHANCEMENT_FAILED", @"instanceId is required", nil);
+  // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run
+  // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
+  // step) and the engine is released when it ended.
+  const std::string instanceIdStr = EnhancementInstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  OnlineLease wrapper = sherpaonnx::enhancement::bridge::g_online_enhancement_engines.acquire(instanceIdStr, &status);
+  if (!wrapper) {
+    RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", instanceIdStr));
     return;
   }
   if (inputBufferId == nil || [inputBufferId length] == 0 ||
@@ -70,27 +78,11 @@ SoInstancePipelines &EnhancementOnlinePipelines() {
     reject(@"ENHANCEMENT_BUFFER_NOT_FOUND", @"inputBufferId and outputBufferId are required", nil);
     return;
   }
-
-  std::string instanceIdStr = [instanceId UTF8String];
   std::string inputIdStr = [inputBufferId UTF8String];
   std::string outputIdStr = [outputBufferId UTF8String];
 
-  std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> wrapper;
-  {
-    std::lock_guard<std::mutex> enhLock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-    auto enhIt = sherpaonnx::enhancement::bridge::g_online_enhancement_instances.find(instanceIdStr);
-    if (enhIt == sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end() || !enhIt->second->wrapper) {
-      reject(@"ENHANCEMENT_FAILED", @"Online enhancement instance not found", nil);
-      return;
-    }
-    wrapper = enhIt->second->wrapper;
-  }
-  // A rate of 0 must not turn into "any rate" in the check below.
+  // The model's rate, never 0 ("any rate") in the check below.
   const int denoiserSampleRate = wrapper->getSampleRate();
-  if (denoiserSampleRate <= 0) {
-    reject(@"ENHANCEMENT_FAILED", @"Online enhancement instance not found", nil);
-    return;
-  }
 
   // Buffers, in one shared check (lookup, moved, state, input rate) that also opens the input
   // cursor. It holds no lock when it returns, so the reject below runs under none.
@@ -106,7 +98,7 @@ SoInstancePipelines &EnhancementOnlinePipelines() {
     return;
   }
 
-  if (!EnhancementOnlinePipelines().stopActive(instanceIdStr)) {
+  if (!sherpaonnx::enhancement::bridge::EnhancementOnlinePipelines().stopActive(instanceIdStr)) {
     // The old pipeline still runs after the wait: do not run a second one on the same engine.
     reject(@"ENHANCEMENT_PIPELINE_ALREADY_RUNNING",
            [NSString stringWithFormat:@"Enhancement pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
@@ -114,14 +106,14 @@ SoInstancePipelines &EnhancementOnlinePipelines() {
     return;
   }
   auto worker = std::make_shared<EnhancementPipelineWorker>(
-      wrapper, lease.liveAudio(0), lease.cursor(0), lease.liveAudio(1));
+      std::move(wrapper), lease.liveAudio(0), lease.cursor(0), lease.liveAudio(1));
   // The worker owns the cursor from here on (it releases it even if it never runs).
   lease.claimCursor(0);
   std::string pid = worker->pipelineId;
 
   // Registered, started and watched in one step: a watcher that cannot start stops the worker again.
   so_register_and_start_streaming_pipeline(self, pid, worker);
-  EnhancementOnlinePipelines().track(instanceIdStr, pid);
+  sherpaonnx::enhancement::bridge::EnhancementOnlinePipelines().track(instanceIdStr, pid);
 
   resolve(@{
     @"pipelineId": [NSString stringWithUTF8String:pid.c_str()],

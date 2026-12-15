@@ -5,12 +5,12 @@
 #include <chrono>
 
 EnhancementPipelineWorker::EnhancementPipelineWorker(
-  std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> wrapper,
+  sherpaonnx::SoEngineLease<sherpaonnx::OnlineEnhancementWrapper> wrapper,
   std::shared_ptr<PaLiveEntry> inputEntry,
   int inputCursorId,
   std::shared_ptr<PaLiveEntry> outputEntry
 )
-  : wrapper_(wrapper),
+  : wrapper_(std::move(wrapper)),
     inputEntry_(std::move(inputEntry)),
     outputEntry_(std::move(outputEntry))
 {
@@ -142,6 +142,8 @@ void EnhancementPipelineWorker::runLoop() {
   // The run is over: drop the input so a released buffer's storage is freed now, not when the
   // worker object goes (only this thread used it; the destructor runs after the join).
   inputEntry_.reset();
+  // The run is over: the engine lease ends, so a re-init or destroy waiting for it goes on.
+  wrapper_.reset();
 
   {
     std::lock_guard<std::mutex> lock(cmdMtx_);

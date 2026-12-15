@@ -2,12 +2,13 @@
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 
+#include "sherpa-onnx-enhancement-init.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "../core/EnhancementBridgeState.h"
 #include "../core/EnhancementBridgeUtils.h"
-
-#include "sherpa-onnx-model-path-fill.h"
-#include "sherpa-onnx-validate-enhancement.h"
+#include "../../livePipeline/SoInstancePipelines.h"
+#include "init/SoEngineRegistry.h"
+#include "SoOptionMap.h"
 
 #include <map>
 #include <mutex>
@@ -18,37 +19,82 @@
 
 namespace {
 
-void FillEnhancementModelPathsFromDict(
-    NSDictionary *dict,
-    sherpaonnx::EnhancementModelPaths &paths
-) {
-  if (![dict isKindOfClass:[NSDictionary class]]) {
-    return;
-  }
-  const auto pathMap = StringMapFromDictionary(dict);
-  sherpaonnx::FillEnhancementModelPathsFromStringMap(pathMap, paths);
+std::string EnhancementInstanceIdOf(NSString *instanceId) {
+  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
 }
 
-struct EnhancementInitScalars {
-  int32_t numThreads = 1;
-  bool debug = false;
-  std::optional<std::string> provider;
-};
+/**
+ * The codegen options struct only lives for the duration of the call, so it is converted into
+ * owned typed maps here, before the block runs on another queue. A converter only: the keys are
+ * the public option names (the envelope plus the rows of enhancement/sherpa-onnx-enhancement-init.h,
+ * guarded by jest against the codegen spec); an option the caller did not set is not in the map.
+ * False after rejecting a modelPaths map that cannot be converted.
+ */
+bool EnhancementOptionMaps(const JS::NativeSherpaOnnx::EnhancementInitBridgeOptions &options,
+                           sherpaonnx::OptionMap *optionMap, sherpaonnx::OptionMap *pathMap,
+                           RCTPromiseRejectBlock reject) {
+  const auto putString = [&](const char *key, NSString *value) {
+    if (value != nil) (*optionMap)[key] = sherpaonnx::OptionValue::String([value UTF8String]);
+  };
+  const auto putNumber = [&](const char *key, std::optional<double> value) {
+    if (value.has_value()) (*optionMap)[key] = sherpaonnx::OptionValue::Number(*value);
+  };
+  putString("initMode", options.initMode());
+  putString("modelDir", options.modelDir());
+  putString("modelType", options.modelType());
+  putString("quantization", options.quantization());
+  putNumber("numThreads", options.numThreads());
+  putString("provider", options.provider());
+  if (const auto debug = options.debug(); debug.has_value()) {
+    (*optionMap)["debug"] = sherpaonnx::OptionValue::Bool(*debug);
+  }
+  std::string pathError;
+  id pathsRaw = options.modelPaths();
+  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
+      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, pathMap, &pathError)) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kEnhancementCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
+                            "modelPaths: " + pathError, "");
+    return false;
+  }
+  return true;
+}
 
-EnhancementInitScalars ParseEnhancementInitScalars(
-    const JS::NativeSherpaOnnx::EnhancementInitBridgeOptions &options
-) {
-  EnhancementInitScalars scalars;
-  auto numThreads = options.numThreads();
-  if (numThreads.has_value()) {
-    scalars.numThreads = MAX(1, (int32_t)numThreads.value());
+/**
+ * The whole init of an engine: resolved first (a failure leaves the old engine untouched), then the
+ * registry re-inits the id: busy check, close, stop the live pipeline, drain, release, load
+ * (common/init/SoEngineRegistry.h). Resolves with `facts(config, result)` added to the common fields.
+ */
+template <class Engine, class Facts>
+void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry, SoInstancePipelines &pipelines,
+                                 const std::string &iid, const sherpaonnx::OptionMap &optionMap,
+                                 const sherpaonnx::OptionMap &pathMap, RCTPromiseResolveBlock resolve,
+                                 RCTPromiseRejectBlock reject, Facts &&facts) {
+  sherpaonnx::EnhancementEngineConfig config;
+  sherpaonnx::SoInitError error = sherpaonnx::ResolveEnhancementInit(optionMap, pathMap, &config);
+  sherpaonnx::EnhancementInitializeResult load;
+  if (!error.failed()) {
+    const sherpaonnx::SoRegistryStatus status = registry.reinit(
+        iid,
+        [&](Engine &engine) {
+          load = engine.initialize(config);
+          return load.success;
+        },
+        [&] { pipelines.stopActive(iid); });
+    error = sherpaonnx::SoRegistryError(status, "enhancement", iid, sherpaonnx::EnhancementLoadError(load));
   }
-  auto debug = options.debug();
-  if (debug.has_value()) {
-    scalars.debug = debug.value();
+  if (error.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kEnhancementCodes.codeFor(error.kind), error.message, load.providerReport);
+    return;
   }
-  scalars.provider = OptionalUtf8String(options.provider());
-  return scalars;
+  NSMutableDictionary *result = [@{
+    @"success": @YES,
+    @"modelType": [NSString stringWithUTF8String:load.modelType.c_str()] ?: @"unknown",
+    @"sampleRate": @(load.sampleRate),
+    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
+    @"providerAttempts": SherpaProviderAttempts(load.providerReport)
+  } mutableCopy];
+  facts(result, config, load);
+  resolve(result);
 }
 
 }  // namespace
@@ -86,122 +132,31 @@ EnhancementInitScalars ParseEnhancementInitScalars(
                        reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-    // The codegen options struct only lives for the duration of this call, so
-    // copy every field into an owned local before the block runs on another queue.
-    NSString *initModeValue = options.initMode();
-    NSString *modelType = options.modelType();
-    id pathsRaw = options.modelPaths();
-    NSString *modelDir = options.modelDir();
-    const EnhancementInitScalars scalars = ParseEnhancementInitScalars(options);
-
-    SherpaOnnxRunModelLifecycle(@"enhancement", ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"instanceId is required", nil);
+  const std::string iid = EnhancementInstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kEnhancementCodes.codeFor(invalid.kind), invalid.message, "");
     return;
   }
+  sherpaonnx::OptionMap optionMap;
+  sherpaonnx::OptionMap pathMap;
+  if (!EnhancementOptionMaps(options, &optionMap, &pathMap, reject)) return;
 
-  NSString *initMode = initModeValue;
-  if (initMode == nil || [initMode length] == 0) {
-    initMode = @"auto";
-  }
-  const bool isCustomInit = [initMode isEqualToString:@"custom"];
-  const std::string instanceIdStr = [instanceId UTF8String];
-
-  @try {
-    // The model load below takes seconds; g_enhancement_mutex is held only for the swap
-    // after it, so other instances stay reachable. The new engine is built on its own
-    // wrapper and replaces the instance's previous one when it is done.
-    auto wrapper = std::make_unique<sherpaonnx::EnhancementWrapper>();
-
-    sherpaonnx::EnhancementInitializeResult result;
-    if (isCustomInit) {
-      if (SoIsAutoModelType(modelType)) {
-        reject(@"ENHANCEMENT_INIT_FAILED", @"modelType is required for initMode custom", nil);
-        return;
-      }
-      NSDictionary *pathsDict =
-          [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
-      if (pathsDict == nil || pathsDict.count == 0) {
-        reject(@"ENHANCEMENT_INIT_FAILED", @"modelPaths is required for initMode custom", nil);
-        return;
-      }
-
-      sherpaonnx::EnhancementModelPaths paths;
-      FillEnhancementModelPathsFromDict(pathsDict, paths);
-      result = wrapper->initializeCustom(
-          std::string([modelType UTF8String]),
-          paths,
-          scalars.numThreads,
-          scalars.provider,
-          scalars.debug);
-    } else {
-      if (modelDir == nil || [modelDir length] == 0) {
-        reject(@"ENHANCEMENT_INIT_FAILED", @"modelDir is required for initMode auto", nil);
-        return;
-      }
-      std::string modelTypeStr = sherpaonnx::enhancement::bridge::ModelTypeOrAuto(modelType);
-      result = wrapper->initialize(
-          std::string([modelDir UTF8String]),
-          modelTypeStr,
-          scalars.numThreads,
-          scalars.provider,
-          scalars.debug);
-    }
-
-    {
-      // A failed re-init leaves the instance uninitialized, as before; a failed first init
-      // registers nothing.
-      std::shared_ptr<sherpaonnx::EnhancementWrapper> replaced;
-      {
-        std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-        auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-        if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end() && result.success) {
-          it = sherpaonnx::enhancement::bridge::g_enhancement_instances
-                   .emplace(instanceIdStr,
-                            std::make_unique<sherpaonnx::enhancement::bridge::EnhancementInstanceState>())
-                   .first;
+  SherpaOnnxRunModelLifecycle(@"enhancement", ^{
+  InitializeEnhancementEngine(
+      sherpaonnx::enhancement::bridge::g_enhancement_engines,
+      sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines(), iid, optionMap, pathMap, resolve, reject,
+      [](NSMutableDictionary *result, const sherpaonnx::EnhancementEngineConfig &config,
+         const sherpaonnx::EnhancementInitializeResult &) {
+        NSMutableArray *detectedModelsArray = [NSMutableArray array];
+        for (const auto &model : config.detectedModels) {
+          [detectedModelsArray addObject:@{
+            @"type": [NSString stringWithUTF8String:model.type.c_str()] ?: @"",
+            @"modelDir": [NSString stringWithUTF8String:model.modelDir.c_str()] ?: @""
+          }];
         }
-        if (it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end()) {
-          replaced = std::move(it->second->wrapper);
-          it->second->wrapper = std::move(wrapper);
-        }
-      }
-    }
-
-    if (!result.success) {
-      NSString *errorMsg = result.error.empty()
-          ? @"Failed to initialize enhancement"
-          : [NSString stringWithUTF8String:result.error.c_str()];
-      if (result.outOfMemory) {
-        SherpaRejectOutOfMemory(reject, @"ENHANCEMENT_OUT_OF_MEMORY", errorMsg, result.providerReport);
-      } else {
-        SherpaRejectInit(reject, @"ENHANCEMENT_INIT_FAILED", errorMsg, result.providerReport);
-      }
-      return;
-    }
-
-    NSMutableArray *detectedModelsArray = [NSMutableArray array];
-    for (const auto &model : result.detectedModels) {
-      [detectedModelsArray addObject:@{
-        @"type": [NSString stringWithUTF8String:model.type.c_str()] ?: @"",
-        @"modelDir": [NSString stringWithUTF8String:model.modelDir.c_str()] ?: @""
-      }];
-    }
-
-    resolve(@{
-      @"success": @YES,
-      @"detectedModels": detectedModelsArray,
-      @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown",
-      @"sampleRate": @(result.sampleRate),
-      @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(result.providerReport)
-    });
-  } @catch (NSException *exception) {
-    reject(@"ENHANCEMENT_INIT_FAILED",
-           [NSString stringWithFormat:@"Enhancement init failed: %@", exception.reason],
-           nil);
-  }
-    });
+        result[@"detectedModels"] = detectedModelsArray;
+      });
+  });
 }
 
 - (void)initializeStreamingEnhancement:(NSString *)instanceId
@@ -210,114 +165,24 @@ EnhancementInitScalars ParseEnhancementInitScalars(
                              reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-    // The codegen options struct only lives for the duration of this call, so
-    // copy every field into an owned local before the block runs on another queue.
-    NSString *initModeValue = options.initMode();
-    NSString *modelType = options.modelType();
-    id pathsRaw = options.modelPaths();
-    NSString *modelDir = options.modelDir();
-    const EnhancementInitScalars scalars = ParseEnhancementInitScalars(options);
-
-    SherpaOnnxRunModelLifecycle(@"streamingEnhancement", ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ENHANCEMENT_INIT_FAILED", @"instanceId is required", nil);
+  const std::string iid = EnhancementInstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kEnhancementCodes.codeFor(invalid.kind), invalid.message, "");
     return;
   }
+  sherpaonnx::OptionMap optionMap;
+  sherpaonnx::OptionMap pathMap;
+  if (!EnhancementOptionMaps(options, &optionMap, &pathMap, reject)) return;
 
-  NSString *initMode = initModeValue;
-  if (initMode == nil || [initMode length] == 0) {
-    initMode = @"auto";
-  }
-  const bool isCustomInit = [initMode isEqualToString:@"custom"];
-  const std::string instanceIdStr = [instanceId UTF8String];
-
-  @try {
-    // The model load below takes seconds; g_enhancement_mutex is held only for the swap
-    // after it, so other instances stay reachable. The new engine is built on its own
-    // wrapper and replaces the instance's previous one when it is done.
-    auto wrapper = std::make_shared<sherpaonnx::OnlineEnhancementWrapper>();
-
-    sherpaonnx::EnhancementInitializeResult result;
-    if (isCustomInit) {
-      if (SoIsAutoModelType(modelType)) {
-        reject(@"ENHANCEMENT_INIT_FAILED", @"modelType is required for initMode custom", nil);
-        return;
-      }
-      NSDictionary *pathsDict =
-          [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
-      if (pathsDict == nil || pathsDict.count == 0) {
-        reject(@"ENHANCEMENT_INIT_FAILED", @"modelPaths is required for initMode custom", nil);
-        return;
-      }
-
-      sherpaonnx::EnhancementModelPaths paths;
-      FillEnhancementModelPathsFromDict(pathsDict, paths);
-      result = wrapper->initializeCustom(
-          std::string([modelType UTF8String]),
-          paths,
-          scalars.numThreads,
-          scalars.provider,
-          scalars.debug);
-    } else {
-      if (modelDir == nil || [modelDir length] == 0) {
-        reject(@"ENHANCEMENT_INIT_FAILED", @"modelDir is required for initMode auto", nil);
-        return;
-      }
-      std::string modelTypeStr = sherpaonnx::enhancement::bridge::ModelTypeOrAuto(modelType);
-      result = wrapper->initialize(
-          std::string([modelDir UTF8String]),
-          modelTypeStr,
-          scalars.numThreads,
-          scalars.provider,
-          scalars.debug);
-    }
-
-    {
-      // A failed re-init leaves the instance uninitialized, as before; a failed first init
-      // registers nothing.
-      std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> replaced;
-      {
-        std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-        auto it = sherpaonnx::enhancement::bridge::g_online_enhancement_instances.find(instanceIdStr);
-        if (it == sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end() && result.success) {
-          it = sherpaonnx::enhancement::bridge::g_online_enhancement_instances
-                   .emplace(instanceIdStr,
-                            std::make_unique<sherpaonnx::enhancement::bridge::OnlineEnhancementInstanceState>())
-                   .first;
-        }
-        if (it != sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end()) {
-          replaced = std::move(it->second->wrapper);
-          it->second->wrapper = std::move(wrapper);
-        }
-      }
-    }
-
-    if (!result.success) {
-      NSString *errorMsg = result.error.empty()
-          ? @"Failed to initialize online enhancement"
-          : [NSString stringWithUTF8String:result.error.c_str()];
-      if (result.outOfMemory) {
-        SherpaRejectOutOfMemory(reject, @"ENHANCEMENT_OUT_OF_MEMORY", errorMsg, result.providerReport);
-      } else {
-        SherpaRejectInit(reject, @"ENHANCEMENT_INIT_FAILED", errorMsg, result.providerReport);
-      }
-      return;
-    }
-
-    resolve(@{
-      @"success": @YES,
-      @"modelType": [NSString stringWithUTF8String:result.modelType.c_str()] ?: @"unknown",
-      @"sampleRate": @(result.sampleRate),
-      @"frameShiftInSamples": @(result.frameShiftInSamples),
-      @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(result.providerReport)
-    });
-  } @catch (NSException *exception) {
-    reject(@"ENHANCEMENT_INIT_FAILED",
-           [NSString stringWithFormat:@"Online enhancement init failed: %@", exception.reason],
-           nil);
-  }
-    });
+  SherpaOnnxRunModelLifecycle(@"streamingEnhancement", ^{
+  InitializeEnhancementEngine(
+      sherpaonnx::enhancement::bridge::g_online_enhancement_engines,
+      sherpaonnx::enhancement::bridge::EnhancementOnlinePipelines(), iid, optionMap, pathMap, resolve, reject,
+      [](NSMutableDictionary *result, const sherpaonnx::EnhancementEngineConfig &,
+         const sherpaonnx::EnhancementInitializeResult &load) {
+        result[@"frameShiftInSamples"] = @(load.frameShiftInSamples);
+      });
+  });
 }
 
 @end

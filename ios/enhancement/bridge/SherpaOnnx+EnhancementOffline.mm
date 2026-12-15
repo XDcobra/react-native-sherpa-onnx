@@ -8,8 +8,10 @@
 #include "LiveStartCodes.h"
 #include "OfflineRunCodes.h"
 #include "SoReject.h"
+#include "sherpa-onnx-enhancement-init.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "../core/EnhancementBridgeState.h"
+#include "init/SoEngineRegistry.h"
 #include "../EnhancementOfflineLivePipelineWorker.h"
 #include "SegmentRegistry.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
@@ -26,48 +28,25 @@
 
 namespace {
 
-/**
- * Stops the live pipeline of the instance, waits and drops it. False when it still runs after the
- * wait (it stays registered and tracked): a start that replaces it is rejected, never run next to
- * it on the same engine.
- */
-bool StopActiveEnhancementLivePipeline(const std::string &instanceIdStr) {
-  std::string pipelineId;
-  {
-    std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-    auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-    if (it == sherpaonnx::enhancement::bridge::g_enhancement_instances.end()) {
-      return true;
-    }
-    pipelineId = it->second->activeLivePipelineId;
-    it->second->activeLivePipelineId.clear();
-  }
-  if (pipelineId.empty()) {
-    return true;
-  }
+using OfflineLease = sherpaonnx::SoEngineLease<sherpaonnx::EnhancementWrapper>;
+using OnlineLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineEnhancementWrapper>;
 
-  std::shared_ptr<StreamingPipelineWorker> worker;
-  {
-    std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-    auto it = g_streaming_pipelines.find(pipelineId);
-    if (it != g_streaming_pipelines.end()) {
-      worker = it->second;
-    }
-  }
-  if (!worker) {
-    return true;
-  }
+std::string EnhancementInstanceIdOf(NSString *instanceId) {
+  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
+}
 
-  if (!so_stop_pipeline_for_replace(pipelineId, worker)) {
-    // Still running: keep it tracked so a later stop or release finds it.
-    {
-      std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-      auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-      if (it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end()) it->second->activeLivePipelineId = pipelineId;
-    }
-    return false;
-  }
-  return true;
+/** Rejects with the code of `error` (the enhancement code row of the shared C++). */
+void RejectEnhancement(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
+  reject([NSString stringWithUTF8String:sherpaonnx::kEnhancementCodes.codeFor(error.kind)],
+         [NSString stringWithUTF8String:error.message.c_str()], nil);
+}
+
+/** The lease of `iid` on the offline engine, or none after rejecting ENHANCEMENT_INVALID_ARGUMENT / ENHANCEMENT_INSTANCE_NOT_FOUND. */
+OfflineLease AcquireOfflineOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  OfflineLease lease = sherpaonnx::enhancement::bridge::g_enhancement_engines.acquire(iid, &status);
+  if (!lease) RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", iid));
+  return lease;
 }
 
 }  // namespace
@@ -92,10 +71,11 @@ static NSString *const kOfflineEnhancementOomMessage =
     audioInBufferId,
     audioOutBufferId
   );
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
+  // The instance first (blank id, no usable engine: coded), then the buffers. Leased here, on the
+  // module queue, in call order: a re-init that follows waits for the run (or answers busy), a
+  // destroy resolves at once and the engine is released when the run ends.
+  OfflineLease lease = AcquireOfflineOrReject(EnhancementInstanceIdOf(instanceId), reject);
+  if (!lease) return;
   if (audioInBufferId == nil || [audioInBufferId length] == 0) {
     reject(@"ENHANCEMENT_BUFFER_NOT_FOUND", @"audioInBufferId is required", nil);
     return;
@@ -105,28 +85,9 @@ static NSString *const kOfflineEnhancementOomMessage =
     return;
   }
 
-  std::string instanceIdStr = [instanceId UTF8String];
   std::string audioInId = [audioInBufferId UTF8String];
   std::string audioOutId = [audioOutBufferId UTF8String];
-
-  // The engine is looked up here, on the module queue, in call order: a destroyEnhancement
-  // that follows can only defer the engine's free, never make this call fail. The feature
-  // mutex covers only the lookup; the run is off the module queue and holds this engine's
-  // own lock.
-  std::shared_ptr<sherpaonnx::EnhancementWrapper> wrapperRef;
-  std::shared_ptr<std::mutex> engineMutex;
-  {
-    std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-    auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-    if (it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end()) {
-      wrapperRef = it->second->wrapper;
-      engineMutex = it->second->engineMutex;
-    }
-  }
-  if (wrapperRef == nullptr || engineMutex == nullptr) {
-    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
-    return;
-  }
+  auto engine = std::make_shared<OfflineLease>(std::move(lease));
   SherpaOnnxRunInference(@"enhancement", instanceId, ^{
 
   // The one order of the offline runs (common/OfflineRunCodes.h): the input (kind, existence,
@@ -152,14 +113,10 @@ static NSString *const kOfflineEnhancementOomMessage =
       audioOutBufferId
     );
 
-    sherpaonnx::EnhancedAudioResult enhancedResult;
-    std::string runProvider = "cpu";
-    {
-      std::lock_guard<std::mutex> engineLock(*engineMutex);
-      enhancedResult = wrapperRef->runSamples(
-          pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
-      runProvider = wrapperRef->executionProvider();
-    }
+    // The wrapper serializes the runs of its engine.
+    sherpaonnx::EnhancedAudioResult enhancedResult =
+        (*engine)->runSamples(pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
+    const std::string runProvider = (*engine)->executionProvider();
 
     if (!enhancedResult.error.empty()) {
       if (enhancedResult.outOfMemory) {
@@ -209,47 +166,30 @@ static NSString *const kOfflineEnhancementOomMessage =
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject
 {
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
+  // The instance first (blank id, no usable engine: coded): the offline engine of the id, else the
+  // streaming one. Leased here, on the module queue, in call order: a re-init that follows waits for
+  // the call, a destroy resolves at once and the engine is released when the call ends.
+  const std::string iid = EnhancementInstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  auto offline = std::make_shared<OfflineLease>(
+      sherpaonnx::enhancement::bridge::g_enhancement_engines.acquire(iid, &status));
+  auto online = std::make_shared<OnlineLease>();
+  if (!*offline) {
+    sherpaonnx::SoRegistryStatus onlineStatus = sherpaonnx::SoRegistryStatus::kOk;
+    *online = sherpaonnx::enhancement::bridge::g_online_enhancement_engines.acquire(iid, &onlineStatus);
+    if (!*online) {
+      RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", iid));
+      return;
+    }
   }
   if (bufferId == nil || [bufferId length] == 0) {
     reject(@"ENHANCEMENT_BUFFER_NOT_FOUND", @"bufferId is required", nil);
     return;
   }
-
-  std::string instanceIdStr = [instanceId UTF8String];
   std::string audioInId = [bufferId UTF8String];
 
-  // Looked up here, on the module queue, in call order: a destroyEnhancement that follows can
-  // only defer the engine's free, never make this call fail. The feature mutex covers only the
-  // lookup; the call holds this engine's own lock (offline) or its own reference (online).
-  std::shared_ptr<sherpaonnx::EnhancementWrapper> offlineRef;
-  std::shared_ptr<std::mutex> offlineEngineMutex;
-  std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> onlineRef;
-  {
-    std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-    auto offlineIt = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-    if (offlineIt != sherpaonnx::enhancement::bridge::g_enhancement_instances.end() &&
-        offlineIt->second->wrapper != nullptr) {
-      offlineRef = offlineIt->second->wrapper;
-      offlineEngineMutex = offlineIt->second->engineMutex;
-    } else {
-      auto onlineIt = sherpaonnx::enhancement::bridge::g_online_enhancement_instances.find(instanceIdStr);
-      if (onlineIt != sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end() &&
-          onlineIt->second->wrapper != nullptr) {
-        onlineRef = onlineIt->second->wrapper;
-      }
-    }
-  }
   // Behind any run on this instance, off the module queue.
   SherpaOnnxRunInference(@"enhancement", instanceId, ^{
-
-  // The instance first, then the sample (kind, existence, not empty): the one order.
-  if (offlineRef == nullptr && onlineRef == nullptr) {
-    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
-    return;
-  }
   PaOfflineSampleView pcmView;
   if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kEnhancement, audioInId, -1, -1,
                                                 &pcmView),
@@ -260,24 +200,14 @@ static NSString *const kOfflineEnhancementOomMessage =
 
   sherpaonnx::SetVoiceSampleResult setResult;
   std::string setProvider = "cpu";
-  bool found = false;
-  if (offlineRef != nullptr) {
-    found = true;
-    std::lock_guard<std::mutex> engineLock(*offlineEngineMutex);
-    setResult = offlineRef->setVoiceSample(
-        pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
-    setProvider = offlineRef->executionProvider();
-  } else if (onlineRef != nullptr) {
-    found = true;
-    setResult = onlineRef->setVoiceSample(
-        pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
-    setProvider = onlineRef->executionProvider();
+  if (*offline) {
+    setResult = (*offline)->setVoiceSample(pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
+    setProvider = (*offline)->executionProvider();
+  } else {
+    setResult = (*online)->setVoiceSample(pcmView.data, static_cast<int32_t>(pcmView.count), inputSr);
+    setProvider = (*online)->executionProvider();
   }
 
-  if (!found) {
-    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
-    return;
-  }
   if (!setResult.success) {
     NSString *message = setResult.error.empty()
       ? @"Failed to set VoxLock voice sample"
@@ -301,29 +231,20 @@ static NSString *const kOfflineEnhancementOomMessage =
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject
 {
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"instanceId is required", nil);
+  // The offline engine of the id, else the streaming one; coded when it is neither.
+  const std::string iid = EnhancementInstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  OfflineLease offline = sherpaonnx::enhancement::bridge::g_enhancement_engines.acquire(iid, &status);
+  if (offline) {
+    resolve(@(offline->getSampleRate()));
     return;
   }
-  std::string instanceIdStr = [instanceId UTF8String];
-
-  std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-  auto offlineIt = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-  if (offlineIt != sherpaonnx::enhancement::bridge::g_enhancement_instances.end() &&
-      offlineIt->second->wrapper != nullptr) {
-    resolve(@(offlineIt->second->wrapper->getSampleRate()));
+  OnlineLease online = sherpaonnx::enhancement::bridge::g_online_enhancement_engines.acquire(iid);
+  if (online) {
+    resolve(@(online->getSampleRate()));
     return;
   }
-
-  auto onlineIt = sherpaonnx::enhancement::bridge::g_online_enhancement_instances.find(instanceIdStr);
-  if (onlineIt != sherpaonnx::enhancement::bridge::g_online_enhancement_instances.end() &&
-      onlineIt->second->wrapper != nullptr) {
-    resolve(@(onlineIt->second->wrapper->getSampleRate()));
-    return;
-  }
-
-  reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
-  return;
+  RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", iid));
 }
 
 - (void)destroyEnhancement:(NSString *)instanceId
@@ -331,18 +252,15 @@ static NSString *const kOfflineEnhancementOomMessage =
                     reject:(RCTPromiseRejectBlock)reject
 {
     SherpaOnnxRunModelLifecycle(@"enhancement", ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    resolve(nil);
+  // Deferred-free: the id is gone at once (a new use is ENHANCEMENT_INSTANCE_NOT_FOUND), the live
+  // pipeline stops, and the engine is released when its last running use ends. Never waits, never
+  // busy; an unknown id resolves, a blank id is ENHANCEMENT_INVALID_ARGUMENT.
+  const std::string iid = EnhancementInstanceIdOf(instanceId);
+  const sherpaonnx::SoRegistryStatus status = sherpaonnx::enhancement::bridge::g_enhancement_engines.remove(
+      iid, [&] { sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines().stopActive(iid); });
+  if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
+    RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", iid));
     return;
-  }
-  const std::string instanceIdStr = [instanceId UTF8String];
-  (void)StopActiveEnhancementLivePipeline(instanceIdStr);
-  std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-  auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-  if (it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end() && it->second->wrapper != nullptr) {
-    // Drop the map's reference only: a run in progress holds its own, and the engine is
-    // released when the last reference goes (the wrapper's destructor releases it).
-    sherpaonnx::enhancement::bridge::g_enhancement_instances.erase(it);
   }
   resolve(nil);
     });
@@ -361,25 +279,14 @@ static NSString *const kOfflineEnhancementOomMessage =
   NSString *segmentLiveBufferId = options.segmentLiveBufferId();
 
   SherpaOnnxRunPipelineStart(@"enhancement", @"PIPELINE_FAILED", reject, ^{
-  if (!instanceId) {
-    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
-    return;
-  }
+  // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run
+  // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
+  // step) and the engine is released when it ended.
+  const std::string instanceIdStr = EnhancementInstanceIdOf(instanceId);
+  OfflineLease engine = AcquireOfflineOrReject(instanceIdStr, reject);
+  if (!engine) return;
   if (attachedSegmentationEngineId.length == 0 || segmentLiveBufferId.length == 0) {
     reject(@"PIPELINE_OFFLINE_SEGMENTATION_REQUIRED", @"Missing attachedSegmentationEngineId or segmentLiveBufferId", nil);
-    return;
-  }
-
-  std::string instanceIdStr = [instanceId UTF8String];
-  bool hasInstance = false;
-  {
-    std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-    auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-    hasInstance = it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end() &&
-                  it->second->wrapper != nullptr;
-  }
-  if (!hasInstance) {
-    reject(@"ENHANCEMENT_INVALID_ARGUMENT", @"Enhancement instance not found", nil);
     return;
   }
 
@@ -409,7 +316,7 @@ static NSString *const kOfflineEnhancementOomMessage =
   NSString *uuidString = [[NSUUID UUID] UUIDString];
   std::string pipelineId = "live_offline_enh_" + std::string([uuidString UTF8String]);
 
-  if (!StopActiveEnhancementLivePipeline(instanceIdStr)) {
+  if (!sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines().stopActive(instanceIdStr)) {
     // The old pipeline still runs after the wait: do not run a second one on the same engine.
     reject(@"ENHANCEMENT_PIPELINE_ALREADY_RUNNING",
            [NSString stringWithFormat:@"Enhancement pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
@@ -423,30 +330,12 @@ static NSString *const kOfflineEnhancementOomMessage =
     lease.liveAudio(0),
     segmentBufferIdStr,
     lease.liveAudio(2),
-    instanceIdStr
+    std::move(engine)
   );
 
-  {
-    std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-    auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-    if (it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end()) {
-      it->second->activeLivePipelineId = pipelineId;
-    }
-  }
-
-  try {
-    // A start() that throws leaves no registered pipeline behind.
-    so_register_and_start_streaming_pipeline(self, pipelineId, worker);
-  } catch (...) {
-    // Nor an active pipeline id on the instance.
-    std::lock_guard<std::mutex> lock(sherpaonnx::enhancement::bridge::g_enhancement_mutex);
-    auto it = sherpaonnx::enhancement::bridge::g_enhancement_instances.find(instanceIdStr);
-    if (it != sherpaonnx::enhancement::bridge::g_enhancement_instances.end() &&
-        it->second->activeLivePipelineId == pipelineId) {
-      it->second->activeLivePipelineId.clear();
-    }
-    throw;
-  }
+  // A start() that throws leaves no registered pipeline behind.
+  so_register_and_start_streaming_pipeline(self, pipelineId, worker);
+  sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines().track(instanceIdStr, pipelineId);
 
   resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
   });
