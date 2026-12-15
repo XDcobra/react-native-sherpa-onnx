@@ -116,26 +116,37 @@ internal class SherpaOnnxLanguageIdHelper {
     }
   }
 
-  /** One native lease for the whole buffer read and compute call (coded failure when the engine is gone). */
+  /** What one identify call over a buffer (or a range of it) computed. */
+  private class IdentifyResult(val lang: String, val frameCount: Int, val sampleRate: Int)
+
+  /**
+   * One native lease for the whole buffer read and compute call (coded failure when the engine is
+   * gone). The range goes to native as the caller gave it: native clamps it once and answers with
+   * the frames it ran on and their sample rate.
+   */
   private fun computeLang(
     instanceId: String,
     bufferId: String,
-    startSample: Int,
-    endSampleExclusive: Int,
-    sampleRate: Int,
+    startSample: Double?,
+    endSample: Double?,
     where: String,
-  ): String {
+  ): IdentifyResult {
     val opId = LanguageIdDebug.nextOpId()
     LanguageIdDebug.computeEnter(
       slidIdentity = instanceId.hashCode(),
       where = where,
       opId = opId,
-      detail = "instanceId=$instanceId bufferId=$bufferId start=$startSample end=$endSampleExclusive sr=$sampleRate",
+      detail = "instanceId=$instanceId bufferId=$bufferId start=$startSample end=$endSample",
     )
     try {
       @Suppress("UNCHECKED_CAST")
-      val raw = nativeComputeFromBuffer(instanceId, bufferId, startSample, endSampleExclusive)
-        as? HashMap<String, Any>
+      val raw = nativeComputeFromBuffer(
+        instanceId,
+        bufferId,
+        startSample != null,
+        startSample ?: 0.0,
+        endSample ?: 0.0,
+      ) as? HashMap<String, Any>
         ?: throw IllegalStateException("nativeComputeFromBuffer returned null")
       val success = raw["success"] as? Boolean ?: false
       if (!success) {
@@ -145,7 +156,11 @@ internal class SherpaOnnxLanguageIdHelper {
         (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
         throw IllegalStateException(err)
       }
-      return (raw["lang"] as? String)?.trim().orEmpty()
+      return IdentifyResult(
+        lang = (raw["lang"] as? String)?.trim().orEmpty(),
+        frameCount = (raw["frameCount"] as? Number)?.toInt() ?: 0,
+        sampleRate = (raw["sampleRate"] as? Number)?.toInt() ?: 0,
+      )
     } finally {
       LanguageIdDebug.computeLeave(
         slidIdentity = instanceId.hashCode(),
@@ -225,16 +240,6 @@ internal class SherpaOnnxLanguageIdHelper {
       rejectCoded(promise, e)
       return
     }
-    val audioEntry = PipelineAudioRegistry.getOffline(audioBufferId)
-    if (audioEntry == null) {
-      // Released between the preflight and here.
-      promise.reject(
-        LanguageIdErrorCodes.BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: $audioBufferId"
-      )
-      return
-    }
-
     val hasStart = startSample != null
     val hasEnd = endSample != null
     if (hasStart != hasEnd) {
@@ -248,36 +253,14 @@ internal class SherpaOnnxLanguageIdHelper {
     run {
       try {
         val t0 = SystemClock.uptimeMillis()
-        val sampleRate = audioEntry.sampleRate
-        val start: Int
-        val end: Int
-        val frameCount: Int
-        if (!hasStart) {
-          start = -1
-          end = -1
-          frameCount = audioEntry.numSamples
-        } else {
-          start = kotlin.math.floor(startSample!!).toInt().coerceAtLeast(0)
-          val endRaw = kotlin.math.floor(endSample!!).toInt().coerceAtLeast(start)
-          end = endRaw.coerceAtMost(audioEntry.numSamples)
-          frameCount = (end - start).coerceAtLeast(0)
-          if (frameCount == 0) {
-            val result = Arguments.createMap()
-            result.putString("lang", "")
-            result.putDouble("audioDurationUs", 0.0)
-            result.putDouble("elapsedMs", 0.0)
-            promise.resolve(result)
-            return@run
-          }
-        }
+        val identified = computeLang(instanceId, audioBufferId, startSample, endSample, "offline.identify")
         val audioDurationUs =
-          com.sherpaonnx.segment.pipeline.SegmentRecord.framesToUs(frameCount.toLong(), sampleRate)
-
-        val lang = computeLang(instanceId, audioBufferId, start, end, sampleRate, "offline.identify")
-        val elapsedMs = (SystemClock.uptimeMillis() - t0).toDouble()
+          com.sherpaonnx.segment.pipeline.SegmentRecord.framesToUs(identified.frameCount.toLong(), identified.sampleRate)
+        // A range without a sample ran nothing: no time either (the same as iOS).
+        val elapsedMs = if (identified.frameCount == 0) 0.0 else (SystemClock.uptimeMillis() - t0).toDouble()
 
         val result = Arguments.createMap()
-        result.putString("lang", lang)
+        result.putString("lang", identified.lang)
         result.putDouble("audioDurationUs", audioDurationUs.toDouble())
         result.putDouble("elapsedMs", elapsedMs)
         promise.resolve(result)
@@ -554,8 +537,9 @@ internal class SherpaOnnxLanguageIdHelper {
     private external fun nativeComputeFromBuffer(
       instanceId: String,
       bufferId: String,
-      startSample: Int,
-      endSampleExclusive: Int,
+      hasRange: Boolean,
+      startSample: Double,
+      endSample: Double,
     ): HashMap<String, Any>?
 
     /** One lease for all spans: one compute map per span, a failed span ends the list. */

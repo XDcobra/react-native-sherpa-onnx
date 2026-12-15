@@ -29,7 +29,8 @@ describe('coded failures of offline feature buffers', () => {
     '%s takes its input through the shared check',
     (file) => {
       const src = read(C + file);
-      expect(src).toContain('JniAcquireOfflineInputOrThrow(');
+      // The whole-buffer check, or the one that takes the caller's range (clamped in C++).
+      expect(src).toMatch(/JniAcquireOfflineInput(Range)?OrThrow\(/);
       expect(src).not.toMatch(/JniAcquireOfflinePcm/);
       expect(src).not.toMatch(/pa_acquire_offline_sample_view\(/);
     }

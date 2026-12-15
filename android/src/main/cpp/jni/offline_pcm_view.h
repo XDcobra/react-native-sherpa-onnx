@@ -40,3 +40,24 @@ inline bool JniAcquireOfflineInputOrThrow(JNIEnv* env, const OfflineRunCodes& co
   so_throw_coded(env, err);
   return false;
 }
+
+/**
+ * [JniAcquireOfflineInputOrThrow] for the range of a TypeScript call (`hasRange`, `startSample`,
+ * `endSample` as sent): the range is clamped in C++ (so_clamp_sample_range), the bridge passes the
+ * raw numbers. A range that clamps to no sample is not an error: `*rangeEmpty` is true and
+ * `out->sampleRate` is set (see so_acquire_offline_input).
+ */
+inline bool JniAcquireOfflineInputRangeOrThrow(JNIEnv* env, const OfflineRunCodes& codes,
+                                               jstring bufferId, jboolean hasRange,
+                                               jdouble startSample, jdouble endSample,
+                                               PaOfflineSampleView* out, bool* rangeEmpty) {
+  SoSampleRange range;
+  range.has = hasRange == JNI_TRUE;
+  range.start = startSample;
+  range.end = endSample;
+  const SoError err = so_acquire_offline_input(codes, sherpaonnx::JStringToUtf8(env, bufferId),
+                                               range, out, rangeEmpty);
+  if (!err) return true;
+  so_throw_coded(env, err);
+  return false;
+}

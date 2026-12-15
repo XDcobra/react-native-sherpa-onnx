@@ -24,6 +24,8 @@
 #include "BufAccess.h"
 #include "OfflineAudioViewError.h"
 
+#include <cmath>
+#include <memory>
 #include <string>
 
 struct OfflineRunCodes {
@@ -150,6 +152,72 @@ inline SoError so_acquire_offline_input(const OfflineRunCodes &codes, const std:
     return so_offline_run_detail::Fail(BufFail::Empty, codes.bufferEmpty,
                                        "Audio buffer is empty: " + bufferId, bufferId, "input");
   }
+  return SoError{};
+}
+
+/**
+ * A sample range as the caller gave it: no range (the whole buffer), or both bounds as the numbers
+ * of the TypeScript call (fractions, negative values and values past the end all arrive here).
+ */
+struct SoSampleRange {
+  bool has = false;
+  double start = 0;
+  double end = 0;
+};
+
+/**
+ * Clamps [range] to a buffer of `numSamples` samples, once for every module (the bridges pass the
+ * raw numbers and never clamp themselves): both bounds are floored, `start` is at least 0 and at
+ * most `numSamples`, `end` is at least `start` and at most `numSamples`. A bound that is not a
+ * number counts as 0. Without a range the result is (-1, -1), the whole buffer. Returns true when
+ * the clamped range holds at least one sample (or there is no range).
+ */
+inline bool so_clamp_sample_range(const SoSampleRange &range, int numSamples, int *start,
+                                  int *end) {
+  if (!range.has) {
+    *start = -1;
+    *end = -1;
+    return true;
+  }
+  const double total = numSamples > 0 ? static_cast<double>(numSamples) : 0.0;
+  auto clamp = [total](double v, double lo) {
+    double f = std::floor(v);
+    if (!(f > lo)) f = lo;  // also a NaN
+    return f > total ? total : f;
+  };
+  const double s = clamp(range.start, 0.0);
+  const double e = clamp(range.end, s);
+  *start = static_cast<int>(s);
+  *end = static_cast<int>(e);
+  return *end > *start;
+}
+
+/**
+ * [so_acquire_offline_input] for a caller range (see [so_clamp_sample_range]): the range is clamped
+ * here, against the buffer. A range that clamps to no sample is not an error: `*rangeEmpty` is true,
+ * `out->sampleRate` is set and `out->count` is 0 (the module answers an empty result). Without a
+ * range this is the whole-buffer acquire.
+ */
+inline SoError so_acquire_offline_input(const OfflineRunCodes &codes, const std::string &bufferId,
+                                        const SoSampleRange &range, PaOfflineSampleView *out,
+                                        bool *rangeEmpty) {
+  *rangeEmpty = false;
+  if (!range.has) return so_acquire_offline_input(codes, bufferId, -1, -1, out);
+  std::shared_ptr<PaOfflineEntry> entry;
+  const BufFail fail = buf_check_offline_audio(bufferId, sobuf::AudioExpect{}, &entry);
+  if (fail != BufFail::None) {
+    return so_offline_run_detail::Missing(codes, fail, bufferId, "input");
+  }
+  int start = 0;
+  int end = 0;
+  if (so_clamp_sample_range(range, entry->numSamples(), &start, &end) ||
+      entry->numSamples() <= 0) {
+    // A non-empty range, or an empty buffer (the whole-buffer acquire answers `bufferEmpty`).
+    return so_acquire_offline_input(codes, bufferId, start, end, out);
+  }
+  *out = PaOfflineSampleView{};
+  out->sampleRate = entry->sampleRate;
+  *rangeEmpty = true;
   return SoError{};
 }
 

@@ -154,38 +154,34 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
                        reject)) {
     return;
   }
-  const int inSampleRate = wholeView.sampleRate;
-  const int inNumSamples = static_cast<int>(wholeView.count);
   wholeView = PaOfflineSampleView{};
+
+  // The range as the caller gave it: native clamps it once (so_clamp_sample_range).
+  SoSampleRange range;
+  range.has = hasStart;
+  if (hasStart) {
+    range.start = [startSample doubleValue];
+    range.end = [endSample doubleValue];
+  }
 
   dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
     @try {
-      int sampleRate = inSampleRate;
-      int rangeStart = -1;
-      int rangeEnd = -1;
-      if (hasStart) {
-        const int start = std::max(0, static_cast<int>(std::floor([startSample doubleValue])));
-        const int endRaw = std::max(start, static_cast<int>(std::floor([endSample doubleValue])));
-        const int end = std::min(endRaw, inNumSamples);
-        if (end <= start) {
-          resolve(@{
-            @"lang": @"",
-            @"audioDurationUs": @(0.0),
-            @"elapsedMs": @(0.0),
-          });
-          return;
-        }
-        rangeStart = start;
-        rangeEnd = end;
-      }
-
       PaOfflineSampleView pcmView;
-      if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kLanguageId, audioInId,
-                                                    rangeStart, rangeEnd, &pcmView),
+      bool rangeEmpty = false;
+      if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kLanguageId, audioInId, range,
+                                                    &pcmView, &rangeEmpty),
                            reject)) {
         return;
       }
-      sampleRate = pcmView.sampleRate;
+      if (rangeEmpty) {
+        resolve(@{
+          @"lang": @"",
+          @"audioDurationUs": @(0.0),
+          @"elapsedMs": @(0.0),
+        });
+        return;
+      }
+      const int sampleRate = pcmView.sampleRate;
 
       const auto t0 = std::chrono::steady_clock::now();
       const int64_t audioDurationUs =
