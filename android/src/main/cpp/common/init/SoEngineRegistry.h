@@ -15,9 +15,9 @@
  *   2. the slot is marked closing: new leases fail;
  *   3. `quiesce()` runs (outside every lock): the bridge stops the live pipeline of the id;
  *   4. the leases drain, and the deferred releases of destroyed ids of this registry end (one
- *      condition variable, one shared deadline of at most kSoEngineDrainTimeout: a model of a
- *      destroyed id still being freed must not sit in memory next to the new load). Timeout:
- *      nothing is released or loaded, the slot opens again, the old engine stays usable -> kBusy;
+ *      condition variable, one shared deadline of at most kSoEngineDrainTimeout). Recheck after
+ *      acquiring the load mutex, before taking the old engine. On timeout nothing is released
+ *      or loaded, the slot opens again and the old engine stays usable -> kBusy;
  *   5. the old engine is released (release first, then load: a second copy of a large model
  *      next to the old one would double the peak memory a low-RAM phone has to hold);
  *   6. `load(Engine&)` runs under the feature load mutex: one model load at a time per feature
@@ -36,8 +36,7 @@
  * A release that has not ended is "pending" - the one of a destroyed id, the one of the old
  * engine of a reinit (step 5), the one of an engine discarded by a destroy / shutdown during its
  * init and the ones of removeAll: an init / reinit of this registry waits for the pending releases
- * (bounded, step 4 above) before it loads, so a released model never overlaps the next one in
- * memory.
+ * (bounded, step 4 above) before admitting a load. A destroy can still start after admission.
  * No drain wait and never kBusy: a destroy answers immediately, also during a held lease or a
  * running init of the id (that init's engine is released when it finishes and its reinit
  * answers kNotFound). Module shutdown follows the same deferred-release rule.
@@ -192,8 +191,10 @@ class SoEngineRegistry {
       entry->generation = generation_;
       slot = entry;
     }
+    // Serialize admission, release of our old engine, load and publication or discard.
+    std::unique_lock<std::mutex> loadLock(loadMutex_, std::defer_lock);
     std::shared_ptr<Engine> old;
-    if (!closeAndDrain(slot, quiesce, &old)) {
+    if (!closeAndDrain(slot, quiesce, loadLock, &old)) {
       std::lock_guard<std::mutex> lock(mutex_);
       if (slot->removed) return SoRegistryStatus::kNotFound;
       if (!existed) {  // a first init that timed out leaves no empty slot behind
@@ -215,30 +216,20 @@ class SoEngineRegistry {
       old.reset();
     }
 
-    // Another init may already have passed its drain check and be queued on loadMutex_.
-    // Keep it out until this candidate is published or fully released, even on failure.
-    // finishLoad takes mutex_ inside loadMutex_, never the reverse.
-    std::unique_lock<std::mutex> loadLock(loadMutex_, std::defer_lock);
     std::shared_ptr<Engine> candidate;
     bool ok = false;
     try {
-      loadLock.lock();
       candidate = std::make_shared<Engine>();
       ok = load(*candidate);
     } catch (...) {
       // A throwing release must not skip finishLoad: the slot is always reopened.
-      try {
-        if (candidate) candidate->release();
-      } catch (...) {
-      }
+      if (candidate) SoReleaseNoThrow([&] { candidate->release(); });
       finishLoad(id, slot, existed, nullptr);
       throw;
     }
     if (!ok) {
-      try {
-        candidate->release();
-      } catch (...) {  // the load failure is the answer; the slot must still reopen
-      }
+      // The load failure remains the answer, even when cleanup fails.
+      SoReleaseNoThrow([&] { candidate->release(); });
       candidate.reset();
     }
     if (!finishLoad(id, slot, existed, std::move(candidate))) return SoRegistryStatus::kNotFound;
@@ -315,10 +306,16 @@ class SoEngineRegistry {
     for (auto& engine : released) {
       if (!engine) continue;
       PendingReleaseEnd end(this);  // also when release() throws
+      // The guard reports the first failure with the registry name. Report every
+      // later failure here without replacing the exception returned to the guard.
+      if (failure) {
+        SoReleaseNoThrow([&] { engine->release(); });
+        continue;
+      }
       try {
         engine->release();
       } catch (...) {
-        if (!failure) failure = std::current_exception();  // the other engines are still released
+        failure = std::current_exception();
       }
     }
     if (failure) std::rethrow_exception(failure);
@@ -341,24 +338,35 @@ class SoEngineRegistry {
    * it.
    */
   template <class Quiesce>
-  bool closeAndDrain(const std::shared_ptr<Slot>& slot, Quiesce& quiesce, std::shared_ptr<Engine>* old) {
-    try {
-      quiesce();
-    } catch (...) {
-      reopen(slot);
-      throw;
-    }
+  bool closeAndDrain(const std::shared_ptr<Slot>& slot, Quiesce& quiesce,
+                     std::unique_lock<std::mutex>& loadLock, std::shared_ptr<Engine>* old) try {
+    quiesce();
+    const auto deadline = std::chrono::steady_clock::now() + drainTimeout_;
     std::unique_lock<std::mutex> lock(mutex_);
-    if (!drained_.wait_for(lock, drainTimeout_, [&] {
-          return slot->removed || (slot->leases == 0 && pendingReleases_ == 0);
-        }) || slot->removed) {
-      if (!slot->removed) slot->closing = false;
-      slot->operation = false;
-      return false;
+    auto drained = [&] {
+      return drained_.wait_until(lock, deadline, [&] {
+        return slot->removed || (slot->leases == 0 && pendingReleases_ == 0);
+      }) && !slot->removed;
+    };
+    if (drained()) {
+      // Never take loadMutex_ under mutex_. A destroy or shutdown can make a release
+      // pending while we queue. Those releases and last leases need only mutex_;
+      // a prior loader has finished its own releases before handing us loadMutex_.
+      lock.unlock();
+      loadLock.lock();
+      lock.lock();
+      if (drained()) {
+        *old = std::move(slot->engine);
+        if (*old) ++pendingReleases_;
+        return true;
+      }
     }
-    *old = std::move(slot->engine);  // empty when the id was destroyed meanwhile
-    if (*old) ++pendingReleases_;    // its release (reinit) is pending, see PendingReleaseEnd
-    return true;
+    if (!slot->removed) slot->closing = false;
+    slot->operation = false;
+    return false;
+  } catch (...) {
+    reopen(slot);
+    throw;
   }
 
   void reopen(const std::shared_ptr<Slot>& slot) {
@@ -396,10 +404,8 @@ class SoEngineRegistry {
     }
     if (discard) {
       PendingReleaseEnd end(this);
-      try {
-        discard->release();
-      } catch (...) {  // the init was discarded, not failed: a throwing release must not turn it into an error
-      }
+      // Keep the discarded init's kNotFound result even if its release fails.
+      SoReleaseNoThrow([&] { discard->release(); });
     }
     return published;
   }
@@ -470,8 +476,8 @@ inline SoInitError SoRegistryError(SoRegistryStatus status, const std::string& m
     case SoRegistryStatus::kBusy:
       return SoInitError::Of(SoInitErrorKind::kBusy, "instanceId",
                              "the " + module + " instance '" + id +
-                                 "' is busy: another init or destroy of it runs, or a use of its engine did not "
-                                 "end in time; its engine is unchanged");
+                                 "' is busy: another init is running or a use or pending release did not "
+                                 "end in time. Its engine is unchanged");
     case SoRegistryStatus::kLoadFailed:
       if (!loadError.failed()) loadError = SoInitError::Of(SoInitErrorKind::kLoad, "", module + " engine load failed");
       return loadError;
