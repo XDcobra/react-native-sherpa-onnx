@@ -9,13 +9,13 @@ export type { SeparationInitBridgeOptions };
 export async function buildSeparationInitBridgeOptions(
   options: SeparationInitializeOptions
 ): Promise<SeparationInitBridgeOptions> {
-  return buildAutoCustomInitBridgeOptions<SeparationInitBridgeOptions>(
-    options,
-    {
-      resolveCustomPaths: resolveSeparationCustomConfigPaths,
-      shape: SEPARATION_INIT_SHAPE,
-      errorCode: 'SEPARATION_INVALID_ARGUMENT',
-      label: 'separation init',
-    }
-  );
+  return buildAutoCustomInitBridgeOptions<
+    SeparationInitializeOptions,
+    SeparationInitBridgeOptions
+  >(options, {
+    resolveCustomPaths: resolveSeparationCustomConfigPaths,
+    shape: SEPARATION_INIT_SHAPE,
+    errorCode: 'SEPARATION_INVALID_ARGUMENT',
+    label: 'separation init',
+  });
 }

@@ -13,27 +13,27 @@ export type { PunctuationInitBridgeOptions };
 export async function buildPunctuationInitBridgeOptions(
   options: PunctuationInitializeOptions
 ): Promise<PunctuationInitBridgeOptions> {
-  return buildAutoCustomInitBridgeOptions<PunctuationInitBridgeOptions>(
-    options,
-    {
-      resolveCustomPaths: resolvePunctuationCustomConfigPaths,
-      shape: PUNCTUATION_INIT_SHAPE,
-      errorCode: 'PUNCTUATION_INVALID_ARGUMENT',
-      label: 'punctuation init',
-    }
-  );
+  return buildAutoCustomInitBridgeOptions<
+    PunctuationInitializeOptions,
+    PunctuationInitBridgeOptions
+  >(options, {
+    resolveCustomPaths: resolvePunctuationCustomConfigPaths,
+    shape: PUNCTUATION_INIT_SHAPE,
+    errorCode: 'PUNCTUATION_INVALID_ARGUMENT',
+    label: 'punctuation init',
+  });
 }
 
 export async function buildStreamingPunctuationInitBridgeOptions(
   options: StreamingPunctuationInitializeOptions
 ): Promise<PunctuationInitBridgeOptions> {
-  return buildAutoCustomInitBridgeOptions<PunctuationInitBridgeOptions>(
-    options,
-    {
-      resolveCustomPaths: resolveStreamingPunctuationCustomConfigPaths,
-      shape: PUNCTUATION_INIT_SHAPE,
-      errorCode: 'PUNCTUATION_INVALID_ARGUMENT',
-      label: 'streaming punctuation init',
-    }
-  );
+  return buildAutoCustomInitBridgeOptions<
+    StreamingPunctuationInitializeOptions,
+    PunctuationInitBridgeOptions
+  >(options, {
+    resolveCustomPaths: resolveStreamingPunctuationCustomConfigPaths,
+    shape: PUNCTUATION_INIT_SHAPE,
+    errorCode: 'PUNCTUATION_INVALID_ARGUMENT',
+    label: 'streaming punctuation init',
+  });
 }

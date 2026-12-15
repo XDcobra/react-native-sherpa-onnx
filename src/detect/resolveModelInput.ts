@@ -656,5 +656,12 @@ export async function resolveFileSource(
       );
       return Object.fromEntries(resolved);
     }
+    default: {
+      const unknownMode: never = mode;
+      return createFileIOError(
+        FileIOErrorCode.INVALID_ARGUMENT,
+        `Unknown FileSource resolve mode '${String(unknownMode)}'`
+      );
+    }
   }
 }
