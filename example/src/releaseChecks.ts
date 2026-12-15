@@ -7927,6 +7927,281 @@ async function ocrInitChecks(): Promise<CaseResult[]> {
 }
 
 /**
+ * The alignment init rules. Without a model: `createAlignment()` registers an engine with no session
+ * (`hasModel` false, no provider echo), the proportional mode runs, an accurate call answers
+ * `ALIGNMENT_MODEL_MISSING` (not an instance code), a second init of the id is a re-init (no
+ * duplicate-id rejection), a blank id is `ALIGNMENT_INVALID_ARGUMENT` and an unknown one
+ * `ALIGNMENT_INSTANCE_NOT_FOUND`. With the wav2vec2 pack (`provider-models/wav2vec2-base-960h-int8`,
+ * the provider gate's; the model rows are skipped without it): the shared init rows (defaults, each
+ * option once, `numThreads` 0 / 1.5 / negative / infinite are invalid, quantization on auto init,
+ * a re-init with an invalid option keeps the engine, a failed re-init leaves every use
+ * `ALIGNMENT_INSTANCE_NOT_FOUND`), a destroy during a long accurate run resolves at once (never
+ * `ALIGNMENT_INSTANCE_BUSY`) while the run finishes on its deferred session, a re-init during it
+ * waits or answers busy (alignment has no cancel hook), and a forced-CTC native slice holds its own
+ * lease.
+ */
+async function alignmentInitChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const name = (suffix: string) => `alignment_${suffix}`;
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  const base =
+    Platform.OS === 'android' ? ExternalDirectoryPath : DocumentDirectoryPath;
+  const packDir = `${base}/provider-models/wav2vec2-base-960h-int8`;
+  const hasPack = await exists(`${packDir}/model.onnx`).catch(() => false);
+  const source = { kind: 'fs' as const, path: packDir };
+
+  // The buffers of one run: an audio buffer of `seconds`, a text and an empty segment output.
+  const withBuffers = async <T>(
+    seconds: number,
+    text: string,
+    run: (b: { audio: string; text: string; seg: string }) => Promise<T>
+  ): Promise<T> => {
+    const audio = await noiseBuffer(16000, seconds);
+    const textBuffer = await createOfflineTextBufferFromText(text);
+    const seg = await createEmptyOfflineSegmentBuffer({
+      sourceAudioBufferId: audio,
+    });
+    try {
+      return await run({
+        audio: audio.bufferId,
+        text: textBuffer.bufferId,
+        seg: seg.bufferId,
+      });
+    } finally {
+      await releasePipelineAudioBuffer(audio).catch(() => undefined);
+      await releasePipelineTextBuffer(textBuffer).catch(() => undefined);
+      await releasePipelineSegmentBuffer(seg).catch(() => undefined);
+    }
+  };
+  const accurate = (id: string, seconds: number, text: string) =>
+    withBuffers(seconds, text, (b) =>
+      native.alignOfflineTextToAudio(
+        id,
+        b.text,
+        b.audio,
+        b.seg,
+        'accurate',
+        'word',
+        {}
+      )
+    );
+  // The instance check of a native call: a usable engine gets past it (the unknown slice then
+  // rejects with its own code, which still proves the engine was found).
+  const touch = async (n: any, id: string) => {
+    try {
+      await n.alignAccurateFromPcm(
+        id,
+        'hello world',
+        {
+          audioBufferId: 'off_alignment_init_check_none',
+          startSample: 0,
+          sampleCount: 16,
+        },
+        16000,
+        'word',
+        null
+      );
+    } catch (e) {
+      const code = codeOf(e);
+      if (
+        code === 'ALIGNMENT_INSTANCE_NOT_FOUND' ||
+        code === 'ALIGNMENT_INVALID_ARGUMENT'
+      ) {
+        throw e;
+      }
+    }
+  };
+
+  // ---- an engine without a model ----
+  let engine: Awaited<ReturnType<typeof createAlignment>> | undefined;
+  try {
+    engine = await createAlignment();
+    const id = engine.instanceId;
+    cases.push({
+      name: name('no_model_engine_reports_no_provider'),
+      ok:
+        engine.executionProvider === undefined &&
+        engine.providerAttempts.length === 0,
+      executionProvider: engine.executionProvider,
+    });
+    const proportional = await outcome(
+      withBuffers(1, 'hello world', (b) =>
+        engine!.alignTextToAudio(b.text, b.audio, b.seg, {
+          mode: 'proportional',
+        })
+      )
+    );
+    cases.push({
+      name: name('no_model_engine_runs_proportional'),
+      ok: proportional === 'resolved',
+      proportional,
+    });
+    const missingJs = await outcome(
+      withBuffers(1, 'hello world', (b) =>
+        engine!.alignTextToAudio(b.text, b.audio, b.seg, { mode: 'accurate' })
+      )
+    );
+    const missingNative = await outcome(accurate(id, 1, 'hello world'));
+    cases.push({
+      name: name('accurate_without_a_model_is_model_missing'),
+      ok:
+        missingJs === 'ALIGNMENT_MODEL_MISSING' &&
+        missingNative === 'ALIGNMENT_MODEL_MISSING',
+      missingJs,
+      missingNative,
+    });
+    // A second init of the id is a re-init (the duplicate-id rejection is gone).
+    const again = await outcome(native.initializeAlignment(id, {}));
+    const stillThere = await outcome(accurate(id, 1, 'hello world'));
+    cases.push({
+      name: name('second_init_of_an_id_is_a_reinit'),
+      ok: again === 'resolved' && stillThere === 'ALIGNMENT_MODEL_MISSING',
+      again,
+      stillThere,
+    });
+    const blank = await outcome(native.initializeAlignment('  ', {}));
+    const blankUse = await outcome(touch(native, '  '));
+    const unknown = await outcome(touch(native, 'alignment-never-created'));
+    cases.push({
+      name: name('instance_codes_blank_is_invalid_unknown_is_not_found'),
+      ok:
+        blank === 'ALIGNMENT_INVALID_ARGUMENT' &&
+        blankUse === 'ALIGNMENT_INVALID_ARGUMENT' &&
+        unknown === 'ALIGNMENT_INSTANCE_NOT_FOUND',
+      blank,
+      blankUse,
+      unknown,
+    });
+    // A call after destroy: the engine is gone (never the old ALIGNMENT_DESTROYED).
+    const destroyed = await outcome(engine.destroy());
+    const afterNative = await outcome(accurate(id, 1, 'hello world'));
+    const afterJs = await outcome(
+      withBuffers(1, 'hello world', (b) =>
+        engine!.alignTextToAudio(b.text, b.audio, b.seg, {
+          mode: 'proportional',
+        })
+      )
+    );
+    cases.push({
+      name: name('calls_after_destroy_are_instance_not_found'),
+      ok:
+        destroyed === 'resolved' &&
+        afterNative === 'ALIGNMENT_INSTANCE_NOT_FOUND' &&
+        afterJs === 'ALIGNMENT_INSTANCE_NOT_FOUND',
+      destroyed,
+      afterNative,
+      afterJs,
+    });
+    engine = undefined;
+  } catch (e) {
+    cases.push({
+      name: name('no_model_setup'),
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+
+  if (!hasPack) {
+    cases.push(
+      skippedCase(
+        name('model_rows'),
+        `no ${packDir}/model.onnx (provider-models)`
+      )
+    );
+    return cases;
+  }
+
+  // ---- the shared init rows on the wav2vec2 pack ----
+  const modelPath = `${packDir}/model.onnx`;
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'alignment',
+      codePrefix: 'ALIGNMENT',
+      create: (extra) =>
+        createAlignment({
+          model: { modelSource: source, ...extra },
+        } as Parameters<typeof createAlignment>[0]),
+      use: touch,
+      nativeInit: (n, id, extra, path) =>
+        n.initializeAlignment(id, {
+          initMode: 'custom',
+          modelType: 'wav2vec2',
+          modelPaths: { model: path },
+          ...extra,
+        }),
+      modelPath: async () => modelPath,
+      options: [
+        ['num_threads', { numThreads: 2 }],
+        ['num_threads_one', { numThreads: 1 }],
+        ['provider_cpu', { provider: 'cpu' }],
+        ['provider_list_ends_in_cpu', { provider: ['cpu'] }],
+      ],
+      invalid: [
+        ['num_threads_not_whole', { numThreads: 1.5 }],
+        // Unlike the other engines 0 is not "the default" here: unset is, 0 is rejected.
+        ['num_threads_zero', { numThreads: 0 }],
+        ['num_threads_negative', { numThreads: -1 }],
+        [
+          'num_threads_negative_infinity',
+          { numThreads: Number.NEGATIVE_INFINITY },
+        ],
+      ],
+      // The pack has the int8 file only: another variant falls back per file.
+      quantization: { quantization: 'fp16' },
+      quantizationHit: { quantization: 'int8' },
+      // 60 s of noise and a long text: an accurate run that takes a while on its engine.
+      longRun: (_n, id) =>
+        accurate(
+          id,
+          60,
+          Array.from({ length: 400 }, () => 'hello world').join(' ')
+        ),
+    }))
+  );
+
+  // ---- a forced-CTC native slice (the chunked / ASR-mediated drivers' call) holds its own lease ----
+  let sliceEngine: Awaited<ReturnType<typeof createAlignment>> | undefined;
+  try {
+    sliceEngine = await createAlignment({ model: { modelSource: source } });
+    const slice = await outcome(
+      withBuffers(2, 'hello world', (b) =>
+        native.alignAccurateForcedCtcFromPcm(
+          sliceEngine!.instanceId,
+          'hello world',
+          { audioBufferId: b.audio, startSample: 0, sampleCount: 16000 },
+          16000,
+          'word',
+          'en'
+        )
+      )
+    );
+    cases.push({
+      name: name('forced_ctc_native_slice_runs_under_a_lease'),
+      ok: slice === 'resolved',
+      slice,
+    });
+  } catch (e) {
+    cases.push({
+      name: name('forced_ctc_native_slice'),
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await sliceEngine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
  * The speaker embedding init rules (extractor of a speaker identification engine) on the bundled
  * titanet pack, then the manager rules: a dimension that is not a whole number of at least 1
  * rejects, a manager id never created or destroyed is `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND`.
@@ -9670,6 +9945,23 @@ export async function runReleaseChecks(): Promise<void> {
       // The shared OCR init: defaults, every option, invalid values, quantization, both re-init rules, destroy / re-init during a recognize and the early-cancel parity.
       await step('ocr_init', async () => {
         cases.push(...(await ocrInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'alignment_init') {
+      // The shared alignment init: no-model engine, defaults, every option, invalid values (numThreads 0 included), quantization, re-init rules, destroy / re-init during a long accurate run and the forced-CTC lease.
+      await step('alignment_init', async () => {
+        cases.push(...(await alignmentInitChecks()));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
