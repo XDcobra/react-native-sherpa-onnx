@@ -122,8 +122,15 @@ std::string ChooseBestModelFile(
     const std::vector<std::string>& excludeTokens,
     const std::string& preferQuant
 ) {
+    // Quantization rule, per call (every detector calls this once per model role): prefer the
+    // largest file of the requested variant; when this role has no file of that variant, fall back
+    // to the largest file of any other variant. A mixed pack (decoder fp32 only, joiner int8 only)
+    // therefore still forms a complete set under either preference.
+    const bool hasPreference = !preferQuant.empty() && preferQuant != "auto";
     std::string chosen;
     std::uint64_t bestSize = 0;
+    std::string fallback;
+    std::uint64_t fallbackSize = 0;
 
     for (const auto& entry : files) {
         if (!IsOnnxOrOrtFile(entry)) continue;
@@ -137,11 +144,12 @@ std::string ChooseBestModelFile(
         }
         if (hasExcluded) continue;
 
-        if (!preferQuant.empty() && preferQuant != "auto") {
-            if (!MatchesQuantization(entry.nameLower, preferQuant)) {
-                continue;
-            }
+        if (entry.size >= fallbackSize) {
+            fallbackSize = entry.size;
+            fallback = entry.path;
         }
+
+        if (hasPreference && !MatchesQuantization(entry.nameLower, preferQuant)) continue;
 
         if (entry.size >= bestSize) {
             bestSize = entry.size;
@@ -149,7 +157,7 @@ std::string ChooseBestModelFile(
         }
     }
 
-    return chosen;
+    return chosen.empty() ? fallback : chosen;
 }
 
 // The throwing std::filesystem overloads raise filesystem_error for any stat failure other than
