@@ -14,7 +14,7 @@
  * the whole conversion: nothing is dropped silently, the partial result is released and `*ok`
  * is false. The pending exception is cleared, so the caller can report one coded error.
  *
- * The classes and method ids are resolved once per call, not once per node.
+ * The classes and method ids are cached once per VM.
  */
 
 #include <jni.h>
@@ -28,5 +28,8 @@ namespace sherpaonnx {
  * (optional) tells the two apart: false when the conversion failed.
  */
 jobject SoValueToJObject(JNIEnv* env, const so::Value& value, bool* ok = nullptr);
+
+/** VM teardown only, after all conversions have stopped (also used by the host fake VM). */
+void ReleaseSoValueJniCache(JNIEnv* env);
 
 }  // namespace sherpaonnx
