@@ -96,7 +96,7 @@ class CtcAlignmentSession {
    * model_path, or the baked English defaults) and the model under the provider attempt list
    * `provider` ("" is one cpu attempt). `info` (optional) is reset and filled with the
    * attempts, also when this throws.
-   * @throws SoCodedError `ALIGNMENT_OPTIONS_INVALID` or `ALIGNMENT_INIT_FAILED` (also: an
+   * @throws SoCodedError `ALIGNMENT_INVALID_ARGUMENT` or `ALIGNMENT_INIT_FAILED` (also: an
    *   explicit vocabulary that is not usable); a provider failure off cpu as
    *   `ALIGNMENT_PROVIDER_FAILED` (the shared RunEngine text, split by the bridges); a typed
    *   bad_alloc when out of memory.
@@ -132,33 +132,6 @@ class CtcAlignmentSession {
   struct Impl;
   explicit CtcAlignmentSession(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;
-};
-
-/**
- * The alignment engines of the process by instance id. An engine without a model is an entry
- * with a null session (proportional / estimated / vad need none). Holding a returned
- * shared_ptr keeps the session alive across a concurrent Remove, which only drops the
- * registry's reference.
- */
-class CtcAlignmentSessionRegistry {
- public:
-  static CtcAlignmentSessionRegistry& Instance();
-  /** Registers (or replaces) `id`; `session` may be null. */
-  void Add(const std::string& id, std::shared_ptr<CtcAlignmentSession> session);
-  /** True when `id` is registered; `session` (optional) receives its session, possibly null. */
-  bool Lookup(const std::string& id, std::shared_ptr<CtcAlignmentSession>* session) const;
-  void Remove(const std::string& id);
-  /**
-   * Drops every engine of the process (a full teardown; a module instance frees only the ids it
-   * registered, with Remove). Like Remove, a run that holds a session
-   * keeps it alive until it returns; the sessions nothing holds are freed here.
-   */
-  void Clear();
-
- private:
-  CtcAlignmentSessionRegistry() = default;
-  mutable std::mutex mutex_;
-  std::unordered_map<std::string, std::shared_ptr<CtcAlignmentSession>> sessions_;
 };
 
 }  // namespace ctc_alignment
