@@ -13,9 +13,11 @@
 #define SHERPA_ONNX_JNI_ENGINE_REGISTRY_H
 
 #include "init/SoEngineRegistry.h"
+#include "init/SoGuardedReinit.h"
 #include "init/SoInitError.h"
 #include "jni/jni_coded.h"
 #include "jni/jni_common.h"
+#include "jni/jni_native_guard.h"
 #include "jni/jni_option_map.h"
 #include "jni/jni_utf8.h"
 #include "sherpa-onnx-detect-jni-common.h"
@@ -81,14 +83,14 @@ jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, con
     }
   }
   if (!error.failed()) {
-    const SoRegistryStatus status = registry.reinit(
-        id,
+    // No C++ exception crosses the JNI boundary: bad_alloc -> OUT_OF_MEMORY, other -> INIT_FAILED.
+    error = SoReinitGuarded(
+        registry, module, id,
         [&](Engine& engine) {
           result = load(engine, config);
           return result.success;
         },
-        [&] { JniRunRunnable(env, quiesce); });
-    error = SoRegistryError(status, module, id, loadError(result));
+        [&] { JniRunRunnable(env, quiesce); }, [&] { return loadError(result); });
   }
   if (error.failed()) {
     __android_log_print(ANDROID_LOG_ERROR, logTag, "nativeInitialize failed id=%s: %s", id.c_str(),
@@ -133,7 +135,12 @@ template <class Engine>
 void JniUnloadEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, const SoModuleCodes& codes,
                      const char* module, const char* logTag, jstring instanceId, jobject quiesce) {
   const std::string id = JStringToUtf8(env, instanceId);
-  const SoRegistryStatus status = registry.remove(id, [&] { JniRunRunnable(env, quiesce); });
+  SoRegistryStatus status = SoRegistryStatus::kOk;
+  // No C++ exception crosses the JNI boundary: a throwing release / quiesce becomes a Java
+  // exception (Kotlin rejects it with the module's DESTROY_FAILED), bad_alloc the OOM exception.
+  if (!JniGuardNativeRun(env, module, [&] { status = registry.remove(id, [&] { JniRunRunnable(env, quiesce); }); })) {
+    return;
+  }
   if (status == SoRegistryStatus::kOk) {
     __android_log_print(ANDROID_LOG_INFO, logTag, "nativeUnload id=%s", id.c_str());
   }

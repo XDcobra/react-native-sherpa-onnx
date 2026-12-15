@@ -36,9 +36,10 @@
  * remove(id, quiesce) - destroy, deferred-free: the id is gone at once (every new acquire is
  * kNotFound, a new init of the id starts a fresh slot), `quiesce()` stops the live pipeline of
  * the id, and the engine is released when the last lease ends - at once when nobody leases it.
- * A release that has not ended is "pending": an init / reinit of this registry waits for the
- * pending releases (bounded, step 4 above) before it loads, so a destroyed model never overlaps
- * the next one in memory.
+ * A release that has not ended is "pending" - the one of a destroyed id and the one of the old
+ * engine of a reinit (step 5): an init / reinit of this registry waits for the pending releases
+ * (bounded, step 4 above) before it loads, so a released model never overlaps the next one in
+ * memory.
  * No drain wait and never kBusy: a destroy answers immediately, also during a held lease or a
  * running init of the id (that init's engine is released when it finishes and its reinit
  * answers kNotFound). removeAll() is the shutdown (it drains).
@@ -201,7 +202,15 @@ class SoEngineRegistry {
       return SoRegistryStatus::kBusy;
     }
     if (old) {
-      old->release();
+      // Counted as pending by closeAndDrain (same lock as the drain check), like a destroy's
+      // release: a load of another id waits for it, so the old model never overlaps the next one.
+      PendingReleaseEnd end(this);  // also when release() throws
+      try {
+        old->release();
+      } catch (...) {
+        finishLoad(id, slot, existed, nullptr);  // the slot opens again (uninitialized)
+        throw;
+      }
       old.reset();
     }
 
@@ -333,6 +342,7 @@ class SoEngineRegistry {
       return false;
     }
     *old = std::move(slot->engine);  // empty when the id was destroyed meanwhile
+    if (*old) ++pendingReleases_;    // its release (reinit) is pending, see PendingReleaseEnd
     return true;
   }
 

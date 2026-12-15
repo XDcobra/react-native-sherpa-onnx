@@ -3,6 +3,7 @@
 // message and the lease registry (with threaded tests of its concurrency rules).
 #include "OptionMap.h"
 #include "init/SoEngineRegistry.h"
+#include "init/SoGuardedReinit.h"
 #include "init/SoInitError.h"
 #include "init/SoInitOptionTable.h"
 #include "init/SoInitRequest.h"
@@ -19,6 +20,7 @@
 #include <future>
 #include <stdexcept>
 #include <limits>
+#include <new>
 #include <optional>
 #include <string>
 #include <thread>
@@ -34,6 +36,8 @@ using sherpaonnx::ReadInitRows;
 using sherpaonnx::SoCheckInstanceId;
 using sherpaonnx::SoEngineRegistry;
 using sherpaonnx::SoInitDeferred;
+using sherpaonnx::SoNoQuiesce;
+using sherpaonnx::SoReinitGuarded;
 using sherpaonnx::SoInitError;
 using sherpaonnx::SoInitErrorKind;
 using sherpaonnx::SoInitMode;
@@ -1178,4 +1182,110 @@ TEST(EngineRegistry, AnIdleDestroyLeavesNothingPending) {
   ASSERT_EQ(reg.remove("a"), SoRegistryStatus::kOk);
   EXPECT_EQ(FakeEngine::releases.load(), 1);
   EXPECT_EQ(reg.reinit("b", Load("new")), SoRegistryStatus::kOk);
+}
+
+namespace {
+/** An engine whose release is slow and observable: a load must never run while one is running. */
+struct SlowReleaseEngine {
+  static inline std::atomic<int> releasing{0};
+  static inline std::atomic<bool> throwOnRelease{false};
+  static inline Latch* started = nullptr;
+  bool loaded = false;
+  void release() {
+    if (!loaded) return;
+    loaded = false;
+    ++releasing;
+    if (started) started->open();
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    --releasing;
+    if (throwOnRelease) throw std::runtime_error("release failed");
+  }
+};
+}  // namespace
+
+// The old engine a re-init releases is a pending release like a destroy's: a load of another id
+// waits for it, so two models of one feature never overlap in memory.
+TEST(EngineRegistry, ALoadWaitsForTheReleaseOfAReinitsOldEngine) {
+  SoEngineRegistry<SlowReleaseEngine> reg(std::chrono::milliseconds(5000));
+  Latch started;
+  SlowReleaseEngine::started = &started;
+  SlowReleaseEngine::throwOnRelease = false;
+  auto load = [](SlowReleaseEngine& e) {
+    e.loaded = true;
+    return true;
+  };
+  ASSERT_EQ(reg.reinit("a", load), SoRegistryStatus::kOk);
+  std::thread again([&] { EXPECT_EQ(reg.reinit("a", load), SoRegistryStatus::kOk); });
+  started.wait();  // the old engine of "a" is being released
+  int releasingAtLoad = -1;
+  EXPECT_EQ(reg.reinit("b",
+                       [&](SlowReleaseEngine& e) {
+                         releasingAtLoad = SlowReleaseEngine::releasing.load();
+                         e.loaded = true;
+                         return true;
+                       }),
+            SoRegistryStatus::kOk);
+  again.join();
+  EXPECT_EQ(releasingAtLoad, 0);
+  SlowReleaseEngine::started = nullptr;
+}
+
+// A release that throws leaves the slot usable (uninitialized, a later init works) and nothing pending.
+TEST(EngineRegistry, AThrowingReleaseOfTheOldEngineLeavesTheSlotUsableAndNothingPending) {
+  SoEngineRegistry<SlowReleaseEngine> reg(std::chrono::milliseconds(2000));
+  SlowReleaseEngine::started = nullptr;
+  SlowReleaseEngine::throwOnRelease = false;
+  auto load = [](SlowReleaseEngine& e) {
+    e.loaded = true;
+    return true;
+  };
+  ASSERT_EQ(reg.reinit("a", load), SoRegistryStatus::kOk);
+  SlowReleaseEngine::throwOnRelease = true;
+  EXPECT_THROW(reg.reinit("a", load), std::runtime_error);
+  SlowReleaseEngine::throwOnRelease = false;
+  EXPECT_FALSE(reg.acquire("a"));
+  EXPECT_EQ(reg.reinit("a", load), SoRegistryStatus::kOk);
+  EXPECT_EQ(reg.reinit("b", load), SoRegistryStatus::kOk);  // no pending release left behind
+}
+
+// The guarded re-init (what JniInitializeEngine runs): no C++ exception escapes, bad_alloc is
+// out of memory, any other exception a load failure, and the slot is usable afterwards.
+TEST(EngineRegistry, AGuardedReinitTurnsEveryExceptionIntoAnInitError) {
+  SoEngineRegistry<SlowReleaseEngine> reg(std::chrono::milliseconds(2000));
+  SlowReleaseEngine::started = nullptr;
+  SlowReleaseEngine::throwOnRelease = false;
+  auto noLoadError = [] { return SoInitError{}; };
+  auto good = [](SlowReleaseEngine& e) {
+    e.loaded = true;
+    return true;
+  };
+  SoInitError ok = SoReinitGuarded(reg, "test", "a", good, SoNoQuiesce(), noLoadError);
+  EXPECT_FALSE(ok.failed());
+
+  SoInitError oom = SoReinitGuarded(
+      reg, "test", "a", [](SlowReleaseEngine&) -> bool { throw std::bad_alloc(); }, SoNoQuiesce(), noLoadError);
+  EXPECT_EQ(oom.kind, SoInitErrorKind::kOutOfMemory);
+
+  SoInitError load = SoReinitGuarded(
+      reg, "test", "a", [](SlowReleaseEngine&) -> bool { throw std::runtime_error("boom"); }, SoNoQuiesce(),
+      noLoadError);
+  EXPECT_EQ(load.kind, SoInitErrorKind::kLoad);
+  EXPECT_NE(load.message.find("boom"), std::string::npos);
+
+  SoInitError quiesce = SoReinitGuarded(
+      reg, "test", "a", good, [] { throw std::runtime_error("quiesce"); }, noLoadError);
+  EXPECT_EQ(quiesce.kind, SoInitErrorKind::kLoad);
+
+  SlowReleaseEngine::throwOnRelease = true;  // the id holds no engine after the failed load
+  SoInitError none = SoReinitGuarded(reg, "test", "a", good, SoNoQuiesce(), noLoadError);
+  EXPECT_FALSE(none.failed());
+  SoInitError release = SoReinitGuarded(reg, "test", "a", good, SoNoQuiesce(), noLoadError);
+  EXPECT_EQ(release.kind, SoInitErrorKind::kLoad);
+  SlowReleaseEngine::throwOnRelease = false;
+
+  SoInitError failed = SoReinitGuarded(
+      reg, "test", "a", [](SlowReleaseEngine&) { return false; }, SoNoQuiesce(),
+      [] { return SoInitError::Of(SoInitErrorKind::kModel, "", "bad model"); });
+  EXPECT_EQ(failed.kind, SoInitErrorKind::kModel);
+  EXPECT_FALSE(SoReinitGuarded(reg, "test", "a", good, SoNoQuiesce(), noLoadError).failed());  // usable after all
 }
