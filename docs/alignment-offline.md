@@ -32,8 +32,8 @@ Granularity rules:
 | `accurate` + `mappingStrategy: 'asr_mediated'` | `sentence`, `word` | Offline text + offline audio + wav2vec2 + speech anchors + hypothesis text buffer with token timestamps | Linker-assisted per-anchor accurate alignment (asrMediated, row 4a) | Missing timestamps reject with `ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS`; no fallback |
 | `accurate` + `mappingStrategy: 'chunked_forced_ctc'` | `sentence`, `word` | Offline text + offline audio + wav2vec2 + speech anchors | Cursor-driven per-anchor forced CTC (chunkedForcedCtc, row 4b) | Emits deterministic progress/residual warnings; no fallback |
 
-Chunked forced CTC link confidence uses the fraction of model frames assigned to non-blank
-tokens on the alignment path.
+Chunked forced CTC omits link `confidence`. The native diagnostic `ctcBlankRatio` measures
+the fraction of blank frames. Even a correct alignment can have many blank frames.
 
 For `vad` mode, mismatch behavior is deterministic by design:
 - `textUnits > vadAnchors`: multiple text units can be merged into one anchor/segment.
@@ -572,7 +572,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 
 ## Error codes
 
-Offline alignment requires mono PCM. A multi-channel buffer rejects with `AUDIO_INVALID_ARGUMENT`.
+Offline alignment requires mono PCM. A multi-channel buffer rejects with `AUDIO_INVALID_ARGUMENT`. If the file backing an offline audio buffer changes before a slice is read, both segmented strategies propagate `AUDIO_BUFFER_SOURCE_MODIFIED`.
 
 | Code | Meaning |
 | --- | --- |
@@ -595,7 +595,7 @@ Offline alignment requires mono PCM. A multi-channel buffer rejects with `AUDIO_
 | `ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS` | ASR-mediated strategy requires timestamped hypothesis tokens |
 | `ALIGNMENT_LINKER_NO_MAPPING` | `asrMediated` linker produced no usable mapping units |
 | `ALIGNMENT_FORCED_CTC_STUCK` | `chunkedForcedCtc` had no progress on three consecutive anchors |
-| `ALIGNMENT_NATIVE_UNKNOWN` | native bridge returned unknown error shape |
+| `ALIGNMENT_NATIVE_UNKNOWN` | Unknown native error shape or unsupported granularity passed directly to a native PCM alignment call. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |
 | `ALIGNMENT_OUT_OF_MEMORY` | Not enough memory for offline alignment (a call), or for the model (`createAlignment`, with `error.userInfo.attempts`); native message suggests smaller chunks / streaming-friendly pipelines and points to [segmentation-engine.md](./segmentation-engine.md). |
 | `ALIGNMENT_ANCHOR_OUT_OF_RANGE` | Invalid PCM slice bounds, an anchor outside an existing offline audio buffer, or a slice sample rate that differs from the buffer. |

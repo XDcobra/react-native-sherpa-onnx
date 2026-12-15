@@ -71,6 +71,15 @@ std::vector<int32_t> JIntArrayToVector(JNIEnv* env, jintArray array) {
   return out;
 }
 
+// Match the iOS PCM option error without changing inference failures.
+std::string NormalizePcmGranularity(const std::string& raw) {
+  try {
+    return sherpaonnx::alignment::NormalizeAlignmentGranularity(raw);
+  } catch (const std::invalid_argument& e) {
+    throw SoCodedError("ALIGNMENT_NATIVE_UNKNOWN", e.what());
+  }
+}
+
 std::vector<int32_t> ReadSampleCounts(JNIEnv* env, jdoubleArray array) {
   using namespace sherpaonnx::alignment;
   if (array == nullptr) {
@@ -372,7 +381,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     const auto rawGranularity = JStringToUtf8(env, jGranularity);
     if (env->ExceptionCheck()) return nullptr;
     const auto granularity = jWholeBuffer ? rawGranularity :
-        sherpaonnx::alignment::NormalizeAlignmentGranularity(rawGranularity);
+        NormalizePcmGranularity(rawGranularity);
 
     // The audio first, then the text (the one order of the offline runs).
     PaOfflineSampleView view;
@@ -419,7 +428,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     if (env->ExceptionCheck()) return nullptr;
     const auto rawGranularity = JStringToUtf8(env, jGranularity);
     if (env->ExceptionCheck()) return nullptr;
-    auto granularity = sherpaonnx::alignment::NormalizeAlignmentGranularity(rawGranularity);
+    auto granularity = NormalizePcmGranularity(rawGranularity);
     if (granularity == "character") granularity = "word";
     const std::string language = JStringToUtf8(env, jLanguage);
     if (env->ExceptionCheck()) return nullptr;

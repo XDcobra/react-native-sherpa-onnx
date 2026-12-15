@@ -239,6 +239,9 @@ describe('chunkedForcedCtc/driver pipeline', () => {
       audioBufferId: 'off_audio',
     });
     expect(segment.addSegmentLink).toHaveBeenCalledTimes(5);
+    for (const [, link] of segment.addSegmentLink.mock.calls) {
+      expect(link).not.toHaveProperty('confidence');
+    }
     expect(segmentbuffer.appendLiveSegment).toHaveBeenNthCalledWith(
       1,
       'seg_live_out',

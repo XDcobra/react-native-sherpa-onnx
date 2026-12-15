@@ -173,6 +173,7 @@ describe('chunkedForcedCtc/driver options', () => {
     'ALIGNMENT_BUFFER_NOT_FOUND',
     'ALIGNMENT_BUFFER_KIND_MISMATCH',
     'AUDIO_INVALID_ARGUMENT',
+    'AUDIO_BUFFER_SOURCE_MODIFIED',
     'ALIGNMENT_ANCHOR_OUT_OF_RANGE',
     'ALIGNMENT_FORCED_CTC_FAILED',
   ])('propagates %s from native forced CTC calls', async (code) => {
