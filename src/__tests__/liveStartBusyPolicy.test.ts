@@ -157,7 +157,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       'ios/speaker-identification/bridge/SherpaOnnx+SpeakerIdentificationLive.mm',
       'buf_acquire_start(',
-      'SidLivePipelines().stopActive(',
+      'SpeakerIdentificationPipelines().stopActive(',
     ],
     [
       'ios/punctuation/bridge/SherpaOnnx+OnlinePunctuation.mm',
