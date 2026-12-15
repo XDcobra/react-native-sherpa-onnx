@@ -1,5 +1,20 @@
 import type { PublicLanguageHint } from '../model-languages';
 import type {
+  AlignmentDetectPaths,
+  AudioTaggingDetectPaths,
+  DiarizationDetectPaths,
+  EnhancementDetectPaths,
+  KwsDetectPaths,
+  LanguageIdDetectPaths,
+  OcrDetectPaths,
+  PunctuationDetectPaths,
+  SeparationDetectPaths,
+  SpeakerEmbeddingDetectPaths,
+  SttDetectPaths,
+  TtsDetectPaths,
+  VadDetectPaths,
+} from '../detect/detectPathKeys';
+import type {
   Quantization,
   QuantizationPreference,
   SizeTier,
@@ -98,7 +113,7 @@ export interface TtsDetectModelResult extends ModelDetectResultBase {
    */
   lexiconLanguages?: ReadonlyArray<TtsLexiconLanguage>;
   /** Resolved non-empty path keys from native file-based detection. */
-  paths?: Readonly<Record<string, string>>;
+  paths?: Readonly<TtsDetectPaths>;
   /**
    * Number of voices (speaker ids `0 .. numSpeakers - 1`), read from the model
    * files without loading the engine: ONNX `n_speakers` metadata for vits,
@@ -116,18 +131,14 @@ export interface SttDetectModelResult extends ModelDetectResultBase {
   /** True when model targets unsupported hardware-specific acceleration (RK35xx, Ascend, CANN). */
   isHardwareSpecificUnsupported?: boolean;
   /** Resolved non-empty path keys from native file-based detection. */
-  paths?: Readonly<Record<string, string>>;
+  paths?: Readonly<SttDetectPaths>;
 }
 
 // ─── Enhancement extension ─────────────────────────────────────────────
 
 export interface EnhancementDetectModelResult extends ModelDetectResultBase {
   /** Resolved model file paths from detection. */
-  paths?: {
-    model?: string;
-    enrollModel?: string;
-    chunkModel?: string;
-  };
+  paths?: Readonly<EnhancementDetectPaths>;
 }
 
 // ─── Speaker embedding extension ───────────────────────────────────────
@@ -135,30 +146,21 @@ export interface EnhancementDetectModelResult extends ModelDetectResultBase {
 export interface SpeakerEmbeddingDetectModelResult
   extends ModelDetectResultBase {
   /** Resolved embedding extractor ONNX path from detection. */
-  paths?: {
-    model?: string;
-  };
+  paths?: Readonly<SpeakerEmbeddingDetectPaths>;
 }
 
 // ─── Diarization extension ─────────────────────────────────────────────
 
 export interface DiarizationDetectModelResult extends ModelDetectResultBase {
   /** Resolved segmentation ONNX path and optional metadata JSON from detection. */
-  paths?: {
-    model?: string;
-    metadata?: string;
-  };
+  paths?: Readonly<DiarizationDetectPaths>;
 }
 
 // ─── Source separation extension ───────────────────────────────────────
 
 export interface SeparationDetectModelResult extends ModelDetectResultBase {
   /** Spleeter: vocals + accompaniment; UVR: single model ONNX. */
-  paths?: {
-    vocals?: string;
-    accompaniment?: string;
-    model?: string;
-  };
+  paths?: Readonly<SeparationDetectPaths>;
 }
 
 // ─── Alignment extension ────────────────────────────────────────────────
@@ -168,10 +170,7 @@ export interface AlignmentDetectModelResult extends ModelDetectResultBase {
    * Resolved paths from detection.
    * `model` is the ONNX; `vocab` is optional sidecar HF vocab.json.
    */
-  paths?: {
-    model?: string;
-    vocab?: string;
-  };
+  paths?: Readonly<AlignmentDetectPaths>;
 }
 
 // ─── OCR extension ──────────────────────────────────────────────────────
@@ -184,90 +183,40 @@ export interface OcrDetectModelResult extends ModelDetectResultBase {
   // isStreaming from base
   /** tiny / small / medium / large / unknown — from pack basename heuristics. */
   sizeTier?: SizeTier;
-  paths?: {
-    det?: string;
-    rec?: string;
-    cls?: string;
-    /** Recognition dictionary (yml/txt); native key `rec_dict`. */
-    rec_dict?: string;
-    /** `ocr_manifest.json` — doctr and doc_vlm. */
-    manifest?: string;
-    /** `vision_encoder.onnx` — doc_vlm. */
-    vision_encoder?: string;
-    /** `vision_encoder.onnx_data` — doc_vlm. */
-    vision_encoder_data?: string;
-    /** `embed_tokens.onnx` — doc_vlm. */
-    embed_tokens?: string;
-    /** `embed_tokens.onnx_data` — doc_vlm. */
-    embed_tokens_data?: string;
-    /** `embedding.onnx` — paddleocr_vl. */
-    embedding?: string;
-    /** `embedding.onnx_data` — paddleocr_vl. */
-    embedding_data?: string;
-    /** `decoder_model_merged.onnx` — doc_vlm. `decoder.onnx` — paddleocr_vl. */
-    decoder?: string;
-    /** `decoder_model_merged.onnx_data` — doc_vlm. */
-    decoder_data?: string;
-    /** `tokenizer.json` — doc_vlm / nemotron_parse / paddleocr_vl. */
-    tokenizer?: string;
-    /** `patch_embed.onnx` — nemotron_parse. */
-    patch_embed?: string;
-    /** `patch_embed.onnx_data` — nemotron_parse. */
-    patch_embed_data?: string;
-    /** `pos_embed.npy` — nemotron_parse. */
-    pos_embed?: string;
-  };
+  paths?: Readonly<OcrDetectPaths>;
 }
 
 // ─── VAD extension ──────────────────────────────────────────────────────
 
 export interface VadDetectModelResult extends ModelDetectResultBase {
   /** Resolved model file path from detection. */
-  paths?: {
-    model?: string;
-  };
+  paths?: Readonly<VadDetectPaths>;
 }
 
 // ─── Punctuation extension ────────────────────────────────────────────────
 
 export interface PunctuationDetectModelResult extends ModelDetectResultBase {
   /** Resolved paths (offline: ct_transformer; online: cnn_bilstm + bpe_vocab). */
-  paths?: {
-    ct_transformer?: string;
-    cnn_bilstm?: string;
-    bpe_vocab?: string;
-  };
+  paths?: Readonly<PunctuationDetectPaths>;
 }
 
 // ─── Spoken language identification (SLID) extension ───────────────────
 
 export interface LanguageIdDetectModelResult extends ModelDetectResultBase {
   /** Resolved model files (encoder + decoder ONNX). */
-  paths?: {
-    encoder?: string;
-    decoder?: string;
-  };
+  paths?: Readonly<LanguageIdDetectPaths>;
 }
 
 // ─── Keyword spotting extension ────────────────────────────────────────
 
 export interface KwsDetectModelResult extends ModelDetectResultBase {
   /** Resolved online transducer files plus the required keyword list. */
-  paths?: {
-    encoder?: string;
-    decoder?: string;
-    joiner?: string;
-    tokens?: string;
-    keywords?: string;
-  };
+  paths?: Readonly<KwsDetectPaths>;
 }
 
 // ─── Audio tagging extension ───────────────────────────────────────────
 
 export interface AudioTaggingDetectModelResult extends ModelDetectResultBase {
   /** Resolved offline pack files (ONNX model + class_labels_indices.csv). */
-  paths?: {
-    model?: string;
-    labels?: string;
-  };
+  paths?: Readonly<AudioTaggingDetectPaths>;
 }

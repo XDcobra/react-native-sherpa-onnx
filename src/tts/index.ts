@@ -40,7 +40,6 @@ import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
 } from '../model-languages';
-import { readNonEmptyDetectPathsMap } from '../detect/detectModelOutput';
 import { ModelCategory } from '../download/types';
 import {
   getPipelineAudioBufferInfo,
@@ -87,6 +86,10 @@ import {
 } from '../provider';
 import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 import { DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
+import {
+  pickDetectPaths,
+  TTS_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 const nextTtsInstanceId = createInstanceIdFactory('tts');
 
@@ -418,7 +421,7 @@ export async function detectTtsModel(
       }
     }
   }
-  const paths = readNonEmptyDetectPathsMap(raw.paths);
+  const paths = pickDetectPaths(raw.paths, TTS_DETECT_PATH_KEYS);
   const numSpeakers =
     typeof raw.numSpeakers === 'number' &&
     Number.isInteger(raw.numSpeakers) &&

@@ -54,3 +54,5 @@ export {
   resolveCustomModelConfigPaths,
 } from './customConfigResolver';
 export { DetectErrorCode } from './errorCodes';
+
+export * from './detectPathKeys';

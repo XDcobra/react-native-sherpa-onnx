@@ -66,6 +66,10 @@ import {
 import { sdkError } from '../sdkError';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
 import { withNativeOperation } from '../pipeline/operationProgress';
+import {
+  pickDetectPaths,
+  OCR_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -170,13 +174,6 @@ function mapOcrProgress(raw: unknown, operationId: string): OcrProgress | null {
   };
 }
 
-function pathFromRaw(value: unknown): string | undefined {
-  if (typeof value === 'string' && value.trim().length > 0) {
-    return value.trim();
-  }
-  return undefined;
-}
-
 /**
  * Detect OCR pack layout without loading the engine.
  * @throws {Error} `FILEIO_INVALID_ARGUMENT` — malformed `FileSource` or empty `auto.tryOrder`.
@@ -238,65 +235,7 @@ export async function detectOcrModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
 
-  const pathsRaw = raw.paths ?? {};
-  const det = pathFromRaw(pathsRaw.det);
-  const rec = pathFromRaw(pathsRaw.rec);
-  const cls = pathFromRaw(pathsRaw.cls);
-  const recDict = pathFromRaw(pathsRaw.rec_dict);
-  const manifest = pathFromRaw(pathsRaw.manifest);
-  const visionEncoder = pathFromRaw(pathsRaw.vision_encoder);
-  const visionEncoderData = pathFromRaw(pathsRaw.vision_encoder_data);
-  const embedTokens = pathFromRaw(pathsRaw.embed_tokens);
-  const embedTokensData = pathFromRaw(pathsRaw.embed_tokens_data);
-  const embedding = pathFromRaw(pathsRaw.embedding);
-  const embeddingData = pathFromRaw(pathsRaw.embedding_data);
-  const decoder = pathFromRaw(pathsRaw.decoder);
-  const decoderData = pathFromRaw(pathsRaw.decoder_data);
-  const tokenizer = pathFromRaw(pathsRaw.tokenizer);
-  const patchEmbed = pathFromRaw(pathsRaw.patch_embed);
-  const patchEmbedData = pathFromRaw(pathsRaw.patch_embed_data);
-  const posEmbed = pathFromRaw(pathsRaw.pos_embed);
-
-  const paths =
-    det ||
-    rec ||
-    cls ||
-    recDict ||
-    manifest ||
-    visionEncoder ||
-    visionEncoderData ||
-    embedTokens ||
-    embedTokensData ||
-    embedding ||
-    embeddingData ||
-    decoder ||
-    decoderData ||
-    tokenizer ||
-    patchEmbed ||
-    patchEmbedData ||
-    posEmbed
-      ? {
-          ...(det ? { det } : {}),
-          ...(rec ? { rec } : {}),
-          ...(cls ? { cls } : {}),
-          ...(recDict ? { rec_dict: recDict } : {}),
-          ...(manifest ? { manifest } : {}),
-          ...(visionEncoder ? { vision_encoder: visionEncoder } : {}),
-          ...(visionEncoderData
-            ? { vision_encoder_data: visionEncoderData }
-            : {}),
-          ...(embedTokens ? { embed_tokens: embedTokens } : {}),
-          ...(embedTokensData ? { embed_tokens_data: embedTokensData } : {}),
-          ...(embedding ? { embedding } : {}),
-          ...(embeddingData ? { embedding_data: embeddingData } : {}),
-          ...(decoder ? { decoder } : {}),
-          ...(decoderData ? { decoder_data: decoderData } : {}),
-          ...(tokenizer ? { tokenizer } : {}),
-          ...(patchEmbed ? { patch_embed: patchEmbed } : {}),
-          ...(patchEmbedData ? { patch_embed_data: patchEmbedData } : {}),
-          ...(posEmbed ? { pos_embed: posEmbed } : {}),
-        }
-      : undefined;
+  const paths = pickDetectPaths(raw.paths, OCR_DETECT_PATH_KEYS);
 
   return {
     success: successFlag,

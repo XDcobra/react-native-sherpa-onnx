@@ -56,7 +56,6 @@ import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
 } from '../model-languages';
-import { readNonEmptyDetectPathsMap } from '../detect/detectModelOutput';
 import { ModelCategory } from '../download/types';
 import {
   isDetectionSource,
@@ -88,6 +87,10 @@ import {
 import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 import { samplesToUs } from '../pipeline/time';
 import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
+import {
+  pickDetectPaths,
+  STT_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 const nextSttInstanceId = createInstanceIdFactory('stt');
 
@@ -264,7 +267,7 @@ export async function detectSttModel(
   const quantization = normalizeQuantization(raw.quantization);
 
   const isStreaming = raw.isStreaming === true;
-  const paths = readNonEmptyDetectPathsMap(raw.paths);
+  const paths = pickDetectPaths(raw.paths, STT_DETECT_PATH_KEYS);
 
   return {
     success: raw.success,
