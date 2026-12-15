@@ -220,7 +220,8 @@ Engine, detect, and offline result types: [language-identification-offline.md](l
 | Code / token | Typical reason |
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. Also when `attachedSegmentationEngineId` or `segmentLiveBufferId` is missing. |
-| `LANGUAGE_ID_INVALID_ARGUMENT` | Non-live audio/text (or bad options). |
+| `LANGUAGE_ID_INVALID_ARGUMENT` | Non-live audio/text (or bad options), or a blank `instanceId`. |
+| `LANGUAGE_ID_INSTANCE_NOT_FOUND` | No usable engine for the instance: destroyed, or its re-init failed (also when that happens while the pipeline starts). A live pipeline whose engine is destroyed or re-initialized ends quietly with completion reason `stopped`. |
 | `LANGUAGE_ID_BUFFER_NOT_FOUND` | A live audio, text or segment buffer id is unknown or released. |
 | `LANGUAGE_ID_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
 | `LANGUAGE_ID_BUFFER_NOT_RECORDING` | The live audio input, live text output or target segment output is not recording. |
