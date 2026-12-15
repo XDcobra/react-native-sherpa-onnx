@@ -9,7 +9,6 @@ import android.os.Looper
 import com.facebook.react.bridge.ReactApplicationContext
 import com.sherpaonnx.events.LiveEvents
 import com.sherpaonnx.text.pipeline.TextBufferNative
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -28,24 +27,28 @@ object LiveTextPartialDelivery {
   var mode: Mode = Mode.Batched
 
   @Volatile private var context: ReactApplicationContext? = null
-  private val pending = ConcurrentHashMap<String, Map<String, Any?>>()
-  private val scheduled = ConcurrentHashMap.newKeySet<String>()
+  private val batch = PartialRevisionBatch()
+  private val lifecycleLock = Any()
   private val mainHandler = Handler(Looper.getMainLooper())
   private val emitCount = AtomicLong(0)
 
   /** Installs the native partial emit callback (the module's init, like the iOS constructor). */
   internal fun install(reactContext: ReactApplicationContext) {
-    context = reactContext
-    TextBufferNative.nativeSetPartialEmitter(true)
+    // One step with uninstall: the owner and the native switch never disagree.
+    synchronized(lifecycleLock) {
+      context = reactContext
+      TextBufferNative.nativeSetPartialEmitter(true)
+    }
   }
 
   /** Removes the callback of [reactContext]'s module (a newer module's install stays). */
   internal fun uninstall(reactContext: ReactApplicationContext) {
-    if (context !== reactContext) return
-    context = null
-    TextBufferNative.nativeSetPartialEmitter(false)
-    pending.clear()
-    scheduled.clear()
+    synchronized(lifecycleLock) {
+      if (context !== reactContext) return
+      context = null
+      TextBufferNative.nativeSetPartialEmitter(false)
+      batch.clear()
+    }
   }
 
   fun resetCounters() {
@@ -62,11 +65,9 @@ object LiveTextPartialDelivery {
       Mode.Sync -> emitNow(ctx, payload)
       Mode.Batched -> {
         val bufferId = payload["liveBufferId"] as? String ?: return
-        pending[bufferId] = payload
-        if (!scheduled.add(bufferId)) return
+        if (!batch.offer(bufferId, payload)) return
         mainHandler.post {
-          scheduled.remove(bufferId)
-          val latest = pending.remove(bufferId) ?: return@post
+          val latest = batch.take(bufferId) ?: return@post
           emitNow(ctx, latest)
         }
       }
@@ -79,10 +80,7 @@ object LiveTextPartialDelivery {
     val ctx = context ?: return true
     val latch = CountDownLatch(1)
     mainHandler.post {
-      val leftovers = HashMap(pending)
-      pending.clear()
-      scheduled.clear()
-      for ((_, payload) in leftovers) {
+      for (payload in batch.drain()) {
         emitNow(ctx, payload)
       }
       latch.countDown()
