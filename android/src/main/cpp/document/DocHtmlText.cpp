@@ -266,27 +266,25 @@ uint8_t ElementStyle(lxb_dom_element_t* el, lxb_tag_id_t id, uint8_t parent) {
   return f;
 }
 
-void Walk(lxb_dom_node_t* node, WalkState* st, bool skipping) {
+void Walk(lxb_dom_node_t* node, WalkState* st) {
   for (lxb_dom_node_t* n = node; n != nullptr; n = n->next) {
     if (n->type == LXB_DOM_NODE_TYPE_TEXT) {
-      if (!skipping) {
-        auto* cd = lxb_dom_interface_character_data(n);
-        if (cd && cd->data.data && cd->data.length > 0) {
-          AppendText(st, reinterpret_cast<const char*>(cd->data.data),
-                     cd->data.length);
-        }
+      auto* cd = lxb_dom_interface_character_data(n);
+      if (cd && cd->data.data && cd->data.length > 0) {
+        AppendText(st, reinterpret_cast<const char*>(cd->data.data),
+                   cd->data.length);
       }
       continue;
     }
     if (n->type != LXB_DOM_NODE_TYPE_ELEMENT) {
       if (n->first_child) {
-        Walk(n->first_child, st, skipping);
+        Walk(n->first_child, st);
       }
       continue;
     }
     auto* el = lxb_dom_interface_element(n);
     const lxb_tag_id_t id = lxb_dom_element_tag_id(el);
-    if (skipping || IsSkipTag(id)) {
+    if (IsSkipTag(id)) {
       continue;
     }
     if (id == LXB_TAG_BR) {
@@ -322,7 +320,7 @@ void Walk(lxb_dom_node_t* node, WalkState* st, bool skipping) {
     if (n->first_child) {
       const uint8_t outer = st->style;
       st->style = ElementStyle(el, id, outer);
-      Walk(n->first_child, st, false);
+      Walk(n->first_child, st);
       st->style = outer;
     }
     if (block) {
@@ -358,7 +356,7 @@ HtmlExtract ExtractHtmlText(const uint8_t* data, size_t size) {
   WalkState walk;
   walk.out = &out;
   if (root && root->first_child) {
-    Walk(root->first_child, &walk, false);
+    Walk(root->first_child, &walk);
   }
   FlushBlock(&walk, CurrentKind(walk), false);
   FlushPending(&walk);

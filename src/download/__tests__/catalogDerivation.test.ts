@@ -45,8 +45,8 @@ function digest(): string {
 
 const EXPECTED = {
   revision: 15,
-  // Sharing the insertion-order helper leaves all derived fields unchanged.
-  digest: '1c5a30d17f67208bbe18b4d92c16b7107564361d06d96d3236782cd2f136ee0a',
+  // The removed metadata lookup branch was unreachable with the supported ORT builds.
+  digest: '6430b631cb4409465c3f7de855370f7438a36fe2b8084aa0252bc0659df17707',
 };
 
 describe('catalog derivation revision', () => {

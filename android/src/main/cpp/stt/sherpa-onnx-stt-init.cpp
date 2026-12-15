@@ -48,7 +48,6 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
     // option the caller can fix: the same as the TS validation.
     if (!validation.ok) return SoInitError::Invalid("modelPaths", validation.error);
     config.detectedModels.push_back({SttModelKindToString(kind), "custom"});
-    config.modelType = SttModelKindToString(kind);
   } else {
     if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     const SttDetectResult detect =
@@ -61,8 +60,6 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
     config.paths = detect.paths;
     config.detectedModels = detect.detectedModels;
     config.modelDir = *envelope.modelDir;
-    config.modelType = detect.detectedModels.empty() ? std::string(SttModelKindToString(kind))
-                                                     : detect.detectedModels[0].type;
   }
   // Value and kind checks of the options, before an engine is released or loaded (the load keeps
   // only what needs the model files' metadata).
@@ -81,6 +78,7 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
     if (!files.empty()) return SoInitError::Invalid(custom ? "modelPaths" : "modelDir", files);
   }
   config.kind = kind;
+  config.modelType = SttModelKindToString(kind);
   *out = std::move(config);
   return {};
 }

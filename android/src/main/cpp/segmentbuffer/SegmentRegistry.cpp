@@ -508,20 +508,27 @@ std::vector<SegRecord> seg_live_get_window_segments(const std::string &liveBuffe
 }
 
 bool seg_offline_populate(const std::string &offlineBufferId,
-                          const std::vector<SegRecord> &records, std::string *error) {
-  auto off = seg_get_offline_entry(offlineBufferId);
-  if (!off) {
+                          std::vector<SegRecord> records, std::string *error) {
+  std::lock_guard<std::mutex> lock(g_seg_mutex);
+  auto it = g_seg_offline.find(offlineBufferId);
+  if (it == g_seg_offline.end() || !it->second) {
     if (error)
       *error = "SEGMENT_BUFFER_NOT_FOUND: Offline segment buffer not found: " + offlineBufferId;
     return false;
   }
+  const auto &off = it->second;
   if (off->populated || !off->segments.empty()) {
     if (error)
       *error = "SEGMENT_INVALID_STATE: Offline segment buffer already populated: " + offlineBufferId;
     return false;
   }
-  off->segments = records;
-  off->populated = true;
+  // Readers that already took a shared pointer can finish using the empty snapshot.
+  auto populated = std::make_shared<SegOfflineEntry>();
+  populated->bufferId = off->bufferId;
+  populated->sourceAudioBufferId = off->sourceAudioBufferId;
+  populated->segments = std::move(records);
+  populated->populated = true;
+  it->second = std::move(populated);
   return true;
 }
 

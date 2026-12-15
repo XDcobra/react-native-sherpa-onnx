@@ -86,9 +86,28 @@ class ApkAssetCacheTest {
     })
     assertThrows(IOException::class.java) { failing.resolve("a/b.mp4") }
     assertFalse(File(root, "a/b.mp4").exists())
-    assertFalse(File(root, "a/b.mp4.part").exists())
+    assertTrue(File(root, "a").listFiles().orEmpty().isEmpty())
     assets["a/b.mp4"] = byteArrayOf(1, 2, 3, 4, 5, 6)
     assertEquals(6L, cache("v1").resolve("a/b.mp4").length())
+  }
+
+  @Test
+  fun bundledDirectoryRetriesIncompleteCopiesAndRefreshesOnApkUpdate() {
+    assets["models/config.json"] = byteArrayOf(1)
+    val firstTree = mapOf("models" to arrayOf("config.json", "weights"), "models/weights" to arrayOf("model.onnx"))
+    val first = cache("v1")
+    val config = first.resolve("models/config.json")
+    assertThrows(FileNotFoundException::class.java) { first.resolve("models", firstTree::get) }
+    assets["models/weights/model.onnx"] = byteArrayOf(2)
+    val directory = first.resolve("models", firstTree::get)
+    assertArrayEquals(byteArrayOf(2), File(directory, "weights/model.onnx").readBytes())
+    assertEquals(1, opens.count { it == "models/config.json" })
+
+    assets["models/config.json"] = byteArrayOf(3)
+    val secondTree = mapOf("models" to arrayOf("config.json"))
+    val refreshed = cache("v2").resolve("models", secondTree::get)
+    assertArrayEquals(byteArrayOf(3), config.readBytes())
+    assertFalse(File(refreshed, "weights/model.onnx").exists())
   }
 
   @Test

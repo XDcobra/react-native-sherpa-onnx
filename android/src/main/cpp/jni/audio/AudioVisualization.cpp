@@ -21,6 +21,7 @@ constexpr int kMaxFrameCount = 512;
 constexpr double kMinFrameDurationUs = 50000.0;
 constexpr double kMaxFrameDurationUs = 10000000.0;
 constexpr int64_t kMaxFramePayloadFloats = 131072;
+constexpr int kCountTimelineBucketsPerFrame = 8;
 constexpr double kDefaultFrameDurationUs = 500000.0;
 constexpr int kDefaultLevelsMaxStftFrames = 1024;
 constexpr int kMinLevelsHopSize = 2048;
@@ -336,9 +337,12 @@ AudioVisualizationProfile AudioVisualizationAccumulator::finish() {
             ? timelineFrameDurationUsHint_
             : kDefaultFrameDurationUs;
     if (profile.durationUs > 0) {
-      resolvedFrameCount = static_cast<int>(
-          std::ceil(static_cast<double>(profile.durationUs) /
-                    resolvedFrameDurationUs));
+      const double frameCount = std::ceil(
+          static_cast<double>(profile.durationUs) / resolvedFrameDurationUs);
+      resolvedFrameCount = static_cast<int>(std::min(frameCount, static_cast<double>(kMaxFrameCount)));
+      if (frameCount > kMaxFrameCount) {
+        resolvedFrameDurationUs = static_cast<double>(profile.durationUs) / resolvedFrameCount;
+      }
     }
   }
 
@@ -349,24 +353,10 @@ AudioVisualizationProfile AudioVisualizationAccumulator::finish() {
   }
 
   const bool explicitFrameCount = timelineFrameCountHint_ > 0;
-  if (!explicitFrameCount && resolvedFrameCount > kMaxFrameCount) {
-    resolvedFrameCount = kMaxFrameCount;
-    if (profile.durationUs > 0) {
-      resolvedFrameDurationUs =
-          static_cast<double>(profile.durationUs) /
-          static_cast<double>(resolvedFrameCount);
-    }
-  }
-
-  if (explicitFrameCount) {
-    if (resolvedFrameCount < kMinFrameCount ||
-        resolvedFrameCount > kMaxFrameCount) {
-      throw SoCodedError(
-          "AUDIO_INVALID_ARGUMENT", "frameCount must be between 8 and 512");
-    }
-  } else if (resolvedFrameCount > kMaxFrameCount) {
+  if (resolvedFrameCount > kMaxFrameCount ||
+      (explicitFrameCount && resolvedFrameCount < kMinFrameCount)) {
     throw SoCodedError(
-        "AUDIO_INVALID_ARGUMENT", "resolved frameCount exceeds 512");
+        "AUDIO_INVALID_ARGUMENT", "frameCount must be between 8 and 512");
   }
 
   if (static_cast<int64_t>(resolvedFrameCount) *
@@ -382,13 +372,14 @@ AudioVisualizationProfile AudioVisualizationAccumulator::finish() {
       static_cast<size_t>(resolvedFrameCount * barCount_),
       0.0F);
 
-  if (timelineFrameCountHint_ > 0) {
+  const int availableBuckets = static_cast<int>(timelineBuckets_.size() /
+                                                static_cast<size_t>(barCount_));
+  if (explicitFrameCount) {
     const int64_t totalForBucketing = std::max<int64_t>(1, totalSamples_);
-    for (size_t i = 0; i < timelineWindowCenterSamples_.size(); ++i) {
-      if (i >= timelineWindowBars_.size()) {
-        break;
-      }
-      const int64_t centerSample = timelineWindowCenterSamples_[i];
+    for (int i = 0; i < availableBuckets; ++i) {
+      const int64_t first = i * timelineWindowsPerBucket_;
+      const int64_t last = std::min(frameWindowIndex_ - 1, first + timelineWindowsPerBucket_ - 1);
+      const int64_t centerSample = (first + (last - first) / 2) * hopSize_ + fftSize_ / 2;
       const int bucket = std::min(
           resolvedFrameCount - 1,
           std::max(
@@ -397,15 +388,12 @@ AudioVisualizationProfile AudioVisualizationAccumulator::finish() {
                                totalForBucketing)));
       float *dst =
           profile.frames.data() + static_cast<size_t>(bucket * barCount_);
-      const std::vector<float> &src = timelineWindowBars_[i];
-      const int n = std::min(static_cast<int>(src.size()), barCount_);
-      for (int b = 0; b < n; ++b) {
-        dst[b] = std::max(dst[b], src[static_cast<size_t>(b)]);
+      const float *src = timelineBuckets_.data() + static_cast<size_t>(i * barCount_);
+      for (int b = 0; b < barCount_; ++b) {
+        dst[b] = std::max(dst[b], src[b]);
       }
     }
   } else {
-    const int availableBuckets = static_cast<int>(timelineBuckets_.size() /
-                                                  static_cast<size_t>(barCount_));
     const int bucketsToCopy = std::min(availableBuckets, resolvedFrameCount);
     for (int t = 0; t < bucketsToCopy; ++t) {
       const float *src = timelineBuckets_.data() + static_cast<size_t>(t * barCount_);
@@ -534,7 +522,7 @@ void AudioVisualizationAccumulator::processFrame(const float *frame) {
 
   if (timelineEnabled_) {
     if (timelineFrameCountHint_ > 0) {
-      appendTimelineWindowFrame(centerSample, barPowers);
+      appendTimelineWindowFrame(currentWindowIndex, barPowers);
     } else {
       const int bucket = std::max(
           0,
@@ -581,10 +569,27 @@ void AudioVisualizationAccumulator::ensureTimelineBucket(size_t bucketIndex) {
 }
 
 void AudioVisualizationAccumulator::appendTimelineWindowFrame(
-    int64_t centerSample,
+    int64_t windowIndex,
     const std::vector<float> &barPowers) {
-  timelineWindowCenterSamples_.push_back(centerSample);
-  timelineWindowBars_.push_back(barPowers);
+  const int bucketLimit = timelineFrameCountHint_ * kCountTimelineBucketsPerFrame;
+  while (windowIndex / timelineWindowsPerBucket_ >= bucketLimit) {
+    const size_t bucketCount = timelineBuckets_.size() / barCount_;
+    for (size_t i = 0; i < bucketCount; i += 2) {
+      const float *first = timelineBuckets_.data() + i * barCount_;
+      float *dst = timelineBuckets_.data() + (i / 2) * barCount_;
+      if (i + 1 < bucketCount) {
+        for (int b = 0; b < barCount_; ++b) dst[b] = std::max(first[b], first[barCount_ + b]);
+      } else if (first != dst) {
+        std::copy_n(first, barCount_, dst);
+      }
+    }
+    timelineBuckets_.resize(((bucketCount + 1) / 2) * barCount_);
+    timelineWindowsPerBucket_ *= 2;
+  }
+  const size_t bucket = static_cast<size_t>(windowIndex / timelineWindowsPerBucket_);
+  ensureTimelineBucket(bucket);
+  float *dst = timelineBuckets_.data() + bucket * barCount_;
+  for (int b = 0; b < barCount_; ++b) dst[b] = std::max(dst[b], barPowers[b]);
 }
 
 int AudioVisualizationAccumulator::nextPowerOfTwo(int value) {

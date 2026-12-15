@@ -343,6 +343,7 @@ Stops playback and frees the native player, its display decoder and a mixer it m
 - **Result.** A seek resolves when its frame is shown: `status: 'completed'`, or `'clamped'` when the target was outside the seekable range and the preview went to its nearest end. `requestedUs` is the position asked for, `actualUs` the frame shown.
 - **Superseded.** A newer seek command (`seekTo`, `seekBy`, `stepFrame`, `seekToLiveEdge`) made before the frame is shown replaces it: the older one resolves `'superseded'`, its `actualUs` being where the newer one goes.
 - **Always settles.** If no frame is shown for the target, the seek still resolves, with the nearest frame shown or `actualUs` set to the target. A `destroy()` during a seek rejects it with `VIDEO_PREVIEW_DESTROYED`.
+- On Android, if posting the seek fails, the command rejects and a later callback for that request has no effect.
 - Reverse playback is not supported (`playbackRate` is always `1`); seek backwards instead.
 
 ## Live buffers

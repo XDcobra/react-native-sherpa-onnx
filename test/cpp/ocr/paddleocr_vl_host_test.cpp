@@ -193,7 +193,7 @@ TEST(PaddleocrVlMarkup, SealPlain) {
 }
 
 TEST(PaddleocrVlMarkup, HelloWorld) {
-  const PaddleocrVlMarkup parsed = ParsePaddleocrVlMarkup("Hello World</s>");
+  const PaddleocrVlMarkup parsed = ParsePaddleocrVlMarkup(std::string("Hello World</s><s>") + '\0');
   EXPECT_EQ(parsed.raw_utf8, "Hello World");
   EXPECT_EQ(parsed.markdown_utf8, "Hello World");
   EXPECT_EQ(parsed.text_utf8, "Hello World");

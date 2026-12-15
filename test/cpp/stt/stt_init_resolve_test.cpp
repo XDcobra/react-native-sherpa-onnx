@@ -324,6 +324,18 @@ TEST(SttInitResolve, AutoInitDetectsAndPassesTheQuantization) {
   EXPECT_FALSE(e.failed()) << e.message;
 }
 
+TEST(SttInitResolve, ReportsTheSelectedKindWhenMultipleKindsAreDetected) {
+  ModelDir dir("mixed-pack", {"model.onnx", "encoder.onnx", "decoder.onnx", "tokens.txt"});
+  SttEngineConfig c;
+  const SoInitError e = Resolve(
+      Opts({{"modelDir", S(dir.str().c_str())}, {"modelType", S("whisper")}}), {}, &c);
+  ASSERT_FALSE(e.failed()) << e.message;
+  ASSERT_GE(c.detectedModels.size(), 2u);
+  EXPECT_EQ(c.detectedModels.front().type, "paraformer");
+  EXPECT_EQ(c.kind, SttModelKind::kWhisper);
+  EXPECT_EQ(c.modelType, "whisper");
+}
+
 TEST(SttInitResolve, AutoInitRules) {
   SttEngineConfig c;
   SoInitError e = Resolve({}, {}, &c);

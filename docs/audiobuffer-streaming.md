@@ -274,6 +274,8 @@ await releasePipelineAudioBuffer(live);
 
 `onFramesAppended` receives producer metadata only: `appendKind`, optional `ingressSource` / `pipelineWriter`, `frameCount`, `sampleRate`, `totalSamplesWritten`. When `appendKind === 'mixed'`, event throttling coalesced different producers in one window. On the text sink, opt in to **`streamEvents.partial`** (or pass **`onPartial`** alone — it opts in) and **`onSegment`** for push-driven UI; see [Pipeline text buffers — live](textbuffer-streaming.md).
 
+Android microphone appends count the frames each append wrote at the buffer's sample rate, including frames written before a partial append ended. Concurrent producers contribute their own frames to the event count.
+
 ---
 
 ## Example: producer-agnostic callback with mixed ingress sources

@@ -255,7 +255,6 @@ inline Samples Init() {
   using namespace sherpaonnx;
   DiarizationInitializeResult diar;
   diar.sampleRate = 16000;
-  diar.embeddingDim = 192;  // Native only.
   diar.providerAttempts = {{"cpu", "segmentation", "created", "", "", 3},
                            {"cpu", "embedding", "created", "", "", 3}};
   StreamingDiarizationInitResult stream;

@@ -1,5 +1,6 @@
 package com.sherpaonnx.fileio
 
+import android.content.Context
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -22,21 +23,53 @@ internal class ApkAssetCache(
   /** Called with a description of what was dropped when the cache belongs to another APK. */
   private val onPurge: (String) -> Unit = {},
 ) {
-  /** Returns the cached file for [assetPath], copying it from the APK on a miss. */
+  private val completedDirectories = mutableSetOf<File>()
+
+  /** Returns a materialized file, or a complete tree when [listAssets] identifies a directory. */
   @Synchronized
-  fun resolve(assetPath: String): File {
+  fun resolve(assetPath: String, listAssets: ((String) -> Array<String>?)? = null): File {
     val canonicalRoot = root.canonicalFile
-    val outFile = File(canonicalRoot, assetPath.replace('/', File.separatorChar)).canonicalFile
-    if (!outFile.path.startsWith(canonicalRoot.path + File.separator)) {
-      throw SecurityException("apkAsset path escapes cache root: $assetPath")
-    }
+    val outFile = enclosedPath(canonicalRoot, assetPath)
     ensureStamp(canonicalRoot)
+    return materialize(canonicalRoot, assetPath, outFile, listAssets)
+  }
+
+  private fun enclosedPath(canonicalRoot: File, assetPath: String): File {
+    val outFile = File(canonicalRoot, assetPath.replace('/', File.separatorChar)).canonicalFile
+    if (!outFile.path.startsWith(canonicalRoot.path + File.separator) ||
+      outFile == File(canonicalRoot, STAMP_FILE)
+    ) {
+      throw SecurityException("Invalid apkAsset cache path: $assetPath")
+    }
+    return outFile
+  }
+
+  private fun materialize(
+    canonicalRoot: File,
+    assetPath: String,
+    outFile: File,
+    listAssets: ((String) -> Array<String>?)?,
+  ): File {
     if (outFile.isFile) return outFile
-    outFile.parentFile?.mkdirs()
-    val part = File(outFile.parentFile, outFile.name + ".part")
+    if (outFile in completedDirectories && outFile.isDirectory && outFile.list()?.isNotEmpty() == true) {
+      return outFile
+    }
+    val children = listAssets?.invoke(assetPath)
+    if (!children.isNullOrEmpty()) {
+      for (name in children) {
+        val childPath = "$assetPath/$name"
+        materialize(canonicalRoot, childPath, enclosedPath(canonicalRoot, childPath), listAssets)
+      }
+      completedDirectories += outFile
+      return outFile
+    }
+
+    val parent = outFile.parentFile ?: throw IOException("No parent for $outFile")
+    parent.mkdirs()
+    val part = File.createTempFile("asset-", ".part", parent)
     try {
       openAsset(assetPath).use { input ->
-        part.outputStream().use { output -> input.copyTo(output) }
+        part.outputStream().use { output -> input.copyTo(output, bufferSize = 64 * 1024) }
       }
       if (!part.renameTo(outFile)) {
         throw IOException("Cannot move ${part.name} to ${outFile.name}")
@@ -61,7 +94,10 @@ internal class ApkAssetCache(
         .joinToString(" ") { "${it.relativeTo(canonicalRoot).path}=${it.length()}" }
       onPurge("cache stamp '${current ?: "none"}' != '$stamp', dropped: $dropped")
     }
-    canonicalRoot.deleteRecursively()
+    completedDirectories.clear()
+    if (!canonicalRoot.deleteRecursively() && canonicalRoot.exists()) {
+      throw IOException("Cannot clear stale APK asset cache")
+    }
     canonicalRoot.mkdirs()
     marker.writeText(stamp)
   }
@@ -69,4 +105,9 @@ internal class ApkAssetCache(
   private companion object {
     const val STAMP_FILE = ".apk-stamp"
   }
+}
+
+internal fun Context.installedApkStamp(): String {
+  val info = packageManager.getPackageInfo(packageName, 0)
+  return "${info.lastUpdateTime}:${info.versionName}"
 }

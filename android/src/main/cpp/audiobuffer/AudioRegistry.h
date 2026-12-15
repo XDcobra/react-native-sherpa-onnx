@@ -148,11 +148,12 @@ bool pa_append_samples_to_live_waiting(const std::string &bufferId, const float 
 
 /**
  * Convert Int16 PCM (÷32768) then append to live ring — same semantics as float append.
+ * `written` gets this call's sample count at the buffer rate, including on partial writes.
  * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #4).
  */
 bool pa_append_int16_samples_to_live(const std::string &bufferId, const int16_t *samples,
                                      size_t count, int sampleRate, std::string *errorCode,
-                                     std::string *errorMessage);
+                                     std::string *errorMessage, size_t *written = nullptr);
 
 #if defined(__APPLE__)
 /**

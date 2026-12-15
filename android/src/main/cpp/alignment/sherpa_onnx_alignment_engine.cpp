@@ -872,13 +872,14 @@ std::shared_ptr<ctc_alignment::CtcAlignmentSession> CreateAlignmentSession(
       model_path, LoadVocabJsonIfPresent(vocab_path), provider, num_threads, provider_info);
 }
 
-AlignmentResult AlignAccurateFromPcm(
+static AlignmentResult AlignAccurateFromPcmWithDiagnostics(
     ctc_alignment::CtcAlignmentSession& session,
     const std::string& text,
     const float* samples,
     size_t sample_count,
     int32_t sample_rate,
-    const std::string& granularity) {
+    const std::string& granularity,
+    double* blank_ratio) {
   AssertGranularity("aligned", granularity);
 
   if (text.empty()) {
@@ -892,6 +893,7 @@ AlignmentResult AlignAccurateFromPcm(
   }
 
   const auto ctc = session.Align(text, samples, sample_count, sample_rate);
+  if (blank_ratio) *blank_ratio = ctc.blank_ratio;
 
   const std::vector<SubtitleItem> word_items = NormalizeIntervals(ctc.words);
   const std::vector<SubtitleItem> char_items = NormalizeIntervals(ctc.chars);
@@ -910,6 +912,17 @@ AlignmentResult AlignAccurateFromPcm(
   return out;
 }
 
+AlignmentResult AlignAccurateFromPcm(
+    ctc_alignment::CtcAlignmentSession& session,
+    const std::string& text,
+    const float* samples,
+    size_t sample_count,
+    int32_t sample_rate,
+    const std::string& granularity) {
+  return AlignAccurateFromPcmWithDiagnostics(
+      session, text, samples, sample_count, sample_rate, granularity, nullptr);
+}
+
 ForcedCtcResult AlignAccurateForcedCtcFromPcm(
     ctc_alignment::CtcAlignmentSession& session,
     const std::string& window_text,
@@ -922,15 +935,16 @@ ForcedCtcResult AlignAccurateForcedCtcFromPcm(
     throw SoCodedError("ALIGNMENT_FORCED_CTC_FAILED", "windowText is required");
   }
 
-  const AlignmentResult aligned = AlignAccurateFromPcm(
+  ForcedCtcResult out;
+  const AlignmentResult aligned = AlignAccurateFromPcmWithDiagnostics(
       session,
       window_text,
       samples,
       sample_count,
       sample_rate,
-      granularity);
+      granularity,
+      &out.diagnostics.ctc_blank_ratio);
 
-  ForcedCtcResult out;
   out.diagnostics.frames_processed =
       static_cast<int32_t>(std::min<size_t>(
         sample_count,
@@ -955,7 +969,6 @@ ForcedCtcResult AlignAccurateForcedCtcFromPcm(
       out.tokens.size(),
       units.size()));
 
-  out.diagnostics.ctc_blank_ratio = out.tokens.empty() ? 1.0 : 0.0;
   return out;
 }
 

@@ -9,12 +9,17 @@ import org.json.JSONObject
 /**
  * Utility to convert [JSONObject] and [JSONArray] recursively to React Native [WritableMap] and [WritableArray].
  *
- * Parity with iOS NSJSONSerialization -> NSDictionary/NSArray behavior for pipelineLiveSegmentAppended.
+ * Preserves explicit nulls and nested arrays for segment and preview payloads.
  */
-object JsonToReactUtils {
+internal object JsonToReactUtils : JsonToReactConverter(Arguments::createMap, Arguments::createArray)
+
+internal open class JsonToReactConverter(
+    private val newMap: () -> WritableMap,
+    private val newArray: () -> WritableArray,
+) {
 
     fun jsonObjectToWritableMap(jo: JSONObject): WritableMap {
-        val map = Arguments.createMap()
+        val map = newMap()
         val keys = jo.keys()
         while (keys.hasNext()) {
             val key = keys.next()
@@ -25,8 +30,7 @@ object JsonToReactUtils {
             when (val value = jo.get(key)) {
                 is Boolean -> map.putBoolean(key, value)
                 is Int -> map.putInt(key, value)
-                is Long -> map.putDouble(key, value.toDouble())
-                is Double -> map.putDouble(key, value)
+                is Number -> map.putDouble(key, value.toDouble())
                 is String -> map.putString(key, value)
                 is JSONObject -> map.putMap(key, jsonObjectToWritableMap(value))
                 is JSONArray -> map.putArray(key, jsonArrayToWritableArray(value))
@@ -38,7 +42,7 @@ object JsonToReactUtils {
     }
 
     fun jsonArrayToWritableArray(ja: JSONArray): WritableArray {
-        val array = Arguments.createArray()
+        val array = newArray()
         for (i in 0 until ja.length()) {
             if (ja.isNull(i)) {
                 array.pushNull()
@@ -47,8 +51,7 @@ object JsonToReactUtils {
             when (val value = ja.get(i)) {
                 is Boolean -> array.pushBoolean(value)
                 is Int -> array.pushInt(value)
-                is Long -> array.pushDouble(value.toDouble())
-                is Double -> array.pushDouble(value)
+                is Number -> array.pushDouble(value.toDouble())
                 is String -> array.pushString(value)
                 is JSONObject -> array.pushMap(jsonObjectToWritableMap(value))
                 is JSONArray -> array.pushArray(jsonArrayToWritableArray(value))

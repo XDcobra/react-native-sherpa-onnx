@@ -145,7 +145,8 @@ const segments = await getOfflineSegmentBufferSegments(offline, 0, 64);
 console.log(segments.map((s) => s.durationUs));
 ```
 
-Returned segment payloads are kind-discriminated:
+Returned segment payloads are kind-discriminated. Nested arrays and explicit null values are
+preserved on both platforms.
 
 - `kind: 'speech'` -> strict `SpeechSegmentPayload` subtype by `payload.source`:
   - `source: 'vad'` -> `source`, `engine`, `decision`, `score`

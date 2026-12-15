@@ -195,6 +195,10 @@ Returns:
 | Only `frameDurationUs` | `frameCount=ceil(durationUs/frameDurationUs)` |
 | Both set | `frameCount` wins; `frameDurationUs` derived from duration |
 
+With an explicit `frameCount`, native analysis merges nearby STFT windows as the input grows
+to bound memory. A peak near a frame boundary can appear in the neighboring frame. Frame spacing
+still uses the duration of the analyzed samples.
+
 ## Transport model (TurboModule + JSI)
 
 Compute stays async in TurboModule; large timeline payload is transferred via JSI `ArrayBuffer`.

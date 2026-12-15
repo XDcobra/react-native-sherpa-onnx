@@ -329,6 +329,11 @@ TEST(CtcAlignmentCore, PipelineWithTinyLinearModel) {
 
   ASSERT_FALSE(result.chars.empty());
   ASSERT_FALSE(result.words.empty());
+  EXPECT_GT(result.blank_ratio, 0.0);
+  EXPECT_LT(result.blank_ratio, 1.0);
+  const auto forced = sherpa_onnx::alignment::AlignAccurateForcedCtcFromPcm(
+      *session, "A", samples.data(), samples.size(), 16000, "word", "");
+  EXPECT_DOUBLE_EQ(forced.diagnostics.ctc_blank_ratio, result.blank_ratio);
   for (const auto& w : result.words) {
     EXPECT_GE(w.start_s, 0.0);
     EXPECT_GE(w.end_s, w.start_s);

@@ -9,8 +9,6 @@ object SegmentErrorCodes {
   const val INTERNAL_ERROR = "SEGMENT_INTERNAL_ERROR"
 
   const val SPOOL_UNAVAILABLE = "SEGMENT_SPOOL_UNAVAILABLE"
-  const val SPOOL_WRITE_FAILED = "SEGMENT_SPOOL_WRITE_FAILED"
-  const val SPOOL_CORRUPTED = "SEGMENT_SPOOL_CORRUPTED"
 }
 
 class SegmentPipelineException(

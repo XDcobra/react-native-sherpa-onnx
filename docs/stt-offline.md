@@ -251,6 +251,9 @@ console.log(det.success, det.modelType, det.detectedModels, det.paths);
 
 Creates an offline `SttEngine`. Accepts `SttInitializeOptions` (full config) or a bare `FileSource` (auto-detect shorthand). Each engine gets a unique `instanceId`; call **`destroy()`** when done.
 
+The initialization result's `modelType` identifies the selected recognizer family when the
+model directory matches more than one family.
+
 ```ts
 function createStt(options: SttInitializeOptions | FileSource): Promise<SttEngine>;
 ```
