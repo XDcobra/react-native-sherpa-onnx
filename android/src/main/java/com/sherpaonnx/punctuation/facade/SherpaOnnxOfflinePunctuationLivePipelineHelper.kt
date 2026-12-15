@@ -114,7 +114,7 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
             ),
         )
 
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+        val pipelineId = livePipelines.registerAndStart(worker) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }

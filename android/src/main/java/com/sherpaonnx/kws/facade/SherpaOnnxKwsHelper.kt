@@ -30,15 +30,17 @@ import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class SherpaOnnxKwsHelper(
+  moduleInvalidated: AtomicBoolean,
   private val context: ReactApplicationContext,
 ) {
   /**
    * The streaming pipeline of each instance (single-stream busy policy of its start; stopped by
    * the registry's quiesce step before a re-init or a destroy releases the engine).
    */
-  internal val livePipelines = InstancePipelines()
+  internal val livePipelines = InstancePipelines(moduleInvalidated)
 
   private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -189,7 +191,7 @@ internal class SherpaOnnxKwsHelper(
 
         var workerStarted = false
         val registeredId = try {
-          StreamingPipelineRegistry.registerAndStart(
+          livePipelines.registerAndStart(
             worker,
             onStarted = {
               workerStarted = true

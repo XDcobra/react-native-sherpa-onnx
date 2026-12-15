@@ -62,7 +62,12 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 {
     self = [super initWithDisabledObservation];
     if (self) {
-        _pipelineEpoch = sherpaonnx::SoPipelineEpoch::current();
+        try {
+            _pipelineInvalidated = sherpaonnx::SoNewPipelineInvalidation();
+        } catch (...) {
+            NSLog(@"[SherpaOnnx] Failed to allocate pipeline invalidation token");
+            return nil;
+        }
         txt_set_partial_event_module(self);
         paMicInstallSessionHandler(self);
         [self autoInstallJSI];
@@ -87,7 +92,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 - (void)invalidate
 {
     // Watchers stop their workers off the module method queue, including late starts.
-    sherpaonnx::SoPipelineEpoch::invalidate();
+    if (_pipelineInvalidated) _pipelineInvalidated->store(true);
     SoInvalidateStep("memory pressure", [] { SherpaMemoryPressureSetHandler(nil); });
     SoInvalidateStep("text events", [] { txt_set_partial_event_module(nil); });
     SoInvalidateStep("mic events", [] { paMicInstallSessionHandler(nil); });

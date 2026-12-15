@@ -30,9 +30,11 @@ import com.sherpaonnx.tts.service.TtsInitializationService
 import com.sherpaonnx.tts.service.TtsLifecycleService
 import java.util.UUID
 import com.sherpaonnx.lifecycle.SettlingSerialExecutor
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Thin coordinator that wires TTS services behind module-facing facades. */
 internal class SherpaOnnxTtsCoordinator(
+  moduleInvalidated: AtomicBoolean,
   context: ReactApplicationContext,
   detectTtsModel: (modelDir: String, assetName: String?, modelType: String?, quantization: String?) -> HashMap<String, Any>?,
 ) {
@@ -41,7 +43,7 @@ internal class SherpaOnnxTtsCoordinator(
 
   // Instance -> active pipeline tracking (one pipeline per engine instance). The engine itself is
   // owned by the native registry (leases); nothing about an engine is kept here.
-  private val livePipelines = InstancePipelines()
+  private val livePipelines = InstancePipelines(moduleInvalidated)
 
   /**
    * The quiesce step of a re-init / destroy: the live pipeline of the instance stops first, then its
@@ -258,7 +260,7 @@ internal class SherpaOnnxTtsCoordinator(
           referenceHold = referenceHold,
         )
 
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+        val pipelineId = livePipelines.registerAndStart(worker) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(reactContext, completion)
         }

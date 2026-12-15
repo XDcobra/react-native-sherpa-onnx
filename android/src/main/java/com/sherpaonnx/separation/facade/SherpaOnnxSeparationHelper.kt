@@ -40,8 +40,10 @@ import com.sherpaonnx.separation.core.SeparationErrorCodes
 import com.sherpaonnx.separation.core.SeparationProgressCallback
 import com.sherpaonnx.separation.pipeline.SeparationOfflineLivePipelineWorker
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class SherpaOnnxSeparationHelper(
+  moduleInvalidated: AtomicBoolean,
   private val context: ReactApplicationContext,
   private val nativeDetectSeparationModel: (
     modelDir: String?,
@@ -54,7 +56,7 @@ internal class SherpaOnnxSeparationHelper(
    * The offline live pipeline of each instance (busy policy of its start; stopped by the
    * registry's quiesce step before a re-init or a destroy releases the engine).
    */
-  private val livePipelines = InstancePipelines()
+  private val livePipelines = InstancePipelines(moduleInvalidated)
 
   /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
@@ -458,7 +460,7 @@ internal class SherpaOnnxSeparationHelper(
           },
           stemSampleRate = nativeGetSeparationSampleRate(instanceId),
         )
-        StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+        livePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }

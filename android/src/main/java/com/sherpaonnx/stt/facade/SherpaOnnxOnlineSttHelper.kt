@@ -32,12 +32,14 @@ import com.sherpaonnx.stt.core.SttPathResolver
 import com.sherpaonnx.text.pipeline.TextSegment
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Helper for streaming (online) STT via shared CXX OnlineSttWrapper (JNI).
  * Manages recognizer instances and streams; auto mode scans the model directory in C++.
  */
 internal class SherpaOnnxOnlineSttHelper(
+  moduleInvalidated: AtomicBoolean,
   private val context: ReactApplicationContext,
   private val logTag: String
 ) {
@@ -46,7 +48,7 @@ internal class SherpaOnnxOnlineSttHelper(
    * quiesce step before a re-init or a destroy releases the engine). The engine itself lives in
    * the native registry: no Kotlin instance map.
    */
-  private val livePipelines = InstancePipelines()
+  private val livePipelines = InstancePipelines(moduleInvalidated)
 
   private val pathResolver = SttPathResolver(context)
 
@@ -245,7 +247,7 @@ internal class SherpaOnnxOnlineSttHelper(
 
           var workerStarted = false
           try {
-            StreamingPipelineRegistry.registerAndStart(
+            livePipelines.registerAndStart(
               worker,
               onStarted = {
                 workerStarted = true

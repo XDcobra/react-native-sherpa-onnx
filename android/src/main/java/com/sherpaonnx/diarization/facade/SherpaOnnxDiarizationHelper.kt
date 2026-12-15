@@ -32,8 +32,10 @@ import com.sherpaonnx.livePipeline.LiveStartSpec
 import com.sherpaonnx.livePipeline.claimInput
 import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class SherpaOnnxDiarizationHelper(
+  moduleInvalidated: AtomicBoolean,
   @Suppress("UnusedPrivateProperty")
   private val context: ReactApplicationContext,
   private val nativeDetectDiarizationModel: (
@@ -48,7 +50,7 @@ internal class SherpaOnnxDiarizationHelper(
    * running pipeline of the instance after its buffer check; stopped by the registry's quiesce step
    * before a re-init or a destroy releases the engine).
    */
-  private val livePipelines = InstancePipelines()
+  private val livePipelines = InstancePipelines(moduleInvalidated)
 
   /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
@@ -705,7 +707,7 @@ internal class SherpaOnnxDiarizationHelper(
         )
         workerRef = worker
 
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+        val pipelineId = livePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }

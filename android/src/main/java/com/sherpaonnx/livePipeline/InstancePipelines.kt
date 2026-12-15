@@ -1,8 +1,11 @@
 package com.sherpaonnx.livePipeline
 
+import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
+import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.lifecycle.ActivePipelineStop
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The live pipeline of each engine instance, for the busy policy of a start (decided after the
@@ -21,12 +24,18 @@ import java.util.concurrent.ConcurrentHashMap
  * Kotlin, and a C++ copy would add JNI round-trips to every start for no behaviour win. Parity:
  * liveStartReservationOrder.test.ts and InstancePipelinesReservationTest (docs/engine-lifecycle.md).
  */
-internal class InstancePipelines {
-  private val moduleEpoch = StreamingPipelineRegistry.currentEpoch
+internal class InstancePipelines(private val moduleInvalidated: AtomicBoolean = AtomicBoolean(false)) {
   private val active = ConcurrentHashMap<String, String>()
   private val reservationLock = Any()
   private val reservations = HashMap<String, MutableSet<Long>>()
   private var lastToken = 0L
+
+  /** Bind every watcher to the module that queued this start, even across a reload. */
+  fun registerAndStart(
+    worker: StreamingPipelineWorker,
+    onStarted: (() -> Unit)? = null,
+    onCompleted: ((StreamingPipelineCompletion) -> Unit)? = null,
+  ): String = StreamingPipelineRegistry.registerAndStart(worker, moduleInvalidated, onStarted, onCompleted)
 
   /** The reservation of one start; close it (use) when the start returns, commit after the worker is registered. */
   inner class Reservation internal constructor(
@@ -46,9 +55,9 @@ internal class InstancePipelines {
       // Tracked first, released second: a revoke after the release sees the tracked pipeline; a
       // revoke before it makes the release fail and the pipeline is untracked again.
       track(instanceId, pipelineId)
-      // A queued start can register in the new epoch after shutdown. Its caller
+      // A queued start can register after module shutdown. Its caller
       // must stop it even when no per-instance quiesce saw the reservation.
-      if (release(instanceId, token) && moduleEpoch == StreamingPipelineRegistry.currentEpoch) return true
+      if (release(instanceId, token) && !moduleInvalidated.get()) return true
       clear(instanceId, pipelineId)
       return false
     }
@@ -135,7 +144,7 @@ internal class InstancePipelines {
 
   /** Module shutdown only. Watchers stop registered workers and a late commit fails. */
   fun stopAll() {
-    StreamingPipelineRegistry.invalidate(moduleEpoch)
+    StreamingPipelineRegistry.invalidate(moduleInvalidated)
   }
 
   private companion object {

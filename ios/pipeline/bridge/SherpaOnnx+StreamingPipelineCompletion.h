@@ -6,7 +6,7 @@
 
 // Captured at module creation, before a live start can be queued.
 @interface SherpaOnnx ()
-@property(nonatomic, readonly) uint64_t pipelineEpoch;
+@property(nonatomic, readonly) sherpaonnx::SoPipelineInvalidation pipelineInvalidated;
 @end
 
 /** `{ bufferId, bufferRole, bufferKind }` of a failure that names a buffer (event and status). */

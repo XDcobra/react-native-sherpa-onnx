@@ -19,8 +19,10 @@ import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
 import com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization
 import com.sherpaonnx.text.pipeline.TextErrorCodes
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
+import java.util.concurrent.atomic.AtomicBoolean
 
-class SherpaOnnxPunctuationHelper(
+class SherpaOnnxPunctuationHelper internal constructor(
+  moduleInvalidated: AtomicBoolean,
   private val nativeDetectPunctuationModel: (
     modelDir: String?,
     assetName: String?,
@@ -28,11 +30,15 @@ class SherpaOnnxPunctuationHelper(
     quantization: String?
   ) -> HashMap<String, Any>?
 ) {
+  constructor(
+    nativeDetectPunctuationModel: (String?, String?, String, String?) -> HashMap<String, Any>?,
+  ) : this(AtomicBoolean(false), nativeDetectPunctuationModel)
+
   /**
    * The offline live pipeline of each instance (busy policy of its start; stopped by the
    * registry's quiesce step before a re-init or a destroy releases the engine).
    */
-  internal val livePipelines = InstancePipelines()
+  internal val livePipelines = InstancePipelines(moduleInvalidated)
 
   companion object {
     /** Every call below holds a native lease on the engine for its duration. */

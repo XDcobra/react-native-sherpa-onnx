@@ -82,14 +82,14 @@ it('invalidates every registry leased by the iOS engine bridges', () => {
 it('covers starts that register after the old module shuts down', () => {
   const module = read('ios/SherpaOnnx.mm');
   expect(module).toContain(
-    '_pipelineEpoch = sherpaonnx::SoPipelineEpoch::current()'
+    '_pipelineInvalidated = sherpaonnx::SoNewPipelineInvalidation()'
   );
-  expect(module).toContain('sherpaonnx::SoPipelineEpoch::invalidate()');
+  expect(module).toContain('_pipelineInvalidated->store(true)');
   const watcher = read(
     'ios/pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.mm'
   );
   expect(watcher).toMatch(
-    /epoch = module\.pipelineEpoch;[\s\S]*?SoPipelineEpoch::expired\(epoch\)[\s\S]*?worker->stop\(\)/
+    /invalidated = module\.pipelineInvalidated;[\s\S]*?invalidated->load\(\)[\s\S]*?worker->stop\(\)/
   );
 
   const android = read(
@@ -98,6 +98,12 @@ it('covers starts that register after the old module shuts down', () => {
   const invalidate = android.slice(
     android.indexOf('override fun invalidate()'),
     android.indexOf('override fun testSherpaInit(')
+  );
+  expect(android).toContain(
+    'private val pipelinesInvalidated = AtomicBoolean(false)'
+  );
+  expect(invalidate).toContain(
+    'StreamingPipelineRegistry.invalidate(pipelinesInvalidated)'
   );
   expect(invalidate).toContain('separationHelper.shutdown()');
 });

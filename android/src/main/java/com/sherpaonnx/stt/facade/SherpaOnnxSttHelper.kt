@@ -19,8 +19,10 @@ import com.sherpaonnx.stt.core.SttPathResolver
 import com.sherpaonnx.stt.core.typedModelOptionsBlock
 import com.sherpaonnx.text.pipeline.TextErrorCodes
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class SherpaOnnxSttHelper(
+  moduleInvalidated: AtomicBoolean,
   private val context: Context,
   private val logTag: String
 ) {
@@ -29,7 +31,7 @@ internal class SherpaOnnxSttHelper(
    * The offline live pipeline of each instance (busy policy of its start; stopped by the
    * registry's quiesce step before a re-init or a destroy releases the engine).
    */
-  val livePipelines = InstancePipelines()
+  val livePipelines = InstancePipelines(moduleInvalidated)
 
   private val pathResolver = SttPathResolver(context)
 

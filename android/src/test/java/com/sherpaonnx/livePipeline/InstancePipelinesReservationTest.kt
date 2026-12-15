@@ -51,7 +51,7 @@ class InstancePipelinesReservationTest {
 
   private fun register(pipelines: InstancePipelines, instanceId: String, pipelineId: String): Probe {
     val worker = Probe(pipelineId)
-    StreamingPipelineRegistry.registerAndStart(worker) { pipelines.clear(instanceId, pipelineId) }
+    pipelines.registerAndStart(worker) { pipelines.clear(instanceId, pipelineId) }
     return worker
   }
 
@@ -107,12 +107,58 @@ class InstancePipelinesReservationTest {
   }
 
   @Test
+  fun overlappingModulesStopOnlyTheirOwnWorkersIncludingLateStarts() {
+    val tokenA = AtomicBoolean(false)
+    val tokenB = AtomicBoolean(false)
+    val a = InstancePipelines(tokenA)
+    val b = InstancePipelines(tokenB)
+    val late = a.reserve("same")
+    val oldWorker = Probe("old")
+    val newWorker = Probe("new")
+    val oldStopped = CountDownLatch(1)
+    val newStopped = CountDownLatch(1)
+
+    // Another feature of A shuts down after B has been constructed.
+    InstancePipelines(tokenA).stopAll()
+    a.registerAndStart(oldWorker) { oldStopped.countDown() }
+    assertFalse(late.commit(oldWorker.pipelineId))
+    b.reserve("same").use { reservation ->
+      b.registerAndStart(newWorker) { newStopped.countDown() }
+      assertTrue(reservation.commit(newWorker.pipelineId))
+    }
+    assertTrue(oldStopped.await(2, TimeUnit.SECONDS))
+    assertFalse(oldWorker.isRunning)
+    a.stopAll()
+    assertTrue(newWorker.isRunning)
+    b.stopAll()
+    assertTrue(newStopped.await(2, TimeUnit.SECONDS))
+    assertFalse(newWorker.isRunning)
+  }
+
+  @Test
+  fun shutdownStopsAWorkerThatOutlivedItsRegistryEntry() {
+    val pipelines = InstancePipelines()
+    val worker = Probe("removed")
+    val completed = CountDownLatch(1)
+    pipelines.registerAndStart(worker) { completed.countDown() }
+    StreamingPipelineRegistry.remove(worker.pipelineId) // release() leaves this probe running
+    assertTrue(worker.isRunning)
+    try {
+      pipelines.stopAll()
+      assertTrue(completed.await(2, TimeUnit.SECONDS))
+      assertFalse(worker.isRunning)
+    } finally {
+      worker.stop()
+    }
+  }
+
+  @Test
   fun shutdownBetweenRegistrationAndWatcherStopsTheWorker() {
     val pipelines = InstancePipelines()
     val worker = Probe("starting")
     val completed = CountDownLatch(1)
     var reason: String? = null
-    StreamingPipelineRegistry.registerAndStart(worker, onStarted = { pipelines.stopAll() }) {
+    pipelines.registerAndStart(worker, onStarted = { pipelines.stopAll() }) {
       reason = it.reason
       completed.countDown()
     }
@@ -127,7 +173,7 @@ class InstancePipelinesReservationTest {
     val worker = Probe("tracked")
     val completed = CountDownLatch(1)
     pipelines.reserve("a").use { reservation ->
-      StreamingPipelineRegistry.registerAndStart(worker) { completed.countDown() }
+      pipelines.registerAndStart(worker) { completed.countDown() }
       assertTrue(reservation.commit(worker.pipelineId))
     }
     pipelines.stopAll()

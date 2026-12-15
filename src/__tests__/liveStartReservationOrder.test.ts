@@ -245,6 +245,7 @@ describe('live pipeline starts reserve before they lease and commit instead of t
     // the private function runs to the next member (the first one after its own header)
     const body = rest.slice(0, end > 0 ? end : undefined);
     expect(body).toMatch(/reservation\.commit\(/);
+    expect(body).toMatch(/(?:live|online)Pipelines\.registerAndStart\(/);
     expect(body).not.toMatch(/livePipelines\.track\(|onlinePipelines\.track\(/);
     expect(body).not.toMatch(/\.stopActive\(/);
     // A commit that fails (a quiesce ran since the reservation) stops the start's own worker and

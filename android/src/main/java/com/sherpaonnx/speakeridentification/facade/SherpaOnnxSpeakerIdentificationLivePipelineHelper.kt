@@ -143,7 +143,7 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
           segmentsOutEntry = SegmentPipelineRegistry.liveHandle(segmentsOutLiveBufferId),
         )
 
-        val registeredId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+        val registeredId = livePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }

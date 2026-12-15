@@ -38,8 +38,10 @@ import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class SherpaOnnxEnhancementHelper(
+  moduleInvalidated: AtomicBoolean,
   private val context: ReactApplicationContext,
   private val nativeDetectEnhancementModel: (
     modelDir: String?,
@@ -53,8 +55,8 @@ internal class SherpaOnnxEnhancementHelper(
    * registry's quiesce step before a re-init or a destroy releases the engine) and the streaming
    * pipeline of each instance (a new start replaces it, the same quiesce step stops it).
    */
-  private val livePipelines = InstancePipelines()
-  private val onlinePipelines = InstancePipelines()
+  private val livePipelines = InstancePipelines(moduleInvalidated)
+  private val onlinePipelines = InstancePipelines(moduleInvalidated)
 
   /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
@@ -357,7 +359,7 @@ internal class SherpaOnnxEnhancementHelper(
           lease.liveAudioInput(0, audioInLiveBufferId),
           PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, lease.sampleRate(1)),
         )
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+        val pipelineId = onlinePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           onlinePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }
@@ -460,7 +462,7 @@ internal class SherpaOnnxEnhancementHelper(
           instanceId = instanceId,
           audioOutputEntry = PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, lease.sampleRate(2)),
         )
-        StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+        livePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }

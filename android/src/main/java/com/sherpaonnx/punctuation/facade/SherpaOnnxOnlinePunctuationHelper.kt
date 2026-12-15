@@ -29,10 +29,16 @@ import com.sherpaonnx.livePipeline.LiveStartSpec
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
-class SherpaOnnxOnlinePunctuationHelper(
+class SherpaOnnxOnlinePunctuationHelper internal constructor(
+  moduleInvalidated: AtomicBoolean,
   private val context: ReactApplicationContext,
 ) {
+  constructor(
+    context: ReactApplicationContext,
+  ) : this(AtomicBoolean(false), context)
+
   companion object {
     /** Live text in (segment cursor) and live text out, both recording. */
     private val PUNCTUATION_ONLINE_START =
@@ -101,7 +107,7 @@ class SherpaOnnxOnlinePunctuationHelper(
    * Busy policy: a new start stops the running pipeline of the instance (after its buffer check);
    * the registry's quiesce step of a re-init or destroy stops it through the same tracker.
    */
-  private val livePipelines = InstancePipelines()
+  private val livePipelines = InstancePipelines(moduleInvalidated)
 
   /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
@@ -248,7 +254,7 @@ class SherpaOnnxOnlinePunctuationHelper(
               PunctuationTextInputNormalization.DEFAULT_MODE_ONLINE,
             ),
         )
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) {
+        val pipelineId = livePipelines.registerAndStart(worker, onStarted = { lease.claimCursor(0) }) {
           completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)

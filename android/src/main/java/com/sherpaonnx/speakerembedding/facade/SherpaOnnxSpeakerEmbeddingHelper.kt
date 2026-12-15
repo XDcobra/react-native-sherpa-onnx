@@ -20,8 +20,10 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class SherpaOnnxSpeakerEmbeddingHelper(
+  moduleInvalidated: AtomicBoolean,
   private val nativeDetectSpeakerEmbeddingModel: (
     modelDir: String?,
     assetName: String?,
@@ -39,7 +41,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
    * stopped by the registry's quiesce step before a re-init or a destroy of the extractor releases
    * its engine), and the manager each one labels with: a destroy of a manager stops them too.
    */
-  internal val livePipelines = InstancePipelines()
+  internal val livePipelines = InstancePipelines(moduleInvalidated)
   private val liveManagerOfInstance = ConcurrentHashMap<String, String>()
 
   /** Remembers that the live pipeline of [instanceId] labels with [managerId]. */

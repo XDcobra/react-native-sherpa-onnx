@@ -60,6 +60,7 @@ import com.sherpaonnx.vad.facade.SherpaOnnxVadHelper
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 @ReactModule(name = SherpaOnnxModule.NAME)
@@ -181,10 +182,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  private val pipelinesInvalidated = AtomicBoolean(false)
   private val assetHelper = SherpaOnnxAssetHelper(reactApplicationContext, NAME)
-  private val sttHelper = SherpaOnnxSttHelper(reactApplicationContext, NAME)
-  private val onlineSttHelper = SherpaOnnxOnlineSttHelper(reactApplicationContext, NAME)
-  private val kwsHelper = SherpaOnnxKwsHelper(reactApplicationContext)
+  private val sttHelper = SherpaOnnxSttHelper(pipelinesInvalidated, reactApplicationContext, NAME)
+  private val onlineSttHelper = SherpaOnnxOnlineSttHelper(pipelinesInvalidated, reactApplicationContext, NAME)
+  private val kwsHelper = SherpaOnnxKwsHelper(pipelinesInvalidated, reactApplicationContext)
   private val offlineSttLivePipelineHelper = SherpaOnnxOfflineSttLivePipelineHelper(
     reactApplicationContext,
     sttHelper,
@@ -218,6 +220,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
   private val ttsHelper = SherpaOnnxTtsCoordinator(
+    pipelinesInvalidated,
     reactApplicationContext,
     { modelDir, assetName, modelType, quantization -> Companion.nativeDetectTtsModel(modelDir, assetName, modelType, quantization) },
   )
@@ -228,14 +231,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     ConcurrentHashMap<String, com.sherpaonnx.fileio.DemuxableOpenedSource>()
   private val alignmentHelper = SherpaOnnxAlignmentHelper()
   private val enhancementHelper = SherpaOnnxEnhancementHelper(
+    pipelinesInvalidated,
     reactApplicationContext,
     { modelDir, assetName, modelType, quantization -> Companion.nativeDetectEnhancementModel(modelDir, assetName, modelType, quantization) }
   )
   private val separationHelper = SherpaOnnxSeparationHelper(
+    pipelinesInvalidated,
     reactApplicationContext,
     { modelDir, assetName, modelType, quantization -> Companion.nativeDetectSeparationModel(modelDir, assetName, modelType, quantization) }
   )
   private val speakerEmbeddingHelper = SherpaOnnxSpeakerEmbeddingHelper(
+    pipelinesInvalidated,
     { modelDir, assetName, modelType, quantization ->
       Companion.nativeDetectSpeakerEmbeddingModel(modelDir, assetName, modelType, quantization)
     }
@@ -247,19 +253,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       NAME,
     )
   private val diarizationHelper = SherpaOnnxDiarizationHelper(
+    pipelinesInvalidated,
     reactApplicationContext,
     { modelDir, assetName, modelType, quantization ->
       Companion.nativeDetectDiarizationModel(modelDir, assetName, modelType, quantization)
     }
   )
-  private val languageIdHelper = SherpaOnnxLanguageIdHelper()
+  private val languageIdHelper = SherpaOnnxLanguageIdHelper(pipelinesInvalidated)
   private val languageIdLivePipelineHelper =
     SherpaOnnxLanguageIdLivePipelineHelper(
       reactApplicationContext,
       languageIdHelper,
       NAME,
     )
-  private val audioTaggingHelper = SherpaOnnxAudioTaggingHelper()
+  private val audioTaggingHelper = SherpaOnnxAudioTaggingHelper(pipelinesInvalidated)
   private val audioTaggingLivePipelineHelper =
     SherpaOnnxAudioTaggingLivePipelineHelper(
       reactApplicationContext,
@@ -268,12 +275,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
   private val archiveHelper = SherpaOnnxArchiveHelper()
   private val vadHelper = SherpaOnnxVadHelper(
+    pipelinesInvalidated,
     reactApplicationContext,
     { modelDir, assetName, modelType, quantization ->
       Companion.nativeDetectVadModel(modelDir, assetName, modelType, quantization)
     }
   )
   private val punctuationHelper = SherpaOnnxPunctuationHelper(
+    pipelinesInvalidated,
     { modelDir, assetName, modelType, quantization ->
       Companion.nativeDetectPunctuationModel(modelDir, assetName, modelType, quantization)
     }
@@ -288,7 +297,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     com.sherpaonnx.document.facade.SherpaOnnxDocumentHelper(reactApplicationContext)
   private val readerHelper =
     com.sherpaonnx.reader.facade.SherpaOnnxReaderHelper(reactApplicationContext)
-  private val onlinePunctuationHelper = SherpaOnnxOnlinePunctuationHelper(reactApplicationContext)
+  private val onlinePunctuationHelper = SherpaOnnxOnlinePunctuationHelper(pipelinesInvalidated, reactApplicationContext)
   private val offlinePunctuationLivePipelineHelper =
     SherpaOnnxOfflinePunctuationLivePipelineHelper(
       reactApplicationContext,
@@ -417,6 +426,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun invalidate() {
+    StreamingPipelineRegistry.invalidate(pipelinesInvalidated)
     super.invalidate()
     // A JS reload ends every running decode / ingest: an ingest blocked behind a reader that
     // stopped would otherwise keep its decode thread (and the buffer) for good.

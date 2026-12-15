@@ -106,7 +106,7 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
                 sttHelper = sttHelper,
                 textOutputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
               )
-              StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+              livePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
                 livePipelines.clear(instanceId, completion.pipelineId)
                 StreamingPipelineEvents.emitCompleted(context, completion)
               }.also { revoked = !reservation.commit(it) }

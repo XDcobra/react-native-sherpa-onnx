@@ -32,6 +32,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -40,17 +41,13 @@
 
 namespace sherpaonnx {
 
-// Each module captures the process epoch before it can queue a start. Its completion
-// watchers inherit that epoch, even when registration happens after invalidate().
-class SoPipelineEpoch {
- public:
-  static uint64_t current() noexcept { return epoch_.load(); }
-  static void invalidate() noexcept { ++epoch_; }
-  static bool expired(uint64_t epoch) noexcept { return epoch != current(); }
+// One flag per module, shared with its watchers. A watcher may outlive the
+// module or start after invalidate, even when the next module already exists.
+using SoPipelineInvalidation = std::shared_ptr<std::atomic<bool>>;
 
- private:
-  inline static std::atomic<uint64_t> epoch_{0};
-};
+inline SoPipelineInvalidation SoNewPipelineInvalidation() {
+  return std::make_shared<std::atomic<bool>>(false);
+}
 
 class SoStartReservations {
  public:

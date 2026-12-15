@@ -38,8 +38,10 @@ import com.sherpaonnx.vad.core.VadRuntime
 import com.sherpaonnx.vad.core.VadSegment
 import com.sherpaonnx.vad.pipeline.VadPipelineWorker
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
-class SherpaOnnxVadHelper(
+class SherpaOnnxVadHelper internal constructor(
+  moduleInvalidated: AtomicBoolean,
   private val context: ReactApplicationContext,
   private val nativeDetectVadModel: (
     modelDir: String?,
@@ -48,7 +50,12 @@ class SherpaOnnxVadHelper(
     quantization: String?
   ) -> HashMap<String, Any>?
 ) {
-  private val livePipelines = InstancePipelines()
+  constructor(
+    context: ReactApplicationContext,
+    nativeDetectVadModel: (String?, String?, String, String?) -> HashMap<String, Any>?,
+  ) : this(AtomicBoolean(false), context, nativeDetectVadModel)
+
+  private val livePipelines = InstancePipelines(moduleInvalidated)
   private val workers = ConcurrentHashMap<String, VadPipelineWorker>()
 
   companion object {
@@ -334,7 +341,7 @@ class SherpaOnnxVadHelper(
       workers[worker.pipelineId] = worker
       val pipelineId =
         try {
-          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+          livePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
             livePipelines.clear(instanceId, completion.pipelineId)
             workers.remove(completion.pipelineId)
             StreamingPipelineEvents.emitCompleted(context, completion)

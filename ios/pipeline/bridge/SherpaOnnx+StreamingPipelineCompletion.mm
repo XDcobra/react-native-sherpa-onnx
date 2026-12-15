@@ -16,13 +16,13 @@ void so_start_streaming_pipeline_completion_watcher(
   __weak SherpaOnnx *weakModule = module;
 
   // A queued start can register after invalidate. It still belongs to the old module.
-  const auto epoch = module.pipelineEpoch;
-  std::thread([weakModule, pipelineId, worker, epoch]() {
+  const auto invalidated = module.pipelineInvalidated;
+  std::thread([weakModule, pipelineId, worker, invalidated]() {
     using namespace std::chrono_literals;
 
     bool stopping = false;
     while (worker->isRunning()) {
-      if (!stopping && sherpaonnx::SoPipelineEpoch::expired(epoch)) {
+      if (!stopping && invalidated->load()) {
         stopping = true;
         SoInvalidateStep("mark pipeline stopped", [&] {
           so_mark_streaming_pipeline_stop_requested(pipelineId, worker);

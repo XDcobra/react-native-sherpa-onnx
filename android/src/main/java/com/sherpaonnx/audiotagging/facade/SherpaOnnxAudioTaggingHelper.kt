@@ -16,13 +16,14 @@ import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
+import java.util.concurrent.atomic.AtomicBoolean
 
-internal class SherpaOnnxAudioTaggingHelper {
+internal class SherpaOnnxAudioTaggingHelper(moduleInvalidated: AtomicBoolean) {
   /**
    * The offline live pipeline of each instance (busy policy of its start; stopped by the
    * registry's quiesce step before a re-init or a destroy releases the engine).
    */
-  internal val livePipelines = InstancePipelines()
+  internal val livePipelines = InstancePipelines(moduleInvalidated)
 
   /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {

@@ -19,13 +19,14 @@ import com.sherpaonnx.slid.core.LanguageIdErrorCodes
 import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.livePipeline.InstancePipelines
 import com.facebook.react.bridge.ReadableType
+import java.util.concurrent.atomic.AtomicBoolean
 
-internal class SherpaOnnxLanguageIdHelper {
+internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
   /**
    * The offline live pipeline of each instance (busy policy of its start; stopped by the
    * registry's quiesce step before a re-init or a destroy releases the engine).
    */
-  internal val livePipelines = InstancePipelines()
+  internal val livePipelines = InstancePipelines(moduleInvalidated)
 
   /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
