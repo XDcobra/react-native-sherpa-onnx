@@ -291,6 +291,7 @@
     "test": "jest",
     "check:ios-turbo-signatures": "node scripts/check-ios-turbo-signatures.mjs",
     "check:android-jni-keep-rules": "node scripts/check-android-jni-keep-rules.mjs",
+    "check:android-jni-symbols": "node scripts/check-android-jni-symbols.mjs",
     "check:package-files": "node scripts/check-package-files.mjs",
     "prepack": "node scripts/check-package-files.mjs --sources",
     "generate:model-language-catalog": "node scripts/generate-model-language-catalog.mjs",

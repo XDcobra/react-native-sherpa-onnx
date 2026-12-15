@@ -633,6 +633,7 @@ internal class SherpaOnnxEnhancementHelper(
     @JvmStatic
     private external fun nativeGetSampleRate(instanceId: String): Int
 
+    @JvmStatic
     private external fun nativeGetOnlineSampleRate(instanceId: String): Int
 
     @JvmStatic
