@@ -1,6 +1,7 @@
 #include "ImageFrameEncoder.h"
 
 #include "ImageRegistry.h"
+#include "../common/AsciiCase.h"
 #include "decode/ImageDecoder.h"
 #include "encode/ImageEncodeBackend.h"
 
@@ -21,18 +22,11 @@ ExportResult Fail(const char* code, const std::string& message) {
   return r;
 }
 
-std::string ToLower(std::string s) {
-  for (char& c : s) {
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  }
-  return s;
-}
-
 }  // namespace
 
 bool ParseExportFormat(const std::string& name, ExportFormat* out) {
   if (!out) return false;
-  const std::string n = ToLower(name);
+  const std::string n = sherpaonnx::ToLower(name);
   if (n == "jpeg" || n == "jpg") {
     *out = ExportFormat::Jpeg;
     return true;
