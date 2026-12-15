@@ -415,7 +415,7 @@ describe('offline orchestrator', () => {
     expect(call?.retention?.mode).toBe('path');
     expect(call?.retention?.trim).toBe('session');
     expect(call?.retention?.path).toMatch(
-      /\/tmp\/orch_audio_\d+_\d+_acc\.wav$/
+      /\/tmp\/orch_audio_\w+_\d+_acc\.wav$/
     );
   });
 
@@ -973,7 +973,7 @@ describe('offline orchestrator', () => {
       text: 'test',
     });
     expect(result.segmentMappings[0]?.speechSegmentId).toMatch(
-      /^speech_tts_text_audio_\d+_\d+_0$/
+      /^speech_tts_text_audio_\w+_\d+_0$/
     );
     expect(audio.appendOfflineToLiveAudioBuffer).toHaveBeenCalledWith(
       'live_acc',
@@ -1365,11 +1365,11 @@ describe('offline orchestrator', () => {
       expect(
         liveCreate.createSdkSpoolLiveAudioBuffer.mock.calls[0]?.[0]?.retention
           ?.path
-      ).toMatch(/\/tmp\/orch_audio_\d+_\d+_acc_out0\.wav$/);
+      ).toMatch(/\/tmp\/orch_audio_\w+_\d+_acc_out0\.wav$/);
       expect(
         liveCreate.createSdkSpoolLiveAudioBuffer.mock.calls[1]?.[0]?.retention
           ?.path
-      ).toMatch(/\/tmp\/orch_audio_\d+_\d+_acc_out1\.wav$/);
+      ).toMatch(/\/tmp\/orch_audio_\w+_\d+_acc_out1\.wav$/);
     });
 
     it('rejects outputCount <= 0', async () => {

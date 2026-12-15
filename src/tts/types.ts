@@ -515,7 +515,7 @@ export type TtsSynthesisOptions = {
    * Stops the call. Checked before the call and before each segment and retry; a
    * segment that is already running in native code stops at the model's next chunk
    * (a sentence or a group of words, depending on the model). On abort the promise
-   * rejects with `code: 'ORCHESTRATION_CANCELLED'` (`name: 'AbortError'`) and
+   * rejects with `code: 'TTS_CANCELLED'` (`name: 'AbortError'`) and
    * `audioOut` stays empty.
    */
   signal?: AbortSignal;
@@ -650,7 +650,7 @@ export interface TtsEngine {
    * @throws {Error} `TTS_BUFFER_EMPTY` — the input text buffer holds no text.
    * @throws {Error} `TTS_SAMPLE_RATE_MISMATCH` — the output audio buffer's sample rate differs from the model's output rate.
    * @throws {Error} `TTS_AUDIO_OUT_ALREADY_POPULATED` — the output audio buffer already holds samples.
-   * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started (`name: 'AbortError'`).
+   * @throws {Error} `TTS_CANCELLED` — `options.signal` aborted before the call, a segment or a retry started, or the instance was destroyed or re-created during the run (`name: 'AbortError'`).
    */
   synthesize(
     textIn: OfflineTextBufferRef | OfflineTextBufferHandle,

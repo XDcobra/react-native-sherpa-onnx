@@ -127,7 +127,7 @@ describe('tts synthesize mode 1 (one-shot)', () => {
       tts.synthesize(textIn, audioOut, { signal: controller.signal })
     ).rejects.toMatchObject({
       name: 'AbortError',
-      code: 'ORCHESTRATION_CANCELLED',
+      code: 'TTS_CANCELLED',
     });
     expect(native.synthesizeTts).not.toHaveBeenCalled();
   });

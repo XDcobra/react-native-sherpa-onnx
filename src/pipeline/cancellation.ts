@@ -48,3 +48,15 @@ export function throwIfOrchestrationAborted(
     throw createOrchestrationCancelledError();
   }
 }
+
+/**
+ * True for any cancellation: the orchestrator's own error or a module's `<MOD>_CANCELLED`
+ * (`name: 'AbortError'`) raised by a consumer. A cancelled segment ends the run; it is never a
+ * segment failure to recover from.
+ */
+export function isCancellationError(err: unknown): boolean {
+  return (
+    isOrchestrationCancelledError(err) ||
+    (err as { name?: unknown } | null)?.name === 'AbortError'
+  );
+}

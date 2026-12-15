@@ -43,9 +43,10 @@ import type { SegmentLinkMapRef } from '../segment/segment-link';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { PartLabelInfo, PartTokenInfo } from './segmentTokens';
 import {
-  isOrchestrationCancelledError,
+  isCancellationError,
   throwIfOrchestrationAborted,
 } from './cancellation';
+import { nextOperationId } from './operationProgress';
 import { AudioTimelineWriter } from './audioTimeline';
 import type { AudioTimelineFill } from './audioTimeline';
 import { sdkError } from '../sdkError';
@@ -325,11 +326,8 @@ type SessionState =
   | 'done'
   | 'failed';
 
-let sessionCounter = 0;
-
 function nextSessionId(prefix: string): string {
-  sessionCounter += 1;
-  return `${prefix}_${Date.now()}_${sessionCounter}`;
+  return nextOperationId(prefix);
 }
 
 class OrchestrationSession {
@@ -1138,7 +1136,7 @@ async function runOfflineAudioSegmentLoop(
           session.addCompletedSegment();
           completed = true;
         } catch (err) {
-          if (isOrchestrationCancelledError(err)) throw err;
+          if (isCancellationError(err)) throw err;
           const error = formatError(err);
           const code = errorCodeField(err);
           session.markRecovering();
@@ -1290,7 +1288,7 @@ async function runOfflineAudioSegmentLoop(
     if (accumulators.length > 0) {
       await releaseLiveAudioAccumulators(accumulators);
     }
-    if (isOrchestrationCancelledError(err)) {
+    if (isCancellationError(err)) {
       throw err;
     }
 
@@ -1508,7 +1506,7 @@ export async function runOfflineTextPipeline(
             completed = true;
           }
         } catch (err) {
-          if (isOrchestrationCancelledError(err)) throw err;
+          if (isCancellationError(err)) throw err;
           const error = formatError(err);
           const code = errorCodeField(err);
           session.markRecovering();
@@ -1603,7 +1601,7 @@ export async function runOfflineTextPipeline(
       linkMap: config.linkMap,
     };
   } catch (err) {
-    if (isOrchestrationCancelledError(err)) {
+    if (isCancellationError(err)) {
       throw err;
     }
     return {
@@ -1840,7 +1838,7 @@ export async function runOfflineTextToAudioPipeline(
             completed = true;
           }
         } catch (err) {
-          if (isOrchestrationCancelledError(err)) throw err;
+          if (isCancellationError(err)) throw err;
           const error = formatError(err);
           const code = errorCodeField(err);
           session.markRecovering();
@@ -1973,7 +1971,7 @@ export async function runOfflineTextToAudioPipeline(
         // Ignore cleanup errors in terminal path.
       }
     }
-    if (isOrchestrationCancelledError(err)) {
+    if (isCancellationError(err)) {
       throw err;
     }
 
@@ -2201,7 +2199,7 @@ export async function runOfflineAudioToTextPipeline(
           session.addCompletedSegment();
           completed = true;
         } catch (err) {
-          if (isOrchestrationCancelledError(err)) throw err;
+          if (isCancellationError(err)) throw err;
           const error = formatError(err);
           const code = errorCodeField(err);
           session.markRecovering();
@@ -2314,7 +2312,7 @@ export async function runOfflineAudioToTextPipeline(
       segmentMappings,
     };
   } catch (err) {
-    if (isOrchestrationCancelledError(err)) {
+    if (isCancellationError(err)) {
       throw err;
     }
     return {
