@@ -120,7 +120,10 @@ import {
 import { createAudioTagging } from 'react-native-sherpa-onnx/audio-tagging';
 import { createSpeakerIdentification } from 'react-native-sherpa-onnx/speaker-identification';
 import { detectSpeakerEmbeddingModel } from 'react-native-sherpa-onnx/speaker-embedding';
-import { createLanguageId } from 'react-native-sherpa-onnx/language-identification';
+import {
+  createLanguageId,
+  detectLanguageIdModel,
+} from 'react-native-sherpa-onnx/language-identification';
 import { createOcr } from 'react-native-sherpa-onnx/ocr';
 import {
   createSeparation,
@@ -7178,6 +7181,90 @@ async function separationInitChecks(): Promise<CaseResult[]> {
 }
 
 /**
+ * The language identification init rules on the bundled whisper tiny pack (the int8 files): every
+ * option, the invalid ones (a non-whole tailPaddings included), the quantization, the re-init
+ * rules, a destroy and a re-init during an identify and the live worker ending `stopped`.
+ */
+async function languageIdInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource('sherpa-onnx-whisper-tiny');
+  const detected = async () =>
+    (await detectLanguageIdModel(source, { modelType: 'auto' })).paths;
+  return moduleInitChecks({
+    prefix: 'language_id',
+    codePrefix: 'LANGUAGE_ID',
+    create: (extra) =>
+      createLanguageId({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createLanguageId>[0]),
+    // The instance check of a native call: a usable engine gets past it (an unknown buffer then
+    // rejects with its own code, which still proves the engine was found).
+    use: async (native, id) => {
+      try {
+        await native.identifyLanguageOffline(
+          id,
+          'off_init_check_unknown',
+          null,
+          null
+        );
+      } catch (e) {
+        const code = codeOf(e);
+        if (
+          code === 'LANGUAGE_ID_INSTANCE_NOT_FOUND' ||
+          code === 'LANGUAGE_ID_INVALID_ARGUMENT'
+        ) {
+          throw e;
+        }
+      }
+    },
+    nativeInit: async (native, id, extra, modelPath) => {
+      const decoder = (await detected())?.decoder;
+      return native.initializeLanguageId(id, {
+        initMode: 'custom',
+        modelType: 'whisper',
+        modelPaths: { encoder: modelPath, decoder: decoder ?? modelPath },
+        ...extra,
+      });
+    },
+    modelPath: async () => (await detected())?.encoder,
+    options: [
+      ['tail_paddings', { tailPaddings: 300 }],
+      ['tail_paddings_zero', { tailPaddings: 0 }],
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+    ],
+    invalid: [
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      ['tail_paddings_not_whole', { tailPaddings: 0.5 }],
+      [
+        'num_threads_negative_infinity',
+        { numThreads: Number.NEGATIVE_INFINITY },
+      ],
+    ],
+    quantization: { quantization: 'fp16' },
+    // The pack is the int8 one: the matching request finds its file.
+    quantizationHit: { quantization: 'int8' },
+    // A long identify (whisper reads at most ~30 s of the buffer).
+    longRun: async (native, id) => {
+      const input = noiseBuffer(16000, 30);
+      try {
+        return await native.identifyLanguageOffline(
+          id,
+          input.bufferId,
+          null,
+          null
+        );
+      } finally {
+        await releasePipelineAudioBuffer(input).catch(() => undefined);
+      }
+    },
+    liveStarter: 'language_id_live',
+  });
+}
+
+/**
  * The speaker embedding init rules (extractor of a speaker identification engine) on the bundled
  * titanet pack, then the manager rules: a dimension that is not a whole number of at least 1
  * rejects, a manager id never created or destroyed is `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND`.
@@ -8840,8 +8927,28 @@ export async function runReleaseChecks(): Promise<void> {
       console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
+    if (only === 'language_id_init') {
+      // The shared language identification init: defaults, every option, invalid values, quantization and both re-init rules.
+      await step('language_id_init', async () => {
+        cases.push(...(await languageIdInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'speaker_embedding_init') {
       // The shared speaker embedding init: defaults, every option, invalid values, quantization, re-init and manager rules.
+      await step('language_id_init', async () => {
+        cases.push(...(await languageIdInitChecks()));
+      });
       await step('speaker_embedding_init', async () => {
         cases.push(...(await speakerEmbeddingInitChecks()));
       });
