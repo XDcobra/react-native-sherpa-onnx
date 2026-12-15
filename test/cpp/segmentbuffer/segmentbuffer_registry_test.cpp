@@ -12,10 +12,13 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <regex>
 #include <string>
+#include <thread>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -327,6 +330,12 @@ TEST_F(SegmentRegistryFixture, OfflinePopulate_ThenSlice_SecondFails) {
   ASSERT_TRUE(seg_offline_populate(offlineId, {r}, &err)) << err;
   EXPECT_EQ(seg_offline_segment_count(offlineId), 1);
   EXPECT_TRUE(emptySnapshot->segments.empty());
+  EXPECT_FALSE(emptySnapshot->populated);
+  const auto current = seg_get_offline_entry(offlineId);
+  ASSERT_NE(current, nullptr);
+  EXPECT_EQ(current->bufferId, offlineId);
+  EXPECT_EQ(current->sourceAudioBufferId, "audio_src");
+  EXPECT_TRUE(current->populated);
 
   auto slice = seg_offline_get_segments(offlineId, 0, 10);
   ASSERT_EQ(slice.size(), 1u);
@@ -399,6 +408,44 @@ TEST_F(SegmentRegistryFixture, Spool_WriteFinalizeFullIfSpooled) {
   ASSERT_NE(off, nullptr);
   ASSERT_EQ(off->segments.size(), 1u);
   EXPECT_EQ(off->segments.front().id, segId);
+}
+
+TEST_F(SegmentRegistryFixture, WindowRemainsReadableWhileJournalWriteIsBlocked) {
+  using namespace std::chrono_literals;
+  std::string id, err;
+  ASSERT_TRUE(seg_create_live("", 1, "on", "", true, 0, false, 0, &id, &err)) << err;
+  auto entry = seg_get_live_entry(id);
+  ASSERT_NE(entry, nullptr);
+  auto append = [&](int start) {
+    return seg_live_append_segment(id, "alignment", "", start, start + 1, 16000, 0,
+                                   false, 0, "{}", nullptr, nullptr, &err);
+  };
+  ASSERT_TRUE(append(0)) << err;
+  FILE *journal = entry->journalFile;
+  ASSERT_NE(journal, nullptr);
+  flockfile(journal);
+  auto writer = std::async(std::launch::async, [&] { return append(1); });
+  const auto deadline = std::chrono::steady_clock::now() + 5s;
+  while (entry->spoolLock.try_lock()) {
+    entry->spoolLock.unlock();
+    if (std::chrono::steady_clock::now() >= deadline) {
+      ADD_FAILURE() << "writer never reserved the spool";
+      break;
+    }
+    std::this_thread::yield();
+  }
+  auto reader = std::async(std::launch::async, [&] { return entry->snapshotWindow(); });
+  EXPECT_EQ(reader.wait_for(2s), std::future_status::ready);
+  EXPECT_EQ(writer.wait_for(0s), std::future_status::timeout);
+  funlockfile(journal);
+  ASSERT_TRUE(writer.get()) << err;
+  const auto before = reader.get();
+  ASSERT_EQ(before.size(), 1u);
+  EXPECT_EQ(before[0].startSample, 0);
+  const auto after = entry->snapshotWindow();
+  ASSERT_EQ(after.size(), 1u);
+  EXPECT_EQ(after[0].startSample, 1);
+  EXPECT_EQ(entry->snapshotFullIfSpooled().size(), 2u);
 }
 
 TEST_F(SegmentRegistryFixture, AutoSpoolOpenFailureLeavesWindowAndCountsUnchanged) {

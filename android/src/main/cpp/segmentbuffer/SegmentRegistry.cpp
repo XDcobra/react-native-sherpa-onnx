@@ -46,12 +46,16 @@ void notifyAppended(const std::shared_ptr<SegLiveEntry> &entry, const SegRecord 
   const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
                           std::chrono::system_clock::now().time_since_epoch())
                           .count();
-  if (entry->segmentEventMinIntervalMs > 0 &&
-      now - entry->lastSegmentEmitWallMs < entry->segmentEventMinIntervalMs) {
-    return;
+  int total;
+  {
+    std::lock_guard<std::mutex> guard(entry->lock);
+    if (entry->segmentEventMinIntervalMs > 0 &&
+        now - entry->lastSegmentEmitWallMs < entry->segmentEventMinIntervalMs) {
+      return;
+    }
+    entry->lastSegmentEmitWallMs = now;
+    total = static_cast<int>(entry->segments.size());
   }
-  entry->lastSegmentEmitWallMs = now;
-  const int total = static_cast<int>(entry->segments.size());
   // The record carries its kind: the store (seg_live_append_segment) defaults it to `speech`.
   if (entry->segmentAppendedEmitter) {
     entry->segmentAppendedEmitter(entry->bufferId, seg, idx, total);
@@ -237,7 +241,10 @@ bool seg_live_append_segment(const std::string &liveBufferId, const std::string 
 
     int idx = 0;
     {
-      std::lock_guard<std::mutex> lock(entry->lock);
+      // Serialize writers through publication, including finalize and release.
+      // Window readers need only the inner lock, even during checkpoint I/O.
+      std::lock_guard<std::mutex> writer(entry->spoolLock);
+      std::unique_lock<std::mutex> window(entry->lock);
       if (entry->unregistered_) {
         if (error) *error = "SEGMENT_BUFFER_NOT_FOUND: Live segment buffer not found: " + liveBufferId;
         return false;
@@ -262,7 +269,10 @@ bool seg_live_append_segment(const std::string &liveBufferId, const std::string 
       if (entry->segments.size() == entry->segments.capacity()) {
         entry->segments.reserve(std::max<size_t>(1, entry->segments.size() * 2));
       }
+      window.unlock();
       entry->appendSegmentToSpoolLocked(pending);
+      window.lock();
+      entry->publishSpoolInfoLocked();
       entry->segments.push_back(std::move(pending));
       if (static_cast<int>(entry->segments.size()) > entry->maxSegments) {
         entry->segments.erase(entry->segments.begin());

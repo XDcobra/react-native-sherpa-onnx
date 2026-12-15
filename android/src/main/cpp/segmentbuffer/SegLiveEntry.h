@@ -67,6 +67,8 @@ struct SegLiveEntry {
   std::string spoolPath;
   bool spoolTemporary = true;
   int64_t spoolThresholdBytes = 0;
+  // Only publish spool metadata with the corresponding window under lock.
+  int64_t journalBytes = 0;  // spoolLock
   bool spoolReady = false;
   int64_t spoolBytes = 0;
   int64_t spoolEstimatedBytes = 0;
@@ -85,6 +87,8 @@ struct SegLiveEntry {
     int totalSegments)>
     segmentAppendedEmitter;
 
+  // Always acquire spoolLock before lock when both are needed. Only writers
+  // and full spool snapshots take spoolLock. Readers of the window take lock.
   std::mutex lock;
   std::mutex spoolLock;
   std::mutex commitListenerMutex;
@@ -303,8 +307,12 @@ struct SegLiveEntry {
     if (fwrite(header, 1, kHeaderBytes, journalFile) != kHeaderBytes) throwSpoolError("SEGMENT_SPOOL_WRITE_FAILED", "Failed to write segment journal header for " + bufferId);
     if (len > 0 && fwrite(payload.data(), 1, len, journalFile) != len) throwSpoolError("SEGMENT_SPOOL_WRITE_FAILED", "Failed to write segment journal payload for " + bufferId);
     if (fflush(journalFile) != 0) throwSpoolError("SEGMENT_SPOOL_WRITE_FAILED", "Failed to flush segment journal for " + bufferId);
-    spoolBytes = ftell(journalFile);
-    spoolReady = true;
+    journalBytes = ftell(journalFile);
+  }
+
+  void publishSpoolInfoLocked() {
+    spoolBytes = journalBytes;
+    spoolReady = journalBytes > 0;
   }
 
   void writeCheckpointSnapshotLocked(const std::string &snapshot) {
@@ -342,7 +350,7 @@ struct SegLiveEntry {
     seg_ensure_parent_dirs(spoolPath);
     journalFile = fopen(journalPath().c_str(), "ab+");
     if (!journalFile) throwSpoolError("SEGMENT_SPOOL_WRITE_FAILED", "Failed to create segment journal for " + bufferId);
-    spoolBytes = 0;
+    journalBytes = 0;
     writeCheckpointSnapshotLocked(snapshot);
     appendJournalRecordLocked(kRecordCheckpointMark, "{}");
     journalBytesSinceCheckpoint = 0;
@@ -355,14 +363,15 @@ struct SegLiveEntry {
     if (!spoolFailureCode.empty() || journalFile) return;
     if (spoolingMode == SPOOL_ON) {
       ensureSpoolWriterActivatedLocked(segment_records_to_json({}));
+      std::lock_guard<std::mutex> window(lock);
+      publishSpoolInfoLocked();
     }
   }
 
-  // The caller holds lock, so activation and rotation can snapshot the
-  // published window and append in the same order as the live buffer.
+  // The caller holds spoolLock. No writer can change segments while we
+  // serialize the previously published records for activation or rotation.
   void appendSegmentToSpoolLocked(const SegRecord &seg) {
     if (!spoolEnabled()) return;
-    std::lock_guard<std::mutex> lockGuard(spoolLock);
     if (!spoolFailureCode.empty()) {
       throw std::runtime_error(spoolFailureCode + ": " + spoolFailureMessage);
     }
@@ -372,7 +381,6 @@ struct SegLiveEntry {
       if (spoolingMode == SPOOL_AUTO) {
         spoolEstimatedBytes += recordBytes;
         if (spoolEstimatedBytes < std::max<int64_t>(0, spoolThresholdBytes)) {
-          spoolReady = false;
           return;
         }
       }
@@ -400,17 +408,19 @@ struct SegLiveEntry {
   }
 
   void finalize_() {
+    std::lock_guard<std::mutex> writer(spoolLock);
     {
       std::lock_guard<std::mutex> stateLock(lock);
       if (state == FINISHED) throw std::runtime_error("SEGMENT_ALREADY_FINALIZED: Already finalized: " + bufferId);
       state = FINISHED;
     }
     if (spoolEnabled()) {
-      std::lock_guard<std::mutex> guard(spoolLock);
       if (journalFile) {
         appendJournalRecordLocked(kRecordFinalizeMark, "{}");
         if (fflush(journalFile) != 0) throwSpoolError("SEGMENT_SPOOL_WRITE_FAILED", "Failed to finalize segment spool for " + bufferId);
         closeSpoolFileLocked(false);
+        std::lock_guard<std::mutex> window(lock);
+        publishSpoolInfoLocked();
       }
     }
   }
@@ -422,17 +432,14 @@ struct SegLiveEntry {
 
   std::vector<SegRecord> snapshotFullIfSpooled() {
     if (!spoolEnabled()) throw std::runtime_error("SEGMENT_SPOOL_UNAVAILABLE: Segment spooling is disabled for " + bufferId);
-    std::string path;
-    {
-      std::lock_guard<std::mutex> guard(spoolLock);
-      if (!spoolFailureCode.empty()) throw std::runtime_error(spoolFailureCode + ": " + spoolFailureMessage);
-      if (!spoolReady) throw std::runtime_error("SEGMENT_SPOOL_UNAVAILABLE: Segment spool is not ready for " + bufferId);
-      if (spoolPath.empty()) throw std::runtime_error("SEGMENT_SPOOL_UNAVAILABLE: Segment spool path missing for " + bufferId);
-      path = spoolPath;
-      if (journalFile) fflush(journalFile);
-    }
-    std::string cpPath = path + ".segc";
-    std::string jPath = path + ".segj";
+    // Never combine a checkpoint from one generation with a rotated journal.
+    std::lock_guard<std::mutex> guard(spoolLock);
+    if (!spoolFailureCode.empty()) throw std::runtime_error(spoolFailureCode + ": " + spoolFailureMessage);
+    if (!spoolReady) throw std::runtime_error("SEGMENT_SPOOL_UNAVAILABLE: Segment spool is not ready for " + bufferId);
+    if (spoolPath.empty()) throw std::runtime_error("SEGMENT_SPOOL_UNAVAILABLE: Segment spool path missing for " + bufferId);
+    if (journalFile) fflush(journalFile);
+    const std::string cpPath = checkpointPath();
+    const std::string jPath = journalPath();
     bool hasCheckpoint = seg_file_exists(cpPath);
     bool hasJournal = seg_file_exists(jPath);
     if (!hasCheckpoint && !hasJournal) {
@@ -551,7 +558,6 @@ struct SegLiveEntry {
     std::string pathToDelete;
     bool shouldDelete = false;
     {
-      std::lock_guard<std::mutex> stateGuard(lock);
       std::lock_guard<std::mutex> guard(spoolLock);
       closeSpoolFileLocked(false);
       if (spoolTemporary && !spoolPath.empty()) {
