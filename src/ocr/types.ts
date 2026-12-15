@@ -182,13 +182,18 @@ export type OcrProgressNativeEvent = {
 
 /** Shared by ppocr and doctr (both DB detectors). */
 export interface OcrDbDetectorOptions {
+  /** Detector box threshold (a negative value = the family default). Default: -1 */
   detBoxThresh?: number;
+  /** Detector box score threshold (a negative value = the family default). Default: -1 */
   detBoxScoreThresh?: number;
+  /** Detector unclip ratio. Default: 1.5 */
   detUnclipRatio?: number;
 }
 
 export interface OcrPpocrOptions extends OcrDbDetectorOptions {
+  /** Longest side of the detector input (whole number, below 1 = the default). Default: 960 */
   maxSideLen?: number;
+  /** Run the text orientation classifier when the pack has one. Default: true */
   enableOrientationClassifier?: boolean;
 }
 
@@ -197,6 +202,7 @@ export interface OcrPpocrOptions extends OcrDbDetectorOptions {
  * Omit or `0` → backend default (8192). Not valid on `ppocr` / `doctr`.
  */
 export type OcrVlmOptions = {
+  /** Whole number >= 0 (`0` = the family default, 8192). Default: 0 */
   maxNewTokens?: number;
 };
 
@@ -222,6 +228,7 @@ export type OcrPaddleocrVlOptions = {
    * Omit or `0` → the task default (`PADDLEOCR_VL_OFFICIAL_MAX_PIXELS`, or
    * {@link PADDLEOCR_VL_SPOTTING_MAX_PIXELS} for spotting).
    * Recognize-time task lives on {@link OcrRecognizeOptionsOf} `instruction`.
+   * Whole number >= 0. Default: 0
    */
   maxPixels?: number;
 };
@@ -233,6 +240,7 @@ type OcrInitShared = {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
+  /** Inference threads (whole number, below 1 = the default). Default: 4 */
   numThreads?: number;
 };
 
@@ -529,8 +537,8 @@ export type OcrEngineForInit<O extends OcrInitializeOptions> = O extends {
 export const OcrErrorCode = {
   /** A call on an engine after `destroy()`. */
   DESTROYED: 'OCR_DESTROYED',
+  /** The id has no usable engine: never initialized, destroyed, or its re-init failed. */
   INSTANCE_NOT_FOUND: 'OCR_INSTANCE_NOT_FOUND',
-  NOT_INITIALIZED: 'OCR_NOT_INITIALIZED',
   INVALID_ARGUMENT: 'OCR_INVALID_ARGUMENT',
   DETECT_FAILED: 'OCR_DETECT_FAILED',
   IMAGE_BUFFER_NOT_FOUND: 'OCR_IMAGE_BUFFER_NOT_FOUND',
@@ -544,7 +552,8 @@ export const OcrErrorCode = {
   INIT_FAILED: 'OCR_INIT_FAILED',
   /** The process ran out of memory while loading the model; it ends the attempt list. */
   OUT_OF_MEMORY: 'OCR_OUT_OF_MEMORY',
-  BUSY: 'OCR_BUSY',
+  /** An init of the id is running, or a use of the engine did not end in time (init only; a destroy is never busy). */
+  INSTANCE_BUSY: 'OCR_INSTANCE_BUSY',
   INSTRUCTION_MODEL_TYPE_MISMATCH: 'OCR_INSTRUCTION_MODEL_TYPE_MISMATCH',
   INSTRUCTION_UNSUPPORTED: 'OCR_INSTRUCTION_UNSUPPORTED',
   INVALID_REGION: 'OCR_INVALID_REGION',

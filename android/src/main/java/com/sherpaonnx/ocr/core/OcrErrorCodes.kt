@@ -7,7 +7,6 @@ package com.sherpaonnx.ocr.core
  * `kOcrCodes`). Must match iOS and TypeScript.
  */
 object OcrErrorCodes {
-  const val INSTANCE_NOT_FOUND = "OCR_INSTANCE_NOT_FOUND"
   const val INVALID_ARGUMENT = "OCR_INVALID_ARGUMENT"
   const val DETECT_FAILED = "OCR_DETECT_FAILED"
   const val RECOGNIZE_FAILED = "OCR_RECOGNIZE_FAILED"

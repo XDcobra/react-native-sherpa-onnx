@@ -20,8 +20,8 @@ struct OcrInitDefaults {
   static constexpr int32_t kMaxSideLen = 960;
   static constexpr bool kEnableOrientationClassifier = true;
   /** A negative threshold: the family default applies. */
-  static constexpr float kDetBoxThresh = -1.f;
-  static constexpr float kDetBoxScoreThresh = -1.f;
+  static constexpr float kDetBoxThresh = -1;
+  static constexpr float kDetBoxScoreThresh = -1;
   static constexpr float kDetUnclipRatio = 1.5f;
   /** VLM generation cap; 0 = the family default (8192). */
   static constexpr int32_t kMaxNewTokens = 0;
