@@ -109,6 +109,7 @@ import {
 import {
   createEnhancement,
   createStreamingEnhancement,
+  detectEnhancementModel,
 } from 'react-native-sherpa-onnx/enhancement';
 import {
   createPunctuation,
@@ -6654,7 +6655,7 @@ async function punctuationInitChecks(): Promise<CaseResult[]> {
   ];
   const invalid: Array<[string, Record<string, unknown>]> = [
     ['num_threads_not_whole', { numThreads: 1.5 }],
-    ['num_threads_wrong_type', { numThreads: 'two' }],
+    ['num_threads_negative_infinity', { numThreads: Number.NEGATIVE_INFINITY }],
   ];
   const outText = async (run: (outId: string) => Promise<unknown>) => {
     const out = await createEmptyOfflineTextBuffer();
@@ -6722,6 +6723,73 @@ async function punctuationInitChecks(): Promise<CaseResult[]> {
       options: common,
       invalid,
       quantization: { quantization: 'fp16' },
+    }))
+  );
+  return cases;
+}
+
+/** The enhancement init rules (offline and streaming engine) on the bundled gtcrn_simple pack. */
+async function enhancementInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource('gtcrn_simple');
+  const options: Array<[string, Record<string, unknown>]> = [
+    ['num_threads', { numThreads: 2 }],
+    ['provider_cpu', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+  ];
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['num_threads_negative_infinity', { numThreads: Number.NEGATIVE_INFINITY }],
+  ];
+  const modelPath = async () =>
+    (await detectEnhancementModel(source, { modelType: 'auto' })).paths?.model;
+  // The rate of the engine of an id, from the native lease registry: resolves on a usable engine.
+  const use = (native: any, id: string) => native.getEnhancementSampleRate(id);
+  const cases: CaseResult[] = [];
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'enhancement_offline',
+      code: 'ENHANCEMENT',
+      create: (extra) =>
+        createEnhancement({
+          modelSource: source,
+          ...extra,
+        } as Parameters<typeof createEnhancement>[0]),
+      use,
+      nativeInit: (native, id, extra, path) =>
+        native.initializeEnhancement(id, {
+          initMode: 'custom',
+          modelType: 'gtcrn',
+          modelPaths: { model: path },
+          ...extra,
+        }),
+      modelPath,
+      options,
+      invalid,
+      quantization: { quantization: 'int8' },
+    }))
+  );
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'enhancement_streaming',
+      code: 'ENHANCEMENT',
+      create: (extra) =>
+        createStreamingEnhancement({
+          modelSource: source,
+          ...extra,
+        } as Parameters<typeof createStreamingEnhancement>[0]),
+      use,
+      nativeInit: (native, id, extra, path) =>
+        native.initializeStreamingEnhancement(id, {
+          initMode: 'custom',
+          modelType: 'gtcrn',
+          modelPaths: { model: path },
+          ...extra,
+        }),
+      modelPath,
+      options,
+      invalid,
+      quantization: { quantization: 'int8' },
     }))
   );
   return cases;
@@ -8249,6 +8317,23 @@ export async function runReleaseChecks(): Promise<void> {
       console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
+    if (only === 'enhancement_init') {
+      // The shared enhancement init (offline + streaming): defaults, every option, invalid values, quantization and both re-init rules.
+      await step('enhancement_init', async () => {
+        cases.push(...(await enhancementInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'vad_init') {
       // The shared VAD init: defaults, every option, invalid values and the failed re-init.
       await step('vad_init', async () => {
@@ -8415,6 +8500,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('punctuation_init', async () => {
       cases.push(...(await punctuationInitChecks()));
+    });
+    await step('enhancement_init', async () => {
+      cases.push(...(await enhancementInitChecks()));
     });
     await step('pipeline_control_after_complete', async () => {
       cases.push(...(await pipelineControlAfterCompleteChecks()));
