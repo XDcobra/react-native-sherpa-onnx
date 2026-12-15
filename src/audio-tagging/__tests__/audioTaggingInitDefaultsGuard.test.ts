@@ -162,7 +162,7 @@ describe('audio tagging init: the bridges only convert', () => {
       /DetectAudioTaggingModel\([^;]*envelope\.quantization/
     );
     expect(`${ios}\n${jni}`).not.toContain('DetectAudioTaggingModel(');
-    expect(ts).toContain('quantization');
+    expect(read('src/nativeBridge/initBridge.ts')).toContain('quantization');
   });
 
   it('every use goes through the native lease registry; no Kotlin gate, no Kotlin instance map', () => {

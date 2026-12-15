@@ -169,4 +169,16 @@ describe('shared TS helpers (no local copies)', () => {
       )
     ).toEqual([]);
   });
+
+  it('builds the shared init scalars only in nativeBridge/initBridge.ts', () => {
+    expect(
+      offenders(
+        /\bfunction\s+appendSharedInitBridgeFields\b|provider:\s*encodeProviderRequest\(options\.provider\)/,
+        (rel) =>
+          rel === 'nativeBridge/initBridge.ts' ||
+          // the features with their own option set (STT, TTS, VAD, diarization, KWS, OCR, ...)
+          /NativeBridge\.ts$/.test(rel)
+      )
+    ).toEqual([]);
+  });
 });

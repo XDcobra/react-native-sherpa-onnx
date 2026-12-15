@@ -1,9 +1,10 @@
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import {
   assertInitBridgeShape,
   KWS_INIT_SHAPE,
 } from '../nativeBridge/initShapes';
 import type { KwsInitBridgeOptions } from '../NativeSherpaOnnx';
-import { encodeProviderRequest, sdkInitError } from '../provider';
+import { sdkInitError } from '../provider';
 import type { KwsInitializeOptions } from './types';
 
 export type KwsDetectedPaths = {
@@ -68,13 +69,7 @@ function buildKwsInitBridgeOptionsUnchecked(
     ...(options.maxActivePaths !== undefined
       ? { maxActivePaths: options.maxActivePaths }
       : {}),
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
-      : {}),
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...sharedInitBridgeFields(options),
   };
 }
 

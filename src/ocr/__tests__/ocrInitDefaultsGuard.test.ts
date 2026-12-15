@@ -8,7 +8,10 @@
  */
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { expectInitDefaultsMatch } from '../../../test/jest/initDefaultsGuard';
+import {
+  expectInitBridgeKeysMatch,
+  expectInitDefaultsMatch,
+} from '../../../test/jest/initDefaultsGuard';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -54,26 +57,18 @@ describe('ocr init defaults: TS docs equal the C++ defaults', () => {
 });
 
 describe('ocr init: the option keys are one set', () => {
-  const sorted = (keys: string[]) => [...new Set(keys)].sort();
+  it('the codegen spec type, the native rows and the iOS dictionary conversion agree', () => {
+    expectInitBridgeKeysMatch({
+      codegenSpec: {
+        path: 'src/NativeSherpaOnnx.ts',
+        typeName: 'OcrInitBridgeOptions',
+      },
+      rows: { path: ROWS, tableName: 'kOcrInitRows' },
+      ios: { path: IOS, method: 'initializeOcr', dictionary: true },
+    });
+  });
 
-  it('the codegen spec type, the native rows and the TS builder agree', () => {
-    const spec = read('src/NativeSherpaOnnx.ts');
-    const typeAt = spec.indexOf('export type OcrInitBridgeOptions = {');
-    const body = spec.slice(typeAt, spec.indexOf('\n};', typeAt));
-    const specKeys = sorted(
-      [...body.matchAll(/^\s+(\w+)\??:/gm)].map((m) => m[1]!)
-    );
-
-    const envelopeSource = read(
-      'android/src/main/cpp/common/init/SoInitRequest.h'
-    );
-    const envelope = [
-      ...(
-        envelopeSource.match(
-          /kSoInitEnvelopeKeys\[\]\s*=\s*\{([^}]*)\}/
-        )?.[1] ?? ''
-      ).matchAll(/"(\w+)"/g),
-    ].map((m) => m[1]!);
+  it('the TS builder only sends keys the native rows name', () => {
     const rows = read(ROWS);
     const at = rows.indexOf('kOcrInitRows[] = {');
     const table = rows.slice(at, rows.indexOf('};', at));
@@ -86,19 +81,22 @@ describe('ocr init: the option keys are one set', () => {
       const key = shared[m[1]!] ?? m[2];
       if (key) rowKeys.push(key);
     }
-    const nativeKeys = sorted([...envelope, ...rowKeys]);
-    expect(specKeys).toEqual(nativeKeys);
-
-    // The TS builder only sends keys the native rows or the envelope name.
     const builder = strip(read('src/ocr/ocrNativeBridge.ts'));
-    const sent = [
-      ...builder.matchAll(/\b(\w+)\s*\?\s*\{|\b(\w+)\s*,|\{\s*(\w+)\s*\}/g),
-    ];
-    expect(sent.length).toBeGreaterThan(0);
+    expect(rowKeys.length).toBeGreaterThan(0);
     for (const key of rowKeys) expect(builder).toContain(key);
+  });
 
-    // The iOS init converts the dictionary key by key (no put-list to drift).
-    expect(read(IOS)).toContain('SoOptionMapFromDictionary(options');
+  it('the guard reports a drift', () => {
+    expect(() =>
+      expectInitBridgeKeysMatch({
+        codegenSpec: {
+          path: 'src/NativeSherpaOnnx.ts',
+          typeName: 'StreamingSttInitBridgeOptions',
+        },
+        rows: { path: ROWS, tableName: 'kOcrInitRows' },
+        ios: { path: IOS, method: 'initializeOcr', dictionary: true },
+      })
+    ).toThrow(/codegen StreamingSttInitBridgeOptions/);
   });
 });
 

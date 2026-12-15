@@ -1,3 +1,4 @@
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import {
   assertInitBridgeShape,
   TTS_INIT_SHAPE,
@@ -14,7 +15,6 @@ import type {
   TtsUpdateOptions,
   TtsVitsModelOptions,
 } from './types';
-import { encodeProviderRequest } from '../provider';
 import type { TtsInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
@@ -142,10 +142,7 @@ function appendTtsScalarBridgeFields(
   'initMode' | 'modelDir' | 'modelPaths' | 'modelType'
 > {
   return {
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...sharedInitBridgeFields(options),
     ...(flat.noiseScale !== undefined ? { noiseScale: flat.noiseScale } : {}),
     ...(flat.noiseScaleW !== undefined
       ? { noiseScaleW: flat.noiseScaleW }
@@ -158,9 +155,6 @@ function appendTtsScalarBridgeFields(
       : {}),
     ...(options.silenceScale !== undefined
       ? { silenceScale: options.silenceScale }
-      : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
       : {}),
   };
 }

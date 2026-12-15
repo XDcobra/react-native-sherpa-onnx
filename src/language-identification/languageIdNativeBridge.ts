@@ -3,7 +3,7 @@ import {
   LANGUAGE_ID_INIT_SHAPE,
 } from '../nativeBridge/initShapes';
 import type { LanguageIdInitBridgeOptions } from '../NativeSherpaOnnx';
-import { encodeProviderRequest } from '../provider';
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import type { LanguageIdInitializeOptions } from './types';
 import { LanguageIdErrorCode } from './types';
 import { resolveFileSource } from '../detect/resolveModelInput';
@@ -36,13 +36,7 @@ async function buildLanguageIdInitBridgeOptionsUnchecked(
     ...(options.tailPaddings !== undefined
       ? { tailPaddings: options.tailPaddings }
       : {}),
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
-      : {}),
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...sharedInitBridgeFields(options),
   };
 
   if (hasCustomConfig && options.customConfig) {

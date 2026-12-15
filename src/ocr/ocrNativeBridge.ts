@@ -1,10 +1,11 @@
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import {
   assertInitBridgeShape,
   OCR_INIT_SHAPE,
 } from '../nativeBridge/initShapes';
 import { sdkError } from '../sdkError';
 import { resolveFileSource } from '../detect/resolveModelInput';
-import { encodeProviderRequest, type ProviderRequest } from '../provider';
+import type { ProviderRequest } from '../provider';
 import type { OcrInitBridgeOptions } from '../NativeSherpaOnnx';
 import { resolveOcrCustomConfigPaths } from './customConfig';
 import { OcrErrorCode } from './types';
@@ -75,12 +76,11 @@ function appendOcrScalarBridgeFields(
     options.ppocr?.detUnclipRatio ?? options.doctr?.detUnclipRatio;
 
   return {
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
-      : {}),
+    // OCR has no `debug` option: only the thread count and the provider are shared.
+    ...sharedInitBridgeFields({
+      numThreads: options.numThreads,
+      provider: options.provider,
+    }),
     ...(options.ppocr?.maxSideLen !== undefined
       ? { maxSideLen: options.ppocr.maxSideLen }
       : {}),

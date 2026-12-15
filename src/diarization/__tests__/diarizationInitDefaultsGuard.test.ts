@@ -129,6 +129,9 @@ describe('diarization init defaults: TS docs equal the C++ defaults', () => {
       ),
     ].map((m) => m[1]!);
     tsKeys.push('model');
+    // The shared scalars come from the one init-bridge helper.
+    if (call.includes('...sharedInitBridgeFields(options)'))
+      tsKeys.push('numThreads', 'provider', 'debug');
     if (/\{\s*metadata:\s*metadataPath\s*\}/.test(call))
       tsKeys.push('metadata');
     expect([...new Set(tsKeys)].sort()).toEqual([...nativeKeys].sort());

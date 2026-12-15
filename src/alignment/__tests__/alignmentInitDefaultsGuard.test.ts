@@ -8,7 +8,10 @@
  */
 import { existsSync, readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
-import { expectInitDefaultsMatch } from '../../../test/jest/initDefaultsGuard';
+import {
+  expectInitBridgeKeysMatch,
+  expectInitDefaultsMatch,
+} from '../../../test/jest/initDefaultsGuard';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -52,24 +55,28 @@ describe('alignment init defaults: TS docs equal the C++ defaults', () => {
 describe('alignment init: the option keys are one set', () => {
   const sorted = (keys: string[]) => [...new Set(keys)].sort();
 
-  it('the codegen spec type, the native rows and the TS builder agree', () => {
-    const spec = read('src/NativeSherpaOnnx.ts');
-    const typeAt = spec.indexOf('export type AlignmentInitBridgeOptions = {');
-    const body = strip(spec.slice(typeAt, spec.indexOf('\n};', typeAt)));
-    const specKeys = sorted(
-      [...body.matchAll(/^\s+(\w+)\??:/gm)].map((m) => m[1]!)
-    );
+  it('the codegen spec type, the native rows and the iOS dictionary conversion agree', () => {
+    expectInitBridgeKeysMatch({
+      codegenSpec: {
+        path: 'src/NativeSherpaOnnx.ts',
+        typeName: 'AlignmentInitBridgeOptions',
+      },
+      rows: { path: ROWS, tableName: 'kAlignmentInitRows' },
+      ios: { path: IOS, method: 'initializeAlignment', dictionary: true },
+    });
+    expect(() =>
+      expectInitBridgeKeysMatch({
+        codegenSpec: {
+          path: 'src/NativeSherpaOnnx.ts',
+          typeName: 'StreamingSttInitBridgeOptions',
+        },
+        rows: { path: ROWS, tableName: 'kAlignmentInitRows' },
+        ios: { path: IOS, method: 'initializeAlignment', dictionary: true },
+      })
+    ).toThrow(/codegen StreamingSttInitBridgeOptions/);
+  });
 
-    const envelopeSource = read(
-      'android/src/main/cpp/common/init/SoInitRequest.h'
-    );
-    const envelope = [
-      ...(
-        envelopeSource.match(
-          /kSoInitEnvelopeKeys\[\]\s*=\s*\{([^}]*)\}/
-        )?.[1] ?? ''
-      ).matchAll(/"(\w+)"/g),
-    ].map((m) => m[1]!);
+  it('the TS builder only sends keys the native rows name', () => {
     const rows = read(ROWS);
     const at = rows.indexOf('kAlignmentInitRows[] = {');
     const table = rows.slice(at, rows.indexOf('};', at));
@@ -83,14 +90,8 @@ describe('alignment init: the option keys are one set', () => {
       if (key) rowKeys.push(key);
     }
     expect(sorted(rowKeys)).toEqual(['numThreads', 'provider']);
-    expect(specKeys).toEqual(sorted([...envelope, ...rowKeys]));
-
-    // The TS builder only sends keys the native rows or the envelope name.
     const builder = strip(read('src/alignment/alignmentNativeBridge.ts'));
     for (const key of rowKeys) expect(builder).toContain(key);
-
-    // The iOS init converts the dictionary key by key (no put-list to drift).
-    expect(read(IOS)).toContain('SoOptionMapFromDictionary(options');
   });
 
   it('the shape table of the bridge options has the same keys as the spec type', () => {

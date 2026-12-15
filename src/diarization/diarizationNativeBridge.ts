@@ -6,7 +6,7 @@ import {
   assertInitBridgeShape,
   DIARIZATION_INIT_SHAPE,
 } from '../nativeBridge/initShapes';
-import { encodeProviderRequest } from '../provider';
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import {
   DiarizationErrorCode,
   type DiarizationInitializeOptions,
@@ -101,13 +101,7 @@ async function buildDiarizationInitBridgeOptionsUnchecked(
     ...(options.clustering?.minActiveRatio !== undefined
       ? { minActiveRatio: options.clustering.minActiveRatio }
       : {}),
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
-      : {}),
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...sharedInitBridgeFields(options),
   };
 }
 
