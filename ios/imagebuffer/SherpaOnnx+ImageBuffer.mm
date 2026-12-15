@@ -10,14 +10,13 @@
 #include "SoCancel.h"
 #include "ImageFrameEncoder.h"
 #include "ImageRegistry.h"
-#include "codec/CodecCatalog.h"
-#include "codec/CodecTypes.h"
+#include "ImageRegistryInit.h"
+#include "SoObjC.h"
 #include "decode/ImageDecodeBackend.h"
 #include "decode/ImageDecoder.h"
 #include "ImageIODecodeBackend.h"
 
 #include <memory>
-#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -27,7 +26,7 @@ using sherpa_onnx::image::ImageDecoder;
 using sherpa_onnx::image::ImageRegistry;
 using sherpa_onnx::image::ImageRetention;
 using sherpa_onnx::image::ImageThresholdPathType;
-using sherpa_onnx::image::ImageThresholdPlatform;
+using sherpa_onnx::image::EnsureImageRegistryInit;
 using sherpa_onnx::image::LiveImageOptions;
 using sherpa_onnx::image::RgbFrame;
 
@@ -42,67 +41,6 @@ std::shared_ptr<sherpaonnx::cancel::ScopedCancel> BeginCancel(NSString *operatio
 
 bool IsCancelled(const std::shared_ptr<sherpaonnx::cancel::ScopedCancel> &scope) {
   return scope != nullptr && scope->IsCancelled();
-}
-
-bool DecodeHeicToRgb(NSData *data, int maxSide, RgbFrame &out, NSString **errOut);
-
-void EnsureImageRegistryInit() {
-  static std::once_flag once;
-  std::call_once(once, []() {
-    NSString *cache = [NSTemporaryDirectory() stringByAppendingPathComponent:@"sherpa-image"];
-    [[NSFileManager defaultManager] createDirectoryAtPath:cache
-                              withIntermediateDirectories:YES
-                                               attributes:nil
-                                                    error:nil];
-    auto &reg = ImageRegistry::Instance();
-    reg.SetCacheDir([cache UTF8String]);
-    uint64_t ram = [[NSProcessInfo processInfo] physicalMemory];
-    reg.ConfigureThreshold(ImageThresholdPlatform::Ios, ram);
-    reg.SweepOrphanedTempFiles();
-    {
-      using sherpa_onnx::codec::CodecCatalog;
-      using sherpa_onnx::codec::Direction;
-      using sherpa_onnx::codec::Media;
-      using sherpa_onnx::codec::Origin;
-      using sherpa_onnx::codec::Provider;
-      using sherpa_onnx::codec::Tier;
-      for (const char *codec : {"jpeg", "png", "webp", "gif", "bmp", "heic"}) {
-        Provider p;
-        p.media = Media::Image;
-        p.dir = Direction::Decode;
-        p.codec = codec;
-        p.tier = Tier::Hardware;
-        p.origin = Origin::Platform;
-        p.name = "ImageIO";
-        p.rank = 0;
-        CodecCatalog::Instance().Register(std::move(p));
-      }
-      CodecCatalog::Instance().SetRank("stb", 1);
-    }
-    ImageDecoder::SetPlatformHeicDecoder(
-        [](const uint8_t *data, size_t size, const DecodeOptions &opts) {
-          sherpa_onnx::image::DecodeResult r;
-          r.format = sherpa_onnx::image::DecodeFormat::Heic;
-          if (!data || size == 0) {
-            r.ok = false;
-            r.errorCode = "IMAGE_DECODE_FAILED";
-            r.errorMessage = "empty image bytes";
-            return r;
-          }
-          NSData *ns = [NSData dataWithBytes:data length:size];
-          RgbFrame frame;
-          NSString *err = nil;
-          if (!DecodeHeicToRgb(ns, opts.maxSide, frame, &err)) {
-            r.ok = false;
-            r.errorCode = "IMAGE_FORMAT_UNSUPPORTED";
-            r.errorMessage = err ? [err UTF8String] : "HEIC decode failed";
-            return r;
-          }
-          r.ok = true;
-          r.frame = std::move(frame);
-          return r;
-        });
-  });
 }
 
 NSDictionary *InfoDict(const sherpa_onnx::image::ImageBufferInfo &info) {
@@ -181,78 +119,6 @@ void EmitProgress(SherpaOnnx *bridge, NSString *operationId, int done, int total
 
 bool LooksLikeHeicBytes(const uint8_t *data, size_t size) {
   return ImageDecoder::DetectFormat(data, size) == sherpa_onnx::image::DecodeFormat::Heic;
-}
-
-bool DecodeHeicToRgb(NSData *data, int maxSide, RgbFrame &out, NSString **errOut) {
-  CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)data, nullptr);
-  if (!src) {
-    if (errOut) *errOut = @"CGImageSourceCreateWithData failed";
-    return false;
-  }
-  CGImageRef image = CGImageSourceCreateImageAtIndex(src, 0, nullptr);
-  CFRelease(src);
-  if (!image) {
-    if (errOut) *errOut = @"CGImageSourceCreateImageAtIndex failed";
-    return false;
-  }
-
-  size_t w = CGImageGetWidth(image);
-  size_t h = CGImageGetHeight(image);
-  if (maxSide > 0) {
-    size_t longest = w > h ? w : h;
-    if ((int)longest > maxSide) {
-      double scale = (double)maxSide / (double)longest;
-      size_t nw = (size_t)llround(w * scale);
-      size_t nh = (size_t)llround(h * scale);
-      if (nw < 1) nw = 1;
-      if (nh < 1) nh = 1;
-      CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-      CGContextRef ctx = CGBitmapContextCreate(
-          nullptr, nw, nh, 8, nw * 4, cs,
-          kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-      CGColorSpaceRelease(cs);
-      if (!ctx) {
-        CGImageRelease(image);
-        if (errOut) *errOut = @"CGBitmapContextCreate failed";
-        return false;
-      }
-      CGContextDrawImage(ctx, CGRectMake(0, 0, nw, nh), image);
-      CGImageRelease(image);
-      image = CGBitmapContextCreateImage(ctx);
-      CGContextRelease(ctx);
-      w = nw;
-      h = nh;
-      if (!image) {
-        if (errOut) *errOut = @"scaled CGImage create failed";
-        return false;
-      }
-    }
-  }
-
-  CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-  std::vector<uint8_t> rgba(w * h * 4);
-  CGContextRef ctx = CGBitmapContextCreate(
-      rgba.data(), w, h, 8, w * 4, colorSpace,
-      kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-  CGColorSpaceRelease(colorSpace);
-  if (!ctx) {
-    CGImageRelease(image);
-    if (errOut) *errOut = @"RGBA context failed";
-    return false;
-  }
-  CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), image);
-  CGContextRelease(ctx);
-  CGImageRelease(image);
-
-  out.width = (int)w;
-  out.height = (int)h;
-  out.rgb.resize(w * h * 3);
-  for (size_t i = 0, j = 0; i < w * h; ++i, j += 3) {
-    out.rgb[j] = rgba[i * 4];
-    out.rgb[j + 1] = rgba[i * 4 + 1];
-    out.rgb[j + 2] = rgba[i * 4 + 2];
-  }
-  return true;
 }
 
 bool AppendBytes(const std::string &bufferId, NSData *data, int maxSide, bool fileOrigin,
@@ -433,6 +299,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
   // Reads and indexes every file: off the module queue, so other calls (and
   // cancelOfflineImageBufferCreate for this operation) answer meanwhile.
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    @try {
     EnsureImageRegistryInit();
     if (sources.count == 0) {
       reject(@"IMAGE_INVALID_ARGUMENT", @"sources required", nil);
@@ -547,6 +414,11 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
     }
     EmitProgress(self, operationId, (int)total, (int)total, @"done");
     resolve(InfoDict(created.info));
+    } @catch (NSException *exception) {
+      reject(@"IMAGE_INTERNAL_ERROR", exception.reason ?: @"Native operation failed", nil);
+    } @catch (...) {
+      reject(@"IMAGE_INTERNAL_ERROR", SoCaughtExceptionMessage(@"Unexpected native error"), nil);
+    }
   });
 }
 
@@ -628,6 +500,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                                reject:(RCTPromiseRejectBlock)reject {
   EnsureImageRegistryInit();
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    @try {
     auto ensured = ImageRegistry::Instance().EnsureFrame(
         [bufferId UTF8String], (int)frameIndex);
     if (!ensured.ok) {
@@ -641,6 +514,11 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
       return;
     }
     resolve(FrameInfoDict(ensured.info));
+    } @catch (NSException *exception) {
+      reject(@"IMAGE_INTERNAL_ERROR", exception.reason ?: @"Native operation failed", nil);
+    } @catch (...) {
+      reject(@"IMAGE_INTERNAL_ERROR", SoCaughtExceptionMessage(@"Unexpected native error"), nil);
+    }
   });
 }
 
@@ -668,6 +546,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                                reject:(RCTPromiseRejectBlock)reject {
   // Decode, encode and write off the module queue (as on Android).
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    @try {
     EnsureImageRegistryInit();
 
     NSString *formatStr = [(options[@"format"] ?: @"jpeg") lowercaseString];
@@ -746,6 +625,11 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
     NSLog(@"[SherpaOnnx:image] exportFrame format=%@ provider=%@ tier=%@ origin=%@",
           formatStr, out[@"codecProvider"], out[@"codecTier"], out[@"codecOrigin"]);
     resolve(out);
+    } @catch (NSException *exception) {
+      reject(@"IMAGE_INTERNAL_ERROR", exception.reason ?: @"Native operation failed", nil);
+    } @catch (...) {
+      reject(@"IMAGE_INTERNAL_ERROR", SoCaughtExceptionMessage(@"Unexpected native error"), nil);
+    }
   });
 }
 
@@ -790,10 +674,16 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject {
   dispatch_async(LiveImageQueue(), ^{
-    [self so_appendLiveImageFrame:bufferId
-                           base64Bytes:base64Bytes
-                               resolve:resolve
-                                reject:reject];
+    @try {
+      [self so_appendLiveImageFrame:bufferId
+                             base64Bytes:base64Bytes
+                                 resolve:resolve
+                                  reject:reject];
+    } @catch (NSException *exception) {
+      reject(@"IMAGE_INTERNAL_ERROR", exception.reason ?: @"Image operation failed", nil);
+    } @catch (...) {
+      reject(@"IMAGE_INTERNAL_ERROR", SoCaughtExceptionMessage(@"Unexpected native image error"), nil);
+    }
   });
 }
 
@@ -831,10 +721,16 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
   // Reads the whole file: off the module queue, so other calls answer
   // meanwhile; in call order with append / finalize (one serial queue).
   dispatch_async(LiveImageQueue(), ^{
-    [self so_ingestFileToLiveImageBuffer:source
-                                     bufferId:bufferId
-                                      resolve:resolve
-                                       reject:reject];
+    @try {
+      [self so_ingestFileToLiveImageBuffer:source
+                                       bufferId:bufferId
+                                        resolve:resolve
+                                         reject:reject];
+    } @catch (NSException *exception) {
+      reject(@"IMAGE_INTERNAL_ERROR", exception.reason ?: @"Image operation failed", nil);
+    } @catch (...) {
+      reject(@"IMAGE_INTERNAL_ERROR", SoCaughtExceptionMessage(@"Unexpected native image error"), nil);
+    }
   });
 }
 
@@ -892,7 +788,13 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
                          reject:(RCTPromiseRejectBlock)reject {
   // After the appends and ingests called before it.
   dispatch_async(LiveImageQueue(), ^{
-    [self so_finalizeLiveImageBuffer:bufferId resolve:resolve reject:reject];
+    @try {
+      [self so_finalizeLiveImageBuffer:bufferId resolve:resolve reject:reject];
+    } @catch (NSException *exception) {
+      reject(@"IMAGE_INTERNAL_ERROR", exception.reason ?: @"Image operation failed", nil);
+    } @catch (...) {
+      reject(@"IMAGE_INTERNAL_ERROR", SoCaughtExceptionMessage(@"Unexpected native image error"), nil);
+    }
   });
 }
 

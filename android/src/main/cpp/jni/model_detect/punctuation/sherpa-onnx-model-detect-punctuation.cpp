@@ -16,12 +16,6 @@ using sherpaonnx::punctuation::online_guard::IsStreamingCandidate;
 using sherpaonnx::punctuation::online_guard::LooksLikeAbsolutePath;
 using sherpaonnx::punctuation::online_guard::RunOnlineCompatibilityGuard;
 
-void AppendUniqueSource(std::vector<sherpaonnx::DetectionSource>& out, sherpaonnx::DetectionSource s) {
-    if (std::find(out.begin(), out.end(), s) == out.end()) {
-        out.push_back(s);
-    }
-}
-
 /**
  * If both bpe.vocab+onnx and tokens.json+onnx match, **online (bpe) wins** (see plan).
  */
@@ -82,7 +76,7 @@ sherpaonnx::PunctuationDetectResult DetectPunctuationModelFromFiles(
     const PK requestedExplicit = isAuto ? PK::kUnknown : sherpaonnx::ParsePunctuationModelType(reqRaw);
 
     if (files.empty()) {
-        AppendUniqueSource(result.detectionSources, DS::kNameOnly);
+        AppendUniqueDetectionSource(result.detectionSources, DS::kNameOnly);
         static constexpr const char* kNameOnlyErr =
             "Punctuation: name-only heuristics cannot validate files; use directory-backed detection.";
         if (!isAuto) {
@@ -90,7 +84,7 @@ sherpaonnx::PunctuationDetectResult DetectPunctuationModelFromFiles(
                 result.error = "Punctuation: unknown model type: " + reqRaw;
                 return result;
             }
-            AppendUniqueSource(result.detectionSources, DS::kExplicitModelType);
+            AppendUniqueDetectionSource(result.detectionSources, DS::kExplicitModelType);
             result.selectedKind = requestedExplicit;
             result.detectedModels.push_back(
                 {sherpaonnx::PunctuationModelKindToString(result.selectedKind), modelDir}
@@ -109,13 +103,13 @@ sherpaonnx::PunctuationDetectResult DetectPunctuationModelFromFiles(
         for (const PK k : nameKinds) {
             result.detectedModels.push_back({sherpaonnx::PunctuationModelKindToString(k), modelDir});
         }
-        AppendUniqueSource(result.detectionSources, DS::kDirName);
+        AppendUniqueDetectionSource(result.detectionSources, DS::kDirName);
         result.ok = false;
         result.error = kNameOnlyErr;
         return result;
     }
 
-    AppendUniqueSource(result.detectionSources, DS::kFileListing);
+    AppendUniqueDetectionSource(result.detectionSources, DS::kFileListing);
 
     const std::string bpe = FindFileByName(files, "bpe.vocab");
     const std::string tokens = FindFileByName(files, "tokens.json");
@@ -150,10 +144,10 @@ sherpaonnx::PunctuationDetectResult DetectPunctuationModelFromFiles(
     if (isAuto) {
         if (canOnline) {
             selected = PK::kCnnBilstm;
-            AppendUniqueSource(result.detectionSources, DS::kFallbackOrder);
+            AppendUniqueDetectionSource(result.detectionSources, DS::kFallbackOrder);
         } else {
             selected = PK::kCtTransformer;
-            AppendUniqueSource(result.detectionSources, DS::kDirName);
+            AppendUniqueDetectionSource(result.detectionSources, DS::kDirName);
         }
     } else {
         if (requestedExplicit == PK::kUnknown) {
@@ -161,7 +155,7 @@ sherpaonnx::PunctuationDetectResult DetectPunctuationModelFromFiles(
             return result;
         }
         selected = requestedExplicit;
-        AppendUniqueSource(result.detectionSources, DS::kExplicitModelType);
+        AppendUniqueDetectionSource(result.detectionSources, DS::kExplicitModelType);
         if (selected == PK::kCnnBilstm && !canOnline) {
             result.error = "Punctuation: cnn_bilstm layout not found in " + modelDir;
             return result;

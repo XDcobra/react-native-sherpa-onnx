@@ -1,3 +1,4 @@
+#include "../common/Utf8.h"
 #include "ort/ProviderLadder.h"
 
 #include <atomic>
@@ -215,48 +216,15 @@ std::string ValidUtf8(std::string_view text) {
   out.reserve(text.size());
   std::size_t i = 0;
   while (i < text.size()) {
-    const auto b0 = static_cast<unsigned char>(text[i]);
-    if (b0 < 0x80) {
-      out.push_back(static_cast<char>(b0));
-      ++i;
-      continue;
-    }
-    std::size_t len = 0;
-    uint32_t cp = 0;
-    uint32_t min = 0;
-    if ((b0 & 0xE0) == 0xC0) {
-      len = 2;
-      cp = b0 & 0x1F;
-      min = 0x80;
-    } else if ((b0 & 0xF0) == 0xE0) {
-      len = 3;
-      cp = b0 & 0x0F;
-      min = 0x800;
-    } else if ((b0 & 0xF8) == 0xF0) {
-      len = 4;
-      cp = b0 & 0x07;
-      min = 0x10000;
+    char32_t cp;
+    size_t malformed = 0;
+    const auto start = i;
+    if (sherpaonnx::Utf8DecodeOne(text, i, cp, &malformed)) {
+      out.append(text.substr(start, i - start));
     } else {
       out += kReplacement;
-      ++i;
-      continue;
+      i += malformed;
     }
-    std::size_t k = 1;
-    bool valid = true;
-    for (; k < len; ++k) {
-      if (i + k >= text.size() || (static_cast<unsigned char>(text[i + k]) & 0xC0) != 0x80) {
-        valid = false;
-        break;
-      }
-      cp = (cp << 6) | (static_cast<unsigned char>(text[i + k]) & 0x3F);
-    }
-    if (!valid || cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
-      out += kReplacement;
-      i += valid ? len : k;
-      continue;
-    }
-    out.append(text.substr(i, len));
-    i += len;
   }
   return out;
 }

@@ -4,7 +4,6 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx-stt-init.h"
 #include "sherpa-onnx-stt-model-options.h"
-#include "sherpa-onnx-stt-native-guard.h"
 #include "OptionMap.h"
 #include "init/SoEngineRegistry.h"
 #include "init/SoGuardedReinit.h"
@@ -64,25 +63,16 @@ bool ReadBlock(JNIEnv* env, const char* name, jobject map, sherpaonnx::OptionMap
   return false;
 }
 
-// Keep the STT allocation-failure classification for both the model and result construction.
+// JniResult guards recognition and conversion together. Provider failures cross as
+// NativeCodedException, allocation failures as NativeOutOfMemoryException.
 template <class Run>
 jobject RecognitionResult(JNIEnv* env, Run&& run) {
-  return sherpaonnx::JniResult(env, [&] {
-    using so::Value;
-    sherpaonnx::SttNativeFailure failure;
-    Value out;
-    const bool ok = sherpaonnx::GuardSttNativeRun(&failure, [&] {
-      auto result = run();
-      if (env->ExceptionCheck()) return;
-      out = sherpaonnx::BuildSttRecognitionJsValue(std::move(result));
-      out.Set("success", Value::Bool(true));
-    });
-    if (ok) return out;
-    auto error = Value::MakeMap();
-    error.Set("success", Value::Bool(false));
-    error.Set("error", Value::String(failure.message.empty() ? "Recognition failed" : failure.message));
-    if (!failure.code.empty()) error.Set("errorCode", Value::String(failure.code));
-    return error;
+  return sherpaonnx::JniResult(env, "STT recognition", [&] {
+    auto result = run();
+    if (env->ExceptionCheck()) return so::Value{};
+    auto out = sherpaonnx::BuildSttRecognitionJsValue(std::move(result));
+    out.Set("success", so::Value::Bool(true));
+    return out;
   });
 }
 

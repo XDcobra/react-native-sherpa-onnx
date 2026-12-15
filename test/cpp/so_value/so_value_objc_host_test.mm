@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,6 +16,18 @@
 #include "live_event_samples.h"
 #include "so_value_snapshot.h"
 #include "result_samples.h"
+
+TEST(SoObjC, NativeBridgeExceptionKeepsTheCause) {
+  @autoreleasepool {
+    @try {
+      throw std::runtime_error("decode failed");
+    } @catch (NSException *exception) {
+      FAIL() << "unexpected Objective-C exception";
+    } @catch (...) {
+      EXPECT_EQ(Utf8FromNSString(SoCaughtExceptionMessage(@"fallback")), "decode failed");
+    }
+  }
+}
 
 namespace {
 

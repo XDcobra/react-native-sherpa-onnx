@@ -256,12 +256,6 @@ static std::vector<SttModelKind> GetKindsFromDirName(const std::string& modelDir
     return out;
 }
 
-static void AppendUniqueDetectionSource(std::vector<DetectionSource>& out, DetectionSource s) {
-    if (std::find(out.begin(), out.end(), s) == out.end()) {
-        out.push_back(s);
-    }
-}
-
 enum class SttResolutionSource {
     kUnknown,
     kExplicitModelType,

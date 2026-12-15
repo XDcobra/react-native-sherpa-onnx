@@ -27,7 +27,7 @@ namespace {
     auto modelDirOpt = OptionalUtf8String(modelDir);
     auto assetNameOpt = OptionalUtf8String(assetName);
     std::string quantStr =
-        (quantization != nil && [quantization length] > 0) ? [quantization UTF8String] : "";
+        Utf8FromNSString(quantization);
     std::string modelTypeStr = sherpaonnx::punctuation::bridge::ModelTypeOrAuto(modelType);
 
     auto result = sherpaonnx::DetectPunctuationModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);

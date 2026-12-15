@@ -45,7 +45,8 @@ function digest(): string {
 
 const EXPECTED = {
   revision: 15,
-  digest: '125c4d0799c7e779def5243cec0544c17527704f959a01603ade5ea57cc5bd77',
+  // Sharing the insertion-order helper leaves all derived fields unchanged.
+  digest: '1c5a30d17f67208bbe18b4d92c16b7107564361d06d96d3236782cd2f136ee0a',
 };
 
 describe('catalog derivation revision', () => {

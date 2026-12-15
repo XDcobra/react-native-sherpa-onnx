@@ -16,7 +16,6 @@ import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.stt.core.SttErrorCodes
-import com.sherpaonnx.stt.core.SttOutOfMemoryException
 import com.sherpaonnx.stt.core.SttPathResolver
 import com.sherpaonnx.stt.core.typedModelOptionsBlock
 import com.sherpaonnx.text.pipeline.TextErrorCodes
@@ -182,7 +181,7 @@ internal class SherpaOnnxSttHelper(
       }
       promise.resolve(null)
     } catch (e: NativeCodedException) {
-      // The audio buffer itself failed (missing, file changed in place, bad range).
+      // Includes STT_PROVIDER_FAILED with run userInfo, as well as buffer failures.
       rejectCoded(promise, e)
     } catch (e: OutOfMemoryError) {
       Log.e(logTag, "transcribe OOM", e)
@@ -193,13 +192,6 @@ internal class SherpaOnnxSttHelper(
       )
     } catch (e: NativeOutOfMemoryException) {
       promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, OfflineOomError.message("speech-to-text"), e)
-    } catch (e: SttOutOfMemoryException) {
-      Log.e(logTag, "transcribe OOM (native): ${e.message}", e)
-      promise.reject(
-        SttErrorCodes.STT_OUT_OF_MEMORY,
-        OfflineOomError.message("speech-to-text"),
-        e
-      )
     } catch (e: Exception) {
       val message = e.message?.takeIf { it.isNotBlank() } ?: "Failed to transcribe from audio buffer"
       Log.e(logTag, "transcribe error: $message", e)
@@ -230,9 +222,6 @@ internal class SherpaOnnxSttHelper(
   }
 
   private fun transcribeResultFromMap(result: HashMap<String, Any>): TranscribeResult {
-    if (result["success"] != true && result["errorCode"] == SttErrorCodes.STT_OUT_OF_MEMORY) {
-      throw SttOutOfMemoryException(result["error"] as? String ?: "Recognition failed")
-    }
     val raw = computePayload(result)
     @Suppress("UNCHECKED_CAST")
     val tokenList = raw["tokens"] as? ArrayList<*>

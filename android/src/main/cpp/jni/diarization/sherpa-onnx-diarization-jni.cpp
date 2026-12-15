@@ -140,7 +140,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
       env->DeleteLocalRef(phase);
     };
   }
-  return sherpaonnx::JniResult(env, [&] {
+  return sherpaonnx::JniResult(env, "Speaker diarization", [&] {
     auto result = wrapper->processMonoSamples(view.data, n, view.sampleRate, includeOverlap == JNI_TRUE,
                                                onProgress, [&run] { return run.IsStopped(); });
     // Android populates the output buffer in Kotlin. The public timeline remains empty.
@@ -159,7 +159,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeReclust
   if (!wrapper) return nullptr;
   LOGI("nativeReclusterDiarization: numClusters=%d threshold=%f computeConfidence=%d", numClusters, threshold,
        computeConfidence == JNI_TRUE ? 1 : 0);
-  return sherpaonnx::JniResult(env, [&] {
+  return sherpaonnx::JniResult(env, "Speaker reclustering", [&] {
     return sherpaonnx::BuildDiarizationProcessJsValue(
         wrapper->recluster(numClusters, threshold, computeConfidence == JNI_TRUE));
   });
@@ -170,7 +170,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeGetClus
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   OfflineLease wrapper = AcquireOfflineOrThrow(env, instanceId);
   if (!wrapper) return nullptr;
-  return sherpaonnx::JniResult(env, [&] {
+  return sherpaonnx::JniResult(env, "Cluster embedding lookup", [&] {
     return sherpaonnx::BuildDiarizationClusterEmbeddingsJsValue(wrapper->getClusterEmbeddings());
   });
 }
@@ -236,7 +236,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
   StreamingLease wrapper = AcquireStreamingOrThrow(env, instanceId);
   if (!wrapper) return nullptr;
 
-  return sherpaonnx::JniResult(env, [&] {
+  return sherpaonnx::JniResult(env, "Streaming diarization", [&] {
     const jsize count = samples ? env->GetArrayLength(samples) : 0;
     if (env->ExceptionCheck()) return so::Value();
     std::vector<float> buf(static_cast<size_t>(count));
@@ -260,7 +260,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
     return nullptr;
   }
 
-  return sherpaonnx::JniResult(env, [&] {
+  return sherpaonnx::JniResult(env, "Streaming diarization", [&] {
     return sherpaonnx::BuildDiarizationFeedJsValue(wrapper->feed(view.count > 0 ? view.data : nullptr, view.count));
   });
 }
@@ -270,7 +270,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFlushSt
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   StreamingLease wrapper = AcquireStreamingOrThrow(env, instanceId);
   if (!wrapper) return nullptr;
-  return sherpaonnx::JniResult(env, [&] { return sherpaonnx::BuildDiarizationFeedJsValue(wrapper->flush()); });
+  return sherpaonnx::JniResult(env, "Streaming diarization flush", [&] { return sherpaonnx::BuildDiarizationFeedJsValue(wrapper->flush()); });
 }
 
 JNIEXPORT void JNICALL

@@ -9,6 +9,7 @@
  *  - one directory-leaf helper.
  */
 #include "fake_onnx_model.h"
+#include "common/ModelFileResolve.h"
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-model-detect-unified.h"
 #include "sherpa-onnx-model-detect.h"
@@ -285,6 +286,29 @@ TEST(HardwareNames, WholeTokensAndExtensionsAreHardwareSpecific) {
   const std::string hwDir = "/models/sherpa-onnx-rk3588-zipformer";
   EXPECT_TRUE(sherpaonnx::DetectSttModelFromFileList(Files(hwDir, {"tokens.txt"}), hwDir, "transducer")
                   .isHardwareSpecificUnsupported);
+}
+
+TEST(DetectionSources, FirstOccurrenceKeepsItsPosition) {
+  using Source = sherpaonnx::DetectionSource;
+  std::vector<Source> sources;
+  for (auto source : {Source::kDirName, Source::kFileListing, Source::kDirName}) {
+    AppendUniqueDetectionSource(sources, source);
+  }
+  EXPECT_EQ(sources, (std::vector<Source>{Source::kDirName, Source::kFileListing}));
+}
+
+TEST(ModelFileResolve, ConventionalThenFamilyThenLexical) {
+  using sherpaonnx::ResolveModelFileInDir;
+  const auto dir = TempDir("resolve_model");
+  EXPECT_EQ(ResolveModelFileInDir(dir.string()), dir.string());
+  WriteFile(dir / "segmentation.onnx", "");
+  WriteFile(dir / "another.ort", "");
+  EXPECT_EQ(ResolveModelFileInDir(dir.string()), (dir / "another.ort").string());
+  EXPECT_EQ(ResolveModelFileInDir(dir.string(), {"segmentation.onnx"}), (dir / "segmentation.onnx").string());
+  WriteFile(dir / "model.int8.ort", "");
+  EXPECT_EQ(ResolveModelFileInDir(dir.string(), {"segmentation.onnx"}), (dir / "model.int8.ort").string());
+  EXPECT_EQ(ResolveModelFileInDir((dir / "another.ort").string()), (dir / "another.ort").string());
+  fs::remove_all(dir);
 }
 
 // ---- the "auto" sentinel ----------------------------------------------------------------------

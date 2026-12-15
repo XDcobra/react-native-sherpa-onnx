@@ -12,7 +12,7 @@
 #include "../ort/ProviderAttemptInfo.h"
 #include "sherpa-onnx-online-stt-init-defaults.h"
 #include "sherpa-onnx-online-stt-tail-padding.h"
-#include "sherpa-onnx-stt-native-guard.h"
+#include "../ort/NativeRunGuard.h"
 #include "sherpa-onnx-validate-online-stt.h"
 
 #include <cstdint>
@@ -89,10 +89,10 @@ public:
 
     /**
      * Creates a stream. Returns false on failure; when `failure` is given it
-     * says why (code STT_OUT_OF_MEMORY for a std::bad_alloc).
+     * reports a native exception (outOfMemory for a std::bad_alloc).
      */
     bool createStream(const std::string& streamId, const std::string& hotwords,
-                      SttNativeFailure* failure = nullptr);
+                      NativeRunFailure* failure = nullptr);
     void acceptWaveform(const std::string& streamId, int32_t sampleRate, const float* samples, size_t n);
     void inputFinished(const std::string& streamId);
     void decode(const std::string& streamId);

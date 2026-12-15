@@ -5,6 +5,7 @@
 #include <string>
 
 #include "punct-text-input-mode.h"
+#include "SoObjC.h"
 
 namespace punct_text_input_normalization {
 
@@ -14,7 +15,9 @@ using sherpaonnx::punct_text::kDefaultInputModeOffline;
 using sherpaonnx::punct_text::kDefaultInputModeOnline;
 
 inline std::string resolve_mode(NSString *mode, const char *default_mode) {
-  return sherpaonnx::punct_text::ResolvePunctuationTextInputMode(mode.UTF8String, default_mode);
+  const auto raw = Utf8FromNSString(mode);
+  return sherpaonnx::punct_text::ResolvePunctuationTextInputMode(
+      raw.find('\0') == std::string::npos ? raw.c_str() : nullptr, default_mode);
 }
 
 inline std::string normalize(const std::string &text, const std::string &mode) {
@@ -27,11 +30,11 @@ inline std::string normalize(const std::string &text, const std::string &mode) {
   if (ns == nil) {
     return text;
   }
-  NSString *lower = [ns lowercaseString];
+  NSString *lower = [ns lowercaseStringWithLocale:nil];
   if (lower == nil) {
     return text;
   }
-  return std::string(lower.UTF8String ?: "");
+  return Utf8FromNSString(lower);
 }
 
 }  // namespace punct_text_input_normalization

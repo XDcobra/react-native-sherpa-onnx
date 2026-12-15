@@ -1,3 +1,4 @@
+#include "../common/Utf8.h"
 #include "PdfStructureBuilder.h"
 
 #include <algorithm>
@@ -13,37 +14,11 @@ namespace pdf {
 namespace {
 
 int Utf16Len(const std::string& s) {
-  int n = 0;
-  for (size_t i = 0; i < s.size();) {
-    const unsigned char c = static_cast<unsigned char>(s[i]);
-    size_t len = 1;
-    int units = 1;
-    if (c >= 0xF0) {
-      len = 4;
-      units = 2;
-    } else if (c >= 0xE0) {
-      len = 3;
-    } else if (c >= 0xC0) {
-      len = 2;
-    }
-    i += len;
-    n += units;
-  }
-  return n;
+  return sherpaonnx::Utf16Length(s);
 }
 
 uint32_t DecodeAt(const std::string& s, size_t i) {
-  const unsigned char c = static_cast<unsigned char>(s[i]);
-  if (c < 0x80) return c;
-  if (c >= 0xF0 && i + 3 < s.size()) {
-    return ((c & 0x07u) << 18) | ((s[i + 1] & 0x3Fu) << 12) | ((s[i + 2] & 0x3Fu) << 6) |
-           (s[i + 3] & 0x3Fu);
-  }
-  if (c >= 0xE0 && i + 2 < s.size()) {
-    return ((c & 0x0Fu) << 12) | ((s[i + 1] & 0x3Fu) << 6) | (s[i + 2] & 0x3Fu);
-  }
-  if (c >= 0xC0 && i + 1 < s.size()) return ((c & 0x1Fu) << 6) | (s[i + 1] & 0x3Fu);
-  return c;
+  return sherpaonnx::Utf8DecodeLenient(s, i);
 }
 
 uint32_t FirstCp(const std::string& s) { return s.empty() ? 0 : DecodeAt(s, 0); }

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common/DetectResultValue.h"
+#include "document/DocStructureJsValue.h"
 #include "alignment/AlignmentJsValue.h"
 #include "enhancement/EnhancementJsValue.h"
 #include "separation/SeparationJsValue.h"
@@ -357,10 +358,27 @@ inline Samples Alignment() {
   };
 }
 
+inline Samples Structure() {
+  TxtStructure st;
+  st.format = "pdf";
+  st.title = "Title";
+  st.creator = "Author";
+  st.language = "en";
+  st.blocks.resize(1);
+  auto& page = st.sections.emplace_back();
+  page.kind = "text";
+  page.titleSource = "heading";
+  page.title = "Chapter";
+  page.label = "iv";
+  page.blockCount = 1;
+  page.utf16End = 6;
+  return {{"document_structure", sherpaonnx::BuildStructureSummary(st)}};
+}
+
 inline Samples All() {
   Samples samples;
   for (auto make : {Slid, AudioTagging, Vad, Kws, Punctuation, SpeakerEmbedding, Diarization, Detect, Init,
-                    Stt, Tts, Alignment}) {
+                    Stt, Tts, Alignment, Structure}) {
     for (auto& sample : make()) samples.push_back(std::move(sample));
   }
   return samples;

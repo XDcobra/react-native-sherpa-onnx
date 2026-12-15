@@ -10,6 +10,21 @@
 namespace sherpa_onnx {
 namespace pdf {
 
+// PDFium exposes both UTF-16 strings and indexed character values (which may
+// already be full scalars). Consume a low surrogate only when it completes a pair.
+template <typename Index, typename Read>
+uint32_t ReadPdfScalar(Index& i, Index count, Read read) {
+  const uint32_t cp = read(i);
+  if (cp >= 0xd800 && cp < 0xdc00 && i + 1 < count) {
+    const uint32_t lo = read(i + 1);
+    if (lo >= 0xdc00 && lo < 0xe000) {
+      ++i;
+      return 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00);
+    }
+  }
+  return (cp >= 0xd800 && cp < 0xe000) || cp > 0x10ffff ? 0xfffd : cp;
+}
+
 enum class PdfTextLayout {
   /** One line per text line, joined by "\n" (default). */
   kLines,

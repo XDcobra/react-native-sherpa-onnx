@@ -6,6 +6,8 @@
 #include <string>
 
 #include "jni/utf8_lenient.h"
+#include "textbuffer/TxtUtf16Codec.h"
+#include "document/DocUtf16.h"
 
 namespace {
 
@@ -65,6 +67,31 @@ TEST(Utf16ToUtf8Lenient, NulStaysOneByte) {
 TEST(Utf16ToUtf8Lenient, RoundTripsThroughTheDecoder) {
   const std::u16string text = u"Grüße 海 \U0001F600";
   EXPECT_EQ(Decode(Encode(text)), text);
+}
+
+TEST(Utf8Offsets, TruncatedSequencesCountOneUnitPerInvalidByte) {
+  for (const auto& [text, units] : std::vector<std::pair<std::string, int>>{
+           {"\xe2\x82", 2}, {"\xc3", 1}, {"\xf0\x9f\x98", 3}, {"\xf8", 1},
+           {"\xf0\x9f\x98\x80", 2}, {"A海😀", 4}, {std::string("a\0b", 3), 3},
+           {"\xe2x\x80", 3}, {"\xed\xa0\x80", 3}}) {
+    EXPECT_EQ(sherpaonnx::Utf16Length(text), units);
+    EXPECT_EQ(sherpa_onnx::document::Utf16LengthOfUtf8(text), units);
+    EXPECT_EQ(txt_utf16_length(text), units);
+    EXPECT_EQ(txt_utf16_from_utf8(text).size(), units);
+    EXPECT_EQ(txt_utf16_slice_units(text, 0, units), txt_utf16_from_utf8(text));
+    EXPECT_EQ(txt_utf16_slice(text, 0, units), text);
+  }
+}
+
+TEST(Utf8Offsets, StrictRejectsWithoutConsumingAndLenientMakesProgress) {
+  for (const char* bad : {"\xc0\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xc3", "\xe2x"}) {
+    size_t i = 0;
+    char32_t cp = 0;
+    EXPECT_FALSE(sherpaonnx::Utf8DecodeOne(bad, i, cp));
+    EXPECT_EQ(i, 0u);
+    EXPECT_EQ(sherpaonnx::Utf8DecodeLenient(bad, i), 0xfffd);
+    EXPECT_EQ(i, 1u);
+  }
 }
 
 }  // namespace

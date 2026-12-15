@@ -1,5 +1,7 @@
 package com.sherpaonnx.punctuation.core
 
+import java.util.Locale
+
 /**
  * Input casing applied before punctuation inference. The default depends on the model family:
  * offline CT-Transformer looks tokens up in lowercase itself and keeps the input casing in its
@@ -23,10 +25,14 @@ object PunctuationTextInputNormalization {
     }
   }
 
+  /** Called by the native offline buffer path and the string path below. */
+  @JvmStatic
+  fun lowercase(text: String): String = text.lowercase(Locale.ROOT)
+
   fun normalize(text: String, mode: String?, default: String): String {
     return when (resolve(mode, default)) {
       MODE_NONE -> text
-      else -> text.lowercase()
+      else -> lowercase(text)
     }
   }
 }

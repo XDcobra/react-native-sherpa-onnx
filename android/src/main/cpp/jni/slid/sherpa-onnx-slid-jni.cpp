@@ -140,13 +140,17 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeSpansFro
   SlidLease inst = AcquireOrThrow(env, instanceId);
   if (!inst) return nullptr;
   const jsize count = starts ? env->GetArrayLength(starts) : 0;
-  if (!starts || !ends || !durations || env->GetArrayLength(ends) != count ||
-      env->GetArrayLength(durations) != count) {
+  if (env->ExceptionCheck()) return nullptr;
+  const jsize endCount = ends ? env->GetArrayLength(ends) : 0;
+  if (env->ExceptionCheck()) return nullptr;
+  const jsize durationCount = durations ? env->GetArrayLength(durations) : 0;
+  if (env->ExceptionCheck()) return nullptr;
+  if (!starts || !ends || !durations || endCount != count || durationCount != count) {
     sherpaonnx::JniThrowCoded(env, kLanguageIdCodes.invalidArgument,
                              "starts, ends and durations must have the same length");
     return nullptr;
   }
-  return sherpaonnx::JniResult(env, [&]() -> so::Value {
+  return sherpaonnx::JniResult(env, "Language identification", [&]() -> so::Value {
     std::vector<jint> startValues(count), endValues(count);
     std::vector<jlong> durationValues(count);
     if (count > 0) {

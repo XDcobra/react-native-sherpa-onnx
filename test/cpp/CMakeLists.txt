@@ -1233,6 +1233,8 @@ add_executable(imagebuffer_host_test
   "${IMAGEBUFFER_TEST_DIR}/imagebuffer_export_test.cpp"
   "${IMAGEBUFFER_TEST_DIR}/imagebuffer_encode_select_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
+)
+add_library(imagebuffer_host_core OBJECT
   "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"
   "${IMAGE_CPP_ROOT}/ImageRegistry.cpp"
   "${IMAGE_CPP_ROOT}/ImageFileLazyBackend.cpp"
@@ -1252,17 +1254,30 @@ add_executable(imagebuffer_host_test
   "${PDF_CPP_ROOT}/PdfPageRasterizer.cpp"
   "${PDF_CPP_ROOT}/PdfLazySession.cpp"
 )
-target_include_directories(imagebuffer_host_test PRIVATE
+target_include_directories(imagebuffer_host_core PUBLIC
   "${IMAGE_CPP_ROOT}"
   "${IMAGE_CPP_ROOT}/decode"
   "${IMAGE_CPP_ROOT}/.."
   "${PDF_CPP_ROOT}"
   "${IMAGEBUFFER_TEST_DIR}"
 )
-target_link_libraries(imagebuffer_host_test PRIVATE ${IMAGEBUFFER_GTEST_LIBS})
+target_link_libraries(imagebuffer_host_test PRIVATE imagebuffer_host_core ${IMAGEBUFFER_GTEST_LIBS})
+if(APPLE)
+  set(IMAGEBUFFER_IOS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/imagebuffer")
+  # This process owns its singleton registry and once flag, independent of catalog fixtures.
+  add_executable(image_registry_init_test
+    "${IMAGEBUFFER_IOS_ROOT}/ImageRegistryInit.mm"
+    "${IMAGEBUFFER_TEST_DIR}/image_registry_init_test.mm")
+  target_include_directories(image_registry_init_test PRIVATE
+    "${IMAGEBUFFER_IOS_ROOT}" "${IMAGEBUFFER_IOS_ROOT}/../common")
+  target_compile_options(image_registry_init_test PRIVATE -fobjc-arc)
+  target_link_libraries(image_registry_init_test PRIVATE imagebuffer_host_core ${IMAGEBUFFER_GTEST_LIBS}
+    "-framework Foundation" "-framework CoreGraphics" "-framework ImageIO")
+  add_test(NAME image_registry_init_test COMMAND $<TARGET_FILE:image_registry_init_test>)
+endif()
 # Threads for ImageRegistry neighbor prefetch (std::thread).
 find_package(Threads REQUIRED)
-target_link_libraries(imagebuffer_host_test PRIVATE Threads::Threads)
+target_link_libraries(imagebuffer_host_core PUBLIC Threads::Threads)
 
 # Optional libwebp for WebP decode tests
 find_package(PkgConfig QUIET)
@@ -1270,8 +1285,8 @@ set(_IMAGEBUFFER_HAS_LIBWEBP OFF)
 if(PkgConfig_FOUND)
   pkg_check_modules(LIBWEBP IMPORTED_TARGET libwebp)
   if(TARGET PkgConfig::LIBWEBP)
-    target_link_libraries(imagebuffer_host_test PRIVATE PkgConfig::LIBWEBP)
-    target_compile_definitions(imagebuffer_host_test PRIVATE HAVE_LIBWEBP=1)
+    target_link_libraries(imagebuffer_host_core PUBLIC PkgConfig::LIBWEBP)
+    target_compile_definitions(imagebuffer_host_core PUBLIC HAVE_LIBWEBP=1)
     set(_IMAGEBUFFER_HAS_LIBWEBP ON)
   endif()
 endif()
@@ -1282,15 +1297,15 @@ if(NOT _IMAGEBUFFER_HAS_LIBWEBP)
   find_library(LIBWEBP_LIBRARY webp
     HINTS /opt/homebrew/lib /usr/local/lib /usr/lib)
   if(LIBWEBP_INCLUDE_DIR AND LIBWEBP_LIBRARY)
-    target_include_directories(imagebuffer_host_test PRIVATE "${LIBWEBP_INCLUDE_DIR}")
-    target_link_libraries(imagebuffer_host_test PRIVATE "${LIBWEBP_LIBRARY}")
+    target_include_directories(imagebuffer_host_core PUBLIC "${LIBWEBP_INCLUDE_DIR}")
+    target_link_libraries(imagebuffer_host_core PUBLIC "${LIBWEBP_LIBRARY}")
     # libwebp often needs sharpyuv on modern builds
     find_library(LIBSHARPYUV_LIBRARY sharpyuv
       HINTS /opt/homebrew/lib /usr/local/lib /usr/lib)
     if(LIBSHARPYUV_LIBRARY)
-      target_link_libraries(imagebuffer_host_test PRIVATE "${LIBSHARPYUV_LIBRARY}")
+      target_link_libraries(imagebuffer_host_core PUBLIC "${LIBSHARPYUV_LIBRARY}")
     endif()
-    target_compile_definitions(imagebuffer_host_test PRIVATE HAVE_LIBWEBP=1)
+    target_compile_definitions(imagebuffer_host_core PUBLIC HAVE_LIBWEBP=1)
     set(_IMAGEBUFFER_HAS_LIBWEBP ON)
   endif()
 endif()
@@ -1382,9 +1397,14 @@ target_include_directories(textbuffer_host_test PRIVATE
   "${TEXTBUFFER_CPP_ROOT}"
 )
 if(APPLE)
-  target_include_directories(textbuffer_host_test PRIVATE "${TEXTBUFFER_IOS_ROOT}")
+  target_sources(textbuffer_host_test PRIVATE "${TEXTBUFFER_TEST_DIR}/text_bridge_utf8_test.mm")
+  target_include_directories(textbuffer_host_test PRIVATE
+    "${TEXTBUFFER_IOS_ROOT}" "${TEXTBUFFER_IOS_ROOT}/../common"
+    "${TEXTBUFFER_IOS_ROOT}/../punctuation/core" "${TEXTBUFFER_CPP_ROOT}/.."
+    "${TEXTBUFFER_CPP_ROOT}/../punctuation")
+  target_link_libraries(textbuffer_host_test PRIVATE "-framework Foundation")
   set_source_files_properties(
-    "${TEXTBUFFER_IOS_ROOT}/TxtJetsamCaps.mm"
+    "${TEXTBUFFER_IOS_ROOT}/TxtJetsamCaps.mm" "${TEXTBUFFER_TEST_DIR}/text_bridge_utf8_test.mm"
     PROPERTIES COMPILE_FLAGS "-fobjc-arc"
   )
 endif()
@@ -1723,7 +1743,9 @@ if(SHERPA_ONNX_HOST_ENABLE_LEXBOR AND LIBARCHIVE_INCLUDE_DIR AND LIBARCHIVE_LIBR
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
   )
 else()
-  message(STATUS "reader_host_test: needs lexbor + libarchive (skipped)")
+  # Offset and slicing tests that construct the reader snapshot without an EPUB fixture.
+  add_test(NAME reader_host_test COMMAND $<TARGET_FILE:reader_host_test>
+    --gtest_filter=ReaderTextSlice.MalformedPrefixKeepsHtmlStyleAndReaderOffsetsAligned:ReaderTextHash.*)
 endif()
 
 # --- Shared codec layer (no video/image includes) ---

@@ -15,9 +15,14 @@ struct SoLifecycleGuard {
   void enqueue(NSString *feature, dispatch_block_t block) const {
     const auto guard = *this;
     SherpaOnnxRunModelLifecycle(feature, ^{
-      try {
+      @try {
         block();
-      } catch (...) {
+      } @catch (NSException *exception) {
+        NSString *message = exception.reason.length
+            ? [NSString stringWithFormat:@"%@: %@", exception.name, exception.reason]
+            : exception.name;
+        guard.rejectFailure(false, message);
+      } @catch (...) {
         guard.rejectException();
       }
     });
@@ -32,13 +37,16 @@ struct SoLifecycleGuard {
     } else {
       sherpaonnx::SetNativeFailure(&failure, false, label, nullptr);
     }
-    const char *code = operation == Destroy ? codes.destroyError(failure.outOfMemory)
-                                           : (failure.outOfMemory ? codes.outOfMemory : codes.initFailed);
+    rejectFailure(failure.outOfMemory, SoNSString(failure.message.c_str(), @"Native error"));
+  }
+
+  void rejectFailure(bool outOfMemory, NSString *message) const noexcept {
+    const char *code = operation == Destroy ? codes.destroyError(outOfMemory)
+                                           : (outOfMemory ? codes.outOfMemory : codes.initFailed);
     if (reject) {
-      reject(SoLifecycleCode(code, operation == Init ? codes.initFailed : codes.destroyFailed),
-             SoNSString(failure.message.c_str(), @"Native error"), nil);
+      reject(SoLifecycleCode(code, operation == Init ? codes.initFailed : codes.destroyFailed), message, nil);
     } else {
-      NSLog(@"[SherpaOnnx] %s: %s (no reject block)", code, failure.message.c_str());
+      NSLog(@"[SherpaOnnx] %s: %@ (no reject block)", code, message);
     }
   }
 };

@@ -4,7 +4,6 @@ import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.stt.core.SttErrorCodes
-import com.sherpaonnx.stt.core.SttOutOfMemoryException
 import com.sherpaonnx.stt.facade.SherpaOnnxSttHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
 import com.sherpaonnx.errors.StartCodesId
@@ -29,8 +28,6 @@ internal class SttOfflineLivePipelineWorker(
   override val outOfMemoryCode = SttErrorCodes.STT_OUT_OF_MEMORY
   override val failureCode = SttErrorCodes.TRANSCRIBE_FAILED
   override val featureName = "speech-to-text"
-
-  override fun isModuleOutOfMemory(e: Throwable) = e is SttOutOfMemoryException
 
   override fun isEngineGone(e: Throwable) =
     e is NativeCodedException && e.code == SttErrorCodes.INSTANCE_NOT_FOUND

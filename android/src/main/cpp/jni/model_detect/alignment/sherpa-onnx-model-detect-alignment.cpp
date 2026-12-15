@@ -13,12 +13,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-static void AppendUniqueDetectionSource(std::vector<sherpaonnx::DetectionSource>& out, sherpaonnx::DetectionSource s) {
-    if (std::find(out.begin(), out.end(), s) == out.end()) {
-        out.push_back(s);
-    }
-}
-
 sherpaonnx::AlignmentDetectResult DetectAlignmentModelFromFiles(
     const std::vector<FileEntry>& files,
     const std::string& modelDir,

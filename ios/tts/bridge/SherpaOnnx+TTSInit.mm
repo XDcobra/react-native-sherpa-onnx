@@ -128,17 +128,11 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
 {
     RCTLogInfo(@"Detecting TTS model modelDir=%@ assetName=%@", modelDir, assetName);
     @try {
-        std::optional<std::string> modelDirOpt;
-        if (modelDir != nil && [modelDir length] > 0) {
-            modelDirOpt = std::string([modelDir UTF8String]);
-        }
-        std::optional<std::string> assetNameOpt;
-        if (assetName != nil && [assetName length] > 0) {
-            assetNameOpt = std::string([assetName UTF8String]);
-        }
-        std::string quantStr = (quantization != nil && [quantization length] > 0) ? [quantization UTF8String] : "";
-        std::string modelTypeStr = !SoIsAutoModelType(modelType)
-            ? [modelType UTF8String] : "auto";
+        const auto modelDirOpt = OptionalUtf8String(modelDir);
+        const auto assetNameOpt = OptionalUtf8String(assetName);
+        const std::string quantStr = Utf8FromNSString(quantization);
+        std::string modelTypeStr = Utf8FromNSString(modelType);
+        if (sherpaonnx::model_kinds::IsAutoModelType(modelTypeStr)) modelTypeStr = "auto";
         sherpaonnx::TtsDetectResult result =
             sherpaonnx::DetectTtsModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
 

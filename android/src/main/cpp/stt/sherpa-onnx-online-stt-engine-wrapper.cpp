@@ -15,7 +15,7 @@
 
 #include <cmath>
 #include "sherpa-onnx-stt-modeling-unit.h"
-#include "sherpa-onnx-stt-native-guard.h"
+#include "sherpa-onnx-stt-codes.h"
 #include "sherpa-onnx-model-detect-helper.h"
 #include "onnx-model-metadata.h"
 #include "sherpa-onnx-validate-online-stt.h"
@@ -212,7 +212,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
         CheckSttQnnFiles(OnlineSttQnnRoles(ParseOnlineSttModelType(modelType)), qnn);
     if (!files.empty()) {
       result.error = files;
-      result.errorCode = kSttErrorInvalidArgument;
+      result.errorCode = kSttCodes.invalidArgument;
       LOGE("%s", result.error.c_str());
       return result;
     }
@@ -281,7 +281,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     if (ladder.out_of_memory) {
       // An allocation failure (std::bad_alloc, or one ONNX Runtime caught and
       // rethrew as text) ends the attempt list.
-      result.errorCode = kSttErrorOutOfMemory;
+      result.errorCode = kSttCodes.outOfMemory;
       result.error = "Not enough memory to load the speech-to-text model: " + ladder.error;
     } else {
       result.error = "OnlineRecognizer Create failed: " + ladder.error;
@@ -347,10 +347,10 @@ OnlineSttInitResult OnlineSttWrapper::initialize(const OnlineSttEngineConfig& co
 
 bool OnlineSttWrapper::createStream(const std::string& streamId,
                                     const std::string& hotwords,
-                                    SttNativeFailure* failure) {
+                                    NativeRunFailure* failure) {
   if (!pImpl->initialized || !pImpl->recognizer) return false;
   if (pImpl->streams.count(streamId)) return false;
-  return GuardSttNativeRun(failure, [&] {
+  return GuardNativeRunReport("OnlineRecognizer CreateStream", failure, [&] {
     sherpa_onnx::cxx::OnlineStream stream =
         hotwords.empty() ? pImpl->recognizer->CreateStream()
                          : pImpl->recognizer->CreateStream(hotwords);

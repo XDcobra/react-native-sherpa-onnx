@@ -187,7 +187,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeShutdownAll
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeVadAlignmentResult(
     JNIEnv* env, jclass, jstring jOutputId, jstring jGranularity, jobjectArray groups, jintArray mappedCounts) {
-  return sherpaonnx::JniResult(env, [&]() -> so::Value {
+  return sherpaonnx::JniResult(env, "Alignment", [&]() -> so::Value {
     using so::Value;
     const auto id = JStringToUtf8(env, jOutputId);
     if (env->ExceptionCheck()) return {};

@@ -13,6 +13,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -96,10 +97,11 @@ class FakeVm {
       EXPECT_FALSE(g_->pending_);
       return reinterpret_cast<Obj*>(object)->className == reinterpret_cast<Obj*>(cls)->className;
     };
-    table_.ThrowNew = [](JNIEnv*, jclass cls, const char*) -> jint {
+    table_.ThrowNew = [](JNIEnv*, jclass cls, const char* message) -> jint {
       EXPECT_FALSE(g_->pending_);
       g_->pending_ = true;
       g_->exceptionClass_ = reinterpret_cast<Obj*>(cls)->className;
+      g_->message_ = message ? message : "";
       return JNI_OK;
     };
     env_.functions = &table_;
@@ -119,6 +121,7 @@ class FakeVm {
     exceptionClass_ = exception;
   }
   void FailFloatAllocation() { failFloatAllocation_ = true; }
+  const std::string& message() const { return message_; }
   const std::string& exceptionClass() const { return exceptionClass_; }
   int calls() const { return calls_; }
   int findClasses() const { return findClasses_; }
@@ -347,6 +350,7 @@ class FakeVm {
   bool pending_ = false;
   bool failFloatAllocation_ = false;
   std::string exceptionClass_;
+  std::string message_;
   static FakeVm* g_;
 
  public:
@@ -689,6 +693,18 @@ TEST(JniSoValue, ResultsMatchFrozenWire) {
     EXPECT_EQ(FakeVm::Snapshot(reinterpret_cast<Obj*>(out), true), goldens.at(name)) << name;
     EXPECT_EQ(vm.HeldLocalRefs(), 1) << name;
   }
+}
+
+TEST(JniSoValue, RunFailureNamesTheOperationAndPreservesTheCause) {
+  FakeVm vm;
+  auto result = sherpaonnx::JniResult(vm.env(), "STT recognition", []() -> so::Value {
+    throw std::runtime_error("Decode failed");
+  });
+  EXPECT_EQ(result, nullptr);
+  ASSERT_TRUE(vm.pending());
+  EXPECT_EQ(vm.exceptionClass(), "java/lang/RuntimeException");
+  EXPECT_EQ(vm.message(), "STT recognition failed: Decode failed");
+  vm.env()->ExceptionClear();
 }
 
 TEST(JniSoValue, ResultTranslatesOnlyJavaOutOfMemoryToNativeOutOfMemory) {

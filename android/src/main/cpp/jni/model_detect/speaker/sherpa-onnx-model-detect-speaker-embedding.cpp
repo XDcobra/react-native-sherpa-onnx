@@ -17,15 +17,6 @@ using namespace sherpaonnx::model_detect;
 using sherpaonnx::speaker_embedding::online_guard::LooksLikeAbsolutePath;
 using sherpaonnx::speaker_embedding::online_guard::RunOnlineCompatibilityGuard;
 
-void AppendUniqueDetectionSource(
-    std::vector<sherpaonnx::DetectionSource>& out,
-    sherpaonnx::DetectionSource s
-) {
-    if (std::find(out.begin(), out.end(), s) == out.end()) {
-        out.push_back(s);
-    }
-}
-
 std::vector<sherpaonnx::SpeakerEmbeddingModelKind> GetKindsFromDirNameSpeakerEmbedding(
     const std::string& modelDir
 ) {

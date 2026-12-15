@@ -105,6 +105,10 @@
 -keep class com.sherpaonnx.textbuffer.LiveTextPartialDelivery {
     public static void emitFromNative(...);
 }
+# The offline punctuation buffer uses the same Unicode casing as string input.
+-keep class com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization {
+    public static java.lang.String lowercase(java.lang.String);
+}
 -keep class com.sherpaonnx.ocr.OcrNative {
     public static void onNativeProgress(java.lang.String, int, int, java.lang.String, int, int);
 }

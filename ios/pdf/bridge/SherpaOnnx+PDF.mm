@@ -13,33 +13,14 @@
 #include "pdf/PdfTextPopulate.h"
 #include "pdf/PdfTypes.h"
 
-#include <mutex>
+#include "ImageRegistryInit.h"
+#include "SoObjC.h"
 #include <string>
 #include <vector>
 
 using sherpa_onnx::image::ImageRegistry;
 using sherpa_onnx::image::ImageThresholdPathType;
-using sherpa_onnx::image::ImageThresholdPlatform;
-
-namespace {
-
-void EnsureImageRegistryInitForPdf() {
-  static std::once_flag once;
-  std::call_once(once, []() {
-    NSString *cache =
-        [NSTemporaryDirectory() stringByAppendingPathComponent:@"sherpa-image"];
-    [[NSFileManager defaultManager] createDirectoryAtPath:cache
-                              withIntermediateDirectories:YES
-                                               attributes:nil
-                                                    error:nil];
-    auto &reg = ImageRegistry::Instance();
-    reg.SetCacheDir([cache UTF8String]);
-    uint64_t ram = [[NSProcessInfo processInfo] physicalMemory];
-    reg.ConfigureThreshold(ImageThresholdPlatform::Ios, ram);
-  });
-}
-
-}  // namespace
+using sherpa_onnx::image::EnsureImageRegistryInit;
 
 static NSMutableDictionary<NSString *, FileIOReadHandle *> *gPdfLazyHandles;
 static NSLock *gPdfLazyLock;
@@ -94,6 +75,7 @@ RCT_EXPORT_METHOD(extractPdfTextLayer : (NSDictionary *)source textOutBufferId :
                       NSString *)textOutBufferId options : (NSDictionary *)
                       options resolve : (RCTPromiseResolveBlock)
                           resolve reject : (RCTPromiseRejectBlock)reject) {
+  @try {
   if (!sherpa_onnx::pdf::IsPdfiumCompiledIn()) {
     reject(@"PDF_PDFIUM_DISABLED",
            @"PDFium is not linked. Rebuild with SHERPA_ONNX_ENABLE_PDFIUM=1 "
@@ -183,22 +165,27 @@ RCT_EXPORT_METHOD(extractPdfTextLayer : (NSDictionary *)source textOutBufferId :
                        body:@{@"done" : @1, @"total" : @1, @"phase" : @"done"}];
   }
 
-  NSString *nsText = [NSString stringWithUTF8String:result.text.c_str()] ?: @"";
   NSMutableDictionary *out = [@{
     @"pageCount" : @(result.page_count),
     @"pagesWithText" : @(result.pages_with_text),
-    @"utf16Length" : @(nsText.length),
+    @"utf16Length" : @(txt_utf16_length(result.text)),
     @"spatialSpanCount" : @((NSInteger)result.spans.size()),
   } mutableCopy];
   if (result.structure) {
     out[@"structure"] = SherpaDocStructureSummary(*result.structure);
   }
   resolve(out);
+  } @catch (NSException *exception) {
+    reject(@"PDF_OPEN_FAILED", exception.reason ?: @"Native operation failed", nil);
+  } @catch (...) {
+    reject(@"PDF_OPEN_FAILED", SoCaughtExceptionMessage(@"Unexpected native error"), nil);
+  }
 }
 
 RCT_EXPORT_METHOD(rasterizePdfPages : (NSDictionary *)source options : (
                       NSDictionary *)options resolve : (RCTPromiseResolveBlock)
                           resolve reject : (RCTPromiseRejectBlock)reject) {
+  @try {
   if (!sherpa_onnx::pdf::IsPdfiumCompiledIn()) {
     reject(@"PDF_PDFIUM_DISABLED",
            @"PDFium is not linked. Rebuild with SHERPA_ONNX_ENABLE_PDFIUM=1 "
@@ -207,7 +194,7 @@ RCT_EXPORT_METHOD(rasterizePdfPages : (NSDictionary *)source options : (
     return;
   }
 
-  EnsureImageRegistryInitForPdf();
+  EnsureImageRegistryInit();
 
   NSString *errCode = nil;
   NSString *errMsg = nil;
@@ -380,6 +367,11 @@ RCT_EXPORT_METHOD(rasterizePdfPages : (NSDictionary *)source options : (
                                  created.info.storageKind)],
     @"pageCount" : @(raster.page_count),
   });
+  } @catch (NSException *exception) {
+    reject(@"PDF_OPEN_FAILED", exception.reason ?: @"Native operation failed", nil);
+  } @catch (...) {
+    reject(@"PDF_OPEN_FAILED", SoCaughtExceptionMessage(@"Unexpected native error"), nil);
+  }
 }
 
 @end

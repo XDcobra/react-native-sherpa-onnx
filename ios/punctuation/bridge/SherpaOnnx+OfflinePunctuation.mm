@@ -39,7 +39,6 @@ static NSString *kPunctErr = @"PUNCTUATION_FAILED";
 static NSString *kOomErr = @"PUNCTUATION_OUT_OF_MEMORY";
 static NSString *kTxtNotFound = @"TEXT_BUFFER_NOT_FOUND";
 static NSString *kTxtKind = @"TEXT_BUFFER_KIND_MISMATCH";
-static NSString *kTxtEmpty = @"TEXT_BUFFER_EMPTY";
 static NSString *kTxtPop = @"TEXT_ALREADY_POPULATED";
 
 // Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every use below holds a
@@ -53,6 +52,36 @@ OfflineLease AcquirePunctuationOrReject(const std::string &iid, RCTPromiseReject
   OfflineLease lease = g_punct_offline_engines.acquire(iid, &status);
   if (!lease) SoRejectInitError(reject, sherpaonnx::kPunctuationCodes, sherpaonnx::SoRegistryError(status, "punctuation", iid));
   return lease;
+}
+
+// Both public inputs pass through the same output check, normalization and result handling.
+// The caller holds the engine lease and, for a buffer input, the immutable text view.
+void PunctuateIntoBuffer(OfflineLease &engine, const std::string &plain, const std::string &lang,
+                         NSString *textOutId, NSString *mode, RCTPromiseResolveBlock resolve,
+                         RCTPromiseRejectBlock reject) {
+  const auto outId = Utf8FromNSString(textOutId);
+  if (!txt_get_offline_entry(outId)) {
+    reject(kTxtNotFound, [NSString stringWithFormat:@"Output buffer not found: %@", textOutId], nil);
+    return;
+  }
+  const auto normalization = punct_text_input_normalization::resolve_mode(
+      mode, punct_text_input_normalization::kDefaultInputModeOffline);
+  const auto input = punct_text_input_normalization::normalize(plain, normalization);
+  const auto start = CFAbsoluteTimeGetCurrent();
+  const auto result = engine->addPunctuation(input);
+  if (!result.success) {
+    NSString *message = result.error.empty() ? @"Punctuation failed" : NSStringFromUtf8(result.error);
+    SherpaRejectRun(reject, result.outOfMemory ? kOomErr : kPunctErr, result.errorCode, message,
+                    engine->executionProvider());
+    return;
+  }
+  const double ms = (CFAbsoluteTimeGetCurrent() - start) * 1000.0;
+  std::string error;
+  if (!txt_populate_offline_if_empty(outId, result.text, {}, {}, {}, lang, "", "", &error)) {
+    reject(kTxtPop, NSStringFromUtf8(error), nil);
+    return;
+  }
+  resolve(@{@"processingTimeMs" : @(ms)});
 }
 
 }  // namespace
@@ -174,84 +203,40 @@ SoInstancePipelines &PunctuationLivePipelines() {
   // Leased here, on the module queue: a re-init that follows waits for the run (or answers busy),
   // so the run below, off the module queue, keeps its engine; a destroy resolves at once and the
   // engine is released when this run ends.
-  OfflineLease lease = AcquirePunctuationOrReject(InstanceIdOf(instanceId), reject);
-  if (!lease) return;
-  auto engine = std::make_shared<OfflineLease>(std::move(lease));
-  SherpaOnnxRunInference(@"punctuation", instanceId, ^{
-  if (textInId == nil || [textInId hasPrefix:@"txt_off_"] == NO) {
-    reject(kTxtKind, [NSString stringWithFormat:@"Expected txt_off_* for text in, got %@", textInId], nil);
-    return;
-  }
-  if (textOutId == nil || [textOutId hasPrefix:@"txt_off_"] == NO) {
-    reject(kTxtKind, [NSString stringWithFormat:@"Expected txt_off_* for text out, got %@", textOutId], nil);
-    return;
-  }
-  std::string plain;
-  std::string lang;
-  {
-    std::string inId = std::string([textInId UTF8String]);
-    TxtOfflineTextView view;
-    std::string errCode;
-    std::string errMsg;
-    if (!txt_acquire_offline_text_view(inId, /*allowEmpty=*/false, &view, &errCode, &errMsg)) {
-      NSString *c = (errCode == "TEXT_BUFFER_NOT_FOUND") ? kTxtNotFound : kTxtEmpty;
-      reject(c, [NSString stringWithUTF8String:errMsg.c_str()], nil);
-      return;
-    }
-    plain.assign(view.data, view.bytes);
-    lang = view.lang ? view.lang : "";
-  }
-  std::string outId = std::string([textOutId UTF8String]);
-  {
-    std::lock_guard<std::mutex> tlock(g_txt_mutex);
-    auto oi = g_txt_offline.find(outId);
-    if (oi == g_txt_offline.end() || !oi->second) {
-      reject(kTxtNotFound, [NSString stringWithFormat:@"Output buffer not found: %@", textOutId], nil);
-      return;
-    }
-  }
-  const std::string normalization =
-      punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOffline);
-  const std::string normalizedPlain =
-      punct_text_input_normalization::normalize(plain, normalization);
-  CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
-  std::string outText;
   @try {
-    const auto result = (*engine)->addPunctuation(normalizedPlain);
-    if (!result.success) {
-      NSString *msg = result.error.empty()
-          ? @"Punctuation failed"
-          : [NSString stringWithUTF8String:result.error.c_str()];
-      SherpaRejectRun(reject, result.outOfMemory ? kOomErr : kPunctErr, result.errorCode, msg,
-                      (*engine)->executionProvider());
-      return;
-    }
-    outText = result.text;
+    OfflineLease lease = AcquirePunctuationOrReject(InstanceIdOf(instanceId), reject);
+    if (!lease) return;
+    auto engine = std::make_shared<OfflineLease>(std::move(lease));
+    SherpaOnnxRunInference(@"punctuation", instanceId, ^{
+      @try {
+        if (textInId == nil || [textInId hasPrefix:@"txt_off_"] == NO) {
+          reject(kTxtKind, [NSString stringWithFormat:@"Expected txt_off_* for text in, got %@", textInId], nil);
+          return;
+        }
+        if (textOutId == nil || [textOutId hasPrefix:@"txt_off_"] == NO) {
+          reject(kTxtKind, [NSString stringWithFormat:@"Expected txt_off_* for text out, got %@", textOutId], nil);
+          return;
+        }
+        TxtOfflineTextView view;
+        std::string errCode, errMsg;
+        if (!txt_acquire_offline_text_view(Utf8FromNSString(textInId), /*allowEmpty=*/false,
+                                           &view, &errCode, &errMsg)) {
+          reject(errCode.empty() ? kTxtNotFound : NSStringFromUtf8(errCode), NSStringFromUtf8(errMsg), nil);
+          return;
+        }
+        PunctuateIntoBuffer(*engine, view.entry->text, view.entry->lang, textOutId,
+                            textInputNormalization, resolve, reject);
+      } @catch (NSException *exception) {
+        reject(kPunctErr, exception.reason ?: @"Punctuation failed", nil);
+      } @catch (...) {
+        reject(kPunctErr, @"Unexpected native punctuation error", nil);
+      }
+    });
   } @catch (NSException *exception) {
-    reject(kPunctErr, [NSString stringWithFormat:@"Punctuation: %@", exception.reason], nil);
-    return;
+    reject(kPunctErr, exception.reason ?: @"Punctuation failed", nil);
   } @catch (...) {
-    reject(kPunctErr, [NSString stringWithFormat:@"Punctuation: %@", @"unexpected native error"], nil);
-    return;
+    reject(kPunctErr, @"Failed to schedule punctuation", nil);
   }
-  CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();
-  double ms = (t1 - t0) * 1000.0;
-  std::string perr;
-  if (!txt_populate_offline_if_empty(
-          outId,
-          outText,
-          {},
-          {},
-          {},
-          lang,
-          "",
-          "",
-          &perr)) {
-    reject(kTxtPop, [NSString stringWithUTF8String:perr.c_str()], nil);
-    return;
-  }
-  resolve(@{@"processingTimeMs" : @(ms)});
-  });
 }
 
 - (void)punctuateOfflineString:(NSString *)instanceId
@@ -262,69 +247,33 @@ SoInstancePipelines &PunctuationLivePipelines() {
                         reject:(RCTPromiseRejectBlock)reject
 {
   // The instance first (blank id, no usable engine: coded), then the arguments.
-  OfflineLease lease = AcquirePunctuationOrReject(InstanceIdOf(instanceId), reject);
-  if (!lease) return;
-  if (plain == nil) {
-    reject(kPunctErr, @"plain is required", nil);
-    return;
-  }
-  auto engine = std::make_shared<OfflineLease>(std::move(lease));
-  SherpaOnnxRunInference(@"punctuation", instanceId, ^{
-  if (textOutId == nil || [textOutId hasPrefix:@"txt_off_"] == NO) {
-    reject(kTxtKind, [NSString stringWithFormat:@"Expected txt_off_* for text out, got %@", textOutId], nil);
-    return;
-  }
-  std::string outId = std::string([textOutId UTF8String]);
-  {
-    std::lock_guard<std::mutex> tlock(g_txt_mutex);
-    auto oi = g_txt_offline.find(outId);
-    if (oi == g_txt_offline.end() || !oi->second) {
-      reject(kTxtNotFound, [NSString stringWithFormat:@"Output buffer not found: %@", textOutId], nil);
-      return;
-    }
-  }
-  const std::string normalization =
-      punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOffline);
-  const std::string plainStr =
-      punct_text_input_normalization::normalize([plain UTF8String], normalization);
-  CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
-  std::string outText;
   @try {
-    const auto result = (*engine)->addPunctuation(plainStr);
-    if (!result.success) {
-      NSString *msg = result.error.empty()
-          ? @"Punctuation failed"
-          : [NSString stringWithUTF8String:result.error.c_str()];
-      SherpaRejectRun(reject, result.outOfMemory ? kOomErr : kPunctErr, result.errorCode, msg,
-                      (*engine)->executionProvider());
+    OfflineLease lease = AcquirePunctuationOrReject(InstanceIdOf(instanceId), reject);
+    if (!lease) return;
+    if (plain == nil) {
+      reject(kPunctErr, @"plain is required", nil);
       return;
     }
-    outText = result.text;
+    auto engine = std::make_shared<OfflineLease>(std::move(lease));
+    SherpaOnnxRunInference(@"punctuation", instanceId, ^{
+      @try {
+        if (textOutId == nil || [textOutId hasPrefix:@"txt_off_"] == NO) {
+          reject(kTxtKind, [NSString stringWithFormat:@"Expected txt_off_* for text out, got %@", textOutId], nil);
+          return;
+        }
+        PunctuateIntoBuffer(*engine, Utf8FromNSString(plain), "", textOutId,
+                            textInputNormalization, resolve, reject);
+      } @catch (NSException *exception) {
+        reject(kPunctErr, exception.reason ?: @"Punctuation failed", nil);
+      } @catch (...) {
+        reject(kPunctErr, @"Unexpected native punctuation error", nil);
+      }
+    });
   } @catch (NSException *exception) {
-    reject(kPunctErr, [NSString stringWithFormat:@"Punctuation: %@", exception.reason], nil);
-    return;
+    reject(kPunctErr, exception.reason ?: @"Punctuation failed", nil);
   } @catch (...) {
-    reject(kPunctErr, [NSString stringWithFormat:@"Punctuation: %@", @"unexpected native error"], nil);
-    return;
+    reject(kPunctErr, @"Failed to schedule punctuation", nil);
   }
-  CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();
-  double ms = (t1 - t0) * 1000.0;
-  std::string perr;
-  if (!txt_populate_offline_if_empty(
-          outId,
-          outText,
-          {},
-          {},
-          {},
-          "",
-          "",
-          "",
-          &perr)) {
-    reject(kTxtPop, [NSString stringWithUTF8String:perr.c_str()], nil);
-    return;
-  }
-  resolve(@{@"processingTimeMs" : @(ms)});
-  });
 }
 
 - (void)destroyPunctuation:(NSString *)instanceId
@@ -388,10 +337,10 @@ SoInstancePipelines &PunctuationLivePipelines() {
     return;
   }
 
-  std::string textInIdStr = (textInLiveBufferId ? [textInLiveBufferId UTF8String] : "");
-  std::string textOutIdStr = (textOutLiveBufferId ? [textOutLiveBufferId UTF8String] : "");
-  std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
-  std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
+  std::string textInIdStr = Utf8FromNSString(textInLiveBufferId);
+  std::string textOutIdStr = Utf8FromNSString(textOutLiveBufferId);
+  std::string attachedEngineIdStr = Utf8FromNSString(attachedSegmentationEngineId);
+  std::string segmentBufferIdStr = Utf8FromNSString(segmentLiveBufferId);
   const std::string textInputNormalizationMode =
       punct_text_input_normalization::resolve_mode(textInputNormalizationOption, punct_text_input_normalization::kDefaultInputModeOffline);
 
@@ -440,9 +389,9 @@ SoInstancePipelines &PunctuationLivePipelines() {
       return;
     }
 
-    resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
+    resolve(@{ @"pipelineId": NSStringFromUtf8(pipelineId) });
   } catch (const std::exception &e) {
-    NSString *msg = [NSString stringWithUTF8String:e.what()] ?: @"Failed to start live offline punctuation pipeline";
+    NSString *msg = NSStringFromUtf8(e.what());
     reject(dynamic_cast<const std::bad_alloc *>(&e) != nullptr ? kOomErr : kPunctErr, msg, nil);
   } catch (...) {
     reject(kPunctErr, @"Failed to start live offline punctuation pipeline", nil);
