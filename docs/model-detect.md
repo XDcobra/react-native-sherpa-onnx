@@ -429,7 +429,7 @@ const r = await detectModel({ kind: 'fs', path: '/path/to/model' });
 if (r.matched) console.log(r.category, r.modelType);
 ```
 
-Single unified detect call after input resolution. On folder scans, matched results may include `paths`, `detectionSources`, and `detectedModels` when native file-based detection resolves them. `paths` holds only the non-empty entries and is left out when a detect resolves none, the same on Android and iOS, for the unified and every per-feature detect.
+Single unified detect call after input resolution. On folder scans, matched results may include `paths`, `detectionSources`, and `detectedModels` when native file-based detection resolves them. `paths` holds only the non-empty entries and is left out when a detect resolves none, the same on Android and iOS, for the unified and every per-feature detect. The path keys of each feature live in one list per category, `src/detect/detectPathKeys.ts`, which a jest guard keeps equal to the native `PATH_TABLE` rows (`sherpa-onnx-model-path-fill.cpp`); every per-feature detect picks its `paths` through `pickDetectPaths` (trimmed values, keys outside the category's list are dropped). The unified detect keeps every non-empty key of the native map.
 
 ---
 
