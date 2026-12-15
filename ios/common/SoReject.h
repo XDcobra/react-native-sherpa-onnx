@@ -87,10 +87,16 @@ static inline NSError *SoBufferError(const SoError &error) {
 
 /**
  * Rejects with the error's code and message (and the failing buffer in userInfo) and returns
- * YES; returns NO on success.
+ * YES; returns NO on success. A nil `reject` (malformed call) only logs and still returns YES.
  */
 static inline BOOL SoRejectIfFailed(const SoError &error, RCTPromiseRejectBlock reject) {
   if (!error) return NO;
+  if (reject == nil) {
+    // A TurboModule method called with too few arguments gets no promise blocks; a nil call
+    // must never crash the app.
+    NSLog(@"[SherpaOnnx] %s: %s (no reject block, malformed call)", error.code, error.message.c_str());
+    return YES;
+  }
   reject(SoNSString(error.code, @"PIPELINE_FAILED"),
          SoNSString(error.message.c_str(), @"Native error"), SoBufferError(error));
   return YES;
@@ -110,6 +116,10 @@ static inline NSError *SoBufferErrorOf(const SoCodedError &error) {
 
 /** Rejects a caught `SoCodedError` with its code and message (and the buffer it names). */
 static inline void SoRejectCoded(const SoCodedError &error, RCTPromiseRejectBlock reject) {
+  if (reject == nil) {
+    NSLog(@"[SherpaOnnx] %s: %s (no reject block, malformed call)", error.code().c_str(), error.message());
+    return;
+  }
   reject(SoNSString(error.code().c_str(), @"PIPELINE_FAILED"),
          SoNSString(error.message(), @"Native error"), SoBufferErrorOf(error));
 }

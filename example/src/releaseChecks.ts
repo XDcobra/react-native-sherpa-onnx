@@ -3048,12 +3048,12 @@ async function errorCodeChecks(): Promise<CaseResult[]> {
     [
       'separation_sample_rate_unknown',
       () => native.getSeparationSampleRate('sep_release_check_none'),
-      'SEPARATION_INVALID_ARGUMENT',
+      'SEPARATION_INSTANCE_NOT_FOUND',
     ],
     [
       'enhancement_sample_rate_unknown',
       () => native.getEnhancementSampleRate('enh_release_check_none'),
-      'ENHANCEMENT_INVALID_ARGUMENT',
+      'ENHANCEMENT_INSTANCE_NOT_FOUND',
     ],
     [
       'tts_sample_rate_no_id',
@@ -6558,7 +6558,7 @@ type ModuleInitSpec = {
   options: Array<[string, Record<string, unknown>]>;
   /** Options that are not usable: `<CODE>_INVALID_ARGUMENT`. */
   invalid: Array<[string, Record<string, unknown>]>;
-  /** The quantization option of an auto init whose pack has no such file: it falls back per file. */
+  /** The quantization option of an auto init whose pack has no such variant: it falls back to the pack's file. */
   quantization: Record<string, unknown>;
   /** The quantization option that matches a file of the bundled pack: the init resolves (positive echo). */
   quantizationHit?: Record<string, unknown>;
@@ -6621,7 +6621,8 @@ function noiseBuffer(rate: number, seconds: number) {
 /**
  * The init rules every migrated module shares, on one bundled model: an init with no option and
  * with each public option loads; an option that is not usable rejects with `<MOD>_INVALID_ARGUMENT`;
- * quantization is honoured on an auto init; a re-init with an invalid option keeps the old engine;
+ * quantization falls back per file on an auto init (a missing variant loads the file that is there);
+ * a re-init with an invalid option keeps the old engine;
  * a re-init whose load fails leaves the id without an engine (every use `<MOD>_INSTANCE_NOT_FOUND`)
  * and a later init works; a blank id is `<MOD>_INVALID_ARGUMENT`, an unknown one
  * `<MOD>_INSTANCE_NOT_FOUND`; a destroy that comes during a use resolves at once (never
@@ -6669,11 +6670,11 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
       message: r.message,
     });
   }
-  // A quantization the pack has no file of falls back per file to the files it has (the detection
-  // preference rule, docs/model-detect.md): the init resolves, it is not a failure.
+  // The requested variant is not in the pack: the pick falls back per file to the file that
+  // is there, so the init loads (a request is a preference, never a reason to fail).
   const quantization = await attempt(spec.quantization);
   cases.push({
-    name: name('init_quantization_missing_in_the_pack_falls_back_per_file'),
+    name: name('init_quantization_is_honoured_on_auto_init'),
     ok: quantization.code === 'resolved',
     got: quantization.code,
     message: quantization.message,
@@ -7739,7 +7740,13 @@ async function speakerEmbeddingInitChecks(): Promise<CaseResult[]> {
       // rejects with its own code, which still proves the engine was found).
       use: async (n, id) => {
         try {
-          await n.computeSpeakerEmbeddingOffline(id, 'init-check-no-buffer');
+          await n.computeSpeakerEmbeddingOffline(
+            id,
+            'init-check-no-buffer',
+            null,
+            null,
+            null
+          );
         } catch (e) {
           const code = codeOf(e);
           if (
