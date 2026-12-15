@@ -8,6 +8,8 @@ const J = 'android/src/main/java/com/sherpaonnx';
 /** Bridge files whose error codes come from a code row or a constants object, never a literal. */
 const FILES = [
   `${J}/tts/service/TtsInitializationService.kt`,
+  'ios/tts/pipeline/TtsOfflineLivePipelineWorker.h',
+  'ios/tts/pipeline/TtsOfflineLivePipelineWorker.mm',
   `${J}/tts/pipeline/TtsOfflineLivePipelineWorker.kt`,
   `${J}/speakerembedding/facade/SherpaOnnxSpeakerEmbeddingHelper.kt`,
   `${J}/speakeridentification/facade/SherpaOnnxSpeakerIdentificationLivePipelineHelper.kt`,
