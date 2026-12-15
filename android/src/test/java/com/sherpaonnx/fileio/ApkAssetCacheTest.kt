@@ -36,6 +36,37 @@ class ApkAssetCacheTest {
   }
 
   @Test
+  fun listFailureStillOpensFile() {
+    assets["models/file"] = byteArrayOf(7)
+    val file = cache("v1").resolve("models/file") { throw IOException("list unavailable") }
+    assertArrayEquals(byteArrayOf(7), file.readBytes())
+  }
+
+  @Test
+  fun missedDirectoryRetriesOnlyTheRequestedEntry() {
+    assets["models/tree/file"] = byteArrayOf(4)
+    var attempts = 0
+    val tree = cache("v1").resolve("models/tree") {
+      when (it) {
+        "models" -> arrayOf("tree", "sibling")
+        "models/tree" -> if (++attempts == 1) throw IOException("transient") else arrayOf("file")
+        else -> emptyArray()
+      }
+    }
+    assertArrayEquals(byteArrayOf(4), File(tree, "file").readBytes())
+    assertEquals(listOf("models/tree", "models/tree/file"), opens)
+  }
+
+  @Test
+  fun missingFileDoesNotRetryIndefinitelyOrLeaveStagingFile() {
+    assertThrows(FileNotFoundException::class.java) {
+      cache("v1").resolve("missing") { if (it.isEmpty()) arrayOf("missing") else emptyArray() }
+    }
+    assertEquals(listOf("missing", "missing"), opens)
+    assertFalse(File(root, ".apk-copy.part").exists())
+  }
+
+  @Test
   fun miss_copiesAssetAndHitDoesNotReopen() {
     assets["a/b.mp4"] = byteArrayOf(1, 2, 3)
     val c = cache("v1")

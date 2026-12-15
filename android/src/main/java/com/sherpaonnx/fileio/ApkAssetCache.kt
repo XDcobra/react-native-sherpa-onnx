@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import java.io.DataInputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 
@@ -61,12 +62,18 @@ internal class ApkAssetCache(
     outFile: File,
     listAssets: ((String) -> Array<String>?)?,
     legacy: File?,
+    retryFromParent: Boolean = true,
   ): File {
     if (outFile.isFile) return outFile
     if (outFile in completedDirectories && outFile.isDirectory && outFile.list()?.isNotEmpty() == true) {
       return outFile
     }
-    val children = listAssets?.invoke(assetPath)
+    // AssetManager.list may fail even for a readable regular file.
+    val children = try {
+      listAssets?.invoke(assetPath)
+    } catch (_: IOException) {
+      null
+    }
     if (!children.isNullOrEmpty()) {
       for (name in children) {
         val childPath = "$assetPath/$name"
@@ -88,7 +95,22 @@ internal class ApkAssetCache(
     part.delete()
     if (!part.createNewFile()) throw IOException("Cannot create APK asset staging file")
     try {
-      openAsset(assetPath).use { input ->
+      val stream = try {
+        openAsset(assetPath)
+      } catch (missing: FileNotFoundException) {
+        // A parent listing can confirm a directory missed by the first
+        // lookup. Retry just this entry once, never copy its siblings.
+        if (!retryFromParent || listAssets == null) throw missing
+        val siblings = try {
+          listAssets(assetPath.substringBeforeLast('/', ""))
+        } catch (_: IOException) {
+          throw missing
+        }
+        if (siblings?.contains(assetPath.substringAfterLast('/')) != true) throw missing
+        part.delete()
+        return materialize(canonicalRoot, assetPath, outFile, listAssets, legacy, retryFromParent = false)
+      }
+      stream.use { input ->
         part.outputStream().use { output -> input.copyTo(output, bufferSize = 64 * 1024) }
       }
       if (!part.renameTo(outFile)) {
