@@ -21,6 +21,8 @@
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoObjC.h"
+#include "DiarizationJsValue.h"
+#include "SoValueObjC.h"
 #include "init/SoGuardedReinit.h"
 
 namespace {
@@ -33,72 +35,6 @@ DiarizationLease AcquireDiarizationOrReject(const std::string &iid, RCTPromiseRe
   DiarizationLease lease = DiarizationOfflineEngines().acquire(iid, &status);
   if (!lease) SoRejectInitError(reject, sherpaonnx::kDiarizationCodes, sherpaonnx::SoRegistryError(status, "diarization", iid));
   return lease;
-}
-
-NSDictionary *ProcessResultToDict(const sherpaonnx::DiarizationProcessResult &result) {
-  NSMutableArray *segments = [NSMutableArray arrayWithCapacity:result.segments.size()];
-  for (const auto &seg : result.segments) {
-    NSMutableDictionary *segDict = [@{
-      @"start": @(seg.start),
-      @"end": @(seg.end),
-      @"speaker": @(seg.speaker),
-    } mutableCopy];
-    if (seg.confidence > -1.5f) {
-      segDict[@"confidence"] = @(seg.confidence);
-    }
-    [segments addObject:segDict];
-  }
-
-  NSMutableDictionary *out = [@{
-    @"success": @(result.success),
-    @"segments": segments,
-    @"numSpeakers": @(result.numSpeakers),
-    @"sampleRate": @(result.sampleRate),
-  } mutableCopy];
-
-  if (!result.error.empty()) {
-    out[@"error"] = [NSString stringWithUTF8String:result.error.c_str()];
-  }
-  if (!result.errorCode.empty()) {
-    out[@"errorCode"] = [NSString stringWithUTF8String:result.errorCode.c_str()];
-  }
-  if (!result.speakersPerFrame.empty()) {
-    NSMutableArray *spf = [NSMutableArray arrayWithCapacity:result.speakersPerFrame.size()];
-    for (int32_t v : result.speakersPerFrame) {
-      [spf addObject:@(v)];
-    }
-    out[@"speakersPerFrame"] = spf;
-  }
-  return out;
-}
-
-/** Product diarize path: segments already written to segmentsOut; omit timeline array. */
-NSDictionary *ProcessResultToDictWritten(
-    const sherpaonnx::DiarizationProcessResult &result,
-    NSUInteger segmentCount,
-    int sampleRate) {
-  NSMutableDictionary *out = [@{
-    @"success": @(result.success),
-    @"segments": @[],
-    @"segmentCount": @(segmentCount),
-    @"numSpeakers": @(result.numSpeakers),
-    @"sampleRate": @(sampleRate),
-  } mutableCopy];
-
-  if (!result.error.empty()) {
-    out[@"error"] = [NSString stringWithUTF8String:result.error.c_str()];
-  }
-  if (!result.errorCode.empty()) {
-    out[@"errorCode"] = [NSString stringWithUTF8String:result.errorCode.c_str()];
-  }
-  if (!result.speakersPerFrame.empty()) {
-    NSMutableArray *spf = [NSMutableArray arrayWithCapacity:result.speakersPerFrame.size()];
-    for (int32_t v : result.speakersPerFrame) {
-      [spf addObject:@(v)];
-    }
-    out[@"speakersPerFrame"] = spf;
-  }
-  return out;
 }
 
 }  // namespace
@@ -288,8 +224,7 @@ NSDictionary *ProcessResultToDictWritten(
         return;
       }
 
-      const int sampleRate =
-          result.sampleRate > 0 ? result.sampleRate : pcmView.sampleRate;
+      const int sampleRate = sherpaonnx::DiarizationWrittenSampleRate(result, pcmView.sampleRate);
       std::vector<SegRecord> records;
       records.reserve(result.segments.size());
       for (const auto &seg : result.segments) {
@@ -338,7 +273,8 @@ NSDictionary *ProcessResultToDictWritten(
         it->second->segments = std::move(records);
       }
 
-      resolve(ProcessResultToDictWritten(result, result.segments.size(), sampleRate));
+      resolve(SoValueToNSDictionary(
+          sherpaonnx::BuildDiarizationProcessJsValue(std::move(result), pcmView.sampleRate)));
     } @catch (NSException *exception) {
       reject(@"DIARIZATION_FAILED",
              [NSString stringWithFormat:@"Diarization process failed: %@", exception.reason],
@@ -378,7 +314,7 @@ NSDictionary *ProcessResultToDictWritten(
                         wrapper->executionProvider());
         return;
       }
-      resolve(ProcessResultToDict(result));
+      resolve(SoValueToNSDictionary(sherpaonnx::BuildDiarizationProcessJsValue(std::move(result))));
     } @catch (NSException *exception) {
       reject(@"DIARIZATION_FAILED",
              [NSString stringWithFormat:@"Diarization recluster failed: %@", exception.reason],
@@ -401,21 +337,8 @@ NSDictionary *ProcessResultToDictWritten(
 
   dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
     @try {
-      std::vector<sherpaonnx::DiarizationClusterEmbeddingDto> embeddings =
-          (*engine)->getClusterEmbeddings();
-
-      NSMutableArray *out = [NSMutableArray arrayWithCapacity:embeddings.size()];
-      for (const auto &entry : embeddings) {
-        NSMutableArray *emb = [NSMutableArray arrayWithCapacity:entry.embedding.size()];
-        for (float v : entry.embedding) {
-          [emb addObject:@(v)];
-        }
-        [out addObject:@{
-          @"speaker": @(entry.speaker),
-          @"embedding": emb,
-        }];
-      }
-      resolve(out);
+      resolve(SoValueToObjC(
+          sherpaonnx::BuildDiarizationClusterEmbeddingsJsValue((*engine)->getClusterEmbeddings())));
     } @catch (NSException *exception) {
       reject(@"DIARIZATION_FAILED",
              [NSString stringWithFormat:@"getDiarizationClusterEmbeddings failed: %@",

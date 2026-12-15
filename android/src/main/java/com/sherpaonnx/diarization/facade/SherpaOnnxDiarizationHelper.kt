@@ -21,7 +21,9 @@ import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.segment.pipeline.SegmentPipelineException
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.segment.pipeline.SegmentRecord
+import com.sherpaonnx.bridge.JniWritables
 import com.sherpaonnx.bridge.typedOptionMap
+import com.sherpaonnx.diarization.core.DiarizationWrittenResult
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
@@ -216,13 +218,9 @@ internal class SherpaOnnxDiarizationHelper(
           return@run
         }
 
-        val sampleRate =
-          (result["sampleRate"] as? Number)?.toInt()?.takeIf { it > 0 }
-            ?: (result["inputSampleRate"] as? Number)?.toInt()?.takeIf { it > 0 }
-            ?: throw IllegalStateException("Diarization result carries no sample rate")
-        @Suppress("UNCHECKED_CAST")
-        val segments =
-          result["segments"] as? ArrayList<HashMap<String, Any>> ?: arrayListOf()
+        val written = DiarizationWrittenResult(result)
+        val sampleRate = written.sampleRate
+        val segments = written.segments
         val records = ArrayList<SegmentRecord>(segments.size)
         for (seg in segments) {
           val startSec = (seg["start"] as? Number)?.toDouble() ?: 0.0
@@ -265,7 +263,7 @@ internal class SherpaOnnxDiarizationHelper(
           return@run
         }
 
-        promise.resolve(processResultToWritableWritten(result, records.size, sampleRate))
+        promise.resolve(JniWritables.soValueMap(written.payload, DiarizationErrorCodes.DIARIZATION_FAILED))
       } catch (e: NativeCodedException) {
         // The input buffer itself failed (missing, file changed in place, bad range).
         rejectCoded(promise, e)
@@ -321,7 +319,7 @@ internal class SherpaOnnxDiarizationHelper(
           )
           return@run
         }
-        promise.resolve(processResultToWritable(result))
+        promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_FAILED))
       } catch (e: NativeCodedException) {
         rejectCoded(promise, e)
       } catch (e: Exception) {
@@ -350,22 +348,7 @@ internal class SherpaOnnxDiarizationHelper(
           promise.reject(DiarizationErrorCodes.DIARIZATION_FAILED, "Cluster embeddings returned null")
           return@run
         }
-        val arr = Arguments.createArray()
-        for (entry in list) {
-          val map = Arguments.createMap()
-          val speaker = entry["speaker"] as? Int ?: 0
-          map.putInt("speaker", speaker)
-          val embedding = entry["embedding"] as? FloatArray
-          val embArr = Arguments.createArray()
-          if (embedding != null) {
-            for (v in embedding) {
-              embArr.pushDouble(v.toDouble())
-            }
-          }
-          map.putArray("embedding", embArr)
-          arr.pushMap(map)
-        }
-        promise.resolve(arr)
+        promise.resolve(JniWritables.soValueMapArray(list, DiarizationErrorCodes.DIARIZATION_FAILED))
       } catch (e: NativeCodedException) {
         rejectCoded(promise, e)
       } catch (e: Exception) {
@@ -428,86 +411,6 @@ internal class SherpaOnnxDiarizationHelper(
     val sampleRate = result["sampleRate"] as? Int
     if (sampleRate != null && sampleRate > 0) {
       map.putInt("sampleRate", sampleRate)
-    }
-    return map
-  }
-
-  private fun processResultToWritable(result: HashMap<String, Any>): WritableMap {
-    val map = Arguments.createMap()
-    map.putBoolean("success", result["success"] as? Boolean ?: false)
-    val error = result["error"] as? String
-    if (!error.isNullOrBlank()) map.putString("error", error)
-    val errorCode = result["errorCode"] as? String
-    if (!errorCode.isNullOrBlank()) map.putString("errorCode", errorCode)
-
-    val segmentsArr = Arguments.createArray()
-    @Suppress("UNCHECKED_CAST")
-    val segments = result["segments"] as? ArrayList<HashMap<String, Any>> ?: arrayListOf()
-    for (seg in segments) {
-      val m = Arguments.createMap()
-      val start = (seg["start"] as? Number)?.toDouble() ?: 0.0
-      val end = (seg["end"] as? Number)?.toDouble() ?: 0.0
-      val speaker = (seg["speaker"] as? Number)?.toInt() ?: 0
-      m.putDouble("start", start)
-      m.putDouble("end", end)
-      m.putInt("speaker", speaker)
-      val confidence = (seg["confidence"] as? Number)?.toDouble()
-      if (confidence != null) {
-        m.putDouble("confidence", confidence)
-      }
-      segmentsArr.pushMap(m)
-    }
-    map.putArray("segments", segmentsArr)
-
-    val numSpeakers = (result["numSpeakers"] as? Number)?.toInt() ?: 0
-    map.putInt("numSpeakers", numSpeakers)
-    val sampleRate = (result["sampleRate"] as? Number)?.toInt() ?: 0
-    map.putInt("sampleRate", sampleRate)
-
-    @Suppress("UNCHECKED_CAST")
-    val spf = result["speakersPerFrame"] as? ArrayList<*>
-    if (!spf.isNullOrEmpty()) {
-      val spfArr = Arguments.createArray()
-      for (entry in spf) {
-        val v = (entry as? Number)?.toInt() ?: continue
-        spfArr.pushInt(v)
-      }
-      if (spfArr.size() > 0) {
-        map.putArray("speakersPerFrame", spfArr)
-      }
-    }
-    return map
-  }
-
-  /** Product diarize path: segments already written to segmentsOut; omit timeline array. */
-  private fun processResultToWritableWritten(
-    result: HashMap<String, Any>,
-    segmentCount: Int,
-    sampleRate: Int,
-  ): WritableMap {
-    val map = Arguments.createMap()
-    map.putBoolean("success", result["success"] as? Boolean ?: false)
-    val error = result["error"] as? String
-    if (!error.isNullOrBlank()) map.putString("error", error)
-    val errorCode = result["errorCode"] as? String
-    if (!errorCode.isNullOrBlank()) map.putString("errorCode", errorCode)
-    map.putArray("segments", Arguments.createArray())
-    map.putInt("segmentCount", segmentCount)
-    val numSpeakers = (result["numSpeakers"] as? Number)?.toInt() ?: 0
-    map.putInt("numSpeakers", numSpeakers)
-    map.putInt("sampleRate", sampleRate)
-
-    @Suppress("UNCHECKED_CAST")
-    val spf = result["speakersPerFrame"] as? ArrayList<*>
-    if (!spf.isNullOrEmpty()) {
-      val spfArr = Arguments.createArray()
-      for (entry in spf) {
-        val v = (entry as? Number)?.toInt() ?: continue
-        spfArr.pushInt(v)
-      }
-      if (spfArr.size() > 0) {
-        map.putArray("speakersPerFrame", spfArr)
-      }
     }
     return map
   }
@@ -756,7 +659,7 @@ internal class SherpaOnnxDiarizationHelper(
           promise.reject(DiarizationErrorCodes.DIARIZATION_FAILED, "Feed returned null")
           return@run
         }
-        promise.resolve(processFeedResultToWritable(result))
+        promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_FAILED))
       } catch (e: NativeCodedException) {
         // The engine is gone, or the input buffer itself failed (missing, file changed in place, bad range).
         rejectCoded(promise, e)
@@ -778,7 +681,7 @@ internal class SherpaOnnxDiarizationHelper(
           promise.reject(DiarizationErrorCodes.DIARIZATION_FAILED, "Flush returned null")
           return@run
         }
-        promise.resolve(processFeedResultToWritable(result))
+        promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_FAILED))
       } catch (e: NativeCodedException) {
         rejectCoded(promise, e)
       } catch (e: Exception) {
@@ -872,31 +775,6 @@ internal class SherpaOnnxDiarizationHelper(
     context
       .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
       .emit("SherpaOnnxDiarizationEvent", map)
-  }
-
-  private fun processFeedResultToWritable(result: HashMap<String, Any>): WritableMap {
-    val map = Arguments.createMap()
-    map.putBoolean("success", result["success"] as? Boolean ?: false)
-    val error = result["error"] as? String
-    if (!error.isNullOrBlank()) map.putString("error", error)
-    val errorCode = result["errorCode"] as? String
-    if (!errorCode.isNullOrBlank()) map.putString("errorCode", errorCode)
-
-    val segmentsArr = Arguments.createArray()
-    @Suppress("UNCHECKED_CAST")
-    val segments = result["segments"] as? ArrayList<HashMap<String, Any>> ?: arrayListOf()
-    for (seg in segments) {
-      val m = Arguments.createMap()
-      val start = (seg["start"] as? Number)?.toDouble() ?: 0.0
-      val end = (seg["end"] as? Number)?.toDouble() ?: 0.0
-      val speaker = (seg["speaker"] as? Number)?.toInt() ?: 0
-      m.putDouble("start", start)
-      m.putDouble("end", end)
-      m.putInt("speaker", speaker)
-      segmentsArr.pushMap(m)
-    }
-    map.putArray("segments", segmentsArr)
-    return map
   }
 
   private companion object {

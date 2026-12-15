@@ -20,6 +20,11 @@ internal open class WritableConverter(
   fun soValueMap(raw: Map<*, *>, internalCode: String): WritableMap =
     map(raw, internalCode, keepNulls = true)
 
+  fun soValueMapArray(rows: List<Map<*, *>>, internalCode: String): WritableArray =
+    newArray().apply {
+      for (row in rows) pushMap(soValueMap(row, internalCode))
+    }
+
   // Preserve null omission for hand-built PDF and document structure maps.
   fun map(raw: Map<*, *>, internalCode: String): WritableMap =
     map(raw, internalCode, keepNulls = false)

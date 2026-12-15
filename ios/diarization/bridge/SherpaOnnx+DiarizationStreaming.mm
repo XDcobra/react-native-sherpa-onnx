@@ -26,34 +26,8 @@
 #import "../../provider/SherpaProviderErrors.h"
 #include "init/SoGuardedReinit.h"
 #include "SoObjC.h"
-
-namespace {
-
-NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult &result) {
-  NSMutableArray *segments = [NSMutableArray arrayWithCapacity:result.segments.size()];
-  for (const auto &seg : result.segments) {
-    [segments addObject:@{
-      @"start": @(seg.start),
-      @"end": @(seg.end),
-      @"speaker": @(seg.speaker),
-    }];
-  }
-
-  NSMutableDictionary *out = [@{
-    @"success": @(result.success),
-    @"segments": segments,
-  } mutableCopy];
-
-  if (!result.error.empty()) {
-    out[@"error"] = [NSString stringWithUTF8String:result.error.c_str()];
-  }
-  if (!result.errorCode.empty()) {
-    out[@"errorCode"] = [NSString stringWithUTF8String:result.errorCode.c_str()];
-  }
-  return out;
-}
-
-} // namespace
+#include "DiarizationJsValue.h"
+#include "SoValueObjC.h"
 
 namespace {
 
@@ -286,7 +260,14 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
   }
 
   dispatch_async(SherpaOnnxInstanceQueue(@"streamingDiarization", instanceId), ^{
-    resolve(FeedResultToDict((*engine)->feed(pcmKeep->data, pcmKeep->count)));
+    @try {
+      resolve(SoValueToNSDictionary(
+          sherpaonnx::BuildDiarizationFeedJsValue((*engine)->feed(pcmKeep->data, pcmKeep->count))));
+    } @catch (NSException *e) {
+      reject(@"DIARIZATION_FAILED", [NSString stringWithFormat:@"Diarization feed failed: %@", e.reason], nil);
+    } @catch (...) {
+      reject(@"DIARIZATION_FAILED", @"Diarization feed failed", nil);
+    }
   });
 }
 
@@ -298,7 +279,13 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
   auto engine = std::make_shared<StreamingDiarizationLease>(std::move(lease));
 
   dispatch_async(SherpaOnnxInstanceQueue(@"streamingDiarization", instanceId), ^{
-    resolve(FeedResultToDict((*engine)->flush()));
+    @try {
+      resolve(SoValueToNSDictionary(sherpaonnx::BuildDiarizationFeedJsValue((*engine)->flush())));
+    } @catch (NSException *e) {
+      reject(@"DIARIZATION_FAILED", [NSString stringWithFormat:@"Diarization flush failed: %@", e.reason], nil);
+    } @catch (...) {
+      reject(@"DIARIZATION_FAILED", @"Diarization flush failed", nil);
+    }
   });
 }
 
