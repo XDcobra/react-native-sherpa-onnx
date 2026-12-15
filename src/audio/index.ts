@@ -1,3 +1,4 @@
+import { isConcreteFileSource } from '../fileio/isFileSource';
 import { sdkError } from '../sdkError';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
@@ -11,11 +12,7 @@ import type {
   SaveAudioOptions,
   PipelineAudioDeviceInfo,
 } from './types';
-import type {
-  FileDestination,
-  FileSource,
-  ResolvedFileRef,
-} from '../fileio/types';
+import type { FileDestination, ResolvedFileRef } from '../fileio/types';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { normalizeAudioTimeRanges } from './ranges';
 import {
@@ -44,22 +41,6 @@ function parseResolvedFileRef(result: {
     return { kind: 'contentUri', uri: result.outputPath };
   }
   return { kind: 'fs', path: result.outputPath };
-}
-
-/**
- * Type guard: returns true if the input is a FileSource (has a `kind` property
- * matching one of the FileSource discriminants).
- */
-function isFileSource(input: AudioSaveInput): input is FileSource {
-  return (
-    typeof input === 'object' &&
-    input !== null &&
-    'kind' in input &&
-    typeof (input as any).kind === 'string' &&
-    ['fs', 'app', 'contentUri', 'securityScoped', 'pad'].includes(
-      (input as any).kind
-    )
-  );
 }
 
 /**
@@ -148,7 +129,7 @@ export async function saveAudioAsFile(
 
     let result: { outputKind: string; outputPath: string };
 
-    if (isFileSource(input)) {
+    if (isConcreteFileSource(input)) {
       assertFileSourceSupportedOnPlatform(input);
       // File-to-file path: AudioDecodeSession → AudioEncodeSession, no buffer registry
       result = await SherpaOnnx.saveFileAsAudioFile(

@@ -21,14 +21,7 @@ import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { takeVisualizationFrames } from './jsi';
 import { saveAudioVisualizationProfile } from './persist';
 import { sdkError } from '../sdkError';
-
-const FILE_SOURCE_KINDS = new Set([
-  'fs',
-  'app',
-  'contentUri',
-  'securityScoped',
-  'pad',
-]);
+import { isConcreteFileSource } from '../fileio/isFileSource';
 
 const DEFAULT_KIND: AudioVisualizationKind = 'spectrum_bars';
 const DEFAULT_BAR_COUNT = 96;
@@ -103,14 +96,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value != null && !Array.isArray(value);
 }
 
-function isFileSource(value: unknown): value is FileSource {
-  if (!isPlainObject(value)) {
-    return false;
-  }
-  const kind = value.kind;
-  return typeof kind === 'string' && FILE_SOURCE_KINDS.has(kind);
-}
-
 function assertLiveHandle(value: string): string {
   const id = value.trim();
   if (!id.startsWith('live_')) {
@@ -131,7 +116,7 @@ function normalizeInput(input: AudioVisualizationInput): {
   if (isPlainObject(input) && typeof input.kind === 'string') {
     if (input.kind === 'file') {
       const source = input.source;
-      if (!isFileSource(source)) {
+      if (!isConcreteFileSource(source)) {
         throw sdkError(
           'AUDIO_VISUALIZATION_INVALID_INPUT',
           'file input requires a valid FileSource'
@@ -165,7 +150,7 @@ function normalizeInput(input: AudioVisualizationInput): {
       };
     }
 
-    if (isFileSource(input)) {
+    if (isConcreteFileSource(input)) {
       return {
         kind: 'file',
         source: input,
@@ -173,7 +158,7 @@ function normalizeInput(input: AudioVisualizationInput): {
     }
   }
 
-  if (isFileSource(input)) {
+  if (isConcreteFileSource(input)) {
     return {
       kind: 'file',
       source: input,

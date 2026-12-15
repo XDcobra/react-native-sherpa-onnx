@@ -44,6 +44,11 @@ export type {
 
 export { FileIOErrorCode } from './types';
 export {
+  isFileSource,
+  isConcreteFileSource,
+  isValidFileSource,
+} from './isFileSource';
+export {
   assertFileDestinationSupportedOnPlatform,
   assertFileLocationsSupportedOnPlatform,
   assertFileSourceSupportedOnPlatform,
