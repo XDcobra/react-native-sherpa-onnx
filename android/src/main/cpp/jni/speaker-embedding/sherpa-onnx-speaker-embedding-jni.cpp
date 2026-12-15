@@ -402,10 +402,9 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  sherpaonnx::SpeakerEmbeddingRuns().StopEverything();
-  const size_t extractors = SpeakerEmbeddingExtractors().removeAll();
-  const size_t managers = SpeakerEmbeddingManagers().removeAll();
-  LOGI("nativeShutdownAll extractors=%zu managers=%zu", extractors, managers);
+  sherpaonnx::JniStopRunsForShutdown(SE_JNI_TAG, [] { sherpaonnx::SpeakerEmbeddingRuns().StopEverything(); });
+  sherpaonnx::JniShutdownAll(SE_JNI_TAG ":extractors", SpeakerEmbeddingExtractors());
+  sherpaonnx::JniShutdownAll(SE_JNI_TAG ":managers", SpeakerEmbeddingManagers());
 }
 
 }  // extern "C"

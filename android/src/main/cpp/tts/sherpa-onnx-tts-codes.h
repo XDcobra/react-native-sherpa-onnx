@@ -16,6 +16,7 @@ namespace sherpaonnx {
 inline constexpr SoModuleCodes kTtsCodes{
     "TTS_INVALID_ARGUMENT", "TTS_INIT_FAILED",   "TTS_OUT_OF_MEMORY",
     "TTS_PROVIDER_FAILED",  "TTS_INSTANCE_BUSY", "TTS_INSTANCE_NOT_FOUND",
+    "TTS_DESTROY_FAILED",
 };
 
 /** A generation option the model type does not honor (numSteps). */

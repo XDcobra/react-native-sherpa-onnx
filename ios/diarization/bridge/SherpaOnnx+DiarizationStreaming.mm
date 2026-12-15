@@ -1,7 +1,7 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -77,6 +77,8 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kDiarizationCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(invalid.kind), invalid.message, "");
@@ -92,7 +94,7 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
     return;
   }
 
-  SherpaOnnxRunModelLifecycle(@"streamingDiarization", ^{
+  guard.enqueue(@"streamingDiarization", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
   sherpaonnx::StreamingDiarizationEngineConfig config;
@@ -123,6 +125,9 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
     @"providerAttempts": SherpaProviderAttempts(load.providerReport),
   });
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)startStreamingDiarizationPipeline:(NSString *)instanceId
@@ -309,13 +314,15 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
 - (void)destroyStreamingDiarization:(NSString *)instanceId
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject {
-  SherpaOnnxRunModelLifecycle(@"streamingDiarization", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kDiarizationCodes, SoLifecycleGuard::Destroy};
+  try {
+  guard.enqueue(@"streamingDiarization", ^{
   // Deferred-free: the id is gone at once (a new use is DIARIZATION_INSTANCE_NOT_FOUND), the live
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is DIARIZATION_INVALID_ARGUMENT.
   const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"DIARIZATION_DESTROY_FAILED", DiarizationStreamingEngines(), iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kDiarizationCodes, DiarizationStreamingEngines(), iid,
                         [&] { DiarizationLivePipelines().stopActive(iid); }, &status)) {
     return;
   }
@@ -325,6 +332,9 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
   }
   resolve(nil);
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

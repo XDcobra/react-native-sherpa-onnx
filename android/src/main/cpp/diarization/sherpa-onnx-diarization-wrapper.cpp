@@ -1,4 +1,5 @@
 #include "sherpa-onnx-diarization-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "ort/ProviderError.h"
 
 #include "../ort/NativeRunGuard.h"
@@ -59,7 +60,7 @@ DiarizationProcessResult ToProcessResult(
 }  // namespace
 
 DiarizationWrapper::DiarizationWrapper() : pImpl(std::make_unique<Impl>()) {}
-DiarizationWrapper::~DiarizationWrapper() { release(); }
+DiarizationWrapper::~DiarizationWrapper() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
 void DiarizationWrapper::release() {
   if (pImpl) {

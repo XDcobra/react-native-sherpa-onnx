@@ -1,4 +1,5 @@
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "ort/ProviderError.h"
 #include "sherpa-onnx-diarization-offline-init.h"
 #include "streaming-diarizer-factory.h"
@@ -9,7 +10,7 @@
 namespace sherpaonnx {
 
 StreamingDiarizationWrapper::StreamingDiarizationWrapper() = default;
-StreamingDiarizationWrapper::~StreamingDiarizationWrapper() { release(); }
+StreamingDiarizationWrapper::~StreamingDiarizationWrapper() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
 std::string StreamingDiarizationWrapper::executionProvider() const {
   return diarizer_ ? diarizer_->ExecutionProvider() : std::string("cpu");

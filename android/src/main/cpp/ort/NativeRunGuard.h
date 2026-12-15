@@ -186,7 +186,7 @@ struct NativeRunFailure {
 // first (no allocation); a message that cannot be built falls back to a short
 // text that fits the string's inline buffer.
 inline void SetNativeFailure(NativeRunFailure* failure, bool outOfMemory,
-                             const char* operation, const char* what) noexcept {
+                             const char* operation, const char* what, const char* suffix = "") noexcept {
   if (failure == nullptr) return;
   failure->outOfMemory = outOfMemory;
   try {
@@ -194,7 +194,7 @@ inline void SetNativeFailure(NativeRunFailure* failure, bool outOfMemory,
       failure->message = what;
       return;
     }
-    failure->message = std::string(operation) + " failed: " +
+    failure->message = std::string(operation) + suffix + " failed: " +
                        (what != nullptr ? what : "unknown C++ exception");
   } catch (...) {
     try {
@@ -206,16 +206,16 @@ inline void SetNativeFailure(NativeRunFailure* failure, bool outOfMemory,
 
 template <class F>
 bool GuardNativeRunReport(const char* operation, NativeRunFailure* failure,
-                          F&& fn) {
+                          F&& fn, const char* suffix = "") {
   try {
     std::forward<F>(fn)();
     return true;
   } catch (const std::bad_alloc& e) {
-    SetNativeFailure(failure, true, operation, e.what());
+    SetNativeFailure(failure, true, operation, e.what(), suffix);
   } catch (const std::exception& e) {
-    SetNativeFailure(failure, IsOutOfMemory(e), operation, e.what());
+    SetNativeFailure(failure, IsOutOfMemory(e), operation, e.what(), suffix);
   } catch (...) {
-    SetNativeFailure(failure, false, operation, nullptr);
+    SetNativeFailure(failure, false, operation, nullptr, suffix);
   }
   return false;
 }

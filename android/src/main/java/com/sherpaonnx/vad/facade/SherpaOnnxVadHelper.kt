@@ -586,9 +586,8 @@ class SherpaOnnxVadHelper(
   }
 
   fun shutdown() {
-    val pipelineIds = mutableSetOf<String>()
-    pipelineIds.addAll(workers.keys)
-    pipelineIds.forEach { stopAndRemovePipelineInternal(it) }
+    // The watcher stops each registered worker after start() returns. A stop here
+    // could join the worker on the module thread or race an unfinished start.
     livePipelines.stopAll()
     workers.clear()
     nativeShutdownAll()

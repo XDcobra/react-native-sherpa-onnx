@@ -7,12 +7,13 @@
 
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "AudioRegistry.h"
 #include "LiveStartCodes.h"
 #include "OfflineRunCodes.h"
 #include "SoReject.h"
+#include "SoShutdown.h"
 #include "SoOptionMap.h"
 #include "../../livePipeline/SoInstancePipelines.h"
 #include "SegmentRegistry.h"
@@ -85,6 +86,10 @@ SoInstancePipelines &SttOfflineLivePipelines() {
 }
 }  // namespace
 
+extern "C" void sherpaonnx_stt_invalidate_all(void) {
+  SoShutdownEngines("STT", g_stt_engines);
+}
+
 @implementation SherpaOnnx (STT)
 
 - (void)initializeStt:(NSString *)instanceId
@@ -93,6 +98,8 @@ SoInstancePipelines &SttOfflineLivePipelines() {
                reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSttCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(invalid.kind), invalid.message, "");
@@ -154,7 +161,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
     }
   }
 
-  SherpaOnnxRunModelLifecycle(@"stt", ^{
+  guard.enqueue(@"stt", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
   sherpaonnx::SttEngineConfig config;
@@ -201,6 +208,9 @@ SoInstancePipelines &SttOfflineLivePipelines() {
   resultDict[@"providerAttempts"] = SherpaProviderAttempts(load.providerReport);
   resolve(resultDict);
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)detectSttModel:(NSString *)modelDir
@@ -427,14 +437,17 @@ SoInstancePipelines &SttOfflineLivePipelines() {
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"stt", ^{
-    const std::string iid = InstanceIdOf(instanceId);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSttCodes, SoLifecycleGuard::Destroy};
+  try {
+    guard.enqueue(@"stt", ^{
     @try {
+        const std::string iid = InstanceIdOf(instanceId);
         // Deferred-free: the id is gone at once (no new use), its live pipeline is stopped, and the
         // engine is released when its last running use ends. Never waits, never busy; an
         // uninitialized id is dropped too, an unknown one is a no-op.
-        const sherpaonnx::SoRegistryStatus status =
-            g_stt_engines.remove(iid, [&] { SttOfflineLivePipelines().stopActive(iid); });
+        sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+        if (!SoRemoveOrReject(reject, sherpaonnx::kSttCodes, g_stt_engines, iid,
+                              [&] { SttOfflineLivePipelines().stopActive(iid); }, &status)) return;
         if (status == sherpaonnx::SoRegistryStatus::kOk || status == sherpaonnx::SoRegistryStatus::kNotFound) {
             RCTLogInfo(@"STT instance %@ released", instanceId);
             resolve(nil);
@@ -451,6 +464,9 @@ SoInstancePipelines &SttOfflineLivePipelines() {
         reject(kSttErrDestroyFailed, errorMsg, nil);
     }
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 // ==================== Transcribe ====================

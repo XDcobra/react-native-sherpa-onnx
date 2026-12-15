@@ -1,4 +1,5 @@
 #include "compose/text/TextAtlas.h"
+#include "../../../common/SoReleaseNoThrow.h"
 
 #include <vector>
 
@@ -12,7 +13,7 @@ TextAtlas::TextAtlas(GpuDevice* device, TextRasterizer* rasterizer,
     : device_(device), rasterizer_(rasterizer), runs_(std::move(runs)), budget_(budgetBytes) {}
 
 TextAtlas::~TextAtlas() {
-  for (auto& kv : entries_) Release(&kv.second);
+  for (auto& kv : entries_) sherpaonnx::SoReleaseNoThrow([&] { Release(&kv.second); });
 }
 
 void TextAtlas::Release(Entry* e) {

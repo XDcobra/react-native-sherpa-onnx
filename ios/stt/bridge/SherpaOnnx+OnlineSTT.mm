@@ -9,7 +9,7 @@
 
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
 #include "PaLiveEntry.h"
@@ -19,6 +19,7 @@
 #include "TextRegistry.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
+#include "SoShutdown.h"
 #include "../pipeline/SttPipelineWorker.h"
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 #include "sherpa-onnx-online-stt-init.h"
@@ -55,6 +56,10 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
 }
 }  // namespace
 
+extern "C" void sherpaonnx_online_stt_invalidate_all(void) {
+  SoShutdownEngines("OnlineSTT", g_online_stt_engines);
+}
+
 @implementation SherpaOnnx (OnlineSTT)
 
 - (void)initializeStreamingStt:(NSString *)instanceId
@@ -63,6 +68,8 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
                                 reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSttCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(invalid.kind), invalid.message, "");
@@ -108,7 +115,7 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
     return;
   }
 
-  SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
+  guard.enqueue(@"streamingStt", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
   sherpaonnx::OnlineSttEngineConfig config;
@@ -139,6 +146,9 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
       @"providerAttempts": SherpaProviderAttempts(load.providerReport),
   });
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)startSttPipeline:(NSString *)instanceId
@@ -292,14 +302,17 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
-    const std::string key = InstanceIdOf(instanceId);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSttCodes, SoLifecycleGuard::Destroy};
+  try {
+    guard.enqueue(@"streamingStt", ^{
     @try {
+        const std::string key = InstanceIdOf(instanceId);
         // Deferred-free: the id is gone at once (no new use), its live pipeline is stopped, and the
         // engine is released when its last running use ends. Never waits, never busy; an
         // uninitialized id is dropped too, an unknown one is a no-op.
-        const sherpaonnx::SoRegistryStatus status =
-            g_online_stt_engines.remove(key, [&] { StopOnlineSttPipelineForInstance(key); });
+        sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+        if (!SoRemoveOrReject(reject, sherpaonnx::kSttCodes, g_online_stt_engines, key,
+                              [&] { StopOnlineSttPipelineForInstance(key); }, &status)) return;
         if (status == sherpaonnx::SoRegistryStatus::kOk || status == sherpaonnx::SoRegistryStatus::kNotFound) {
             resolve(nil);
             return;
@@ -311,6 +324,9 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
         reject(@"STT_DESTROY_FAILED", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", @"unexpected native error"], nil);
     }
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

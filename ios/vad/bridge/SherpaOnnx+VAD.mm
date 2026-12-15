@@ -1,6 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -10,6 +10,7 @@
 #include "LiveStartCodes.h"
 #include "OfflineRunCodes.h"
 #include "SoReject.h"
+#include "SoShutdown.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #include "ort/NativeRunGuard.h"
 #include "../pipeline/VadPipelineWorker.h"
@@ -84,6 +85,10 @@ void StopVadPipelinesForInstance(const std::string &iid) {
   VadPipelines().stopActive(iid);
 }
 } // namespace
+
+extern "C" void sherpaonnx_vad_invalidate_all(void) {
+  SoShutdownEngines("VAD", g_vad_engines);
+}
 
 @implementation SherpaOnnx (VAD)
 
@@ -164,6 +169,8 @@ void StopVadPipelinesForInstance(const std::string &iid) {
                reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kVadCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kVadCodes.codeFor(invalid.kind), invalid.message, "");
@@ -195,7 +202,7 @@ void StopVadPipelinesForInstance(const std::string &iid) {
     return;
   }
 
-  SherpaOnnxRunModelLifecycle(@"vad", ^{
+  guard.enqueue(@"vad", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
   sherpaonnx::VadEngineConfig config;
@@ -217,6 +224,9 @@ void StopVadPipelinesForInstance(const std::string &iid) {
   resolve(@{ @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
       @"providerAttempts": SherpaProviderAttempts(load.providerReport) });
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)startVadPipeline:(NSString *)instanceId
@@ -656,13 +666,15 @@ void StopVadPipelinesForInstance(const std::string &iid) {
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"vad", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kVadCodes, SoLifecycleGuard::Destroy};
+  try {
+    guard.enqueue(@"vad", ^{
   const std::string iid = InstanceIdOf(instanceId);
   // Deferred-free: the id is gone at once (no new use), its live pipelines are stopped, and the
   // engine is released when its last running use ends. Never waits, never busy; an uninitialized
   // id is dropped too, an unknown one is a no-op.
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"VAD_DESTROY_FAILED", g_vad_engines, iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kVadCodes, g_vad_engines, iid,
                         [&] { StopVadPipelinesForInstance(iid); }, &status)) {
     return;
   }
@@ -672,6 +684,9 @@ void StopVadPipelinesForInstance(const std::string &iid) {
   }
   SoRejectInitError(reject, sherpaonnx::kVadCodes, sherpaonnx::SoRegistryError(status, "VAD", iid));
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

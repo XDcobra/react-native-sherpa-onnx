@@ -6,6 +6,7 @@
  */
 
 #include "sherpa-onnx-tts-engine-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "../ort/OomInjection.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-lexicon.h"
@@ -119,7 +120,7 @@ TtsWrapper::TtsWrapper() : pImpl(std::make_unique<Impl>()) {
 }
 
 TtsWrapper::~TtsWrapper() {
-    release();
+    sherpaonnx::SoReleaseNoThrow([this] { release(); });
     LOGI("TtsWrapper destroyed");
 }
 

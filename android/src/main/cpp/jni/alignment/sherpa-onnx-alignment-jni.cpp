@@ -9,6 +9,7 @@
 #include <mutex>
 #include <new>
 #include <stdexcept>
+#include <exception>
 #include <string>
 #include <vector>
 
@@ -393,8 +394,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeUnload(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  const size_t removed = g_alignment.removeAll();
-  __android_log_print(ANDROID_LOG_INFO, ALIGNMENT_JNI_TAG, "nativeShutdownAll removed=%zu", removed);
+  sherpaonnx::JniShutdownAll(ALIGNMENT_JNI_TAG, g_alignment);
 }
 
 JNIEXPORT jobject JNICALL

@@ -1,4 +1,5 @@
 #include "EnhancementPipelineWorker.h"
+#include "common/SoReleaseNoThrow.h"
 #include "LiveInputState.h"
 #include "ort/ProviderError.h"
 #include <algorithm>
@@ -22,7 +23,7 @@ EnhancementPipelineWorker::EnhancementPipelineWorker(
 }
 
 EnhancementPipelineWorker::~EnhancementPipelineWorker() {
-  release();
+  sherpaonnx::SoReleaseNoThrow([this] { release(); });
   // A worker that never ran still owns the cursor the start handed it.
   if (cursorId_ >= 0 && inputEntry_) {
     inputEntry_->releaseCursor(cursorId_);

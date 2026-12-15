@@ -436,6 +436,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     commonTtsHelper.shutdown()
     alignmentHelper.shutdown()
     enhancementHelper.shutdown()
+    separationHelper.shutdown()
     speakerEmbeddingHelper.shutdown()
     diarizationHelper.shutdown()
     languageIdHelper.shutdown()

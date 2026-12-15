@@ -27,6 +27,7 @@ namespace sherpaonnx {
 inline constexpr SoModuleCodes kAudioTaggingCodes{
     "AUDIO_TAGGING_INVALID_ARGUMENT", "AUDIO_TAGGING_INIT_FAILED",   "AUDIO_TAGGING_OUT_OF_MEMORY",
     "AUDIO_TAGGING_PROVIDER_FAILED",  "AUDIO_TAGGING_INSTANCE_BUSY", "AUDIO_TAGGING_INSTANCE_NOT_FOUND",
+    "AUDIO_TAGGING_DESTROY_FAILED",
 };
 
 using AudioTaggingInitRows = SoInitRows<AudioTaggingEngineConfig, AudioTaggingModelKind>;

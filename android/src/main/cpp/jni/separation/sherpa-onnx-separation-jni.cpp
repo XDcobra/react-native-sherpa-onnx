@@ -2,6 +2,7 @@
 #include "sherpa-onnx-separation-init.h"
 #include "sherpa-onnx-separation-wrapper.h"
 #include "init/SoEngineRegistry.h"
+#include "jni/jni_coded.h"
 #include "jni/jni_engine_registry.h"
 #include "jni/jni_native_guard.h"
 #include "jni/offline_pcm_view.h"
@@ -265,8 +266,7 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeShutdownA
     JNIEnv* /* env */,
     jclass /* clazz */
 ) {
-  const size_t removed = g_separation.removeAll();
-  LOGI("nativeShutdownAll removed=%zu", removed);
+  sherpaonnx::JniShutdownAll(SEPARATION_JNI_TAG, g_separation);
 }
 
 }  // extern "C"

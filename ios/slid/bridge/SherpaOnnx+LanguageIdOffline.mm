@@ -1,6 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -48,6 +48,8 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
                       reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kLanguageIdCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kLanguageIdCodes.codeFor(invalid.kind), invalid.message, "");
@@ -74,7 +76,7 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
     return;
   }
 
-  SherpaOnnxRunModelLifecycle(@"languageId", ^{
+  guard.enqueue(@"languageId", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
   sherpaonnx::LanguageIdEngineConfig config;
@@ -100,6 +102,9 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
     @"providerAttempts": SherpaProviderAttempts(load.providerReport),
   });
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)identifyLanguageOffline:(NSString *)instanceId
@@ -211,13 +216,15 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
-  SherpaOnnxRunModelLifecycle(@"languageId", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kLanguageIdCodes, SoLifecycleGuard::Destroy};
+  try {
+  guard.enqueue(@"languageId", ^{
   // Deferred-free: the id is gone at once (a new use is LANGUAGE_ID_INSTANCE_NOT_FOUND), the live
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is LANGUAGE_ID_INVALID_ARGUMENT.
   const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"LANGUAGE_ID_DESTROY_FAILED", SlidEngines(), iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kLanguageIdCodes, SlidEngines(), iid,
                         [&] { SlidLivePipelines().stopActive(iid); }, &status)) {
     return;
   }
@@ -227,6 +234,9 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
   }
   resolve(nil);
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)labelLanguageIdOfflineSegments:(NSString *)instanceId

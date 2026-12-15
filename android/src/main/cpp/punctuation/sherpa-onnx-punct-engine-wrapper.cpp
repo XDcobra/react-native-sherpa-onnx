@@ -1,4 +1,5 @@
 #include "sherpa-onnx-punct-engine-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "punct-text-spacing.h"
 #include "init/SoRequiredPaths.h"
 #include "../ort/NativeRunGuard.h"
@@ -69,7 +70,7 @@ bool PunctuationOnlineEngineConfigInvariants(const PunctuationOnlineEngineConfig
 
 class OfflinePunctuationWrapper::Impl {
  public:
-  ~Impl() { release(); }
+  ~Impl() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
   PunctuationInitializeResult initialize(const PunctuationOfflineEngineConfig& engineConfig) {
     release();
@@ -221,7 +222,7 @@ void OfflinePunctuationWrapper::release() { pImpl->release(); }
 
 class OnlinePunctuationWrapper::Impl {
  public:
-  ~Impl() { release(); }
+  ~Impl() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
   PunctuationInitializeResult initialize(const PunctuationOnlineEngineConfig& engineConfig) {
     release();

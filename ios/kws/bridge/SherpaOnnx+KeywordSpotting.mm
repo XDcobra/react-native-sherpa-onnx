@@ -1,6 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
 #include "PaLiveEntry.h"
@@ -78,6 +78,8 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
                            reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kKwsCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kKwsCodes.codeFor(invalid.kind), invalid.message, "");
@@ -101,7 +103,7 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
   SoPut(optionMap, "provider", options.provider());
   SoPut(optionMap, "debug", options.debug());
 
-  SherpaOnnxRunModelLifecycle(@"kws", ^{
+  guard.enqueue(@"kws", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, stop the streaming pipeline, drain, release, load (common/init/SoEngineRegistry.h).
   sherpaonnx::KwsEngineConfig config;
@@ -128,6 +130,9 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
     @"providerAttempts": SherpaProviderAttempts(load.providerReport),
   });
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)startKwsPipeline:(NSString *)instanceId
@@ -272,13 +277,15 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
-  SherpaOnnxRunModelLifecycle(@"kws", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kKwsCodes, SoLifecycleGuard::Destroy};
+  try {
+  guard.enqueue(@"kws", ^{
   // Deferred-free: the id is gone at once (a new use is KWS_INSTANCE_NOT_FOUND), the streaming
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is KWS_INVALID_ARGUMENT.
   const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"KWS_DESTROY_FAILED", KwsEngines(), iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kKwsCodes, KwsEngines(), iid,
                         [&] { KwsPipelines().stopActive(iid); }, &status)) {
     return;
   }
@@ -289,6 +296,9 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
   RCTLogInfo(@"[SherpaOnnx:kws] unloaded instanceId=%@", instanceId);
   resolve(nil);
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

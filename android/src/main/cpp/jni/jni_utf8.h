@@ -61,10 +61,14 @@ inline std::string JStringToUtf8(JNIEnv* env, jstring value) {
   const jsize n = env->GetStringLength(value);
   const jchar* u = env->GetStringChars(value, nullptr);
   if (!u) return {};
-  std::string out =
-      Utf16ToUtf8Lenient(reinterpret_cast<const char16_t*>(u), static_cast<size_t>(n));
-  env->ReleaseStringChars(value, u);
-  return out;
+  // Converting can allocate. Unpin the Java string even when the bridge catches bad_alloc.
+  struct Chars {
+    JNIEnv* env;
+    jstring value;
+    const jchar* data;
+    ~Chars() { env->ReleaseStringChars(value, data); }
+  } chars{env, value, u};
+  return Utf16ToUtf8Lenient(reinterpret_cast<const char16_t*>(u), static_cast<size_t>(n));
 }
 
 /** An optional Java string argument: null or empty gives nullopt, else its standard UTF-8. */

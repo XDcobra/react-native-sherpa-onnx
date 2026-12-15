@@ -1,9 +1,10 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #include "AudioRegistry.h"
 #include "OfflineRunCodes.h"
 #include "SoReject.h"
+#include "SoShutdown.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
 
@@ -263,6 +264,8 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                      reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kAlignmentCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kAlignmentCodes.codeFor(invalid.kind), invalid.message, "");
@@ -285,7 +288,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     return;
   }
 
-  SherpaOnnxRunModelLifecycle(@"alignment", ^{
+  guard.enqueue(@"alignment", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, (no live pipeline to stop), drain, release, load
   // (common/init/SoEngineRegistry.h). An init of an id that exists is a re-init.
@@ -328,6 +331,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                             "unexpected native error", "");
   }
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 // Destroy, deferred-free: the id is gone at once (a new use is ALIGNMENT_INSTANCE_NOT_FOUND), the
@@ -338,10 +344,12 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
-  SherpaOnnxRunModelLifecycle(@"alignment", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kAlignmentCodes, SoLifecycleGuard::Destroy};
+  try {
+  guard.enqueue(@"alignment", ^{
     const std::string iid = InstanceIdOf(instanceId);
     sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"ALIGNMENT_DESTROY_FAILED", AlignmentEngines(), iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kAlignmentCodes, AlignmentEngines(), iid,
                         sherpaonnx::SoNoQuiesce(), &status)) {
     return;
   }
@@ -352,6 +360,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     }
     resolve(nil);
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)alignOfflineTextToAudio:(NSString *)instanceId
@@ -371,24 +382,21 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     // The instance first, under a lease for the whole run (the engine may have no model).
     AlignmentLease engine = AcquireAlignmentOrReject(instanceId, reject);
     if (!engine) return;
-    // The buffer ids follow the engine: a destroyed engine with a blank id is an instance error.
-    if (textInBufferId == nil || [textInBufferId length] == 0) {
-      reject(kAlignmentErrBufferNotFound, @"textInBufferId is required", nil);
-      return;
-    }
-    if (audioInBufferId == nil || [audioInBufferId length] == 0) {
+    // Match Android: trim each id immediately before validating that buffer, audio first.
+    // Kotlin/JVM Char.isWhitespace = Character.isWhitespace || Character.isSpaceChar.
+    // Include the non-breaking spaces and information separators, exclude NEL.
+    static NSCharacterSet *const whitespace = [NSCharacterSet characterSetWithCharactersInString:
+        @"\x09\x0A\x0B\x0C\x0D\x1C\x1D\x1E\x1F\x20\u00A0\u1680"
+         "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A"
+         "\u2028\u2029\u202F\u205F\u3000"];
+    NSString *audioBuffer = [audioInBufferId stringByTrimmingCharactersInSet:whitespace];
+    if (audioBuffer.length == 0) {
       reject(kAlignmentErrBufferNotFound, @"audioInBufferId is required", nil);
-      return;
-    }
-    if (segmentOutBufferId == nil || [segmentOutBufferId length] == 0) {
-      reject(kSegmentErrInvalidArgument, @"segmentOutBufferId is required", nil);
       return;
     }
     std::string executionProvider;
     try {
-      std::string textId = [textInBufferId UTF8String];
-      std::string audioId = [audioInBufferId UTF8String];
-      std::string segmentOutId = [segmentOutBufferId UTF8String];
+      const std::string audioId = Utf8FromNSString(audioBuffer);
 
       // The one order of the offline runs (common/OfflineRunCodes.h): the audio input (kind,
       // existence, not empty), then the text input.
@@ -405,6 +413,12 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         inputNumSamples = static_cast<int>(audioCheck.count);
       }
 
+      NSString *textBuffer = [textInBufferId stringByTrimmingCharactersInSet:whitespace];
+      if (textBuffer.length == 0) {
+        reject(kAlignmentErrBufferNotFound, @"textInBufferId is required", nil);
+        return;
+      }
+      const std::string textId = Utf8FromNSString(textBuffer);
       if (textId.find("txt_off_") != 0) {
         reject(kAlignmentErrBufferKindMismatch,
                [NSString stringWithFormat:@"Expected offline text buffer (txt_off_*), got: %@", textInBufferId],
@@ -450,6 +464,12 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         inputText.assign(textView.data, textView.bytes);
       }
 
+      NSString *segmentOutBuffer = [segmentOutBufferId stringByTrimmingCharactersInSet:whitespace];
+      if (segmentOutBuffer.length == 0) {
+        reject(kSegmentErrInvalidArgument, @"segmentOutBufferId is required", nil);
+        return;
+      }
+      const std::string segmentOutId = Utf8FromNSString(segmentOutBuffer);
       if (segmentOutId.find("seg_off_") != 0) {
         reject(kSegmentErrBufferKindMismatch,
                [NSString stringWithFormat:@"Expected offline segment buffer (seg_off_*), got: %@", segmentOutBufferId],
@@ -547,7 +567,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
           }
           outputEntry->segments.clear();
           resolve(@{
-            @"outputSegmentBufferId": segmentOutBufferId,
+            @"outputSegmentBufferId": segmentOutBuffer,
             @"segmentsWritten": @(0),
           });
           return;
@@ -608,7 +628,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
           outputEntry->segments = records;
         }
         resolve(@{
-          @"outputSegmentBufferId": segmentOutBufferId,
+          @"outputSegmentBufferId": segmentOutBuffer,
           @"segmentsWritten": @((int)records.size()),
         });
         return;
@@ -652,7 +672,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         outputEntry->segments = records;
       }
       resolve(@{
-        @"outputSegmentBufferId": segmentOutBufferId,
+        @"outputSegmentBufferId": segmentOutBuffer,
         @"segmentsWritten": @((int)records.size()),
       });
     } catch (const std::bad_alloc &) {
@@ -991,5 +1011,5 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
 // that still hold an engine (bounded); an init that is still running finds the registry shut down
 // when it finishes and releases what it loaded.
 extern "C" void sherpaonnx_alignment_invalidate(void) {
-  AlignmentEngines().removeAll();
+  SoShutdownEngines("Alignment", AlignmentEngines());
 }

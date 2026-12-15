@@ -1,6 +1,11 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 #include "sherpa-onnx-online-stt-init.h"
+#include "OptionMap.h"
 #include "init/SoEngineRegistry.h"
+#include "init/SoGuardedReinit.h"
+#include "init/SoInitError.h"
+#include "ort/NativeRunGuard.h"
+#include "jni/jni_engine_registry.h"
 #include "jni/jni_coded.h"
 #include "jni/jni_utf8.h"
 #include "jni/jni_native_guard.h"
@@ -12,6 +17,7 @@
 #include <jni.h>
 
 #include <memory>
+#include <exception>
 #include <string>
 #include <vector>
 #include "jni/jni_common.h"
@@ -91,7 +97,7 @@ extern "C" {
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitialize(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject modelPaths,
-    jobject quiesce) {
+    jobject quiesce) try {
   const std::string id = JStringToUtf8(env, instanceId);
 
   sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
@@ -110,14 +116,13 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitialize(
     }
   }
   if (!error.failed()) {
-    const sherpaonnx::SoRegistryStatus status = g_online_stt.reinit(
-        id,
+    error = sherpaonnx::SoReinitGuarded(
+        g_online_stt, "STT", id,
         [&](sherpaonnx::OnlineSttWrapper& engine) {
           load = engine.initialize(config);
           return load.success;
         },
-        [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
-    error = sherpaonnx::SoRegistryError(status, "STT", id, sherpaonnx::OnlineSttLoadError(load));
+        [&] { sherpaonnx::JniRunRunnable(env, quiesce); }, [&] { return sherpaonnx::OnlineSttLoadError(load); });
   }
   if (error.failed()) {
     LOGE("nativeInitialize failed id=%s: %s", id.c_str(), error.message.c_str());
@@ -136,6 +141,10 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInitialize(
     sherpaonnx::PutString(env, map, mapPut, "error", error.message);
   }
   return map;
+} catch (const std::exception& e) {
+  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kSttCodes, sherpaonnx::IsOutOfMemory(e));
+} catch (...) {
+  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kSttCodes, false);
 }
 
 // What the engine of an id runs with (sampleRate), under a lease; throws STT_INVALID_ARGUMENT /
@@ -368,19 +377,13 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeGetTailPadSamples
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
-  const std::string id = JStringToUtf8(env, instanceId);
-  const sherpaonnx::SoRegistryStatus status =
-      g_online_stt.remove(id, [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
-  if (status == sherpaonnx::SoRegistryStatus::kOk) LOGI("nativeUnload id=%s", id.c_str());
-  if (status == sherpaonnx::SoRegistryStatus::kNotFound) return;
-  ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "STT", id));
+  sherpaonnx::JniUnloadEngine(env, g_online_stt, sherpaonnx::kSttCodes, "STT", ONLINE_STT_JNI_TAG, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  const size_t removed = g_online_stt.removeAll();
-  LOGI("nativeShutdownAll removed=%zu", removed);
+  sherpaonnx::JniShutdownAll(ONLINE_STT_JNI_TAG, g_online_stt);
 }
 
 }  // extern "C"

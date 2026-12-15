@@ -12,6 +12,7 @@
 #ifndef SHERPA_ONNX_JNI_ENGINE_REGISTRY_H
 #define SHERPA_ONNX_JNI_ENGINE_REGISTRY_H
 
+#include "OptionMap.h"
 #include "init/SoEngineRegistry.h"
 #include "init/SoGuardedReinit.h"
 #include "init/SoInitError.h"
@@ -20,12 +21,15 @@
 #include "jni/jni_native_guard.h"
 #include "jni/jni_option_map.h"
 #include "jni/jni_utf8.h"
+#include "ort/NativeRunGuard.h"
 #include "sherpa-onnx-detect-jni-common.h"
 
 #include <android/log.h>
 #include <jni.h>
 
+#include <exception>
 #include <string>
+#include <utility>
 
 namespace sherpaonnx {
 
@@ -50,6 +54,28 @@ SoEngineLease<Engine> JniAcquireOrThrow(JNIEnv* env, SoEngineRegistry<Engine>& r
   return lease;
 }
 
+// The outer init boundary also covers option conversion and result construction. Use only
+// ASCII constants here: even converting a dynamic message to UTF-16 can throw bad_alloc.
+inline jobject JniInitExceptionResult(JNIEnv* env, const SoModuleCodes& codes, bool oom) noexcept {
+  if (env->ExceptionCheck()) return nullptr;
+  jmethodID put = nullptr;
+  jobject map = NewHashMap(env, &put);
+  if (!map) return nullptr;
+  PutBoolean(env, map, put, "success", false);
+  auto putAscii = [&](const char* key, const char* value) {
+    if (env->ExceptionCheck()) return;
+    jstring k = env->NewStringUTF(key);
+    if (!k) return;
+    jstring v = env->NewStringUTF(value);
+    if (v) env->CallObjectMethod(map, put, k, v);
+    env->DeleteLocalRef(k);
+    if (v) env->DeleteLocalRef(v);
+  };
+  putAscii("code", oom ? codes.outOfMemory : codes.initFailed);
+  putAscii("error", oom ? "Out of memory during initialization" : "Native initialization failed");
+  return map;
+}
+
 /**
  * One call for the whole init of an engine. The instance id, the option maps (JavaMapToOptionMap)
  * and the whole config (`resolve(options, modelPaths, &config)`) are resolved first: a failure there
@@ -64,7 +90,7 @@ template <class Config, class Result, class Engine, class Resolve, class Load, c
 jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, const SoModuleCodes& codes,
                             const char* module, const char* logTag, jstring instanceId, jobject options,
                             jobject modelPaths, jobject quiesce, Resolve&& resolve, Load&& load,
-                            LoadError&& loadError, Describe&& describe) {
+                            LoadError&& loadError, Describe&& describe) try {
   const std::string id = JStringToUtf8(env, instanceId);
 
   SoInitError error = SoCheckInstanceId(id);
@@ -112,6 +138,10 @@ jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, con
   }
   describe(env, map, mapPut, config, result);
   return map;
+} catch (const std::exception& e) {
+  return JniInitExceptionResult(env, codes, IsOutOfMemory(e));
+} catch (...) {
+  return JniInitExceptionResult(env, codes, false);
 }
 
 /** Puts the detected models of an init as the `detectedModels` list of a result map. */
@@ -125,6 +155,12 @@ void JniPutDetectedModels(JNIEnv* env, jobject map, jmethodID mapPut, const Mode
   }
 }
 
+// Last resort when converting the id or the exception text itself failed. The module codes
+// and these fixed messages are ASCII. Avoid allocating another C++ string in the handler.
+inline void JniThrowDestroyFailure(JNIEnv* env, const SoModuleCodes& codes, bool oom) noexcept {
+  JniThrowCodedAscii(env, codes.destroyError(oom), oom ? "Out of memory during destroy" : "Native destroy failed");
+}
+
 /**
  * Destroy, deferred-free: the id is gone at once (a new use is `<MOD>_INSTANCE_NOT_FOUND`),
  * `quiesce.run()` stops its live pipeline, and the engine is released when its last running use
@@ -133,12 +169,12 @@ void JniPutDetectedModels(JNIEnv* env, jobject map, jmethodID mapPut, const Mode
  */
 template <class Engine>
 void JniUnloadEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, const SoModuleCodes& codes,
-                     const char* module, const char* logTag, jstring instanceId, jobject quiesce) {
+                     const char* module, const char* logTag, jstring instanceId, jobject quiesce) try {
   const std::string id = JStringToUtf8(env, instanceId);
   SoRegistryStatus status = SoRegistryStatus::kOk;
-  // No C++ exception crosses the JNI boundary: a throwing release / quiesce becomes a Java
-  // exception (Kotlin rejects it with the module's DESTROY_FAILED), bad_alloc the OOM exception.
-  if (!JniGuardNativeRun(env, module, [&] { status = registry.remove(id, [&] { JniRunRunnable(env, quiesce); }); })) {
+  NativeRunFailure failure;
+  if (!SoRemoveGuarded(registry, id, [&] { JniRunRunnable(env, quiesce); }, &status, &failure)) {
+    JniThrowCoded(env, codes.destroyError(failure.outOfMemory), failure.message);
     return;
   }
   if (status == SoRegistryStatus::kOk) {
@@ -146,6 +182,25 @@ void JniUnloadEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, const SoMo
   }
   if (status == SoRegistryStatus::kNotFound) return;
   JniThrowIfInitFailed(env, codes, SoRegistryError(status, module, id));
+} catch (const std::exception& e) {
+  JniThrowDestroyFailure(env, codes, IsOutOfMemory(e));
+} catch (...) {
+  JniThrowDestroyFailure(env, codes, false);
+}
+
+/** Shutdown has no promise. Log cleanup failures and continue with the remaining registries. */
+template <class Engine>
+void JniShutdownAll(const char* logTag, SoEngineRegistry<Engine>& registry) noexcept {
+  const auto result = SoRemoveAllGuarded(logTag, registry);
+  __android_log_print(ANDROID_LOG_INFO, logTag, "nativeShutdownAll removed=%zu", result.removed);
+}
+
+template <class Stop>
+void JniStopRunsForShutdown(const char* logTag, Stop&& stop) noexcept {
+  NativeRunFailure failure;
+  if (!GuardNativeRunReport("stop runs", &failure, std::forward<Stop>(stop))) {
+    __android_log_print(ANDROID_LOG_ERROR, logTag, "nativeShutdownAll: %s", failure.message.c_str());
+  }
 }
 
 }  // namespace sherpaonnx

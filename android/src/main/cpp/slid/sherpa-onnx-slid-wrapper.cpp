@@ -1,4 +1,5 @@
 #include "sherpa-onnx-slid-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "../ort/OomInjection.h"
 
 #include <cstdio>
@@ -49,7 +50,7 @@ bool LanguageIdEngineConfigInvariants(const LanguageIdEngineConfig& config, std:
 
 class SpokenLanguageIdWrapper::Impl {
  public:
-  ~Impl() { release(); }
+  ~Impl() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
   SlidInitializeResult initialize(const LanguageIdEngineConfig& resolved) {
     release();

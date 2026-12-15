@@ -1,10 +1,11 @@
 #import "../../SherpaOnnx.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
+#include "SoShutdown.h"
 #include "../../livePipeline/SoInstancePipelines.h"
 #include "ort/ProviderError.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "sherpa-onnx-model-detect.h"
@@ -55,7 +56,7 @@ OfflineLease AcquirePunctuationOrReject(const std::string &iid, RCTPromiseReject
 }  // namespace
 
 extern "C" void sherpaonnx_punct_offline_invalidate_all(void) {
-  g_punct_offline_engines.removeAll();
+  SoShutdownEngines("OfflinePunctuation", g_punct_offline_engines);
 }
 
 extern "C" bool sherpaonnx_punct_offline_add_punctuation_if_exists(
@@ -104,6 +105,8 @@ SoInstancePipelines &PunctuationLivePipelines() {
                               reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kPunctuationCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kPunctuationCodes.codeFor(invalid.kind), invalid.message, "");
@@ -129,7 +132,7 @@ SoInstancePipelines &PunctuationLivePipelines() {
     return;
   }
 
-  SherpaOnnxRunModelLifecycle(@"punctuation", ^{
+  guard.enqueue(@"punctuation", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
   sherpaonnx::PunctuationOfflineEngineConfig config;
@@ -165,6 +168,9 @@ SoInstancePipelines &PunctuationLivePipelines() {
     @"providerAttempts": SherpaProviderAttempts(load.providerReport),
   });
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)punctuateOfflineTextBuffers:(NSString *)instanceId
@@ -334,13 +340,15 @@ SoInstancePipelines &PunctuationLivePipelines() {
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"punctuation", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kPunctuationCodes, SoLifecycleGuard::Destroy};
+  try {
+    guard.enqueue(@"punctuation", ^{
   // Deferred-free: the id is gone at once (a new use is PUNCTUATION_INSTANCE_NOT_FOUND), the live
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is PUNCTUATION_INVALID_ARGUMENT.
   const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"PUNCTUATION_DESTROY_FAILED", g_punct_offline_engines, iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kPunctuationCodes, g_punct_offline_engines, iid,
                         [&] { PunctuationLivePipelines().stopActive(iid); }, &status)) {
     return;
   }
@@ -350,6 +358,9 @@ SoInstancePipelines &PunctuationLivePipelines() {
   }
   resolve(nil);
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)startPunctuationOfflineLivePipeline:(NSString *)instanceId

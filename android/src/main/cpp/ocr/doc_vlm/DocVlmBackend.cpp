@@ -1,4 +1,5 @@
 #include "DocVlmBackend.h"
+#include "../../common/SoReleaseNoThrow.h"
 
 #include "DocVlmDocTags.h"
 #include "DocVlmDocTagsPrefix.h"
@@ -147,7 +148,7 @@ void ApplyDocVlmContent(OcrResult& result, const DocVlmTaskProfile& profile,
 
 DocVlmBackend::DocVlmBackend() = default;
 
-DocVlmBackend::~DocVlmBackend() { Release(); }
+DocVlmBackend::~DocVlmBackend() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 void DocVlmBackend::Release() {
   loaded_ = false;

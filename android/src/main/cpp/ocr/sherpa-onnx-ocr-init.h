@@ -24,6 +24,7 @@ namespace sherpaonnx {
 inline constexpr SoModuleCodes kOcrCodes{
     "OCR_INVALID_ARGUMENT", "OCR_INIT_FAILED",   "OCR_OUT_OF_MEMORY",
     "OCR_PROVIDER_FAILED",  "OCR_INSTANCE_BUSY", "OCR_INSTANCE_NOT_FOUND",
+    "OCR_DESTROY_FAILED",
 };
 
 using OcrNoContext = int;

@@ -1,4 +1,5 @@
 #include "sherpa-onnx-speaker-embedding-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 
 #include "init/SoRequiredPaths.h"
 #include "../ort/ProviderLadder.h"
@@ -47,7 +48,7 @@ SpeakerEmbeddingExtractorWrapper::SpeakerEmbeddingExtractorWrapper()
     : pImpl(std::make_unique<Impl>()) {}
 
 SpeakerEmbeddingExtractorWrapper::~SpeakerEmbeddingExtractorWrapper() {
-  release();
+  sherpaonnx::SoReleaseNoThrow([this] { release(); });
 }
 
 bool SpeakerEmbeddingEngineConfigInvariants(const SpeakerEmbeddingEngineConfig& config, std::string* error) {
@@ -181,7 +182,7 @@ class SpeakerEmbeddingManagerWrapper::Impl {
 SpeakerEmbeddingManagerWrapper::SpeakerEmbeddingManagerWrapper()
     : pImpl(std::make_unique<Impl>()) {}
 
-SpeakerEmbeddingManagerWrapper::~SpeakerEmbeddingManagerWrapper() { release(); }
+SpeakerEmbeddingManagerWrapper::~SpeakerEmbeddingManagerWrapper() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
 bool SpeakerEmbeddingManagerWrapper::create(int32_t dim, bool* outOfMemory) {
   std::lock_guard<std::mutex> lock(pImpl->mu);

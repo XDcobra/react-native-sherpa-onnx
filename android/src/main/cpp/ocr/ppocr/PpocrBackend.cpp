@@ -1,4 +1,5 @@
 #include "PpocrBackend.h"
+#include "../../common/SoReleaseNoThrow.h"
 
 #include "OcrOrtEnv.h"
 #include "OcrOrtHelpers.h"
@@ -63,7 +64,7 @@ std::string FirstOutputName(Ort::Session& session) {
 PpocrBackend::PpocrBackend() = default;
 
 PpocrBackend::~PpocrBackend() {
-  Release();
+  sherpaonnx::SoReleaseNoThrow([this] { Release(); });
 }
 
 void PpocrBackend::Load(const std::string& model_dir, const OcrLoadOptions& options) {

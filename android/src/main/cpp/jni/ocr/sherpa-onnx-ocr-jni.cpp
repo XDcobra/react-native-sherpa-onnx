@@ -149,9 +149,8 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeUnload(JNIEnv* env, jclass /*clazz*/, js
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_ocr_OcrNative_nativeShutdownAll(JNIEnv* /*env*/, jclass /*clazz*/) {
-  sherpa_onnx::ocr::OcrRuns().StopEverything();
-  const size_t removed = g_ocr.removeAll();
-  LOGI("nativeShutdownAll removed=%zu", removed);
+  sherpaonnx::JniStopRunsForShutdown(TAG, [] { sherpa_onnx::ocr::OcrRuns().StopEverything(); });
+  sherpaonnx::JniShutdownAll(TAG, g_ocr);
 }
 
 // Starts a recognize on the module thread: the run registration, the engine lease and the cancel

@@ -1,4 +1,5 @@
 #include "diarization-session.h"
+#include "../common/SoReleaseNoThrow.h"
 
 #include "clean-speech-clustering.h"
 
@@ -16,7 +17,7 @@ bool CheckCancel(const ProcessOptions& options) {
 }  // namespace
 
 DiarizationSession::DiarizationSession() = default;
-DiarizationSession::~DiarizationSession() { Release(); }
+DiarizationSession::~DiarizationSession() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 void DiarizationSession::Release() {
   segmentation_.Release();

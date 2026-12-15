@@ -64,12 +64,20 @@ struct SoInitError {
 
 /** A module's codes, one per kind (see the table at the top). */
 struct SoModuleCodes {
+  constexpr SoModuleCodes(const char* invalid, const char* init, const char* oom, const char* provider,
+                          const char* busy, const char* notFound, const char* destroy)
+      : invalidArgument(invalid), initFailed(init), outOfMemory(oom), providerFailed(provider),
+        instanceBusy(busy), instanceNotFound(notFound), destroyFailed(destroy) {}
+
   const char* invalidArgument;
   const char* initFailed;
   const char* outOfMemory;
   const char* providerFailed;
   const char* instanceBusy;
   const char* instanceNotFound;
+  const char* destroyFailed;
+
+  constexpr const char* destroyError(bool oom) const { return oom ? outOfMemory : destroyFailed; }
 
   constexpr const char* codeFor(SoInitErrorKind kind) const {
     switch (kind) {

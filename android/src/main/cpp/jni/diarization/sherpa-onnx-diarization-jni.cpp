@@ -4,6 +4,7 @@
 #include "sherpa-onnx-diarization-wrapper.h"
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
 #include "init/SoEngineRegistry.h"
+#include "OptionMap.h"
 #include "jni/jni_engine_registry.h"
 #include "jni/offline_pcm_view.h"
 
@@ -519,10 +520,9 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeUnloadS
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  sherpaonnx::DiarizationRuns().StopEverything();
-  const size_t offline = g_diar_offline.removeAll();
-  const size_t streaming = g_diar_streaming.removeAll();
-  LOGI("nativeShutdownAll offline=%zu streaming=%zu", offline, streaming);
+  sherpaonnx::JniStopRunsForShutdown(DIARIZATION_JNI_TAG, [] { sherpaonnx::DiarizationRuns().StopEverything(); });
+  sherpaonnx::JniShutdownAll(DIARIZATION_JNI_TAG ":offline", g_diar_offline);
+  sherpaonnx::JniShutdownAll(DIARIZATION_JNI_TAG ":streaming", g_diar_streaming);
 }
 
 }  // extern "C"

@@ -285,8 +285,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeUnload(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  const size_t removed = g_kws.removeAll();
-  LOGI("nativeShutdownAll removed=%zu", removed);
+  sherpaonnx::JniShutdownAll(KWS_JNI_TAG, g_kws);
 }
 
 }  // extern "C"

@@ -1,4 +1,5 @@
 #include "sherpa-onnx-kws-engine-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "../ort/NativeRunGuard.h"
 #include "../ort/OomInjection.h"
 #include "../ort/ProviderError.h"
@@ -33,7 +34,7 @@
 
 namespace sherpaonnx {
 
-KwsEngineWrapper::~KwsEngineWrapper() { release(); }
+KwsEngineWrapper::~KwsEngineWrapper() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
 KwsEngineInitResult KwsEngineWrapper::initialize(const KwsEngineConfig& resolved) {
   KwsEngineInitResult result;

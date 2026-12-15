@@ -1,6 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 
 #include "sherpa-onnx-enhancement-init.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
@@ -118,6 +118,8 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
                        reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kEnhancementCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kEnhancementCodes.codeFor(invalid.kind), invalid.message, "");
@@ -127,7 +129,7 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
   sherpaonnx::OptionMap pathMap;
   if (!EnhancementOptionMaps(options, &optionMap, &pathMap, reject)) return;
 
-  SherpaOnnxRunModelLifecycle(@"enhancement", ^{
+  guard.enqueue(@"enhancement", ^{
   InitializeEnhancementEngine(
       sherpaonnx::enhancement::bridge::g_enhancement_engines,
       sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines(), iid, optionMap, pathMap, resolve, reject,
@@ -143,6 +145,9 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
         result[@"detectedModels"] = detectedModelsArray;
       });
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)initializeStreamingEnhancement:(NSString *)instanceId
@@ -151,6 +156,8 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
                              reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kEnhancementCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kEnhancementCodes.codeFor(invalid.kind), invalid.message, "");
@@ -160,7 +167,7 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
   sherpaonnx::OptionMap pathMap;
   if (!EnhancementOptionMaps(options, &optionMap, &pathMap, reject)) return;
 
-  SherpaOnnxRunModelLifecycle(@"streamingEnhancement", ^{
+  guard.enqueue(@"streamingEnhancement", ^{
   InitializeEnhancementEngine(
       sherpaonnx::enhancement::bridge::g_online_enhancement_engines,
       sherpaonnx::enhancement::bridge::EnhancementOnlinePipelines(), iid, optionMap, pathMap, resolve, reject,
@@ -169,6 +176,9 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
         result[@"frameShiftInSamples"] = @(load.frameShiftInSamples);
       });
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

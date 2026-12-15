@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  * liveStartReservationOrder.test.ts and InstancePipelinesReservationTest (docs/engine-lifecycle.md).
  */
 internal class InstancePipelines {
+  private val moduleEpoch = StreamingPipelineRegistry.currentEpoch
   private val active = ConcurrentHashMap<String, String>()
   private val reservationLock = Any()
   private val reservations = HashMap<String, MutableSet<Long>>()
@@ -45,7 +46,9 @@ internal class InstancePipelines {
       // Tracked first, released second: a revoke after the release sees the tracked pipeline; a
       // revoke before it makes the release fail and the pipeline is untracked again.
       track(instanceId, pipelineId)
-      if (release(instanceId, token)) return true
+      // A queued start can register in the new epoch after shutdown. Its caller
+      // must stop it even when no per-instance quiesce saw the reservation.
+      if (release(instanceId, token) && moduleEpoch == StreamingPipelineRegistry.currentEpoch) return true
       clear(instanceId, pipelineId)
       return false
     }
@@ -130,9 +133,9 @@ internal class InstancePipelines {
       timeoutMs = timeoutMs,
     )
 
-  /** Stops every tracked pipeline (module shutdown). */
+  /** Module shutdown only. Watchers stop registered workers and a late commit fails. */
   fun stopAll() {
-    for (id in active.keys.toList()) stopActive(id)
+    StreamingPipelineRegistry.invalidate(moduleEpoch)
   }
 
   private companion object {

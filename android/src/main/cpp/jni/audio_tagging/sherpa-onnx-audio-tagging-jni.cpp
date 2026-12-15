@@ -256,8 +256,7 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeUnloa
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  const size_t removed = g_audio_tagging.removeAll();
-  LOGI("nativeShutdownAll removed=%zu", removed);
+  sherpaonnx::JniShutdownAll(AT_JNI_TAG, g_audio_tagging);
 }
 
 }  // extern "C"

@@ -1,4 +1,5 @@
 #include "pyannote-segmentation-session.h"
+#include "jni/jni_native_guard.h"
 #include "jni/jni_utf8.h"
 
 #include <android/log.h>
@@ -254,23 +255,25 @@ Java_com_sherpaonnx_segment_core_PyannoteSegmentationRuntime_nativeProcess(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_core_PyannoteSegmentationRuntime_nativeRelease(
     JNIEnv* env, jclass /*clazz*/, jstring jInstanceId) {
-  const std::string instanceId = JStringToUtf8(env, jInstanceId);
-  if (instanceId.empty()) {
-    return;
-  }
-  std::shared_ptr<sherpaonnx::diarization::PyannoteSegmentationSession>
-      doomed;
-  {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    auto it = g_instances.find(instanceId);
-    if (it != g_instances.end()) {
-      doomed = std::move(it->second);
-      g_instances.erase(it);
+  sherpaonnx::JniGuardNativeRun(env, "release segmentation session", [&] {
+    const std::string instanceId = JStringToUtf8(env, jInstanceId);
+    if (instanceId.empty()) {
+      return;
     }
-  }
-  if (doomed) {
-    doomed->Release();
-  }
+    std::shared_ptr<sherpaonnx::diarization::PyannoteSegmentationSession>
+        doomed;
+    {
+      std::lock_guard<std::mutex> lock(g_mutex);
+      auto it = g_instances.find(instanceId);
+      if (it != g_instances.end()) {
+        doomed = std::move(it->second);
+        g_instances.erase(it);
+      }
+    }
+    if (doomed) {
+      doomed->Release();
+    }
+  });
 }
 
 }  // extern "C"

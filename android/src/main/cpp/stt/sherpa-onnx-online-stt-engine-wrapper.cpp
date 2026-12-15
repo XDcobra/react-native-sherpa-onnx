@@ -6,6 +6,7 @@
  */
 
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "sherpa-onnx-online-stt-init.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
@@ -324,7 +325,7 @@ struct OnlineSttWrapper::Impl {
 
 OnlineSttWrapper::OnlineSttWrapper() : pImpl(std::make_unique<Impl>()) {}
 
-OnlineSttWrapper::~OnlineSttWrapper() { unload(); }
+OnlineSttWrapper::~OnlineSttWrapper() { sherpaonnx::SoReleaseNoThrow([this] { unload(); }); }
 
 OnlineSttInitResult OnlineSttWrapper::initialize(const OnlineSttEngineConfig& config) {
   OnlineSttInitResult result;

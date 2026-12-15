@@ -1,6 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 
 #include "PaLiveEntry.h"
 #include "AudioRegistry.h"
@@ -32,13 +32,15 @@ using OnlineLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineEnhancementWrapp
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"streamingEnhancement", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kEnhancementCodes, SoLifecycleGuard::Destroy};
+  try {
+    guard.enqueue(@"streamingEnhancement", ^{
   // Deferred-free: the id is gone at once (a new use is ENHANCEMENT_INSTANCE_NOT_FOUND), the
   // streaming pipeline stops, and the engine is released when its last running use ends. Never
   // waits, never busy; an unknown id resolves, a blank id is ENHANCEMENT_INVALID_ARGUMENT.
   const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"ENHANCEMENT_DESTROY_FAILED", sherpaonnx::enhancement::bridge::g_online_enhancement_engines, iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kEnhancementCodes, sherpaonnx::enhancement::bridge::g_online_enhancement_engines, iid,
                         [&] { sherpaonnx::enhancement::bridge::EnhancementOnlinePipelines().stopActive(iid); }, &status)) {
     return;
   }
@@ -48,6 +50,9 @@ using OnlineLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineEnhancementWrapp
   }
   resolve(nil);
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)startEnhancementPipeline:(NSString *)instanceId

@@ -1,4 +1,5 @@
 #include "VadPipelineWorker.h"
+#include "common/SoReleaseNoThrow.h"
 #include "LiveInputState.h"
 
 #include "SegmentRegistry.h"
@@ -34,7 +35,7 @@ VadPipelineWorker::VadPipelineWorker(
 }
 
 VadPipelineWorker::~VadPipelineWorker() {
-  release();
+  sherpaonnx::SoReleaseNoThrow([this] { release(); });
   // A worker that never ran still owns the cursor the start handed it.
   if (cursorId_ >= 0 && inputEntry_) {
     inputEntry_->releaseCursor(cursorId_);

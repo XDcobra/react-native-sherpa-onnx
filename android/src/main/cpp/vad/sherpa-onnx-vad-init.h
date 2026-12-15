@@ -28,6 +28,7 @@ namespace sherpaonnx {
 inline constexpr SoModuleCodes kVadCodes{
     "VAD_INVALID_ARGUMENT", "VAD_INIT_FAILED",   "VAD_OUT_OF_MEMORY",
     "VAD_PROVIDER_FAILED",  "VAD_INSTANCE_BUSY", "VAD_INSTANCE_NOT_FOUND",
+    "VAD_DESTROY_FAILED",
 };
 
 /** The window of an unset windowSize: the default of the model kind (silero 512, ten 256). */

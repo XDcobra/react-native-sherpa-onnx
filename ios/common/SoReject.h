@@ -17,6 +17,7 @@
 #include "init/SoInitError.h"
 
 #include <string>
+#include <utility>
 
 /**
  * NSString of native UTF-8 text. Text that is not valid UTF-8 (a model name, a path or a message
@@ -126,6 +127,11 @@ static inline void SoRejectCoded(const SoCodedError &error, RCTPromiseRejectBloc
          SoNSString(error.message(), @"Native error"), SoBufferErrorOf(error));
 }
 
+// Lifecycle codes are ASCII literals from the same module's code row.
+static inline NSString *SoLifecycleCode(const char *code, const char *fallback) {
+  return [NSString stringWithUTF8String:code != nullptr ? code : fallback];
+}
+
 /**
  * Rejects with the code of a failed init or instance lookup: the module's code row (`codes`,
  * e.g. kKwsCodes) picks the code of `error.kind`, never a literal in a bridge. The message keeps all
@@ -137,21 +143,24 @@ static inline void SoRejectInitError(RCTPromiseRejectBlock reject, const sherpao
     NSLog(@"[SherpaOnnx] %s: %s (no reject block, malformed call)", codes.codeFor(error.kind), error.message.c_str());
     return;
   }
-  reject(SoNSString(codes.codeFor(error.kind), @"PIPELINE_FAILED"), SoNSString(error.message.c_str(), @"Native error"),
-         nil);
+  reject(SoLifecycleCode(codes.codeFor(error.kind), codes.initFailed),
+         SoNSString(error.message.c_str(), @"Native error"), nil);
 }
 
 /**
  * `registry.remove(id, quiesce)` (destroy) for a bridge: YES with `*status`; NO after rejecting
- * `failCode` (`<MOD>_DESTROY_FAILED`) when a release or the quiesce threw. No C++ exception leaves
+ * with the module's OOM or destroy code when release or quiesce throws. No C++ exception leaves
  * the lifecycle block.
  */
 template <class Engine, class Quiesce>
-static inline BOOL SoRemoveOrReject(RCTPromiseRejectBlock reject, NSString *failCode,
+static inline BOOL SoRemoveOrReject(RCTPromiseRejectBlock reject, const sherpaonnx::SoModuleCodes &codes,
                                     sherpaonnx::SoEngineRegistry<Engine> &registry, const std::string &id,
                                     Quiesce &&quiesce, sherpaonnx::SoRegistryStatus *status) {
   sherpaonnx::NativeRunFailure failure;
   if (sherpaonnx::SoRemoveGuarded(registry, id, std::forward<Quiesce>(quiesce), status, &failure)) return YES;
-  if (reject != nil) reject(failCode, SoNSString(failure.message.c_str(), @"destroy failed"), nil);
+  if (reject != nil) {
+    reject(SoLifecycleCode(codes.destroyError(failure.outOfMemory), codes.destroyFailed),
+           SoNSString(failure.message.c_str(), @"destroy failed"), nil);
+  }
   return NO;
 }

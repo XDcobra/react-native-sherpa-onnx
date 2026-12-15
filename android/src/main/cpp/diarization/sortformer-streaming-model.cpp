@@ -1,4 +1,5 @@
 #include "sortformer-streaming-model.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/ProviderLadder.h"
 #include "ort/NativeRunGuard.h"
@@ -191,7 +192,7 @@ class SortformerStreamingModel::Impl {
 };
 
 SortformerStreamingModel::SortformerStreamingModel() = default;
-SortformerStreamingModel::~SortformerStreamingModel() { Release(); }
+SortformerStreamingModel::~SortformerStreamingModel() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 bool SortformerStreamingModel::IsInitialized() const {
   return impl_ != nullptr && impl_->session != nullptr;

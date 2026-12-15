@@ -220,8 +220,7 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeUnload(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  const size_t removed = g_punct_offline.removeAll();
-  LOGI("nativeShutdownAll offline removed=%zu", removed);
+  sherpaonnx::JniShutdownAll(PUNCT_JNI_TAG ":offline", g_punct_offline);
 }
 
 // --- Online (SherpaOnnxOnlinePunctuationHelper) ---
@@ -259,8 +258,7 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeU
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  const size_t removed = g_punct_online.removeAll();
-  LOGI("nativeShutdownAll online removed=%zu", removed);
+  sherpaonnx::JniShutdownAll(PUNCT_JNI_TAG ":online", g_punct_online);
 }
 
 }  // extern "C"

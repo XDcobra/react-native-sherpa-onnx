@@ -1,4 +1,5 @@
 #include "sherpa-onnx-enhancement-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "../ort/OomInjection.h"
 
 #include "sherpa-onnx-model-detect.h"
@@ -294,7 +295,7 @@ public:
 
 EnhancementWrapper::EnhancementWrapper() : pImpl(std::make_unique<Impl>()) {}
 
-EnhancementWrapper::~EnhancementWrapper() { release(); }
+EnhancementWrapper::~EnhancementWrapper() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
 EnhancementInitializeResult EnhancementWrapper::initialize(const EnhancementEngineConfig& engineConfig) {
     EnhancementInitializeResult result;
@@ -464,7 +465,7 @@ public:
 OnlineEnhancementWrapper::OnlineEnhancementWrapper()
     : pImpl(std::make_unique<Impl>()) {}
 
-OnlineEnhancementWrapper::~OnlineEnhancementWrapper() { release(); }
+OnlineEnhancementWrapper::~OnlineEnhancementWrapper() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
 EnhancementInitializeResult OnlineEnhancementWrapper::initialize(const EnhancementEngineConfig& engineConfig) {
     EnhancementInitializeResult result;

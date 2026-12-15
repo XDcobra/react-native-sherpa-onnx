@@ -1,6 +1,12 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #include "sherpa-onnx-vad-init.h"
+#include "OptionMap.h"
 #include "init/SoEngineRegistry.h"
+#include "init/SoGuardedReinit.h"
+#include "init/SoInitError.h"
+#include "jni/jni_coded.h"
+#include "ort/NativeRunGuard.h"
+#include "jni/jni_engine_registry.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "jni/offline_pcm_view.h"
 #include "jni/jni_native_guard.h"
@@ -13,6 +19,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <exception>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -136,7 +143,7 @@ extern "C" {
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options,
-    jobject modelPaths, jobject quiesce) {
+    jobject modelPaths, jobject quiesce) try {
   const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
 
   sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
@@ -155,14 +162,13 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
     }
   }
   if (!error.failed()) {
-    const sherpaonnx::SoRegistryStatus status = g_vad.reinit(
-        id,
+    error = sherpaonnx::SoReinitGuarded(
+        g_vad, "VAD", id,
         [&](sherpaonnx::VadEngineWrapper& engine) {
           load = engine.initialize(config);
           return load.success;
         },
-        [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
-    error = sherpaonnx::SoRegistryError(status, "VAD", id, sherpaonnx::VadLoadError(load));
+        [&] { sherpaonnx::JniRunRunnable(env, quiesce); }, [&] { return sherpaonnx::VadLoadError(load); });
   }
   if (error.failed()) {
     LOGE("nativeInitialize failed id=%s: %s", id.c_str(), error.message.c_str());
@@ -181,6 +187,10 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
     sherpaonnx::PutString(env, map, mapPut, "error", error.message);
   }
   return map;
+} catch (const std::exception& e) {
+  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kVadCodes, sherpaonnx::IsOutOfMemory(e));
+} catch (...) {
+  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kVadCodes, false);
 }
 
 // What the engine of an id runs with (sampleRate, windowSize, modelType), under a lease; throws
@@ -310,19 +320,13 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativePopSegments(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  const sherpaonnx::SoRegistryStatus status =
-      g_vad.remove(id, [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
-  if (status == sherpaonnx::SoRegistryStatus::kOk) LOGI("nativeUnload id=%s", id.c_str());
-  if (status == sherpaonnx::SoRegistryStatus::kNotFound) return;
-  ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "VAD", id));
+  sherpaonnx::JniUnloadEngine(env, g_vad, sherpaonnx::kVadCodes, "VAD", VAD_JNI_TAG, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  const size_t removed = g_vad.removeAll();
-  LOGI("nativeShutdownAll removed=%zu", removed);
+  sherpaonnx::JniShutdownAll(VAD_JNI_TAG, g_vad);
 }
 
 }  // extern "C"

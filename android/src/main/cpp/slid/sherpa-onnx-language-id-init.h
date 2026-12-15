@@ -27,6 +27,7 @@ namespace sherpaonnx {
 inline constexpr SoModuleCodes kLanguageIdCodes{
     "LANGUAGE_ID_INVALID_ARGUMENT", "LANGUAGE_ID_INIT_FAILED",   "LANGUAGE_ID_OUT_OF_MEMORY",
     "LANGUAGE_ID_PROVIDER_FAILED",  "LANGUAGE_ID_INSTANCE_BUSY", "LANGUAGE_ID_INSTANCE_NOT_FOUND",
+    "LANGUAGE_ID_DESTROY_FAILED",
 };
 
 using LanguageIdInitRows = SoInitRows<LanguageIdEngineConfig, LanguageIdModelKind>;

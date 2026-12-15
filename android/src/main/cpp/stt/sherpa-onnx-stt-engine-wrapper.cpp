@@ -6,6 +6,7 @@
  */
 
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
 #include "../ort/OomInjection.h"
@@ -111,7 +112,7 @@ bool GuardOfflineTransducer(SttModelKind kind, const SttModelPaths& paths, std::
 }  // namespace
 
 SttWrapper::~SttWrapper() {
-    release();
+    sherpaonnx::SoReleaseNoThrow([this] { release(); });
     LOGI("SttWrapper destroyed");
 }
 

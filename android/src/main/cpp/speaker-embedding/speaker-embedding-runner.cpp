@@ -1,4 +1,5 @@
 #include "speaker-embedding-runner.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
 #include "../ort/OomInjection.h"
@@ -120,7 +121,7 @@ class SpeakerEmbeddingRunner::Impl {
 SpeakerEmbeddingRunner::SpeakerEmbeddingRunner()
     : impl_(std::make_unique<Impl>()) {}
 
-SpeakerEmbeddingRunner::~SpeakerEmbeddingRunner() { Release(); }
+SpeakerEmbeddingRunner::~SpeakerEmbeddingRunner() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 void SpeakerEmbeddingRunner::Release() {
   if (impl_) {

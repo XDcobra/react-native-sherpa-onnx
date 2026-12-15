@@ -1,4 +1,5 @@
 #include "pyannote-segmentation-session.h"
+#include "../common/SoReleaseNoThrow.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +8,7 @@
 namespace sherpaonnx::diarization {
 
 PyannoteSegmentationSession::PyannoteSegmentationSession() = default;
-PyannoteSegmentationSession::~PyannoteSegmentationSession() { Release(); }
+PyannoteSegmentationSession::~PyannoteSegmentationSession() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 void PyannoteSegmentationSession::Release() {
   segmentation_.Release();

@@ -1,6 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -111,6 +111,8 @@ NSDictionary *ProcessResultToDictWritten(
                        reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kDiarizationCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(invalid.kind), invalid.message, "");
@@ -136,7 +138,7 @@ NSDictionary *ProcessResultToDictWritten(
   SoPut(optionMap, "provider", options.provider());
   SoPut(optionMap, "debug", options.debug());
 
-  SherpaOnnxRunModelLifecycle(@"diarization", ^{
+  guard.enqueue(@"diarization", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, drain, release, load (common/init/SoEngineRegistry.h).
   sherpaonnx::DiarizationEngineConfig config;
@@ -164,6 +166,9 @@ NSDictionary *ProcessResultToDictWritten(
     @"providerAttempts": SherpaProviderAttempts(load.providerReport),
   });
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)diarizeOffline:(NSString *)instanceId
@@ -439,13 +444,15 @@ NSDictionary *ProcessResultToDictWritten(
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject
 {
-  SherpaOnnxRunModelLifecycle(@"diarization", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kDiarizationCodes, SoLifecycleGuard::Destroy};
+  try {
+  guard.enqueue(@"diarization", ^{
   // Deferred-free: the id is gone at once (a new use is DIARIZATION_INSTANCE_NOT_FOUND), the quiesce
   // cancels the offline runs of the id (DIARIZATION_CANCELLED), and the engine is released when its last running use ends. Never waits,
   // never busy; an unknown id resolves, a blank id is DIARIZATION_INVALID_ARGUMENT.
   const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"DIARIZATION_DESTROY_FAILED", DiarizationOfflineEngines(), iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kDiarizationCodes, DiarizationOfflineEngines(), iid,
                         [iid] { sherpaonnx::DiarizationRuns().StopAll(iid); }, &status)) {
     return;
   }
@@ -455,6 +462,9 @@ NSDictionary *ProcessResultToDictWritten(
   }
   resolve(nil);
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

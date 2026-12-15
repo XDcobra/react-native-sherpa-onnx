@@ -1,6 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
@@ -8,6 +8,7 @@
 #include "LiveStartCodes.h"
 #include "OfflineRunCodes.h"
 #include "SoReject.h"
+#include "SoShutdown.h"
 #include "PaAdoptProducerAudio.h"
 #include "sherpa-onnx-separation-init.h"
 #include "sherpa-onnx-separation-wrapper.h"
@@ -53,6 +54,10 @@ SeparationLease AcquireSeparationOrReject(const std::string &iid, RCTPromiseReje
 
 }  // namespace
 
+extern "C" void sherpaonnx_separation_invalidate_all(void) {
+  SoShutdownEngines("SeparationOffline", g_separation_engines);
+}
+
 @implementation SherpaOnnx (Separation)
 
 static NSString *const kOfflineOomCode = @"SEPARATION_OUT_OF_MEMORY";
@@ -67,6 +72,8 @@ static NSString *const kOfflineSeparationOomMessage =
                       reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSeparationCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSeparationCodes.codeFor(invalid.kind), invalid.message, "");
@@ -92,7 +99,7 @@ static NSString *const kOfflineSeparationOomMessage =
     return;
   }
 
-  SherpaOnnxRunModelLifecycle(@"separation", ^{
+  guard.enqueue(@"separation", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
   sherpaonnx::SeparationEngineConfig config;
@@ -129,6 +136,9 @@ static NSString *const kOfflineSeparationOomMessage =
     @"providerAttempts": SherpaProviderAttempts(load.providerReport),
   });
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)separateOfflineAudioBuffers:(NSString *)instanceId
@@ -443,13 +453,15 @@ static NSString *const kOfflineSeparationOomMessage =
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"separation", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSeparationCodes, SoLifecycleGuard::Destroy};
+  try {
+    guard.enqueue(@"separation", ^{
   // Deferred-free: the id is gone at once (a new use is SEPARATION_INSTANCE_NOT_FOUND), the live
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is SEPARATION_INVALID_ARGUMENT.
   const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"SEPARATION_DESTROY_FAILED", g_separation_engines, iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kSeparationCodes, g_separation_engines, iid,
                         [&] { SeparationLivePipelines().stopActive(iid); }, &status)) {
     return;
   }
@@ -459,6 +471,9 @@ static NSString *const kOfflineSeparationOomMessage =
   }
   resolve(nil);
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

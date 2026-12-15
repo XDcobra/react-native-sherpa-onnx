@@ -1,5 +1,6 @@
-#include "../ort/NativeRunGuard.h"
 #include "speaker-embedding-manager.h"
+#include "../common/SoReleaseNoThrow.h"
+#include "../ort/NativeRunGuard.h"
 
 #include "sherpa-onnx/c-api/c-api.h"
 
@@ -26,7 +27,7 @@ class SpeakerEmbeddingManagerCore::Impl {
 SpeakerEmbeddingManagerCore::SpeakerEmbeddingManagerCore()
     : impl_(std::make_unique<Impl>()) {}
 
-SpeakerEmbeddingManagerCore::~SpeakerEmbeddingManagerCore() { Release(); }
+SpeakerEmbeddingManagerCore::~SpeakerEmbeddingManagerCore() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 void SpeakerEmbeddingManagerCore::Release() {
   if (impl_) {

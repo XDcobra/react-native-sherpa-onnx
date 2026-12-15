@@ -1,6 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -48,6 +48,8 @@ AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromise
                         reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kAudioTaggingCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kAudioTaggingCodes.codeFor(invalid.kind), invalid.message, "");
@@ -74,7 +76,7 @@ AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromise
     return;
   }
 
-  SherpaOnnxRunModelLifecycle(@"audioTagging", ^{
+  guard.enqueue(@"audioTagging", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
   sherpaonnx::AudioTaggingEngineConfig config;
@@ -102,6 +104,9 @@ AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromise
     @"providerAttempts": SherpaProviderAttempts(load.providerReport),
   });
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)tagAudioOffline:(NSString *)instanceId
@@ -234,13 +239,15 @@ AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromise
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject
 {
-  SherpaOnnxRunModelLifecycle(@"audioTagging", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kAudioTaggingCodes, SoLifecycleGuard::Destroy};
+  try {
+  guard.enqueue(@"audioTagging", ^{
   // Deferred-free: the id is gone at once (a new use is AUDIO_TAGGING_INSTANCE_NOT_FOUND), the live
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is AUDIO_TAGGING_INVALID_ARGUMENT.
   const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"AUDIO_TAGGING_DESTROY_FAILED", AudioTaggingEngines(), iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kAudioTaggingCodes, AudioTaggingEngines(), iid,
                         [&] { AudioTaggingLivePipelines().stopActive(iid); }, &status)) {
     return;
   }
@@ -250,6 +257,9 @@ AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromise
   }
   resolve(nil);
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

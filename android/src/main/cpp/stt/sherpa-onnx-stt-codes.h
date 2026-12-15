@@ -17,6 +17,7 @@ namespace sherpaonnx {
 inline constexpr SoModuleCodes kSttCodes{
     "STT_INVALID_ARGUMENT", "STT_INIT_FAILED",   "STT_OUT_OF_MEMORY",
     "STT_PROVIDER_FAILED",  "STT_INSTANCE_BUSY", "STT_INSTANCE_NOT_FOUND",
+    "STT_DESTROY_FAILED",
 };
 
 }  // namespace sherpaonnx

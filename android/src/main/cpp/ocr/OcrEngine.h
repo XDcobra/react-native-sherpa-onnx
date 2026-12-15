@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../common/SoReleaseNoThrow.h"
 #include "OcrBackend.h"
 #include "OcrEngineConfig.h"
 #include "OcrRecognizeContext.h"
@@ -50,7 +51,7 @@ class OcrEngine {
   };
 
   OcrEngine() = default;
-  ~OcrEngine() { Release(); }
+  ~OcrEngine() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
   OcrEngine(const OcrEngine&) = delete;
   OcrEngine& operator=(const OcrEngine&) = delete;
 

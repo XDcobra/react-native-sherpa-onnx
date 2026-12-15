@@ -26,6 +26,7 @@ namespace sherpaonnx {
 inline constexpr SoModuleCodes kSeparationCodes{
     "SEPARATION_INVALID_ARGUMENT", "SEPARATION_INIT_FAILED",   "SEPARATION_OUT_OF_MEMORY",
     "SEPARATION_PROVIDER_FAILED",  "SEPARATION_INSTANCE_BUSY", "SEPARATION_INSTANCE_NOT_FOUND",
+    "SEPARATION_DESTROY_FAILED",
 };
 
 using SeparationInitRows = SoInitRows<SeparationEngineConfig, SeparationModelKind>;

@@ -1,5 +1,5 @@
 #import "../../SherpaOnnx.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
@@ -169,6 +169,8 @@ using OcrLease = sherpaonnx::SoEngineLease<sherpa_onnx::ocr::OcrEngine>;
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kOcrCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kOcrCodes.codeFor(invalid.kind), invalid.message, "");
@@ -191,7 +193,7 @@ using OcrLease = sherpaonnx::SoEngineLease<sherpa_onnx::ocr::OcrEngine>;
     return;
   }
 
-  SherpaOnnxRunModelLifecycle(@"ocr", ^{
+  guard.enqueue(@"ocr", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
   // busy check, close, stop the recognize runs, drain, release, load (common/init/SoEngineRegistry.h).
   @try {
@@ -240,6 +242,9 @@ using OcrLease = sherpaonnx::SoEngineLease<sherpa_onnx::ocr::OcrEngine>;
                             "unexpected native error", "");
   }
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)ocrRecognize:(NSString *)instanceId
@@ -409,13 +414,15 @@ using OcrLease = sherpaonnx::SoEngineLease<sherpa_onnx::ocr::OcrEngine>;
 - (void)destroyOcr:(NSString *)instanceId
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject {
-    SherpaOnnxRunModelLifecycle(@"ocr", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kOcrCodes, SoLifecycleGuard::Destroy};
+  try {
+    guard.enqueue(@"ocr", ^{
   // Deferred-free: the id is gone at once (a new use is OCR_INSTANCE_NOT_FOUND), its recognize runs
   // are stopped, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is OCR_INVALID_ARGUMENT.
   const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"OCR_DESTROY_FAILED", OcrEngines(), iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kOcrCodes, OcrEngines(), iid,
                         [&] { sherpa_onnx::ocr::OcrRuns().StopAll(iid); }, &status)) {
     return;
   }
@@ -425,6 +432,9 @@ using OcrLease = sherpaonnx::SoEngineLease<sherpa_onnx::ocr::OcrEngine>;
   }
   resolve(nil);
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

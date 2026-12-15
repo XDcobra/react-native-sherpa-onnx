@@ -1,4 +1,5 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 
 #include "init/SoRequiredPaths.h"
 #include "sherpa-onnx-model-detect.h"
@@ -72,7 +73,7 @@ bool VadEngineConfigInvariants(const VadEngineConfig& config, std::string* error
 
 class VadEngineWrapper::Impl {
  public:
-  ~Impl() { release(); }
+  ~Impl() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
   VadEngineInitializeResult initialize(const VadEngineConfig& config) {
     release();

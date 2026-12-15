@@ -5,7 +5,7 @@
  */
 
 #import "SherpaOnnx.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
 #include "engine/TtsEngineStore.h"
@@ -42,10 +42,12 @@
      resolve:(RCTPromiseResolveBlock)resolve
      reject:(RCTPromiseRejectBlock)reject
 {
+  const SoLifecycleGuard guard{reject, sherpaonnx::kTtsCodes, SoLifecycleGuard::Destroy};
+  try {
     const std::string iid = InstanceIdOf(instanceId);
-    SherpaOnnxRunModelLifecycle(@"tts", ^{
+    guard.enqueue(@"tts", ^{
         sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"TTS_DESTROY_FAILED", g_tts_engines, iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kTtsCodes, g_tts_engines, iid,
                         [&] {
                 TtsLivePipelines().stopActive(iid);
                 sherpaonnx::TtsRuns().StopAll(iid);
@@ -61,6 +63,9 @@
         }
         SoRejectInitError(reject, sherpaonnx::kTtsCodes, sherpaonnx::SoRegistryError(status, "TTS", iid));
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

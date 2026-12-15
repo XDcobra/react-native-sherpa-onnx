@@ -44,6 +44,7 @@ struct KwsEngineConfig {
 inline constexpr SoModuleCodes kKwsCodes{
     "KWS_INVALID_ARGUMENT", "KWS_INIT_FAILED",   "KWS_OUT_OF_MEMORY",
     "KWS_PROVIDER_FAILED",  "KWS_INSTANCE_BUSY", "KWS_INSTANCE_NOT_FOUND",
+    "KWS_DESTROY_FAILED",
 };
 
 using KwsNoContext = int;

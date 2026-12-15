@@ -5,6 +5,7 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
 import org.junit.Before
@@ -80,6 +81,58 @@ class InstancePipelinesReservationTest {
     }
     // Not tracked: a later quiesce has nothing to stop for it.
     assertTrue(pipelines.stopActive("i1", timeoutMs = 100))
+  }
+
+  @Test
+  fun shutdownRevokesBothReservedAndStillQueuedStarts() {
+    val old = InstancePipelines()
+    val reserved = old.reserve("a")
+    old.stopAll()
+    val queued = old.reserve("b")
+    for ((index, reservation) in listOf(reserved, queued).withIndex()) {
+      val id = "late-$index"
+      val worker = register(old, if (index == 0) "a" else "b", id)
+      val committed = reservation.commit(id)
+      if (!committed) StreamingPipelineRegistry.stop(id)
+      assertFalse(committed)
+      assertFalse(worker.isRunning)
+    }
+    val reload = InstancePipelines()
+    old.stopAll()
+    reload.reserve("c").use { reservation ->
+      register(reload, "c", "fresh")
+      assertTrue(reservation.commit("fresh"))
+      assertTrue(reload.stopActive("c", timeoutMs = 2_000))
+    }
+  }
+
+  @Test
+  fun shutdownBetweenRegistrationAndWatcherStopsTheWorker() {
+    val pipelines = InstancePipelines()
+    val worker = Probe("starting")
+    val completed = CountDownLatch(1)
+    var reason: String? = null
+    StreamingPipelineRegistry.registerAndStart(worker, onStarted = { pipelines.stopAll() }) {
+      reason = it.reason
+      completed.countDown()
+    }
+    assertTrue(completed.await(2, TimeUnit.SECONDS))
+    assertEquals("stopped", reason)
+    assertFalse(worker.isRunning)
+  }
+
+  @Test
+  fun shutdownStopsAnAlreadyCommittedWorker() {
+    val pipelines = InstancePipelines()
+    val worker = Probe("tracked")
+    val completed = CountDownLatch(1)
+    pipelines.reserve("a").use { reservation ->
+      StreamingPipelineRegistry.registerAndStart(worker) { completed.countDown() }
+      assertTrue(reservation.commit(worker.pipelineId))
+    }
+    pipelines.stopAll()
+    assertTrue(completed.await(2, TimeUnit.SECONDS))
+    assertFalse(worker.isRunning)
   }
 
   @Test

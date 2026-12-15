@@ -30,6 +30,7 @@
 #ifndef SHERPA_ONNX_SO_START_RESERVATIONS_H
 #define SHERPA_ONNX_SO_START_RESERVATIONS_H
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -38,6 +39,18 @@
 #include <utility>
 
 namespace sherpaonnx {
+
+// Each module captures the process epoch before it can queue a start. Its completion
+// watchers inherit that epoch, even when registration happens after invalidate().
+class SoPipelineEpoch {
+ public:
+  static uint64_t current() noexcept { return epoch_.load(); }
+  static void invalidate() noexcept { ++epoch_; }
+  static bool expired(uint64_t epoch) noexcept { return epoch != current(); }
+
+ private:
+  inline static std::atomic<uint64_t> epoch_{0};
+};
 
 class SoStartReservations {
  public:

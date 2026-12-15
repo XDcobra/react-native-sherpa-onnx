@@ -1,4 +1,5 @@
 #include "KwsStreamingPipelineWorker.h"
+#include "common/SoReleaseNoThrow.h"
 #include "LiveInputState.h"
 
 #import <Foundation/Foundation.h>
@@ -45,7 +46,7 @@ KwsStreamingPipelineWorker::KwsStreamingPipelineWorker(
 }
 
 KwsStreamingPipelineWorker::~KwsStreamingPipelineWorker() {
-  release();
+  sherpaonnx::SoReleaseNoThrow([this] { release(); });
   // A worker that never ran still owns the stream and the engine lease the start handed it (a
   // worker that ran released both at the end of its run).
   if (wrapper_) {

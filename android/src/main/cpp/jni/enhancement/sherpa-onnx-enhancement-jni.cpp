@@ -2,6 +2,7 @@
 #include "sherpa-onnx-enhancement-init.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "init/SoEngineRegistry.h"
+#include "init/SoInitError.h"
 #include "jni/jni_engine_registry.h"
 #include "jni/jni_native_guard.h"
 #include "jni/offline_pcm_view.h"
@@ -286,9 +287,8 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeUnloadO
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  const size_t offline = g_offline.removeAll();
-  const size_t online = g_online.removeAll();
-  LOGI("nativeShutdownAll offline=%zu online=%zu", offline, online);
+  sherpaonnx::JniShutdownAll(ENH_JNI_TAG ":offline", g_offline);
+  sherpaonnx::JniShutdownAll(ENH_JNI_TAG ":online", g_online);
 }
 
 }  // extern "C"

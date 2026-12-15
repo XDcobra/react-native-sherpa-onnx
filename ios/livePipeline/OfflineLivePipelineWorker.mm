@@ -1,4 +1,5 @@
 #include "OfflineLivePipelineWorker.h"
+#include "common/SoReleaseNoThrow.h"
 #include "TxtMetaBridge.h"
 #include "ort/ProviderError.h"
 
@@ -23,7 +24,7 @@ OfflineLivePipelineWorker::OfflineLivePipelineWorker(
 }
 
 OfflineLivePipelineWorker::~OfflineLivePipelineWorker() {
-  release();
+  sherpaonnx::SoReleaseNoThrow([this] { release(); });
 }
 
 void OfflineLivePipelineWorker::start() {

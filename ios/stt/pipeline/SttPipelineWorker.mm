@@ -1,4 +1,5 @@
 #include "SttPipelineWorker.h"
+#include "common/SoReleaseNoThrow.h"
 #include "LiveInputState.h"
 #import <Foundation/Foundation.h>
 #include "TxtMetaBridge.h"
@@ -49,7 +50,7 @@ SttPipelineWorker::SttPipelineWorker(
 }
 
 SttPipelineWorker::~SttPipelineWorker() {
-  release();
+  sherpaonnx::SoReleaseNoThrow([this] { release(); });
   // A worker that never ran still owns the cursor the start handed it.
   if (cursorId_ >= 0 && inputEntry_) {
     inputEntry_->releaseCursor(cursorId_);

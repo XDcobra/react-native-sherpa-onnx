@@ -2,6 +2,7 @@
 // the init envelope, the option table, the error kinds and the code row, the required-paths
 // message and the lease registry (with threaded tests of its concurrency rules).
 #include "OptionMap.h"
+#include "SoStartReservations.h"
 #include "init/SoEngineRegistry.h"
 #include "init/SoGuardedReinit.h"
 #include "init/SoInitError.h"
@@ -378,7 +379,10 @@ TEST(InitOptionTable, NonNegativeSecondsFromMsRowRejectsANegativeValueInsteadOfT
 
 TEST(InitError, CodeRowAndInstanceId) {
   constexpr SoModuleCodes kDemo{"M_INVALID_ARGUMENT", "M_INIT_FAILED", "M_OUT_OF_MEMORY",
-                                "M_PROVIDER_FAILED", "M_INSTANCE_BUSY", "M_INSTANCE_NOT_FOUND"};
+                                "M_PROVIDER_FAILED", "M_INSTANCE_BUSY", "M_INSTANCE_NOT_FOUND",
+                                "M_DESTROY_FAILED"};
+  EXPECT_STREQ(kDemo.destroyError(false), "M_DESTROY_FAILED");
+  EXPECT_STREQ(kDemo.destroyError(true), "M_OUT_OF_MEMORY");
   EXPECT_STREQ(kDemo.codeFor(SoInitErrorKind::kInvalidOption), "M_INVALID_ARGUMENT");
   EXPECT_STREQ(kDemo.codeFor(SoInitErrorKind::kModel), "M_INIT_FAILED");
   EXPECT_STREQ(kDemo.codeFor(SoInitErrorKind::kDetect), "M_INIT_FAILED");
@@ -705,19 +709,19 @@ TEST(EngineRegistry, OneLoadAtATimePerFeature) {
   EXPECT_EQ(FakeEngine::loadedNow.load(), 4);
 }
 
-TEST(EngineRegistry, RemoveAllReleasesIdleIds) {
+TEST(EngineRegistry, RemoveAllDetachesBothIdleAndLeasedIds) {
   FakeEngine::Reset();
   Registry reg(std::chrono::milliseconds(50));
   ASSERT_EQ(reg.reinit("a", Load("a")), SoRegistryStatus::kOk);
   ASSERT_EQ(reg.reinit("b", Load("b")), SoRegistryStatus::kOk);
   ASSERT_EQ(reg.reinit("c", Fail()), SoRegistryStatus::kLoadFailed);
   auto held = reg.acquire("b");
-  EXPECT_EQ(reg.removeAll(), 1u);  // "b" is still in use and stays
+  EXPECT_EQ(reg.removeAll(), 2u);
   EXPECT_FALSE(reg.registered("a"));
-  EXPECT_TRUE(reg.registered("b"));
+  EXPECT_FALSE(reg.registered("b"));
   EXPECT_TRUE(held->loaded);
   held.reset();
-  EXPECT_EQ(reg.removeAll(), 1u);
+  EXPECT_EQ(reg.removeAll(), 0u);
   EXPECT_EQ(FakeEngine::loadedNow.load(), 0);
 }
 
@@ -736,7 +740,7 @@ TEST(EngineRegistry, InitRunningDuringShutdownDiscardsItsEngine) {
     });
   });
   loading.get_future().wait();
-  EXPECT_EQ(reg.removeAll(), 0u);  // the running init is not drained
+  EXPECT_EQ(reg.removeAll(), 1u);  // the loading slot is detached too
   finish.set_value();
   EXPECT_EQ(init.get(), SoRegistryStatus::kNotFound);
   EXPECT_FALSE(reg.registered("a"));
@@ -1357,6 +1361,46 @@ TEST(EngineRegistry, ADiscardedEnginesReleaseIsPendingAndItsFailureIsSwallowed) 
   EXPECT_EQ(firstStatus, SoRegistryStatus::kNotFound);  // discarded, not INIT_FAILED
 }
 
+// Unlike a load that starts during discard, this one passed the drain check before
+// the first load even returned. It must still wait for the discarded model to go.
+TEST(EngineRegistry, QueuedLoadCannotOverlapDiscardAfterShutdown) {
+  struct Candidate {
+    Latch* releasing = nullptr;
+    Latch* finishRelease = nullptr;
+    void release() {
+      if (!releasing) return;
+      releasing->open();
+      finishRelease->wait();
+    }
+  };
+  SoEngineRegistry<Candidate> reg;
+  Latch loading, finishLoad, releasing, finishRelease, secondQuiesced, secondLoading;
+  auto first = std::async(std::launch::async, [&] {
+    return reg.reinit("old", [&](Candidate& engine) {
+      engine = {&releasing, &finishRelease};
+      loading.open();
+      finishLoad.wait();
+      return true;
+    });
+  });
+  loading.wait();
+  EXPECT_EQ(reg.removeAll(), 1u);
+  auto second = std::async(std::launch::async, [&] {
+    return reg.reinit("new", [&](Candidate&) {
+      secondLoading.open();
+      return true;
+    }, [&] { secondQuiesced.open(); });
+  });
+  secondQuiesced.wait();
+  EXPECT_FALSE(secondLoading.waitFor(std::chrono::milliseconds(30)));
+  finishLoad.open();
+  EXPECT_TRUE(releasing.waitFor(std::chrono::seconds(2)));
+  EXPECT_FALSE(secondLoading.waitFor(std::chrono::milliseconds(100)));
+  finishRelease.open();
+  EXPECT_EQ(first.get(), SoRegistryStatus::kNotFound);
+  EXPECT_EQ(second.get(), SoRegistryStatus::kOk);
+}
+
 // removeAll counts its releases as pending too and releases every engine even if one throws.
 TEST(EngineRegistry, RemoveAllCountsItsReleasesAndReleasesEveryEngine) {
   SoEngineRegistry<SlowReleaseEngine> reg(std::chrono::milliseconds(2000));
@@ -1397,4 +1441,185 @@ TEST(EngineRegistry, AGuardedReinitAsksLoadErrorOnlyForAFailedLoadAndNeverThrows
       reg, "test", "a", [](SlowReleaseEngine&) { return false; }, SoNoQuiesce(), throwingLoadError);
   EXPECT_EQ(asked, 1);
   EXPECT_EQ(failed.kind, SoInitErrorKind::kLoad);
+  EXPECT_EQ(failed.message, "test init failed: loadError");
+}
+
+namespace {
+struct FailingReleaseEngine {
+  const char* failure = nullptr;
+  int* calls = nullptr;
+  void release() {
+    if (calls) ++*calls;
+    if (failure) throw std::runtime_error(failure);
+  }
+};
+}  // namespace
+
+TEST(EngineRegistry, ThrowingDeferredReleaseAtLeaseDestructionBalancesPending) {
+  SoEngineRegistry<FailingReleaseEngine> reg(std::chrono::milliseconds(100));
+  int calls = 0;
+  ASSERT_EQ(reg.reinit("a", [&](FailingReleaseEngine& e) {
+    e = {"deferred", &calls};
+    return true;
+  }), SoRegistryStatus::kOk);
+  {
+    auto held = reg.acquire("a");
+    ASSERT_TRUE(held);
+    EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kOk);
+    EXPECT_EQ(calls, 0);
+  }
+  EXPECT_EQ(calls, 1);
+  EXPECT_EQ(reg.reinit("next", [](auto&) { return true; }), SoRegistryStatus::kOk);
+}
+
+TEST(EngineRegistry, ShutdownReleasesIdleEnginesWithoutWaitingForLeases) {
+  FakeEngine::Reset();
+  Registry reg(std::chrono::seconds(5));
+  for (const char* id : {"one", "two", "three", "held"}) {
+    ASSERT_EQ(reg.reinit(id, Load(id)), SoRegistryStatus::kOk);
+  }
+  auto held = reg.acquire("held");
+  ASSERT_TRUE(held);
+  auto shutdown = std::async(std::launch::async, [&] { return sherpaonnx::SoRemoveAllGuarded("test", reg); });
+  ASSERT_EQ(shutdown.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+  EXPECT_EQ(shutdown.get().removed, 4u);
+  EXPECT_EQ(FakeEngine::releases.load(), 3);
+  EXPECT_TRUE(held->loaded);
+  EXPECT_FALSE(reg.acquire("held"));
+
+  Latch quiesced;
+  auto init = std::async(std::launch::async, [&] {
+    return reg.reinit("new", [&](FakeEngine& e) {
+      EXPECT_EQ(FakeEngine::releases.load(), 4);
+      return e.load("new");
+    }, [&] { quiesced.open(); });
+  });
+  EXPECT_TRUE(quiesced.waitFor(std::chrono::seconds(1)));
+  EXPECT_EQ(init.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
+  held.reset();
+  EXPECT_EQ(init.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+  EXPECT_EQ(init.get(), SoRegistryStatus::kOk);
+}
+
+TEST(EngineRegistry, ShutdownStopsAPipelineRegisteredAfterInvalidation) {
+  using sherpaonnx::SoPipelineEpoch;
+  FakeEngine::Reset();
+  Registry reg(std::chrono::milliseconds(100));
+  const auto moduleEpoch = SoPipelineEpoch::current();
+  ASSERT_EQ(reg.reinit("a", Load("old")), SoRegistryStatus::kOk);
+  auto lease = reg.acquire("a");
+  ASSERT_TRUE(lease);
+  SoPipelineEpoch::invalidate();
+  EXPECT_EQ(reg.removeAll(), 1u);
+  EXPECT_EQ(FakeEngine::releases.load(), 0);
+
+  // A queued start registers after shutdown. Like the watcher, use the originating
+  // module's epoch and stop the worker even though the registry never saw it.
+  auto watcher = std::async(std::launch::async, [moduleEpoch, worker = std::move(lease)]() mutable {
+    EXPECT_TRUE(SoPipelineEpoch::expired(moduleEpoch));
+    if (SoPipelineEpoch::expired(moduleEpoch)) worker.reset();
+  });
+  watcher.get();
+  EXPECT_EQ(FakeEngine::releases.load(), 1);
+  EXPECT_EQ(reg.reinit("a", Load("new")), SoRegistryStatus::kOk);
+  const auto reload = SoPipelineEpoch::current();
+  EXPECT_FALSE(SoPipelineEpoch::expired(reload));
+  SoPipelineEpoch::invalidate();
+  EXPECT_TRUE(SoPipelineEpoch::expired(reload));
+}
+
+TEST(EngineRegistry, ShutdownCountsAllIdsAndBalancesPendingWhenOneReleaseThrows) {
+  SoEngineRegistry<FailingReleaseEngine> reg(std::chrono::milliseconds(100));
+  int calls = 0;
+  for (const char* id : {"one", "two", "three"}) {
+    ASSERT_EQ(reg.reinit(id, [&](FailingReleaseEngine& e) {
+      e = {std::string(id) == "two" ? "one failure" : nullptr, &calls};
+      return true;
+    }), SoRegistryStatus::kOk);
+  }
+  const auto result = sherpaonnx::SoRemoveAllGuarded("test", reg);
+  ASSERT_TRUE(result.failure);
+  EXPECT_EQ(result.removed, 3u);
+  EXPECT_EQ(calls, 3);
+  EXPECT_EQ(reg.reinit("next", [](auto&) { return true; }), SoRegistryStatus::kOk);
+}
+
+TEST(EngineRegistry, GuardedShutdownReportsFirstFailureAndReleasesEveryRegistry) {
+  SoEngineRegistry<FailingReleaseEngine> first, second, third;
+  int calls = 0;
+  auto load = [&](const char* message) {
+    return [&, message](FailingReleaseEngine& e) {
+      e = {message, &calls};
+      return true;
+    };
+  };
+  ASSERT_EQ(first.reinit("a", load("first failure")), SoRegistryStatus::kOk);
+  ASSERT_EQ(second.reinit("b", load("second failure")), SoRegistryStatus::kOk);
+  ASSERT_EQ(third.reinit("c", load(nullptr)), SoRegistryStatus::kOk);
+  testing::internal::CaptureStderr();
+  const auto result = sherpaonnx::SoRemoveAllGuarded("first", first, "second", second, "third", third);
+  const auto log = testing::internal::GetCapturedStderr();
+  EXPECT_NE(log.find("first: shutdown failed: first failure"), std::string::npos);
+  EXPECT_NE(log.find("second: shutdown failed: second failure"), std::string::npos);
+  EXPECT_EQ(result.removed, 3u);
+  ASSERT_TRUE(result.failure);
+  EXPECT_NE(result.failure->message.find("first failure"), std::string::npos);
+  EXPECT_EQ(calls, 3);
+  EXPECT_FALSE(first.registered("a"));
+  EXPECT_FALSE(second.registered("b"));
+  EXPECT_FALSE(third.registered("c"));
+}
+
+TEST(EngineRegistry, GuardedShutdownDefersReleaseUntilTheLastLeaseEnds) {
+  FakeEngine::Reset();
+  Registry reg(std::chrono::milliseconds(50));
+  ASSERT_EQ(reg.reinit("a", Load("old")), SoRegistryStatus::kOk);
+  auto held = reg.acquire("a");
+  auto last = reg.acquire("a");
+  const auto result = sherpaonnx::SoRemoveAllGuarded("test", reg);
+  EXPECT_FALSE(result.failure);
+  EXPECT_EQ(result.removed, 1u);
+  EXPECT_FALSE(reg.registered("a"));
+  EXPECT_FALSE(reg.acquire("a"));
+  held.reset();
+  EXPECT_TRUE(last->loaded);
+  EXPECT_EQ(reg.reinit("a", Load("new")), SoRegistryStatus::kBusy);
+  EXPECT_EQ(FakeEngine::releases.load(), 0);
+  last.reset();
+  EXPECT_EQ(FakeEngine::releases.load(), 1);
+  EXPECT_EQ(reg.reinit("a", Load("new")), SoRegistryStatus::kOk);
+}
+
+TEST(EngineRegistry, GuardedShutdownCannotReopenAnIdBeingReinitialized) {
+  FakeEngine::Reset();
+  Registry reg(std::chrono::milliseconds(50));
+  ASSERT_EQ(reg.reinit("a", Load("old")), SoRegistryStatus::kOk);
+  auto held = reg.acquire("a");
+  auto status = reg.reinit("a", Load("unused"), [&] {
+    EXPECT_FALSE(sherpaonnx::SoRemoveAllGuarded("test", reg).failure);
+  });
+  EXPECT_EQ(status, SoRegistryStatus::kNotFound);
+  EXPECT_FALSE(reg.registered("a"));
+  EXPECT_TRUE(held->loaded);
+  held.reset();
+  EXPECT_EQ(FakeEngine::releases.load(), 1);
+  EXPECT_EQ(reg.reinit("a", Load("new")), SoRegistryStatus::kOk);
+}
+
+TEST(EngineRegistry, GuardedDestroyDistinguishesAllocationAndReleaseFailures) {
+  SoEngineRegistry<FailingReleaseEngine> reg(std::chrono::milliseconds(100));
+  sherpaonnx::NativeRunFailure failure;
+  SoRegistryStatus status = SoRegistryStatus::kOk;
+  ASSERT_EQ(reg.reinit("a", [](FailingReleaseEngine& e) {
+    e.failure = "destroy failed";
+    return true;
+  }), SoRegistryStatus::kOk);
+  EXPECT_FALSE(sherpaonnx::SoRemoveGuarded(reg, "a", SoNoQuiesce(), &status, &failure));
+  EXPECT_FALSE(failure.outOfMemory);
+  EXPECT_FALSE(reg.registered("a"));
+  ASSERT_EQ(reg.reinit("b", [](auto&) { return true; }), SoRegistryStatus::kOk);
+  EXPECT_FALSE(sherpaonnx::SoRemoveGuarded(reg, "b", [] { throw std::bad_alloc(); }, &status, &failure));
+  EXPECT_TRUE(failure.outOfMemory);
+  EXPECT_FALSE(reg.registered("b"));
+  EXPECT_EQ(reg.reinit("next", [](auto&) { return true; }), SoRegistryStatus::kOk);
 }

@@ -3,7 +3,7 @@
  */
 
 #import "SherpaOnnx.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 #import <React/RCTUtils.h>
 
@@ -90,6 +90,8 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
+  const SoLifecycleGuard guard{reject, sherpaonnx::kTtsCodes, SoLifecycleGuard::Init};
+  try {
     const std::string iid = InstanceIdOf(instanceId);
     if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
         SherpaRejectInitFailure(reject, sherpaonnx::kTtsCodes.codeFor(invalid.kind), invalid.message, "");
@@ -124,7 +126,7 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
         return;
     }
 
-    SherpaOnnxRunModelLifecycle(@"tts", ^{
+    guard.enqueue(@"tts", ^{
         // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id.
         sherpaonnx::TtsEngineConfig config;
         sherpaonnx::SoInitError error = sherpaonnx::ResolveTtsInit(optionMap, pathMap, &config);
@@ -139,6 +141,9 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
         }
         resolve(TtsInitResultDict(config, load, info));
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)so_detectTtsModel:(NSString *)modelDir
@@ -231,6 +236,8 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
            resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
+  const SoLifecycleGuard guard{reject, sherpaonnx::kTtsCodes, SoLifecycleGuard::Init};
+  try {
     const std::string iid = InstanceIdOf(instanceId);
     if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
         SoRejectInitError(reject, sherpaonnx::kTtsCodes, invalid);
@@ -243,7 +250,7 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
     if (noiseScaleW != nil) overrides["noiseScaleW"] = sherpaonnx::OptionValue::Number([noiseScaleW doubleValue]);
     if (lengthScale != nil) overrides["lengthScale"] = sherpaonnx::OptionValue::Number([lengthScale doubleValue]);
 
-    SherpaOnnxRunModelLifecycle(@"tts", ^{
+    guard.enqueue(@"tts", ^{
         sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
         sherpaonnx::TtsEngineConfig current;
         {
@@ -274,6 +281,9 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
         }
         resolve(TtsInitResultDict(config, load, info));
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

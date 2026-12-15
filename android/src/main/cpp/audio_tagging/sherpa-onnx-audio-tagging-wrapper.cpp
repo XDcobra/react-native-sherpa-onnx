@@ -1,4 +1,5 @@
 #include "sherpa-onnx-audio-tagging-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "../ort/OomInjection.h"
 #include "sherpa-onnx-model-detect.h"
 
@@ -50,7 +51,7 @@ bool AudioTaggingEngineConfigInvariants(const AudioTaggingEngineConfig& config, 
 
 class AudioTaggingWrapper::Impl {
  public:
-  ~Impl() { release(); }
+  ~Impl() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
   AudioTaggingInitializeResult initialize(const AudioTaggingEngineConfig& resolved) {
     release();

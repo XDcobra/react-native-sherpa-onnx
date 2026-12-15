@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../common/SoReleaseNoThrow.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -41,7 +42,7 @@ class LutTextures {
   explicit LutTextures(GpuDevice* device = nullptr) : device_(device) {}
   LutTextures(const LutTextures&) = delete;
   LutTextures& operator=(const LutTextures&) = delete;
-  ~LutTextures() { Release(); }
+  ~LutTextures() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
   void SetDevice(GpuDevice* device) { device_ = device; }
   /** Parses (`LoadCubeLutFile`) and uploads; the LUT stays until `Release`. */

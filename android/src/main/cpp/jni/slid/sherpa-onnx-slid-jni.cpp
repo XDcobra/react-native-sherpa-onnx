@@ -2,6 +2,7 @@
 #include "sherpa-onnx-language-id-init.h"
 #include "sherpa-onnx-slid-wrapper.h"
 #include "init/SoEngineRegistry.h"
+#include "jni/jni_coded.h"
 #include "jni/jni_engine_registry.h"
 #include "jni/jni_native_guard.h"
 #include "jni/offline_pcm_view.h"
@@ -220,8 +221,7 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeUnload(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  const size_t removed = g_slid.removeAll();
-  LOGI("nativeShutdownAll removed=%zu", removed);
+  sherpaonnx::JniShutdownAll(SLID_JNI_TAG, g_slid);
 }
 
 }  // extern "C"

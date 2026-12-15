@@ -27,6 +27,7 @@ namespace sherpaonnx {
 inline constexpr SoModuleCodes kPunctuationCodes{
     "PUNCTUATION_INVALID_ARGUMENT", "PUNCTUATION_INIT_FAILED",   "PUNCTUATION_OUT_OF_MEMORY",
     "PUNCTUATION_PROVIDER_FAILED",  "PUNCTUATION_INSTANCE_BUSY", "PUNCTUATION_INSTANCE_NOT_FOUND",
+    "PUNCTUATION_DESTROY_FAILED",
 };
 
 using PunctuationOfflineInitRows = SoInitRows<PunctuationOfflineEngineConfig, PunctuationModelKind>;

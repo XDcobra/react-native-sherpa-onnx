@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../common/SoReleaseNoThrow.h"
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -39,7 +40,7 @@ class WindowPresenter {
  public:
   explicit WindowPresenter(std::unique_ptr<IWindowGl> gl)
       : gl_(std::move(gl)) {}
-  ~WindowPresenter() { Release(); }
+  ~WindowPresenter() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
   Status Present(void* window, const uint8_t* rgba, int w, int h, bool mirror) {
     if (window == nullptr || gl_ == nullptr) {

@@ -26,6 +26,7 @@ namespace sherpaonnx {
 inline constexpr SoModuleCodes kAlignmentCodes{
     "ALIGNMENT_INVALID_ARGUMENT", "ALIGNMENT_INIT_FAILED",   "ALIGNMENT_OUT_OF_MEMORY",
     "ALIGNMENT_PROVIDER_FAILED",  "ALIGNMENT_INSTANCE_BUSY", "ALIGNMENT_INSTANCE_NOT_FOUND",
+    "ALIGNMENT_DESTROY_FAILED",
 };
 
 using AlignmentNoContext = int;

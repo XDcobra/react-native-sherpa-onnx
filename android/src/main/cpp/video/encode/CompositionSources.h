@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../common/SoReleaseNoThrow.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -65,7 +66,7 @@ struct SourceTextures {
   SourceTextures() = default;
   SourceTextures(const SourceTextures&) = delete;
   SourceTextures& operator=(const SourceTextures&) = delete;
-  ~SourceTextures() { Release(); }
+  ~SourceTextures() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
   void Release() {
     if (device != nullptr) {
       for (uint32_t t : textures) device->ReleaseTexture(t);

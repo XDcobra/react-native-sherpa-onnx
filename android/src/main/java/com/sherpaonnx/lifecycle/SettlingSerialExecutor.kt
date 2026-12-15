@@ -11,8 +11,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * dropped: each task is queued with an `onDropped` that settles whatever the caller is waiting on
  * (a promise, a cancel lease). A task that started runs to its end and settles itself.
  *
- * Every task is claimed exactly once, either by the worker thread (it runs) or by [shutdown] or a
- * rejected [execute] (its `onDropped` runs), so a promise is never settled twice.
+ * The worker runs an accepted task or [shutdown] claims it and runs `onDropped`. If [execute]
+ * throws [RejectedExecutionException], the caller settles the task. A concurrent shutdown that
+ * already claimed the task suppresses the rejection so the caller cannot settle it twice.
  */
 internal class SettlingSerialExecutor(threadName: String) {
   private class Entry(val task: Runnable, val onDropped: Runnable) {
@@ -23,7 +24,7 @@ internal class SettlingSerialExecutor(threadName: String) {
     Executors.newSingleThreadExecutor { runnable -> Thread(runnable, threadName) }
   private val queued = ConcurrentHashMap.newKeySet<Entry>()
 
-  /** Queues [task]. After [shutdown] the task is not queued: [onDropped] runs and this throws. */
+  /** Queues [task]. If this throws, [onDropped] does not run and the caller must settle [task]. */
   @Throws(RejectedExecutionException::class)
   fun execute(task: Runnable, onDropped: Runnable) {
     val entry = Entry(task, onDropped)

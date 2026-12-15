@@ -1,4 +1,5 @@
 #include "sherpa-onnx-separation-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "../ort/NativeRunGuard.h"
 #include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
@@ -179,7 +180,7 @@ public:
 
 SeparationWrapper::SeparationWrapper() : pImpl(std::make_unique<Impl>()) {}
 
-SeparationWrapper::~SeparationWrapper() { release(); }
+SeparationWrapper::~SeparationWrapper() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
 SeparationInitializeResult SeparationWrapper::initialize(const SeparationEngineConfig& config) {
     SeparationInitializeResult result;

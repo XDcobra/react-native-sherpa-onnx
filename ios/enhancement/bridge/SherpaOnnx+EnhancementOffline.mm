@@ -1,6 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
@@ -242,13 +242,15 @@ static NSString *const kOfflineEnhancementOomMessage =
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"enhancement", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kEnhancementCodes, SoLifecycleGuard::Destroy};
+  try {
+    guard.enqueue(@"enhancement", ^{
   // Deferred-free: the id is gone at once (a new use is ENHANCEMENT_INSTANCE_NOT_FOUND), the live
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is ENHANCEMENT_INVALID_ARGUMENT.
   const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"ENHANCEMENT_DESTROY_FAILED", sherpaonnx::enhancement::bridge::g_enhancement_engines, iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kEnhancementCodes, sherpaonnx::enhancement::bridge::g_enhancement_engines, iid,
                         [&] { sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines().stopActive(iid); }, &status)) {
     return;
   }
@@ -258,6 +260,9 @@ static NSString *const kOfflineEnhancementOomMessage =
   }
   resolve(nil);
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)startEnhancementOfflineLivePipeline:(NSString *)instanceId

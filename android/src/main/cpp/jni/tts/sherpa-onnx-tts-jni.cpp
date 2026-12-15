@@ -2,7 +2,14 @@
 #include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-generation-options.h"
 #include "sherpa-onnx-tts-init.h"
+#include "OptionMap.h"
 #include "init/SoEngineRegistry.h"
+#include "init/SoGuardedReinit.h"
+#include "init/SoInitError.h"
+#include "jni/jni_coded.h"
+#include "jni/jni_utf8.h"
+#include "ort/NativeRunGuard.h"
+#include "jni/jni_engine_registry.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "jni/offline_pcm_view.h"
@@ -17,7 +24,9 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <exception>
 #include <string>
+#include <utility>
 #include <unordered_map>
 #include <vector>
 #include "jni/jni_common.h"
@@ -138,8 +147,8 @@ jobject InitResultMap(JNIEnv* env, const sherpaonnx::SoInitError& error, const s
  */
 sherpaonnx::SoInitError ReinitEngine(JNIEnv* env, const std::string& id, const sherpaonnx::TtsEngineConfig& config,
                                      jobject quiesce, sherpaonnx::TtsInitializeResult* load, LoadedInfo* info) {
-  const sherpaonnx::SoRegistryStatus status = g_tts.reinit(
-      id,
+  return sherpaonnx::SoReinitGuarded(
+      g_tts, "TTS", id,
       [&](sherpaonnx::TtsWrapper& engine) {
         *load = engine.initialize(config);
         if (load->success) {
@@ -150,8 +159,8 @@ sherpaonnx::SoInitError ReinitEngine(JNIEnv* env, const std::string& id, const s
       },
       [&] {
         if (quiesce != nullptr) sherpaonnx::JniRunRunnable(env, quiesce);
-      });
-  return sherpaonnx::SoRegistryError(status, "TTS", id, sherpaonnx::TtsLoadError(*load));
+      },
+      [&] { return sherpaonnx::TtsLoadError(*load); });
 }
 
 jobject AudioResultToMap(JNIEnv* env,
@@ -387,7 +396,7 @@ extern "C" {
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitialize(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options,
-    jobject modelPaths, jobject quiesce) {
+    jobject modelPaths, jobject quiesce) try {
   const std::string id = JStringToUtf8(env, instanceId);
 
   sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
@@ -413,6 +422,10 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitialize(
     LOGI("nativeInitialize ok id=%s type=%s", id.c_str(), sherpaonnx::TtsModelKindToString(config.kind));
   }
   return InitResultMap(env, error, load, config, info);
+} catch (const std::exception& e) {
+  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kTtsCodes, sherpaonnx::IsOutOfMemory(e));
+} catch (...) {
+  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kTtsCodes, false);
 }
 
 // updateTtsParams: the noise / length overrides (absent clears, NaN keeps the running value) on
@@ -422,7 +435,7 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitialize(
 // id without a usable engine is TTS_INSTANCE_NOT_FOUND.
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeUpdateParams(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject overrides, jboolean pipelineRunning) {
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject overrides, jboolean pipelineRunning) try {
   const std::string id = JStringToUtf8(env, instanceId);
 
   sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
@@ -460,6 +473,10 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeUpdateParams(
     LOGE("nativeUpdateParams failed id=%s: %s", id.c_str(), error.message.c_str());
   }
   return InitResultMap(env, error, load, config, info);
+} catch (const std::exception& e) {
+  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kTtsCodes, sherpaonnx::IsOutOfMemory(e));
+} catch (...) {
+  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kTtsCodes, false);
 }
 
 // What the engine of an id runs with (sampleRate, numSpeakers, acceptsText, modelType), under a
@@ -610,20 +627,14 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeStopRuns(JNIEnv* env, jclass /
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
-  const std::string id = JStringToUtf8(env, instanceId);
-  const sherpaonnx::SoRegistryStatus status =
-      g_tts.remove(id, [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
-  if (status == sherpaonnx::SoRegistryStatus::kOk) LOGI("nativeUnload id=%s", id.c_str());
-  if (status == sherpaonnx::SoRegistryStatus::kNotFound) return;
-  ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "TTS", id));
+  sherpaonnx::JniUnloadEngine(env, g_tts, sherpaonnx::kTtsCodes, "TTS", TTS_JNI_TAG, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  sherpaonnx::TtsRuns().StopEverything();
-  const size_t removed = g_tts.removeAll();
-  LOGI("nativeShutdownAll removed=%zu", removed);
+  sherpaonnx::JniStopRunsForShutdown(TTS_JNI_TAG, [] { sherpaonnx::TtsRuns().StopEverything(); });
+  sherpaonnx::JniShutdownAll(TTS_JNI_TAG, g_tts);
 }
 
 }  // extern "C"

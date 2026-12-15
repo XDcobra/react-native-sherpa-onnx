@@ -26,6 +26,7 @@ namespace sherpaonnx {
 inline constexpr SoModuleCodes kEnhancementCodes{
     "ENHANCEMENT_INVALID_ARGUMENT", "ENHANCEMENT_INIT_FAILED",   "ENHANCEMENT_OUT_OF_MEMORY",
     "ENHANCEMENT_PROVIDER_FAILED",  "ENHANCEMENT_INSTANCE_BUSY", "ENHANCEMENT_INSTANCE_NOT_FOUND",
+    "ENHANCEMENT_DESTROY_FAILED",
 };
 
 using EnhancementInitRows = SoInitRows<EnhancementEngineConfig, EnhancementModelKind>;

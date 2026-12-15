@@ -1,4 +1,5 @@
 #include "NemotronParseBackend.h"
+#include "../../common/SoReleaseNoThrow.h"
 
 #include "NemotronParseImageOps.h"
 #include "NemotronParseLog.h"
@@ -131,7 +132,7 @@ int ResolveMaxNewTokens(int requested, int prefix_len) {
 }  // namespace
 
 NemotronParseBackend::NemotronParseBackend() = default;
-NemotronParseBackend::~NemotronParseBackend() { Release(); }
+NemotronParseBackend::~NemotronParseBackend() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 void NemotronParseBackend::Release() {
   loaded_ = false;

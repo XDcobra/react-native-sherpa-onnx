@@ -1,6 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -108,6 +108,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                      reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSpeakerEmbeddingCodes, SoLifecycleGuard::Init};
+  try {
   const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSpeakerEmbeddingCodes.codeFor(invalid.kind), invalid.message, "");
@@ -134,7 +136,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     return;
   }
 
-  SherpaOnnxRunModelLifecycle(@"speakerEmbedding", ^{
+  guard.enqueue(@"speakerEmbedding", ^{
   // Resolved first (a failure leaves the old engine untouched); then the shared registry re-inits
   // the id: busy check, close, stop the live pipeline, drain, release, load.
   sherpaonnx::SpeakerEmbeddingEngineConfig config;
@@ -165,6 +167,9 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     @"providerAttempts": SherpaProviderAttempts(load.providerReport)
   });
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)computeSpeakerEmbeddingOffline:(NSString *)instanceId
@@ -878,14 +883,16 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                 resolve:(RCTPromiseResolveBlock)resolve
                                  reject:(RCTPromiseRejectBlock)reject
 {
-  SherpaOnnxRunModelLifecycle(@"speakerEmbedding", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSpeakerEmbeddingCodes, SoLifecycleGuard::Destroy};
+  try {
+  guard.enqueue(@"speakerEmbedding", ^{
   // Deferred-free: the id is gone at once (a new use is SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND), the
   // speaker identification live pipeline stops, and the engine is released when its last running
   // use ends. Never waits, never busy; an unknown id resolves, a blank id is
   // SPEAKER_EMBEDDING_INVALID_ARGUMENT.
   const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"SPEAKER_EMBEDDING_DESTROY_FAILED", sherpaonnx::SpeakerEmbeddingExtractors(), iid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kSpeakerEmbeddingCodes, sherpaonnx::SpeakerEmbeddingExtractors(), iid,
                         [&] {
         sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().stopActive(iid);
         sherpaonnx::SpeakerEmbeddingRuns().StopAll(iid);
@@ -900,6 +907,9 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationForgetInstance(iid);
   resolve(nil);
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)createSpeakerEmbeddingManager:(NSString *)managerId
@@ -907,6 +917,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                               resolve:(RCTPromiseResolveBlock)resolve
                                reject:(RCTPromiseRejectBlock)reject
 {
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSpeakerEmbeddingManagerCodes, SoLifecycleGuard::Init};
+  try {
   const std::string mid = InstanceIdOf(managerId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(mid); invalid.failed()) {
     RejectSpeakerEmbeddingManagerInit(reject, invalid);
@@ -916,7 +928,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // least 1), the registry re-inits the manager id like an extractor id.
   sherpaonnx::OptionMap optionMap;
   optionMap["dim"] = sherpaonnx::OptionValue::Number(dim);
-  SherpaOnnxRunModelLifecycle(@"speakerEmbedding", ^{
+  guard.enqueue(@"speakerEmbedding", ^{
   sherpaonnx::SpeakerEmbeddingManagerConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveSpeakerEmbeddingManagerInit(optionMap, {}, &config);
   sherpaonnx::SpeakerEmbeddingManagerLoadResult load;
@@ -935,6 +947,9 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   }
   resolve(@{ @"success": @YES });
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)speakerEmbeddingManagerAdd:(NSString *)managerId
@@ -1065,13 +1080,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject
 {
-  SherpaOnnxRunModelLifecycle(@"speakerEmbedding", ^{
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSpeakerEmbeddingManagerCodes, SoLifecycleGuard::Destroy};
+  try {
+  guard.enqueue(@"speakerEmbedding", ^{
   // Deferred-free like an extractor: the id is gone at once, the speaker identification live
   // pipelines that label with it stop, and the engine is released when its last running use ends.
   // Never waits, never busy; an unknown id resolves, a blank id is SPEAKER_EMBEDDING_INVALID_ARGUMENT.
   const std::string mid = InstanceIdOf(managerId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  if (!SoRemoveOrReject(reject, @"SPEAKER_EMBEDDING_DESTROY_FAILED", sherpaonnx::SpeakerEmbeddingManagers(), mid,
+  if (!SoRemoveOrReject(reject, sherpaonnx::kSpeakerEmbeddingManagerCodes, sherpaonnx::SpeakerEmbeddingManagers(), mid,
                         [&] { sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationStopForManager(mid); }, &status)) {
     return;
   }
@@ -1082,6 +1099,9 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   }
   resolve(nil);
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end
