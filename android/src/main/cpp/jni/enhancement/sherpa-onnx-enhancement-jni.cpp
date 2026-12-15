@@ -1,6 +1,8 @@
 #include "sherpa-onnx-detect-jni-common.h"
+#include "sherpa-onnx-enhancement-init.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
-#include "sherpa-onnx-model-path-fill.h"
+#include "init/SoEngineRegistry.h"
+#include "jni/jni_engine_registry.h"
 #include "jni/jni_native_guard.h"
 #include "jni/offline_pcm_view.h"
 
@@ -9,10 +11,7 @@
 
 #include <cstdint>
 #include <memory>
-#include <mutex>
-#include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 #include "jni/jni_common.h"
 #include "jni/jni_utf8.h"
@@ -22,16 +21,18 @@ using sherpaonnx::CopyFloatArray;
 
 #define ENH_JNI_TAG "SherpaOnnxEnhancementJNI"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, ENH_JNI_TAG, __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, ENH_JNI_TAG, __VA_ARGS__)
 
 namespace {
 
-std::mutex g_enhancement_mutex;
-std::unordered_map<std::string, std::shared_ptr<sherpaonnx::EnhancementWrapper>>
-    g_offline;
-std::unordered_map<std::string,
-                   std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper>>
-    g_online;
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every entry point below
+// holds a lease while it touches the engine. One registry per engine, so an offline and a
+// streaming instance of the same id never collide.
+sherpaonnx::SoEngineRegistry<sherpaonnx::EnhancementWrapper> g_offline;
+sherpaonnx::SoEngineRegistry<sherpaonnx::OnlineEnhancementWrapper> g_online;
+using OfflineLease = sherpaonnx::SoEngineLease<sherpaonnx::EnhancementWrapper>;
+using OnlineLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineEnhancementWrapper>;
+
+using sherpaonnx::kEnhancementCodes;
 
 bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
             jint value) {
@@ -57,45 +58,55 @@ bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
   return true;
 }
 
-jobject InitResultToJava(
-    JNIEnv* env, const sherpaonnx::EnhancementInitializeResult& result) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  sherpaonnx::PutString(env, map, mapPut, "modelType", result.modelType);
-  if (result.sampleRate > 0) {
-    PutInt(env, map, mapPut, "sampleRate", result.sampleRate);
-  }
-  if (result.frameShiftInSamples > 0) {
-    PutInt(env, map, mapPut, "frameShiftInSamples", result.frameShiftInSamples);
-  }
-  jobject detected = sherpaonnx::BuildDetectedModelsList(env, result.detectedModels);
-  if (detected) {
-    jstring key = env->NewStringUTF("detectedModels");
-    env->CallObjectMethod(map, mapPut, key, detected);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(detected);
-  }
-  return map;
+template <class Engine>
+sherpaonnx::SoEngineLease<Engine> AcquireOrThrow(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& registry,
+                                                 jstring instanceId) {
+  return sherpaonnx::JniAcquireOrThrow(env, registry, kEnhancementCodes, "enhancement", instanceId);
 }
 
-jobject AudioResultToJava(JNIEnv* env, const sherpaonnx::EnhancedAudioResult& audio,
-                          bool found, const std::string& missingError) {
+/**
+ * A lease on the offline engine of `instanceId`, else on the online one (an id is one of them);
+ * a coded throw (ENHANCEMENT_INVALID_ARGUMENT / ENHANCEMENT_INSTANCE_NOT_FOUND) when it is neither.
+ */
+bool AcquireEitherOrThrow(JNIEnv* env, jstring instanceId, OfflineLease* offline, OnlineLease* online) {
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(id); invalid.failed()) {
+    sherpaonnx::JniThrowIfInitFailed(env, kEnhancementCodes, invalid);
+    return false;
+  }
+  *offline = g_offline.acquire(id);
+  if (*offline) return true;
+  *online = g_online.acquire(id);
+  if (*online) return true;
+  sherpaonnx::JniThrowIfInitFailed(
+      env, kEnhancementCodes,
+      sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "enhancement", id));
+  return false;
+}
+
+/** The whole init of an engine (see jni/jni_engine_registry.h); the facts of a success: model type, rates, detected models. */
+template <class Engine>
+jobject InitializeEngine(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& registry, jstring instanceId,
+                         jobject options, jobject modelPaths, jobject quiesce) {
+  using Config = sherpaonnx::EnhancementEngineConfig;
+  using Result = sherpaonnx::EnhancementInitializeResult;
+  return sherpaonnx::JniInitializeEngine<Config, Result>(
+      env, registry, kEnhancementCodes, "enhancement", ENH_JNI_TAG, instanceId, options, modelPaths, quiesce,
+      sherpaonnx::ResolveEnhancementInit,
+      [](Engine& engine, const Config& config) { return engine.initialize(config); },
+      [](const Result& r) { return sherpaonnx::EnhancementLoadError(r); },
+      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
+        sherpaonnx::PutString(e, map, put, "modelType", r.modelType);
+        if (r.sampleRate > 0) PutInt(e, map, put, "sampleRate", r.sampleRate);
+        if (r.frameShiftInSamples > 0) PutInt(e, map, put, "frameShiftInSamples", r.frameShiftInSamples);
+        sherpaonnx::JniPutDetectedModels(e, map, put, r.detectedModels);
+      });
+}
+
+jobject AudioResultToJava(JNIEnv* env, const sherpaonnx::EnhancedAudioResult& audio) {
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  if (!found) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", missingError);
-    return map;
-  }
   if (!audio.error.empty()) {
     sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
     sherpaonnx::PutString(env, map, mapPut, "error", audio.error);
@@ -125,366 +136,181 @@ jobject AudioResultToJava(JNIEnv* env, const sherpaonnx::EnhancedAudioResult& au
   return map;
 }
 
-std::shared_ptr<sherpaonnx::EnhancementWrapper> LookupOffline(
-    const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_enhancement_mutex);
-  auto it = g_offline.find(id);
-  if (it == g_offline.end() || !it->second) return nullptr;
-  return it->second;
-}
-
-std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> LookupOnline(
-    const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_enhancement_mutex);
-  auto it = g_online.find(id);
-  if (it == g_online.end() || !it->second) return nullptr;
-  return it->second;
+/** The result map of a voice sample: success, or the failure kind and the provider code. */
+jobject VoiceSampleResultToJava(JNIEnv* env, const sherpaonnx::SetVoiceSampleResult& result) {
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  if (!result.error.empty()) {
+    sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  }
+  if (!result.errorCode.empty()) {
+    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
+  }
+  if (result.engineFailed) {
+    sherpaonnx::PutBoolean(env, map, mapPut, "engineFailed", true);
+  }
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
+  return map;
 }
 
 }  // namespace
 
 extern "C" {
 
+// One call for the whole init of the offline / streaming engine (jni/jni_engine_registry.h): the
+// options are resolved first (a failure leaves the old engine untouched), then the registry
+// re-inits the id and `quiesce.run()` stops the live pipeline. Returns success with the model
+// facts, or `code` (the enhancement code row) and `error`, with the provider fields either way.
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeInitializeOfflineAuto(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelDir,
-    jstring modelType, jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  const std::string dir = sherpaonnx::JStringToUtf8(env, modelDir);
-  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
-  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
-
-  sherpaonnx::EnhancementInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_enhancement_mutex);
-    auto inst = std::make_shared<sherpaonnx::EnhancementWrapper>();
-    result = inst->initialize(dir, type.empty() ? "auto" : type,
-                              numThreads > 0 ? numThreads : 1, providerOpt,
-                              debug == JNI_TRUE);
-    if (!result.success) {
-      LOGE("nativeInitializeOfflineAuto failed: %s", result.error.c_str());
-      g_offline.erase(id);
-    } else {
-      g_offline[id] = std::move(inst);
-      LOGI("nativeInitializeOfflineAuto ok: id=%s sr=%d", id.c_str(),
-           result.sampleRate);
-    }
-  }
-  return InitResultToJava(env, result);
+Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeInitializeOffline(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject modelPaths,
+    jobject quiesce) {
+  return InitializeEngine(env, g_offline, instanceId, options, modelPaths, quiesce);
 }
 
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeInitializeOfflineCustom(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelType,
-    jobject modelPaths, jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
-  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
-
-  sherpaonnx::EnhancementModelPaths paths;
-  sherpaonnx::FillEnhancementModelPathsFromStringMap(
-      sherpaonnx::JavaHashMapToStringMap(env, modelPaths), paths);
-
-  sherpaonnx::EnhancementInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_enhancement_mutex);
-    auto inst = std::make_shared<sherpaonnx::EnhancementWrapper>();
-    result = inst->initializeCustom(type, paths, numThreads > 0 ? numThreads : 1,
-                                    providerOpt, debug == JNI_TRUE);
-    if (!result.success) {
-      LOGE("nativeInitializeOfflineCustom failed: %s", result.error.c_str());
-      g_offline.erase(id);
-    } else {
-      g_offline[id] = std::move(inst);
-      LOGI("nativeInitializeOfflineCustom ok: id=%s sr=%d", id.c_str(),
-           result.sampleRate);
-    }
-  }
-  return InitResultToJava(env, result);
+Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeInitializeOnline(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject modelPaths,
+    jobject quiesce) {
+  return InitializeEngine(env, g_online, instanceId, options, modelPaths, quiesce);
 }
 
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeInitializeOnlineAuto(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelDir,
-    jstring modelType, jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  const std::string dir = sherpaonnx::JStringToUtf8(env, modelDir);
-  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
-  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
-
-  sherpaonnx::EnhancementInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_enhancement_mutex);
-    auto inst = std::make_shared<sherpaonnx::OnlineEnhancementWrapper>();
-    result = inst->initialize(dir, type.empty() ? "auto" : type,
-                              numThreads > 0 ? numThreads : 1, providerOpt,
-                              debug == JNI_TRUE);
-    if (!result.success) {
-      LOGE("nativeInitializeOnlineAuto failed: %s", result.error.c_str());
-      g_online.erase(id);
-    } else {
-      g_online[id] = std::move(inst);
-      LOGI("nativeInitializeOnlineAuto ok: id=%s sr=%d shift=%d", id.c_str(),
-           result.sampleRate, result.frameShiftInSamples);
-    }
-  }
-  return InitResultToJava(env, result);
+// The usable-engine check of an id (under a lease): throws ENHANCEMENT_INVALID_ARGUMENT for a blank
+// id and ENHANCEMENT_INSTANCE_NOT_FOUND for an id without a usable engine; nothing else. It is the
+// first step of every use, so the answer for the instance comes before any buffer check.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeCheckOffline(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  AcquireOrThrow(env, g_offline, instanceId);
 }
 
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeInitializeOnlineCustom(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelType,
-    jobject modelPaths, jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
-  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
-
-  sherpaonnx::EnhancementModelPaths paths;
-  sherpaonnx::FillEnhancementModelPathsFromStringMap(
-      sherpaonnx::JavaHashMapToStringMap(env, modelPaths), paths);
-
-  sherpaonnx::EnhancementInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_enhancement_mutex);
-    auto inst = std::make_shared<sherpaonnx::OnlineEnhancementWrapper>();
-    result = inst->initializeCustom(type, paths, numThreads > 0 ? numThreads : 1,
-                                    providerOpt, debug == JNI_TRUE);
-    if (!result.success) {
-      LOGE("nativeInitializeOnlineCustom failed: %s", result.error.c_str());
-      g_online.erase(id);
-    } else {
-      g_online[id] = std::move(inst);
-      LOGI("nativeInitializeOnlineCustom ok: id=%s sr=%d shift=%d", id.c_str(),
-           result.sampleRate, result.frameShiftInSamples);
-    }
-  }
-  return InitResultToJava(env, result);
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeCheckOnline(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  AcquireOrThrow(env, g_online, instanceId);
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoiceSample(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
     jint sampleRate) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
-  auto write = [&](bool success, const std::string& error, bool outOfMemory = false,
-                   const std::string& errorCode = std::string(), bool engineFailed = false) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", success);
-    if (!error.empty()) {
-      sherpaonnx::PutString(env, map, mapPut, "error", error);
-    }
-    if (!errorCode.empty()) {
-      sherpaonnx::PutString(env, map, mapPut, "errorCode", errorCode);
-    }
-    if (engineFailed) {
-      sherpaonnx::PutBoolean(env, map, mapPut, "engineFailed", true);
-    }
-    if (outOfMemory) {
-      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-    }
-  };
-
+  OfflineLease offline;
+  OnlineLease online;
+  if (!AcquireEitherOrThrow(env, instanceId, &offline, &online)) return nullptr;
   const std::vector<float> pcm = CopyFloatArray(env, samples);
-  if (auto offline = LookupOffline(id)) {
-    const auto result = offline->setVoiceSample(pcm, sampleRate);
-    write(result.success, result.error, result.outOfMemory, result.errorCode,
-          result.engineFailed);
-    return map;
-  }
-  if (auto online = LookupOnline(id)) {
-    const auto result = online->setVoiceSample(pcm, sampleRate);
-    write(result.success, result.error, result.outOfMemory, result.errorCode,
-          result.engineFailed);
-    return map;
-  }
-  write(false, "Enhancement instance not found: " + id);
-  return map;
+  return VoiceSampleResultToJava(
+      env, offline ? offline->setVoiceSample(pcm, sampleRate) : online->setVoiceSample(pcm, sampleRate));
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoiceSampleFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
-  auto write = [&](bool success, const std::string& error, bool outOfMemory = false,
-                   const std::string& errorCode = std::string(), bool engineFailed = false) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", success);
-    if (!error.empty()) {
-      sherpaonnx::PutString(env, map, mapPut, "error", error);
-    }
-    if (!errorCode.empty()) {
-      sherpaonnx::PutString(env, map, mapPut, "errorCode", errorCode);
-    }
-    if (engineFailed) {
-      sherpaonnx::PutBoolean(env, map, mapPut, "engineFailed", true);
-    }
-    if (outOfMemory) {
-      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-    }
-  };
-
+  OfflineLease offline;
+  OnlineLease online;
+  // The instance first, then the buffer.
+  if (!AcquireEitherOrThrow(env, instanceId, &offline, &online)) return nullptr;
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
   if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kEnhancement, bufferId, -1, -1, &view)) {
     return nullptr;
   }
-  if (auto offline = LookupOffline(id)) {
-    const auto result = offline->setVoiceSample(
-        view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
-        view.sampleRate);
-    write(result.success, result.error, result.outOfMemory, result.errorCode,
-          result.engineFailed);
-    return map;
-  }
-  if (auto online = LookupOnline(id)) {
-    const auto result = online->setVoiceSample(
-        view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
-        view.sampleRate);
-    write(result.success, result.error, result.outOfMemory, result.errorCode,
-          result.engineFailed);
-    return map;
-  }
-  write(false, "Enhancement instance not found: " + id);
-  return map;
+  const float* data = view.count > 0 ? view.data : nullptr;
+  const int32_t count = static_cast<int32_t>(view.count);
+  return VoiceSampleResultToJava(env, offline ? offline->setVoiceSample(data, count, view.sampleRate)
+                                               : online->setVoiceSample(data, count, view.sampleRate));
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOfflineRun(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
     jint sampleRate) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto inst = LookupOffline(id);
-  if (!inst) {
-    return AudioResultToJava(env, {}, false,
-                             "Enhancement instance not found: " + id);
-  }
-  return AudioResultToJava(env, inst->runSamples(CopyFloatArray(env, samples),
-                                                 sampleRate),
-                           true, {});
+  OfflineLease inst = AcquireOrThrow(env, g_offline, instanceId);
+  if (!inst) return nullptr;
+  return AudioResultToJava(env, inst->runSamples(CopyFloatArray(env, samples), sampleRate));
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOfflineRunFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto inst = LookupOffline(id);
-  if (!inst) {
-    return AudioResultToJava(env, {}, false,
-                             "Enhancement instance not found: " + id);
-  }
+  OfflineLease inst = AcquireOrThrow(env, g_offline, instanceId);
+  if (!inst) return nullptr;
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
   if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kEnhancement, bufferId, -1, -1, &view)) {
     return nullptr;
   }
   return AudioResultToJava(
-      env,
-      inst->runSamples(view.count > 0 ? view.data : nullptr,
-                       static_cast<int32_t>(view.count), view.sampleRate),
-      true, {});
+      env, inst->runSamples(view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
+                            view.sampleRate));
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOnlineRun(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
     jint sampleRate) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto inst = LookupOnline(id);
-  if (!inst) {
-    return AudioResultToJava(
-        env, {}, false, "Online enhancement instance not found: " + id);
-  }
-  return AudioResultToJava(env, inst->runSamples(CopyFloatArray(env, samples),
-                                                 sampleRate),
-                           true, {});
+  OnlineLease inst = AcquireOrThrow(env, g_online, instanceId);
+  if (!inst) return nullptr;
+  return AudioResultToJava(env, inst->runSamples(CopyFloatArray(env, samples), sampleRate));
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOnlineFlush(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto inst = LookupOnline(id);
-  if (!inst) {
-    return AudioResultToJava(
-        env, {}, false, "Online enhancement instance not found: " + id);
-  }
-  return AudioResultToJava(env, inst->flush(), true, {});
+  OnlineLease inst = AcquireOrThrow(env, g_online, instanceId);
+  if (!inst) return nullptr;
+  return AudioResultToJava(env, inst->flush());
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeOnlineReset(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto inst = LookupOnline(id);
-  if (inst) {
-    inst->reset();
-  }
+  OnlineLease inst = AcquireOrThrow(env, g_online, instanceId);
+  if (inst) inst->reset();
 }
 
+// The model rate of an offline or streaming engine; throws coded when the id is neither.
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeGetSampleRate(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  if (auto offline = LookupOffline(id)) {
-    return offline->getSampleRate();
-  }
-  if (auto online = LookupOnline(id)) {
-    return online->getSampleRate();
-  }
-  return 0;
+  OfflineLease offline;
+  OnlineLease online;
+  if (!AcquireEitherOrThrow(env, instanceId, &offline, &online)) return 0;
+  return offline ? offline->getSampleRate() : online->getSampleRate();
 }
 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeGetFrameShift(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto inst = LookupOnline(id);
+  OnlineLease inst = AcquireOrThrow(env, g_online, instanceId);
   if (!inst) return 0;
   return inst->getFrameShiftInSamples();
 }
 
+// Destroy, deferred-free: the id is gone at once (a new use is ENHANCEMENT_INSTANCE_NOT_FOUND),
+// `quiesce.run()` stops its live pipeline, and the engine is released when its last running use
+// ends (at once when none runs). Never waits, never busy.
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeUnloadOffline(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  std::shared_ptr<sherpaonnx::EnhancementWrapper> doomed;
-  {
-    std::lock_guard<std::mutex> lock(g_enhancement_mutex);
-    auto it = g_offline.find(id);
-    if (it != g_offline.end()) {
-      doomed = std::move(it->second);
-      g_offline.erase(it);
-    }
-  }
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
+  sherpaonnx::JniUnloadEngine(env, g_offline, kEnhancementCodes, "enhancement", ENH_JNI_TAG, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeUnloadOnline(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> doomed;
-  {
-    std::lock_guard<std::mutex> lock(g_enhancement_mutex);
-    auto it = g_online.find(id);
-    if (it != g_online.end()) {
-      doomed = std::move(it->second);
-      g_online.erase(it);
-    }
-  }
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
+  sherpaonnx::JniUnloadEngine(env, g_online, kEnhancementCodes, "enhancement", ENH_JNI_TAG, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  std::lock_guard<std::mutex> lock(g_enhancement_mutex);
-  g_offline.clear();
-  g_online.clear();
+  const size_t offline = g_offline.removeAll();
+  const size_t online = g_online.removeAll();
+  LOGI("nativeShutdownAll offline=%zu online=%zu", offline, online);
 }
 
 }  // extern "C"

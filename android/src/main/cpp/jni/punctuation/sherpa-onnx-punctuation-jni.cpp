@@ -13,7 +13,7 @@
 #include <memory>
 #include <string>
 #include "jni/jni_common.h"
-#include "jni/jni_option_map.h"
+#include "jni/jni_engine_registry.h"
 #include "jni/jni_utf8.h"
 
 using sherpaonnx::NewHashMap;
@@ -32,98 +32,28 @@ sherpaonnx::SoEngineRegistry<sherpaonnx::OnlinePunctuationWrapper> g_punct_onlin
 using OfflineLease = sherpaonnx::SoEngineLease<sherpaonnx::OfflinePunctuationWrapper>;
 using OnlineLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlinePunctuationWrapper>;
 
-/** Throws the coded error of a failure (the punctuation code row); returns false then. */
-bool ThrowIfFailed(JNIEnv* env, const sherpaonnx::SoInitError& error) {
-  if (!error.failed()) return true;
-  sherpaonnx::JniThrowCoded(env, sherpaonnx::kPunctuationCodes.codeFor(error.kind), error.message);
-  return false;
-}
+using sherpaonnx::kPunctuationCodes;
 
-/** The lease of `instanceId`, or none after throwing PUNCTUATION_INVALID_ARGUMENT / PUNCTUATION_INSTANCE_NOT_FOUND. */
 template <class Engine>
 sherpaonnx::SoEngineLease<Engine> AcquireOrThrow(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& registry,
                                                  jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  sherpaonnx::SoEngineLease<Engine> lease = registry.acquire(id, &status);
-  if (!lease) ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "punctuation", id));
-  return lease;
+  return sherpaonnx::JniAcquireOrThrow(env, registry, kPunctuationCodes, "punctuation", instanceId);
 }
 
-/**
- * One call for the whole init of an engine. The instance id, the option maps (JavaMapToOptionMap)
- * and the whole config (`resolve`: envelope, rows, kind, detect or validate) are resolved first: a
- * failure there leaves the old engine untouched. Then the registry re-inits the id (busy check,
- * close, `quiesce.run()` stops the live pipeline, drain, release, load; common/init/SoEngineRegistry.h).
- * Returns success with the model facts, or `code` (the punctuation code row) and `error`, with the
- * provider fields either way.
- */
+/** The whole init of an engine (see jni/jni_engine_registry.h); the facts of a success: model type and detected models. */
 template <class Config, class Engine, class Resolve>
 jobject InitializeEngine(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& registry, jstring instanceId,
                          jobject options, jobject modelPaths, jobject quiesce, Resolve&& resolve) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-
-  sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
-  Config config;
-  sherpaonnx::PunctuationInitializeResult load;
-  if (!error.failed()) {
-    sherpaonnx::OptionMap optionMap;
-    sherpaonnx::OptionMap pathMap;
-    std::string convert;
-    if (!sherpaonnx::JavaMapToOptionMap(env, options, &optionMap, &convert)) {
-      error = sherpaonnx::SoInitError::Invalid("options", convert);
-    } else if (!sherpaonnx::JavaMapToOptionMap(env, modelPaths, &pathMap, &convert)) {
-      error = sherpaonnx::SoInitError::Invalid("modelPaths", convert);
-    } else {
-      error = resolve(optionMap, pathMap, &config);
-    }
-  }
-  if (!error.failed()) {
-    const sherpaonnx::SoRegistryStatus status = registry.reinit(
-        id,
-        [&](Engine& engine) {
-          load = engine.initialize(config);
-          return load.success;
-        },
-        [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
-    error = sherpaonnx::SoRegistryError(status, "punctuation", id, sherpaonnx::PunctuationLoadError(load));
-  }
-  if (error.failed()) {
-    LOGE("nativeInitialize failed id=%s: %s", id.c_str(), error.message.c_str());
-  } else {
-    LOGI("nativeInitialize ok id=%s type=%s", id.c_str(), config.modelType.c_str());
-  }
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", !error.failed());
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", load.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", load.providerReport);
-  if (error.failed()) {
-    sherpaonnx::PutString(env, map, mapPut, "code", sherpaonnx::kPunctuationCodes.codeFor(error.kind));
-    sherpaonnx::PutString(env, map, mapPut, "error", error.message);
-    return map;
-  }
-  sherpaonnx::PutString(env, map, mapPut, "modelType", config.modelType);
-  if (jobject models = sherpaonnx::BuildDetectedModelsList(env, config.detectedModels)) {
-    jstring key = env->NewStringUTF("detectedModels");
-    env->CallObjectMethod(map, mapPut, key, models);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(models);
-  }
-  return map;
-}
-
-/** Destroy, deferred-free: an unknown id is a no-op; throws PUNCTUATION_INVALID_ARGUMENT for a blank id. */
-template <class Engine>
-void UnloadEngine(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& registry, jstring instanceId, jobject quiesce) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  const sherpaonnx::SoRegistryStatus status =
-      registry.remove(id, [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
-  if (status == sherpaonnx::SoRegistryStatus::kOk) LOGI("nativeUnload id=%s", id.c_str());
-  if (status == sherpaonnx::SoRegistryStatus::kNotFound) return;
-  ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "punctuation", id));
+  return sherpaonnx::JniInitializeEngine<Config, sherpaonnx::PunctuationInitializeResult>(
+      env, registry, kPunctuationCodes, "punctuation", PUNCT_JNI_TAG, instanceId, options, modelPaths, quiesce,
+      resolve,
+      [](Engine& engine, const Config& config) { return engine.initialize(config); },
+      [](const sherpaonnx::PunctuationInitializeResult& r) { return sherpaonnx::PunctuationLoadError(r); },
+      [](JNIEnv* e, jobject map, jmethodID put, const Config& config,
+         const sherpaonnx::PunctuationInitializeResult&) {
+        sherpaonnx::PutString(e, map, put, "modelType", config.modelType);
+        sherpaonnx::JniPutDetectedModels(e, map, put, config.detectedModels);
+      });
 }
 
 /** The result map of an engine run: success, text, the failure kind and the provider code (and the language of a buffer). */
@@ -284,7 +214,7 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunc
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
-  UnloadEngine(env, g_punct_offline, instanceId, quiesce);
+  sherpaonnx::JniUnloadEngine(env, g_punct_offline, kPunctuationCodes, "punctuation", PUNCT_JNI_TAG, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
@@ -323,7 +253,7 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeA
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeUnload(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
-  UnloadEngine(env, g_punct_online, instanceId, quiesce);
+  sherpaonnx::JniUnloadEngine(env, g_punct_online, kPunctuationCodes, "punctuation", PUNCT_JNI_TAG, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
