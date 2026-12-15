@@ -121,6 +121,9 @@ add_executable(model_detect_test
   # The shared OCR init (rows, envelope, kind, detect + validate; engine config invariants, run tracker).
   "${CMAKE_CURRENT_SOURCE_DIR}/ocr/ocr_init_resolve_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ocr/sherpa-onnx-ocr-init.cpp"
+  # The shared alignment init (rows, envelope, kind, detect + validate; engine config invariants).
+  "${CMAKE_CURRENT_SOURCE_DIR}/alignment/alignment_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/sherpa-onnx-alignment-init.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -160,6 +163,7 @@ target_include_directories(model_detect_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/slid"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audio_tagging"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ocr"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/speaker-embedding"
 )
 
@@ -685,6 +689,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/provider_probe_host_test.cpp"
     "${ALIGNMENT_CPP}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/sherpa_onnx_alignment_engine.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/alignment-engine.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"
@@ -696,6 +701,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${_ORT_API_WRAPPER}"
     "${_ORT_HOST_INCLUDE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment"
   )
   # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init test.

@@ -91,6 +91,7 @@ inline std::string NotWholeInt32(const std::string& key) {
 inline std::string OutsideFloat(const std::string& key) { return Named(key) + " is outside the float range"; }
 inline std::string Negative(const std::string& key) { return Named(key) + " must not be negative"; }
 inline std::string OutOfRange(const std::string& key) { return Named(key) + " is out of range"; }
+inline std::string NotPositive(const std::string& key) { return Named(key) + " must be a whole number >= 1"; }
 
 /**
  * The number rules in one place: `*message` is set (and false returned) for a value that is not
