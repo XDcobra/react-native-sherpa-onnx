@@ -8378,7 +8378,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     keywords: String?,
     promise: Promise
   ) {
-    runOffModuleThread("kws:$instanceId", promise, "KWS_INTERNAL_ERROR") {
+    runOffModuleRun("kws:$instanceId", promise, "KWS_INTERNAL_ERROR") {
       kwsHelper.startKwsPipeline(
         instanceId,
         audioInLiveBufferId,
@@ -8415,7 +8415,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise
   ) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
+    runOffModuleRun("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
       audioTaggingHelper.tagAudioOffline(
         instanceId,
         audioBufferId,
@@ -8440,7 +8440,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
+    runOffModuleRun("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
       audioTaggingLivePipelineHelper.startAudioTaggingOfflineLivePipeline(
         instanceId,
         audioInLiveBufferId,
@@ -8469,7 +8469,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise
   ) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+    runOffModuleRun("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
       languageIdHelper.identifyLanguageOffline(instanceId, audioBufferId, startSample, endSample, promise)
     }
   }
@@ -8491,7 +8491,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise
   ) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+    runOffModuleRun("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
       languageIdHelper.labelLanguageIdOfflineSegments(
         instanceId,
         audioInId,
@@ -8509,7 +8509,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+    runOffModuleRun("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
       languageIdLivePipelineHelper.startLanguageIdOfflineLivePipeline(
         instanceId,
         audioInLiveBufferId,
@@ -8539,7 +8539,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise
   ) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    runOffModuleRun("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.diarizeOffline(
         instanceId,
         audioInBufferId,
@@ -8559,7 +8559,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise
   ) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    runOffModuleRun("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.reclusterDiarization(
         instanceId,
         numClusters,
@@ -8572,7 +8572,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   override fun getDiarizationClusterEmbeddings(instanceId: String, promise: Promise) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    runOffModuleRun("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.getDiarizationClusterEmbeddings(instanceId, promise)
     }
   }
@@ -8604,7 +8604,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    runOffModuleRun("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.startStreamingDiarizationPipeline(
         instanceId,
         audioInBufferId,
@@ -8621,21 +8621,21 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise,
   ) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    runOffModuleRun("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.feedStreamingDiarization(instanceId, audioInBufferId, promise)
     }
   }
 
   override fun flushStreamingDiarization(instanceId: String, promise: Promise) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    runOffModuleRun("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.flushStreamingDiarization(instanceId, promise)
     }
   }
 
   override fun resetStreamingDiarization(instanceId: String, promise: Promise) {
     // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    runOffModuleRun("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.resetStreamingDiarization(instanceId, promise)
     }
   }

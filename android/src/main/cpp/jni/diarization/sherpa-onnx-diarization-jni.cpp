@@ -269,6 +269,14 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitial
       });
 }
 
+// Throws coded DIARIZATION_INVALID_ARGUMENT / DIARIZATION_INSTANCE_NOT_FOUND when the id has no
+// usable offline engine, so the check and the answer are one call.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeCheckInstance(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  AcquireOfflineOrThrow(env, instanceId);
+}
+
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcessDiarizationFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId, jboolean includeOverlap,

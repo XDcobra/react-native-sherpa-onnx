@@ -11,6 +11,22 @@ const root = path.resolve(__dirname, '..', '..');
 const J = 'android/src/main/java/com/sherpaonnx';
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 
+const NEW_MODULE_RUNS: Array<[string, string]> = [
+  ['startKwsPipeline', 'kws'],
+  ['tagAudioOffline', 'audioTagging'],
+  ['startAudioTaggingOfflineLivePipeline', 'audioTagging'],
+  ['identifyLanguageOffline', 'languageId'],
+  ['labelLanguageIdOfflineSegments', 'languageId'],
+  ['startLanguageIdOfflineLivePipeline', 'languageId'],
+  ['diarizeOffline', 'diarization'],
+  ['reclusterDiarization', 'diarization'],
+  ['getDiarizationClusterEmbeddings', 'diarization'],
+  ['startStreamingDiarizationPipeline', 'streamingDiarization'],
+  ['feedStreamingDiarization', 'streamingDiarization'],
+  ['flushStreamingDiarization', 'streamingDiarization'],
+  ['resetStreamingDiarization', 'streamingDiarization'],
+];
+
 const DESTROYS = [
   'destroyKws',
   'destroyAudioTagging',
@@ -36,5 +52,11 @@ describe('lifecycle and runs are separate queues (v2.4)', () => {
 
   it.each(DESTROYS)('%s runs on the lifecycle chain', (fn) => {
     expect(bodyOf(module, fn)).toContain('runOffModuleThread(');
+  });
+
+  it.each(NEW_MODULE_RUNS)('%s runs on the run chain', (fn, key) => {
+    const body = bodyOf(module, fn);
+    expect(body).toContain(`runOffModuleRun("${key}:$instanceId"`);
+    expect(body).not.toContain('runOffModuleThread(');
   });
 });
