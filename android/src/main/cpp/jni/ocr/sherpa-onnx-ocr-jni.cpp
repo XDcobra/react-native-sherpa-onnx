@@ -9,7 +9,9 @@
 #include "init/SoEngineRegistry.h"
 #include "jni/jni_coded.h"
 #include "jni/jni_engine_registry.h"
+#include "OcrRecognizeJsValue.h"
 #include "OcrTextPopulate.h"
+#include "jni/jni_so_value.h"
 #include "OcrTypes.h"
 #include "SoCancel.h"
 #include "sherpa-onnx-detect-jni-common.h"
@@ -42,18 +44,6 @@ void PutString(JNIEnv* env, jobject map, jmethodID put, const char* key,
   env->DeleteLocalRef(jval);
 }
 
-void PutInt(JNIEnv* env, jobject map, jmethodID put, const char* key, jint value) {
-  jclass intClass = env->FindClass("java/lang/Integer");
-  jmethodID valueOf =
-      env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-  jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, value);
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, put, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  env->DeleteLocalRef(intClass);
-}
-
 void PutBool(JNIEnv* env, jobject map, jmethodID put, const char* key,
              jboolean value) {
   jclass boolClass = env->FindClass("java/lang/Boolean");
@@ -65,50 +55,6 @@ void PutBool(JNIEnv* env, jobject map, jmethodID put, const char* key,
   env->DeleteLocalRef(jkey);
   env->DeleteLocalRef(boxed);
   env->DeleteLocalRef(boolClass);
-}
-
-void PutDouble(JNIEnv* env, jobject map, jmethodID put, const char* key,
-               jdouble value) {
-  jclass dblClass = env->FindClass("java/lang/Double");
-  jmethodID valueOf =
-      env->GetStaticMethodID(dblClass, "valueOf", "(D)Ljava/lang/Double;");
-  jobject boxed = env->CallStaticObjectMethod(dblClass, valueOf, value);
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, put, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  env->DeleteLocalRef(dblClass);
-}
-
-jobject NewQuadList(JNIEnv* env, const sherpa_onnx::ocr::OcrQuad& quad) {
-  jclass floatClass = env->FindClass("java/lang/Float");
-  jmethodID floatValueOf =
-      env->GetStaticMethodID(floatClass, "valueOf", "(F)Ljava/lang/Float;");
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  jmethodID listInit = env->GetMethodID(listClass, "<init>", "(I)V");
-  jmethodID listAdd =
-      env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  jobject quadList = env->NewObject(listClass, listInit, 8);
-  for (int i = 0; i < 8; ++i) {
-    jobject f = env->CallStaticObjectMethod(floatClass, floatValueOf, quad.xy[i]);
-    env->CallBooleanMethod(quadList, listAdd, f);
-    env->DeleteLocalRef(f);
-  }
-  env->DeleteLocalRef(floatClass);
-  env->DeleteLocalRef(listClass);
-  return quadList;
-}
-
-const char* SpanLevelName(sherpa_onnx::ocr::OcrSpanLevel level) {
-  switch (level) {
-    case sherpa_onnx::ocr::OcrSpanLevel::kWord:
-      return "word";
-    case sherpa_onnx::ocr::OcrSpanLevel::kBlock:
-      return "block";
-    case sherpa_onnx::ocr::OcrSpanLevel::kLine:
-    default:
-      return "line";
-  }
 }
 
 sherpa_onnx::ocr::OcrGranularity ParseGranularity(const std::string& raw) {
@@ -439,103 +385,24 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
     }
   }
 
+  // The control fields stay here (Kotlin rejects on them); the success payload is the one shared
+  // so::Value (ocr/OcrRecognizeJsValue.h: no spans, they stay in the text buffer), converted
+  // generically and resolved by Kotlin through JniWritables.
   PutBool(env, map, put, "ok", outcome.ok ? JNI_TRUE : JNI_FALSE);
   PutBool(env, map, put, "cancelled", outcome.cancelled ? JNI_TRUE : JNI_FALSE);
   PutString(env, map, put, "errorCode", outcome.errorCode);
   PutString(env, map, put, "errorMessage", outcome.errorMessage);
-  PutInt(env, map, put, "spanCount", static_cast<int>(outcome.result.spans.size()));
-  PutString(env, map, put, "family", outcome.family);
-  PutString(env, map, put, "text", outcome.result.text_utf8);
-  PutString(env, map, put, "raw", outcome.result.raw_utf8);
-  PutString(env, map, put, "instructionSpec", outcome.result.instruction_spec);
-  if (sherpa_onnx::ocr::IsOcrVlmFamily(outcome.family)) {
-    PutString(env, map, put, "stopReason", outcome.result.stop_reason);
-    PutBool(env, map, put, "complete", outcome.result.complete ? JNI_TRUE : JNI_FALSE);
-  }
-  if (outcome.result.has_content) {
-    jmethodID contentPut = nullptr;
-    jobject contentMap = NewHashMap(env, &contentPut);
-    if (contentMap) {
-      PutString(env, contentMap, contentPut, "format",
-                sherpa_onnx::ocr::OcrContentFormatName(outcome.result.content.format));
-      PutString(env, contentMap, contentPut, "value", outcome.result.content.value);
-      if (!outcome.result.content.language.empty()) {
-        PutString(env, contentMap, contentPut, "language",
-                  outcome.result.content.language);
-      }
-      jstring contentKey = env->NewStringUTF("content");
-      env->CallObjectMethod(map, put, contentKey, contentMap);
-      env->DeleteLocalRef(contentKey);
-      env->DeleteLocalRef(contentMap);
+  if (outcome.ok) {
+    const so::Value payload =
+        sherpa_onnx::ocr::BuildOcrRecognizeSuccessValue(outcome.family, outcome.result);
+    jobject jpayload = sherpaonnx::SoValueToJObject(env, payload);
+    if (jpayload) {
+      jstring resultKey = env->NewStringUTF("result");
+      env->CallObjectMethod(map, put, resultKey, jpayload);
+      env->DeleteLocalRef(resultKey);
+      env->DeleteLocalRef(jpayload);
     }
   }
-
-  jclass arrayListClass = env->FindClass("java/util/ArrayList");
-  jmethodID arrayListInit = env->GetMethodID(arrayListClass, "<init>", "()V");
-  jmethodID arrayListAdd =
-      env->GetMethodID(arrayListClass, "add", "(Ljava/lang/Object;)Z");
-  jobject spansList = env->NewObject(arrayListClass, arrayListInit);
-
-  for (const auto& span : outcome.result.spans) {
-    jmethodID spanPut = nullptr;
-    jobject spanMap = NewHashMap(env, &spanPut);
-    if (!spanMap) continue;
-    PutInt(env, spanMap, spanPut, "utf16Start", span.utf16_start);
-    PutInt(env, spanMap, spanPut, "utf16End", span.utf16_end);
-    PutString(env, spanMap, spanPut, "level", SpanLevelName(span.level));
-    PutInt(env, spanMap, spanPut, "frameIndex", span.frame_index);
-    PutDouble(env, spanMap, spanPut, "confidence",
-              static_cast<double>(span.confidence));
-
-    jobject quadList = NewQuadList(env, span.quad);
-    jstring qkey = env->NewStringUTF("quad");
-    env->CallObjectMethod(spanMap, spanPut, qkey, quadList);
-    env->DeleteLocalRef(qkey);
-    env->DeleteLocalRef(quadList);
-
-    env->CallBooleanMethod(spansList, arrayListAdd, spanMap);
-    env->DeleteLocalRef(spanMap);
-  }
-
-  jstring spansKey = env->NewStringUTF("spans");
-  env->CallObjectMethod(map, put, spansKey, spansList);
-  env->DeleteLocalRef(spansKey);
-  env->DeleteLocalRef(spansList);
-
-  jobject elementsList = env->NewObject(arrayListClass, arrayListInit);
-  for (const auto& element : outcome.result.elements) {
-    jmethodID elementPut = nullptr;
-    jobject elementMap = NewHashMap(env, &elementPut);
-    if (!elementMap) continue;
-    PutString(env, elementMap, elementPut, "kind",
-              sherpa_onnx::ocr::OcrElementKindName(element.kind));
-    PutInt(env, elementMap, elementPut, "frameIndex", element.frame_index);
-    if (element.has_quad) {
-      jobject quadList = NewQuadList(env, element.quad);
-      jstring qkey = env->NewStringUTF("quad");
-      env->CallObjectMethod(elementMap, elementPut, qkey, quadList);
-      env->DeleteLocalRef(qkey);
-      env->DeleteLocalRef(quadList);
-    }
-    if (element.has_utf16) {
-      PutInt(env, elementMap, elementPut, "utf16Start", element.utf16_start);
-      PutInt(env, elementMap, elementPut, "utf16End", element.utf16_end);
-    }
-    if (element.heading_level) {
-      PutInt(env, elementMap, elementPut, "headingLevel", *element.heading_level);
-    }
-    if (element.checked) {
-      PutBool(env, elementMap, elementPut, "checked",
-              *element.checked ? JNI_TRUE : JNI_FALSE);
-    }
-    env->CallBooleanMethod(elementsList, arrayListAdd, elementMap);
-    env->DeleteLocalRef(elementMap);
-  }
-  jstring elementsKey = env->NewStringUTF("elements");
-  env->CallObjectMethod(map, put, elementsKey, elementsList);
-  env->DeleteLocalRef(elementsKey);
-  env->DeleteLocalRef(elementsList);
-  env->DeleteLocalRef(arrayListClass);
 
   return map;
 }
