@@ -34,6 +34,9 @@ inline int64_t SoAvailableMemory() {
 #elif defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_SIMULATOR
   if (__builtin_available(iOS 13.0, *)) {
     const auto bytes = os_proc_available_memory();
+    // Zero is ambiguous (no app limit or already over limit). Treat it as
+    // unknown so the Zipvoice preflight does not reject unlimited processes.
+    if (bytes == 0) return -1;
     const auto max = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
     return bytes > max ? std::numeric_limits<int64_t>::max() : static_cast<int64_t>(bytes);
   }
