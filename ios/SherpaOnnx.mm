@@ -286,6 +286,7 @@ static void SherpaProbeProvider(NSString *name,
 
 // QNN is Android only: the runtime calls answer `platform` here (JS answers before it gets this far).
 - (void)prepareQnnRuntime:(NSString *)skelDir
+                   libDir:(NSString *)libDir
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject
 {

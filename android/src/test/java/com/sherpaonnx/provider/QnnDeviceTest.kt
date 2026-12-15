@@ -76,12 +76,24 @@ class QnnRuntimeTest {
   }
 
   @Test
-  fun skelDir_isValidated() {
-    assertNull(QnnRuntime.skelDirOrNull(null))
-    assertNull(QnnRuntime.skelDirOrNull("  "))
-    assertEquals("/data/skel", QnnRuntime.skelDirOrNull(" /data/skel "))
-    assertThrows(IllegalArgumentException::class.java) { QnnRuntime.skelDirOrNull("relative/dir") }
-    assertThrows(IllegalArgumentException::class.java) { QnnRuntime.skelDirOrNull("/a;/b") }
-    assertThrows(IllegalArgumentException::class.java) { QnnRuntime.skelDirOrNull("/a\n/b") }
+  fun prepareDirectoriesAreValidated() {
+    for (key in listOf("libDir", "skelDir")) {
+      assertNull(QnnRuntime.directoryOrNull(key, null))
+      assertEquals("/data/qnn", QnnRuntime.directoryOrNull(key, " /data/qnn "))
+      for (bad in listOf(" ", "relative", "/a;/b", "/a\n/b", "/a\r", "/a\u0000/b", "/a/../b", "/a/.. ")) {
+        assertThrows(IllegalArgumentException::class.java) { QnnRuntime.directoryOrNull(key, bad) }
+      }
+    }
+  }
+
+  @Test
+  fun prepareRejectsDirectoryConflictsButReturnsMissingLibraryResults() {
+    val conflict = assertThrows(IllegalArgumentException::class.java) {
+      QnnRuntime.parsePrepare("""{"ok":false,"reason":"invalid_request","message":"Already loaded"}""")
+    }
+    assertEquals("Already loaded", conflict.message)
+    val missing = QnnRuntime.parsePrepare("""{"ok":false,"reason":"system_library_missing"}""")
+    assertFalse(missing.ok)
+    assertEquals("system_library_missing", missing.reason)
   }
 }

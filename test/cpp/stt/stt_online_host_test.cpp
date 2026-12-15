@@ -726,6 +726,7 @@ TEST(SttOnlineHost, InitRejectsANonWholeNumberOption) {
 #include "sherpa-onnx-online-stt-tail-padding.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/QnnRuntime.h"
+#include "../ort/qnn_runtime_test_utils.h"
 
 namespace {
 struct OnlineQnnPack {
@@ -801,6 +802,23 @@ TEST(SttOnlineHost, UnsetInitOptionsReachTheRecognizerWithTheSharedDefaults) {
   EXPECT_FLOAT_EQ(cfg.rule3_min_utterance_length, 20.f);
   EXPECT_FLOAT_EQ(cfg.hotwords_score, 1.5f);
   EXPECT_EQ(cfg.model_config.num_threads, 1);
+}
+
+TEST(SttOnlineHost, QnnStreamingUsesThePreparedDirectory) {
+  OnlineQnnPack pack("rnso_online_qnn_dir", "chunk_size=160ms\n");
+  sherpa_onnx_test::ScopedQnnRuntime runtime;
+  const auto options = runtime.Install(pack.dir);
+  const auto prepared = sherpa_onnx::PrepareQnnRuntime(options);
+  ASSERT_TRUE(prepared.ok) << prepared.message;
+  sherpaonnx::OnlineSttInitResult result;
+  const auto seen = CaptureOnline([&] {
+    sherpaonnx::OnlineSttWrapper stt;
+    return online_test::InitAuto(stt, pack.dir.string(), TestInitRequest("transducer", "greedy_search", "qnn", "", ""));
+  }, &result);
+  ASSERT_EQ(seen.size(), 1u) << result.error;
+  const auto& q = seen.front().model_config.transducer.qnn_config;
+  EXPECT_EQ(q.backend_lib, options.lib_dir + "/libQnnHtp.so");
+  EXPECT_EQ(q.system_lib, options.lib_dir + "/libQnnSystem.so");
 }
 
 TEST(SttOnlineHost, QnnStreamingTransducerAutoAndCustomBuildTheSameConfig) {
