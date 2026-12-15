@@ -32,6 +32,33 @@
 #endif
 
 namespace sherpaonnx {
+namespace {
+
+// The upstream C API accepts only NUL-terminated strings. Preserve every separator,
+// including leading and consecutive NULs, without sending empty chunks to the model.
+template <class Run>
+PunctuationAddResult PunctuateParts(const std::string& text, Run run) {
+  size_t end = text.find('\0');
+  if (end == std::string::npos) return run(text, true);
+  const size_t lastContent = text.find_last_not_of('\0');
+  PunctuationAddResult out;
+  size_t start = 0;
+  for (;;) {
+    if (start < text.size() && start != end) {
+      auto part = run(text.substr(start, end - start), end > lastContent);
+      if (!part.success) return part;
+      out.text += part.text;
+    }
+    if (end == std::string::npos) break;
+    out.text.push_back('\0');
+    start = end + 1;
+    end = text.find('\0', start);
+  }
+  out.success = true;
+  return out;
+}
+
+}  // namespace
 
 bool PunctuationOfflineEngineConfigInvariants(const PunctuationOfflineEngineConfig& config, std::string* error) {
   if (config.ctTransformerPath.empty()) {
@@ -168,8 +195,9 @@ class OfflinePunctuationWrapper::Impl {
     }
     // The model can write a mark without the space that followed the word
     // ("going?to"); keep the input's word breaks.
+    std::unique_ptr<const char, decltype(&SherpaOfflinePunctuationFreeText)> owned(
+        result, &SherpaOfflinePunctuationFreeText);
     out.text = punct_text::RestoreInputWordBreaks(text, result);
-    SherpaOfflinePunctuationFreeText(result);
     out.success = true;
     return out;
   }
@@ -206,7 +234,10 @@ PunctuationInitializeResult OfflinePunctuationWrapper::initialize(
 
 PunctuationAddResult OfflinePunctuationWrapper::addPunctuation(
     const std::string& text) {
-  return pImpl->addPunctuation(text);
+  if (!pImpl->isInitialized()) return pImpl->addPunctuation(text);
+  return PunctuateParts(text, [&](const std::string& part, bool) {
+    return pImpl->addPunctuation(part);
+  });
 }
 
 const std::string& OfflinePunctuationWrapper::executionProvider() const {
@@ -320,8 +351,9 @@ class OnlinePunctuationWrapper::Impl {
       PUNCT_LOGE("online addPunct fail: %s", out.error.c_str());
       return out;
     }
+    std::unique_ptr<const char, decltype(&SherpaOnnxOnlinePunctuationFreeText)> owned(
+        result, &SherpaOnnxOnlinePunctuationFreeText);
     out.text = punct_text::RestoreInputWordBreaks(text, result);
-    SherpaOnnxOnlinePunctuationFreeText(result);
     if (closeFinalSentence) out.text = punct_text::CloseFinalSentence(out.text);
     out.success = true;
     return out;
@@ -360,7 +392,10 @@ PunctuationInitializeResult OnlinePunctuationWrapper::initialize(
 
 PunctuationAddResult OnlinePunctuationWrapper::addPunctuation(
     const std::string& text, bool closeFinalSentence) {
-  return pImpl->addPunctuation(text, closeFinalSentence);
+  if (!pImpl->isInitialized()) return pImpl->addPunctuation(text, closeFinalSentence);
+  return PunctuateParts(text, [&](const std::string& part, bool last) {
+    return pImpl->addPunctuation(part, last && closeFinalSentence);
+  });
 }
 
 const std::string& OnlinePunctuationWrapper::executionProvider() const {

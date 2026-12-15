@@ -30,6 +30,8 @@ static inline void SherpaOnnxRunGuarded(NSString *failCode, RCTPromiseRejectBloc
       block();
     } @catch (NSException *exception) {
       reject(failCode, exception.reason ?: @"unexpected native error", nil);
+    } @catch (...) {
+      throw;  // The outer handler preserves the C++ exception text.
     }
   } catch (const std::exception &e) {
     reject(failCode, [NSString stringWithUTF8String:e.what()], nil);

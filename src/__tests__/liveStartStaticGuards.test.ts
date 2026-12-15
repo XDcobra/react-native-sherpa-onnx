@@ -91,7 +91,7 @@ const ALLOWED: Record<string, Record<string, number>> = {
   'ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm': { '_BUFFER_NOT_FOUND"': 2 },
   'ios/pcm/SherpaOnnx+PcmPlayer.mm': { '_BUFFER_NOT_FOUND"': 1 },
   'ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm': {
-    '_BUFFER_NOT_FOUND"': 2,
+    '_BUFFER_NOT_FOUND"': 1,
   },
   'ios/segmentbuffer/bridge/SherpaOnnx+SegmentBuffer.mm': {
     'seg_get_live_entry(': 5,

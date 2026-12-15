@@ -478,29 +478,41 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
   // Leased here, on the module queue: a re-init that follows waits for the run (or answers busy),
   // so the run below, off the module queue, keeps its engine; a destroy resolves at once and the
   // engine is released when this run ends.
-  OnlineLease lease = AcquirePunctuationOrReject(InstanceIdOf(instanceId), reject);
-  if (!lease) return;
-  auto engine = std::make_shared<OnlineLease>(std::move(lease));
-  SherpaOnnxRunInference(@"streamingPunctuation", instanceId, ^{
-  const std::string mode = punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOnline);
-  const std::string normalized =
-      punct_text_input_normalization::normalize(text.UTF8String ?: "", mode);
-  CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
-  const auto result = (*engine)->addPunctuation(normalized);
-  if (!result.success) {
-    NSString *msg = result.error.empty()
-        ? @"Punctuation failed"
-        : [NSString stringWithUTF8String:result.error.c_str()];
-    SherpaRejectRun(reject, result.outOfMemory ? kOomErr : kPunctErr, result.errorCode, msg,
-                    (*engine)->executionProvider());
-    return;
+  @try {
+    OnlineLease lease = AcquirePunctuationOrReject(InstanceIdOf(instanceId), reject);
+    if (!lease) return;
+    auto engine = std::make_shared<OnlineLease>(std::move(lease));
+    SherpaOnnxRunInference(@"streamingPunctuation", instanceId, ^{
+      @try {
+        const std::string mode = punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOnline);
+        const std::string normalized =
+            punct_text_input_normalization::normalize(Utf8FromNSString(text), mode);
+        CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
+        const auto result = (*engine)->addPunctuation(normalized);
+        if (!result.success) {
+          NSString *msg = result.error.empty()
+              ? @"Punctuation failed"
+              : NSStringFromUtf8(result.error);
+          SherpaRejectRun(reject, result.outOfMemory ? kOomErr : kPunctErr, result.errorCode, msg,
+                          (*engine)->executionProvider());
+          return;
+        }
+        CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();
+        resolve(@{
+          @"punctuatedText": NSStringFromUtf8(result.text),
+          @"processingTimeMs": @((t1 - t0) * 1000.0),
+        });
+      } @catch (NSException *exception) {
+        reject(kPunctErr, exception.reason ?: @"Punctuation failed", nil);
+      } @catch (...) {
+        reject(kPunctErr, @"Unexpected native punctuation error", nil);
+      }
+    });
+  } @catch (NSException *exception) {
+    reject(kPunctErr, exception.reason ?: @"Punctuation failed", nil);
+  } @catch (...) {
+    reject(kPunctErr, @"Failed to schedule punctuation", nil);
   }
-  CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();
-  resolve(@{
-    @"punctuatedText": [NSString stringWithUTF8String:result.text.c_str()] ?: @"",
-    @"processingTimeMs": @((t1 - t0) * 1000.0),
-  });
-  });
 }
 
 - (void)destroyStreamingPunctuation:(NSString *)instanceId
@@ -554,7 +566,7 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
       {sobuf::BufKind::LiveText, sobuf::Role::In, sobuf::Need::Recording, {}, /*openCursor=*/true},
       {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording},
   };
-  const std::string ids[] = {inputBufferId.UTF8String ?: "", outputBufferId.UTF8String ?: ""};
+  const std::string ids[] = {Utf8FromNSString(inputBufferId), Utf8FromNSString(outputBufferId)};
   StartLease lease;
   if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kPunctuation, specs, ids, 2, &lease),
                        reject)) {
@@ -583,7 +595,7 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
     SoRejectInitError(reject, sherpaonnx::kPunctuationCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "punctuation", instanceIdStr));
     return;
   }
-  resolve(@{@"pipelineId": [NSString stringWithUTF8String:pid.c_str()] ?: @""});
+  resolve(@{@"pipelineId": NSStringFromUtf8(pid)});
   });
 }
 

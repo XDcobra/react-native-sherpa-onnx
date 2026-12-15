@@ -15,4 +15,17 @@ inline so::Value BuildPunctuationInitJsValue(const PunctuationInitializeResult& 
   return out;
 }
 
+inline so::Value BuildPunctuationRunValue(PunctuationAddResult result, const std::string* lang = nullptr) {
+  using so::Value;
+  auto out = Value::MakeMap();
+  out.Reserve(6);
+  out.Set("success", Value::Bool(result.success));
+  if (!result.errorCode.empty()) out.Set("errorCode", Value::String(std::move(result.errorCode)));
+  out.Set("error", Value::String(std::move(result.error)));
+  if (result.outOfMemory) out.Set("outOfMemory", Value::Bool(true));
+  out.Set("text", Value::String(std::move(result.text)));
+  if (lang) out.Set("lang", Value::String(*lang));
+  return out;
+}
+
 }  // namespace sherpaonnx
