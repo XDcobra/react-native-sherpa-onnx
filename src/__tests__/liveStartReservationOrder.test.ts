@@ -60,6 +60,10 @@ const IOS: IosSite[] = [
     file: 'ios/stt/bridge/SherpaOnnx+STT.mm',
     selector: 'startSttOfflineLivePipeline',
   },
+  {
+    file: 'ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm',
+    selector: 'startKwsPipeline',
+  },
 ];
 
 const J = 'android/src/main/java/com/sherpaonnx';
@@ -103,6 +107,10 @@ const KOTLIN: KotlinSite[] = [
   {
     file: `${J}/stt/facade/SherpaOnnxOfflineSttLivePipelineHelper.kt`,
     fn: 'startSttOfflineLivePipeline',
+  },
+  {
+    file: `${J}/kws/facade/SherpaOnnxKwsHelper.kt`,
+    fn: 'startKwsPipeline',
   },
 ];
 

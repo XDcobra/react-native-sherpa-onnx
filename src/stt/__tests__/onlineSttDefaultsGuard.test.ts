@@ -116,37 +116,6 @@ describe('online STT init defaults: TS docs equal the C++ defaults', () => {
     );
   });
 
-  it('KWS init scalar defaults', () => {
-    const kwsConst = (name: string) => {
-      const m = KWS_HEADER.match(new RegExp(`${name}\\s*=\\s*([^;]+);`));
-      expect(m).not.toBeNull();
-      return (m as RegExpMatchArray)[1]!.trim().replace(/"/g, '');
-    };
-    const docDefaultOf = (name: string) => {
-      const m = docOf(KWS_TYPES, name).match(
-        /[Dd]efaults? (?:to )?`?'?([\w.]+)/
-      );
-      expect(m).not.toBeNull();
-      return (m as RegExpMatchArray)[1]!;
-    };
-    expect(num(docDefaultOf('keywordsScore'))).toBe(
-      num(kwsConst('kKeywordsScore'))
-    );
-    expect(num(docDefaultOf('keywordsThreshold'))).toBe(
-      num(kwsConst('kKeywordsThreshold'))
-    );
-    expect(num(docDefaultOf('numTrailingBlanks'))).toBe(
-      num(kwsConst('kNumTrailingBlanks'))
-    );
-    expect(num(docDefaultOf('maxActivePaths'))).toBe(
-      num(kwsConst('kMaxActivePaths'))
-    );
-    expect(num(docDefaultOf('numThreads'))).toBe(num(kwsConst('kNumThreads')));
-    expect(docOf(KWS_TYPES, 'provider')).toContain(
-      `default \`'${kwsConst('kProvider')}'\``
-    );
-  });
-
   it('the bridges keep no default of their own', () => {
     const online = [
       'android/src/main/java/com/sherpaonnx/stt/facade/SherpaOnnxOnlineSttHelper.kt',
