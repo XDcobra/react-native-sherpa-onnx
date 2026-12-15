@@ -227,6 +227,7 @@ export function pickDetectPaths<const Keys extends readonly string[]>(
   const out: Partial<Record<Keys[number], string>> = {};
   let count = 0;
   for (const key of keys as readonly Keys[number][]) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
     const value = source[key];
     if (typeof value === 'string' && value.trim().length > 0) {
       out[key] = value.trim();
