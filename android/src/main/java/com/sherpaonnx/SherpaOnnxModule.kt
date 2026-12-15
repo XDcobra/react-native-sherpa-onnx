@@ -1126,7 +1126,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     chunkSize: Double?,
     promise: Promise
   ) {
-    runOffModuleThread("streamingStt:$instanceId", promise, "PIPELINE_FAILED") {
+    runOffModuleRun("streamingStt:$instanceId", promise, "PIPELINE_FAILED") {
       onlineSttHelper.startSttPipeline(
         instanceId = instanceId,
         audioInLiveBufferId = audioInLiveBufferId,
@@ -1144,7 +1144,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    runOffModuleThread("stt:$instanceId", promise, "STT_TRANSCRIBE_FAILED") {
+    runOffModuleRun("stt:$instanceId", promise, "STT_TRANSCRIBE_FAILED") {
       offlineSttLivePipelineHelper.startSttOfflineLivePipeline(
         instanceId = instanceId,
         audioInLiveBufferId = audioInLiveBufferId,
@@ -1175,6 +1175,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     "sherpa-model-lifecycle",
   ) { t -> android.util.Log.e(NAME, "model lifecycle task failed: ${t.message}", t) }
 
+  // Migrated engine modules (VAD, STT, TTS, punctuation, enhancement, separation, speaker
+  // embedding): init/re-init/destroy of an instance share one queue, its runs another, so a
+  // destroy never waits for a run (the engine is freed when the run's lease ends) but still
+  // follows a queued init of the same id.
+  private val instanceQueues = com.sherpaonnx.lifecycle.InstanceQueues(modelLifecycleRunner)
+
   /**
    * Runs [block] (which settles [promise] itself) off the module thread. [failCode] is only
    * used if something escapes the block, e.g. an OutOfMemoryError during a model load, so the
@@ -1189,8 +1195,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     runOffModuleThread(key, initPromise, failCode) { block(initPromise) }
   }
 
-  private fun runOffModuleThread(key: String, promise: Promise, failCode: String, block: () -> Unit) {
-    val accepted = modelLifecycleRunner.run(key) {
+  private fun runOffModuleThread(key: String, promise: Promise, failCode: String, block: () -> Unit) =
+    runQueued(promise, failCode, block) { instanceQueues.lifecycle(key, it) }
+
+  /** [runOffModuleThread] for a run of an instance: its own queue, not the init/destroy one. */
+  private fun runOffModuleRun(key: String, promise: Promise, failCode: String, block: () -> Unit) =
+    runQueued(promise, failCode, block) { instanceQueues.run(key, it) }
+
+  private fun runQueued(
+    promise: Promise,
+    failCode: String,
+    block: () -> Unit,
+    submit: (() -> Unit) -> Boolean,
+  ) {
+    val accepted = submit {
       try {
         block()
       } catch (t: Throwable) {
@@ -7872,7 +7890,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   // ==================== STT Methods ====================
 
   override fun transcribe(instanceId: String, bufferId: String, textOutBufferId: String, promise: Promise) {
-    runOffModuleThread("stt:$instanceId", promise, "STT_TRANSCRIBE_FAILED") {
+    runOffModuleRun("stt:$instanceId", promise, "STT_TRANSCRIBE_FAILED") {
       sttHelper.transcribe(instanceId, bufferId, textOutBufferId, promise)
     }
   }
@@ -8021,7 +8039,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("tts:$instanceId", promise, "TTS_OFFLINE_LIVE_PIPELINE_FAILED") {
+    runOffModuleRun("tts:$instanceId", promise, "TTS_OFFLINE_LIVE_PIPELINE_FAILED") {
       offlineTtsHelper.startTtsOfflineLivePipeline(
         instanceId,
         textInLiveBufferId,
@@ -8399,8 +8417,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
+    // A run: its own queue, so a destroy of the instance never waits for it.
     runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
       audioTaggingHelper.tagAudioOffline(
         instanceId,
@@ -8454,8 +8471,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
+    // A run: its own queue, so a destroy of the instance never waits for it.
     runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
       languageIdHelper.identifyLanguageOffline(instanceId, audioBufferId, startSample, endSample, promise)
     }
@@ -8477,8 +8493,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     segmentsOutId: String,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
+    // A run: its own queue, so a destroy of the instance never waits for it.
     runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
       languageIdHelper.labelLanguageIdOfflineSegments(
         instanceId,
@@ -8526,8 +8541,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
+    // A run: its own queue, so a destroy of the instance never waits for it.
     runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.diarizeOffline(
         instanceId,
@@ -8547,8 +8561,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     computeConfidence: Boolean,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
+    // A run: its own queue, so a destroy of the instance never waits for it.
     runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.reclusterDiarization(
         instanceId,
@@ -8561,8 +8574,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun getDiarizationClusterEmbeddings(instanceId: String, promise: Promise) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
+    // A run: its own queue, so a destroy of the instance never waits for it.
     runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.getDiarizationClusterEmbeddings(instanceId, promise)
     }
@@ -8611,24 +8623,21 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     audioInBufferId: String,
     promise: Promise,
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
+    // A run: its own queue, so a destroy of the instance never waits for it.
     runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.feedStreamingDiarization(instanceId, audioInBufferId, promise)
     }
   }
 
   override fun flushStreamingDiarization(instanceId: String, promise: Promise) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
+    // A run: its own queue, so a destroy of the instance never waits for it.
     runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.flushStreamingDiarization(instanceId, promise)
     }
   }
 
   override fun resetStreamingDiarization(instanceId: String, promise: Promise) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
+    // A run: its own queue, so a destroy of the instance never waits for it.
     runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.resetStreamingDiarization(instanceId, promise)
     }
@@ -8658,9 +8667,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
       speakerEmbeddingHelper.computeSpeakerEmbeddingOffline(
         instanceId,
         audioBufferId,
@@ -8686,9 +8694,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
       speakerEmbeddingHelper.identifySpeakerOffline(
         instanceId,
         managerId,
@@ -8712,7 +8719,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
       speakerEmbeddingHelper.verifySpeakerOffline(
         instanceId,
         managerId,
@@ -8735,7 +8742,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSamples: ReadableArray?,
     promise: Promise,
   ) {
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
       speakerEmbeddingHelper.enrollSpeakerOffline(
         instanceId,
         managerId,
@@ -8757,9 +8764,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     threshold: Double,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
       speakerEmbeddingHelper.labelSpeakerIdentificationOfflineSegments(
         instanceId,
         managerId,
@@ -8780,7 +8786,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_IDENTIFICATION_LABEL_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, "SPEAKER_IDENTIFICATION_LABEL_FAILED") {
       speakerIdentificationLivePipelineHelper.startSpeakerIdentificationOfflineLivePipeline(
         instanceId = instanceId,
         managerId = managerId,
@@ -8905,7 +8911,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_FAILED") {
+    runOffModuleRun("separation:$instanceId", promise, "SEPARATION_FAILED") {
       separationHelper.separateOfflineAudioBuffers(
         instanceId,
         audioInBufferId,
@@ -8937,7 +8943,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_FAILED") {
+    runOffModuleRun("separation:$instanceId", promise, "SEPARATION_FAILED") {
       separationHelper.startSeparationOfflineLivePipeline(
         instanceId,
         audioInLiveBufferId,
@@ -9018,7 +9024,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     audioOutBufferId: String,
     promise: Promise
   ) {
-    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_FAILED") {
+    runOffModuleRun("enhancement:$instanceId", promise, "ENHANCEMENT_FAILED") {
       enhancementHelper.enhanceOfflineAudioBuffers(instanceId, audioInBufferId, audioOutBufferId, promise)
     }
   }
@@ -9028,7 +9034,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     bufferId: String,
     promise: Promise
   ) {
-    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_FAILED") {
+    runOffModuleRun("enhancement:$instanceId", promise, "ENHANCEMENT_FAILED") {
       enhancementHelper.setVoiceSample(instanceId, bufferId, promise)
     }
   }
@@ -9071,7 +9077,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     outputBufferId: String,
     promise: Promise
   ) {
-    runOffModuleThread("streamingEnhancement:$instanceId", promise, "PIPELINE_FAILED") {
+    runOffModuleRun("streamingEnhancement:$instanceId", promise, "PIPELINE_FAILED") {
       enhancementHelper.startEnhancementPipeline(instanceId, inputBufferId, outputBufferId, promise)
     }
   }
@@ -9083,7 +9089,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("enhancement:$instanceId", promise, "PIPELINE_FAILED") {
+    runOffModuleRun("enhancement:$instanceId", promise, "PIPELINE_FAILED") {
       enhancementHelper.startEnhancementOfflineLivePipeline(
         instanceId,
         audioInLiveBufferId,
@@ -9251,7 +9257,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
+    runOffModuleRun("punctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
       punctuationHelper.punctuateOfflineTextBuffers(
         instanceId,
         textInBufferId,
@@ -9269,7 +9275,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
+    runOffModuleRun("punctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
       punctuationHelper.punctuateOfflineString(
         instanceId,
         plain,
@@ -9309,7 +9315,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
+    runOffModuleRun("streamingPunctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
       onlinePunctuationHelper.processStreamingPunctuationChunk(
         instanceId,
         text,
@@ -9335,7 +9341,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
+    runOffModuleRun("streamingPunctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
       onlinePunctuationHelper.startStreamingPunctuationPipeline(
         instanceId,
         inputBufferId,
@@ -9353,7 +9359,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
+    runOffModuleRun("punctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
       offlinePunctuationLivePipelineHelper.startPunctuationOfflineLivePipeline(
         instanceId = instanceId,
         textInLiveBufferId = textInLiveBufferId,
@@ -9371,7 +9377,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise
   ) {
-    runOffModuleThread("vad:$instanceId", promise, "VAD_FAILED") {
+    runOffModuleRun("vad:$instanceId", promise, "VAD_FAILED") {
       vadHelper.startVadPipeline(instanceId, audioInBufferId, segmentOutBufferId, options, promise)
     }
   }
@@ -9383,7 +9389,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise
   ) {
-    runOffModuleThread("vad:$instanceId", promise, "VAD_FAILED") {
+    runOffModuleRun("vad:$instanceId", promise, "VAD_FAILED") {
       vadHelper.runVadOffline(instanceId, audioInBufferId, segmentOutBufferId, options, promise)
     }
   }

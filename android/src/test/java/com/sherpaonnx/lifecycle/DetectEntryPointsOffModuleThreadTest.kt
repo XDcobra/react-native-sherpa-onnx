@@ -10,6 +10,10 @@ import org.junit.Test
  * method that skips the wrapper fails here.
  */
 class DetectEntryPointsOffModuleThreadTest {
+  /** A call queued on the instance lifecycle queue or on its run queue. */
+  private fun queuedOffModuleThread(body: String) =
+    body.contains("runOffModuleThread(") || body.contains("runOffModuleRun(")
+
   @Test
   fun everyDetectEntryPointUsesRunDetect() {
     val source = File("src/main/java/com/sherpaonnx/SherpaOnnxModule.kt").readText()
@@ -23,8 +27,8 @@ class DetectEntryPointsOffModuleThreadTest {
   }
 
   /**
-   * Inference calls go through the same per-instance key as init and destroy, so a call that
-   * follows an init (or precedes a destroy) is never reordered around it.
+   * Inference calls are queued per instance: on the lifecycle queue (config changes) or on the
+   * run queue of the instance (runs), never on the native module thread.
    */
   @Test
   fun everyInferenceEntryPointIsQueuedWithTheInstanceLifecycle() {
@@ -42,7 +46,7 @@ class DetectEntryPointsOffModuleThreadTest {
     val missing = names.filter { name ->
       val m = Regex("\\n  override fun $name\\(").find(source) ?: return@filter true
       val end = source.indexOf("\n  }\n", m.range.last)
-      !source.substring(m.range.last, end).contains("runOffModuleThread(")
+      !queuedOffModuleThread(source.substring(m.range.last, end))
     }
     assertTrue("inference entry points not queued with the instance lifecycle: $missing", missing.isEmpty())
   }
@@ -63,7 +67,7 @@ class DetectEntryPointsOffModuleThreadTest {
     assertTrue("no pipeline control entry points found", starts.size >= 20)
     val inline = starts.filter { m ->
       val end = source.indexOf("\n  }\n", m.range.last)
-      !source.substring(m.range.last, end).contains("runOffModuleThread(")
+      !queuedOffModuleThread(source.substring(m.range.last, end))
     }.map { it.groupValues[1] }
     assertTrue("pipeline control entry points on the module thread: $inline", inline.isEmpty())
   }
