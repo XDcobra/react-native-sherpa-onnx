@@ -265,7 +265,7 @@ For `FileSource` resolution problems, this promise can reject with `FILEIO_*` er
 ```ts
 function detectTtsModel(
   source: FileSource,
-  options?: { modelType?: TtsModelType }
+  options?: { modelType?: TtsModelType; quantization?: QuantizationPreference }
 ): Promise<TtsDetectModelResult>
 ```
 
@@ -273,6 +273,16 @@ function detectTtsModel(
 const det = await detectTtsModel({ kind: 'fs', path: '/absolute/path/to/kokoro' });
 if (!det.success) throw new Error(det.error ?? 'TTS detection failed');
 ```
+
+The result always includes `success`, `isStreaming: true` and `detectedModels`.
+Each detected model has `type` and `modelDir`. An empty list is valid.
+The streaming flag describes TTS audio output, even when detection fails.
+Check `success` before using the result and read `error` for a failure message.
+
+When available, the result also includes `modelType`, `paths`, `detectionSources`,
+`quantization`, `sizeTier`, `languages` and `numSpeakers`. The optional
+`lexiconLanguages` list contains `{ id, path }` entries for lexicon files.
+An empty path map or lexicon list is omitted.
 
 **Voice count before loading.** `det.numSpeakers` is the number of voices (speaker ids `0 .. numSpeakers - 1`), read from the model files without loading the engine, so a picker can show "voice n of N" before `createTts`. It is the same value `tts.getNumSpeakers()` returns later; `0` or `1` means one voice.
 
