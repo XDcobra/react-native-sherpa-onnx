@@ -51,8 +51,8 @@ describe('init bridge shape tables', () => {
   const types = specTypes();
 
   it('has a table for every init bridge options type of the spec, with the same keys and kinds', () => {
-    const names = Object.keys(types).filter((n) => !n.startsWith('Alignment'));
-    expect(names.length).toBeGreaterThanOrEqual(13);
+    const names = Object.keys(types);
+    expect(names.length).toBeGreaterThanOrEqual(14);
     for (const name of names) {
       const table = (shapes as unknown as Record<string, unknown>)[
         shapeNameOf(name)

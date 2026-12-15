@@ -49,6 +49,14 @@ jest.mock('../../segmentbuffer', () => ({
       : (source as { bufferId?: string })?.bufferId ?? 'seg_off',
 }));
 
+jest.mock('../customConfig', () => ({
+  ...jest.requireActual('../customConfig'),
+  resolveAlignmentCustomConfigPaths: jest.fn(async () => ({
+    model: '/c/model.onnx',
+    vocab: '/c/vocab.json',
+  })),
+}));
+
 jest.mock('../../utils', () => ({
   resolveBundledAssetPath: jest.fn().mockResolvedValue('/tmp/alignment-model'),
 }));
@@ -102,14 +110,97 @@ describe('createAlignment', () => {
       },
     });
 
+    // One native call: the detection is the init's (no detect-then-init round trip).
     expect(native.initializeAlignment).toHaveBeenCalledTimes(1);
     expect(native.initializeAlignment).toHaveBeenCalledWith(engine.instanceId, {
-      modelPath: '/resolved/alignment/model.onnx',
+      initMode: 'auto',
+      modelDir: '/m',
       provider: 'coreml\ncpu',
       numThreads: 3,
     });
+    expect(
+      (SherpaOnnx as unknown as { detectAlignmentModel: jest.Mock })
+        .detectAlignmentModel
+    ).not.toHaveBeenCalled();
     expect(engine.executionProvider).toBe('cpu');
     expect(engine.providerAttempts).toHaveLength(1);
+  });
+
+  it('sends the quantization of an auto model and the paths of a custom model to the native init', async () => {
+    native.initializeAlignment.mockResolvedValue({
+      instanceId: 'x',
+      hasModel: true,
+      executionProvider: 'cpu',
+      providerAttempts: [],
+    });
+    const auto = await createAlignment({
+      model: {
+        modelSource: { kind: 'fs', path: '/m' },
+        quantization: 'int8',
+      },
+    });
+    expect(native.initializeAlignment).toHaveBeenLastCalledWith(
+      auto.instanceId,
+      { initMode: 'auto', modelDir: '/m', quantization: 'int8' }
+    );
+    const custom = await createAlignment({
+      model: {
+        initMode: 'custom',
+        modelType: 'wav2vec2',
+        customConfig: {
+          model: { kind: 'fs', path: '/c/model.onnx' },
+          vocab: { kind: 'fs', path: '/c/vocab.json' },
+        },
+      },
+    });
+    expect(native.initializeAlignment).toHaveBeenLastCalledWith(
+      custom.instanceId,
+      {
+        initMode: 'custom',
+        modelType: 'wav2vec2',
+        modelPaths: { model: '/c/model.onnx', vocab: '/c/vocab.json' },
+      }
+    );
+  });
+
+  it('forwards the scalar values to the native resolve unchanged (numThreads and provider rules are native)', async () => {
+    native.initializeAlignment.mockRejectedValueOnce(
+      Object.assign(new Error('option numThreads'), {
+        code: 'ALIGNMENT_INVALID_ARGUMENT',
+      })
+    );
+    await expect(
+      createAlignment({
+        model: {
+          modelSource: { kind: 'fs', path: '/m' },
+          numThreads: 1.5,
+        },
+      })
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_INVALID_ARGUMENT' });
+    expect(native.initializeAlignment).toHaveBeenCalledWith(
+      expect.any(String),
+      { initMode: 'auto', modelDir: '/m', numThreads: 1.5 }
+    );
+    // A value of the wrong type never reaches the native init (iOS codegen would drop it).
+    native.initializeAlignment.mockClear();
+    await expect(
+      createAlignment({
+        model: {
+          modelSource: { kind: 'fs', path: '/m' },
+          numThreads: '2',
+        } as never,
+      })
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_INVALID_ARGUMENT' });
+    expect(native.initializeAlignment).not.toHaveBeenCalled();
+  });
+
+  it('rejects an engine busy answer of the native init as ALIGNMENT_INSTANCE_BUSY', async () => {
+    native.initializeAlignment.mockRejectedValueOnce(
+      Object.assign(new Error('busy'), { code: 'ALIGNMENT_INSTANCE_BUSY' })
+    );
+    await expect(createAlignment()).rejects.toMatchObject({
+      code: 'ALIGNMENT_INSTANCE_BUSY',
+    });
   });
 
   it('rejects an invalid provider before model detection and any native call', async () => {

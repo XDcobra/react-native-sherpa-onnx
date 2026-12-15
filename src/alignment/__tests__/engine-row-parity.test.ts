@@ -216,7 +216,8 @@ describe('AlignmentEngine rows 1/2/3/5 parity', () => {
     });
 
     expect(native.initializeAlignment).toHaveBeenCalledWith(engine.instanceId, {
-      modelPath: '/resolved/alignment/model.onnx',
+      initMode: 'auto',
+      modelDir: '/models/alignment',
       provider: 'nnapi',
       numThreads: 2,
     });
