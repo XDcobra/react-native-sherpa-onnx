@@ -9,17 +9,42 @@ import { TTS_MODEL_TYPES } from '../tts/types';
 const root = join(__dirname, '..', '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 
-function readNativeTtsKinds(name: string): string[] {
-  const source = read(
+// Normalize spaces between tokens, preserving identifier boundaries.
+function normalize(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/ *([(){}:=,;]) */g, '$1');
+}
+
+function readNativeTtsKinds(
+  name: string,
+  source = read(
     'android/src/main/cpp/tts/sherpa-onnx-tts-generation-options.cpp'
-  );
-  const body = source.match(
-    new RegExp(`bool ${name}\\(TtsModelKind kind\\)\\s*\\{([^}]+)\\}`)
+  )
+): string[] {
+  const body = normalize(source).match(
+    new RegExp(`bool ${name}\\(TtsModelKind kind\\)\\{([^}]+)\\}`)
   )?.[1];
   if (!body) throw new Error(`Missing native TTS policy ${name}`);
-  const kinds = [...body.matchAll(/kind\s*==\s*TtsModelKind::k(\w+)/g)];
+  const kinds = [...body.matchAll(/kind==TtsModelKind::k(\w+)/g)];
   return kinds.map((match) => match[1]!.toLowerCase()).sort();
 }
+
+it('ignores formatting and commented-out alternatives in native policies', () => {
+  expect(
+    readNativeTtsKinds(
+      'Example',
+      `
+    bool Example (
+      TtsModelKind kind
+    ) {
+      // return kind == TtsModelKind::kPocket;
+      return kind /* policy */ == TtsModelKind :: kZipvoice;
+    }`
+    )
+  ).toEqual(['zipvoice']);
+});
 
 it('matches native numSteps model policies', () => {
   expect(TTS_MODEL_TYPES.filter(supportsNumSteps).sort()).toEqual(
@@ -34,19 +59,21 @@ it('keeps the TypeScript segment page cap at the native 4096 limit', () => {
   const ts = read('src/segmentbuffer/index.ts');
   const cpp = read('android/src/main/cpp/segmentbuffer/SegmentRegistry.h');
   const tsCap = Number(
-    ts.match(/\bconst SEGMENT_TM_MAX_PAGE_COUNT\s*=\s*(\d+)\s*;/)?.[1]
+    normalize(ts).match(/const SEGMENT_TM_MAX_PAGE_COUNT=(\d+);/)?.[1]
   );
   const cppCap = Number(
-    cpp.match(/\bSEG_TM_MAX_PAGE_COUNT\s*=\s*(\d+)\s*;/)?.[1]
+    normalize(cpp).match(/SEG_TM_MAX_PAGE_COUNT=(\d+);/)?.[1]
   );
   const kotlin = read(
     'android/src/main/java/com/sherpaonnx/SherpaOnnxModule.kt'
   );
   const kotlinCap = Number(
-    kotlin.match(/\bval SEGMENT_TM_MAX_PAGE_COUNT\s*=\s*(\d+)\b/)?.[1]
+    normalize(kotlin).match(/val SEGMENT_TM_MAX_PAGE_COUNT=(\d+)\b/)?.[1]
   );
   expect(kotlinCap).toBe(tsCap);
-  expect(kotlin).toMatch(/minOf\(requested,\s*SEGMENT_TM_MAX_PAGE_COUNT\)/);
+  expect(normalize(kotlin)).toContain(
+    'minOf(requested,SEGMENT_TM_MAX_PAGE_COUNT)'
+  );
   expect(tsCap).toBe(4096);
   expect(cppCap).toBe(tsCap);
 });
