@@ -416,7 +416,7 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `PIPELINE_NOT_FOUND` | Unknown pipeline handle id (flush, reset and status on both platforms; iOS also stop). A pipeline that already completed or was stopped answers stop and flush as a no-op and status with its final state; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |
 | `PIPELINE_STOP_FAILED`, `PIPELINE_FLUSH_FAILED`, `PIPELINE_RESET_FAILED`, `PIPELINE_STATUS_FAILED` | Stop, flush, reset or status of the pipeline failed natively (stop and status: Android) |
 | `STT_DESTROYED` | A method was called after `destroy()`. |
-| `STT_DESTROY_FAILED` | The native destroy failed (both platforms, also the offline engine) |
+| `STT_DESTROY_FAILED` | The native release failed for the offline or streaming engine. On both platforms, a destroy that runs out of memory rejects with `STT_OUT_OF_MEMORY`. |
 | `STT_INTERNAL_ERROR` | The pipeline worker ended on an unexpected native error that no other code names; `completed` rejects with it |
 
 ## Use case examples

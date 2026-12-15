@@ -495,7 +495,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `ORCHESTRATION_INVALID_SEGMENT` | The orchestration received a segment of the wrong domain. |
 | `ORCHESTRATION_INVALID_STATE` | The orchestration was used in the wrong state. |
 | `ORCHESTRATION_TRANSFER_FAILED` | Moving the finished accumulator into the offline buffer failed. |
-| `STT_DESTROY_FAILED` | The native release (`destroy`) failed (both platforms, also the streaming engine). |
+| `STT_DESTROY_FAILED` | The native release failed for the offline or streaming engine. On both platforms, a destroy that runs out of memory rejects with `STT_OUT_OF_MEMORY`. |
 
 Text slice / validation errors are reported via the **textbuffer** pipeline; see **`PipelineTextErrorCode`** in [`src/textbuffer/types.ts`](../src/textbuffer/types.ts).
 

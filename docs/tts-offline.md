@@ -656,7 +656,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `PROVIDER_INVALID_REQUEST` | `createTts` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `TTS_DETECT_FAILED` | `detectTtsModel` | Model detection failed |
 | `TTS_QUERY_FAILED` | `getSampleRate`, `getNumSpeakers` | The native query failed |
-| `TTS_DESTROY_FAILED` | `destroy` | An unexpected native exception while releasing (an unknown id resolves; a destroy is never busy) |
+| `TTS_DESTROY_FAILED` | `destroy` | The native release failed unexpectedly. An unknown id resolves and a destroy is never busy. On both platforms, a destroy that runs out of memory rejects with `TTS_OUT_OF_MEMORY`. |
 | `TTS_DESTROYED` | any engine method | The engine was used after `destroy()` |
 | `TTS_CANCELLED` | `synthesize`, native `synthesizeTts` | The call was stopped: `signal` aborted, `cancelTtsSynthesis(operationId)`, or a destroy or re-create of the instance during the run. `synthesize` always rejects with `name: 'AbortError'` |
 | `TTS_OUT_OF_MEMORY` | `synthesize`, `createTts` (Android) | Not enough memory for offline synthesis (also when the model fails to allocate memory during generation), or to load the model. Prefer streaming TTS for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |

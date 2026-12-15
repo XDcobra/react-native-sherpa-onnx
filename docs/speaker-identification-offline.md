@@ -491,7 +491,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `SPEAKER_EMBEDDING_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the extractor or computing an embedding. The message keeps the native text. |
 | `SPEAKER_EMBEDDING_COMPUTE_FAILED` | Embedding extraction failed for an offline audio buffer / range. |
-| `SPEAKER_EMBEDDING_MANAGER_FAILED` | Named-speaker manager create / add / search / verify / getEmbedding / destroy failed. |
+| `SPEAKER_EMBEDDING_MANAGER_FAILED` | Named-speaker manager create / add / search / verify / getEmbedding failed. |
 | `SPEAKER_EMBEDDING_BUFFER_NOT_FOUND` | Audio buffer id missing from the audio registry (released or never created), also when it is released while the run reads it (both platforms). |
 | `AUDIO_BUFFER_SOURCE_MODIFIED` | The file an offline buffer maps was changed in place before the run read it (both platforms). |
 | `SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH` | A non-offline audio buffer was passed to offline extract. |
@@ -509,7 +509,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `SEGMENT_BUFFER_NOT_FOUND` | Segment In/Out or staging live buffer id missing from the segment registry. |
 | `FILEIO_*` | File / URI resolution for `FileSource` before or during detect/init. |
 | `SPEAKER_EMBEDDING_CANCELLED` | The embedding computation was cancelled with `cancelSpeakerEmbedding`. |
-| `SPEAKER_EMBEDDING_DESTROY_FAILED` | The native release (`destroy`) failed unexpectedly (Android only: the iOS release always resolves). |
+| `SPEAKER_EMBEDDING_DESTROY_FAILED` | The native release failed for the extractor or manager. On both platforms, a destroy that runs out of memory rejects with `SPEAKER_EMBEDDING_OUT_OF_MEMORY`. |
 | `SPEAKER_EMBEDDING_INTERNAL_ERROR` | An unexpected native failure. |
 | `SPEAKER_EMBEDDING_INVALID_ARGUMENT` | A blank extractor or manager id, an init option that is not usable (wrong type, not whole, not finite, unknown `modelType` or `initMode`, required custom paths missing; invalid `customConfig` on the JS custom-path resolver; a missing `instanceId`, `managerId` or audio buffer id), or a manager `dim` that is not a whole number of at least 1. |
 | `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND` | No usable extractor or manager for the id: never initialized, destroyed natively, or (extractor) its re-init failed. A method of the SID object after its own `destroy()` throws `SPEAKER_IDENTIFICATION_DESTROYED` in JS instead (no native call). |

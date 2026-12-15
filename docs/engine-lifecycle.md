@@ -22,6 +22,8 @@ When the load of a re-init fails the id stays registered without an engine: ever
 
 A destroy is immediate and never busy. The id is gone at once, a live pipeline of it stops, a cancellable run is cancelled, and the engine is freed when the last use that is still running ends (a run without a cancel hook finishes on its lease). A destroy that is called while an init of the id is still loading waits for that init (call order below) and then removes the id it created. Only a caller that bypasses the bridges' lifecycle order reaches the registry's own handling of that race (the loading init releases what it loaded and answers `<MOD>_INSTANCE_NOT_FOUND`).
 
+On Android and iOS, a native destroy that runs out of memory rejects with `<MOD>_OUT_OF_MEMORY`. Other unexpected native destroy failures reject with `<MOD>_DESTROY_FAILED`. If the last use ends after the promise resolves, the SDK logs any release failure then.
+
 ## JS after destroy versus native unknown id
 
 Two codes, one rule for every module:
@@ -82,6 +84,12 @@ Two call groups on Android are deliberately not on `InstanceQueues`:
 - **Speaker embedding manager operations** (create, add, remove, search, verify, queries, destroy). A manager is a small named-speaker table: each call is short and holds its native lease only around the one table operation (never around an embedding compute); all but create and destroy settle at once. Create and destroy run their quiesce step (stopping the live speaker identification pipelines of that manager) synchronously on the module thread, so they settle when those pipelines have stopped. Queueing them under the extractor's key would make a search wait behind a running extraction, and a key of their own would add a thread hop to calls that take microseconds. Ordering is kept by the calls being awaited in JS and by the shared native registry (a destroy while an operation runs frees the manager when that operation ends).
 - **TTS batch synthesis.** `synthesizeTts` runs on one single-thread executor per module instance (not process-wide), so the synthesis of different TTS instances of that module is serialized. When the module shuts down, queued syntheses settle as `TTS_CANCELLED` (the same code and `AbortError` shape as a cancel) and close their cancel leases; a running one finishes first. That caps the memory and CPU of model runs on a small phone (the chains above run different instances in parallel), and it keeps the module thread free. The cancel lease of an `operationId` is taken on the module thread before the task is queued, so a cancel always finds it. Native re-init and destroy do not depend on this executor: they cancel or wait through the engine lease.
 
-## iOS
+## Module shutdown and iOS reload
 
-The iOS bridges run the same native registries and cancel rule; lifecycle calls run on one serial queue per feature (see [Call order of lifecycle calls](#call-order-of-lifecycle-calls)). A module `invalidate` (JS reload) removes every engine of the process registry of a module with a bounded wait for the runs that still use one: the reloaded JS context cannot reach the old ids, and engines left behind would keep their models in memory.
+On iOS, `invalidate` requests a stop for live pipelines and cancels tracked runs. It shuts down all 18 process-wide registries for offline and streaming STT, TTS, VAD, KWS, language ID, audio tagging, offline and online enhancement, separation, offline and streaming diarization, OCR, speaker embedding extractors and managers, offline and online punctuation, and alignment. Android shuts down the same registries through each module's `nativeShutdownAll`.
+
+Shutdown does not wait for leases or pipeline completion. Each registry detaches all its ids at once and releases idle engines immediately. A leased engine is released by its last use. New calls cannot lease a detached engine, and an init already in progress cannot publish into the reloaded registry. Until pending releases finish, a new init in that registry waits under its own 10-second drain deadline and can return `<MOD>_INSTANCE_BUSY`.
+
+Each module records the process-wide pipeline epoch before it can queue a start. Invalidation advances the epoch. Completion watchers stop workers from the old epoch, including workers that were starting during shutdown. On Android, a late start also checks its module’s epoch when it commits and stops its worker if the module has shut down.
+
+Shutdown logs cleanup errors and continues with the other engines and registries.

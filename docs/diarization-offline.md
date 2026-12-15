@@ -334,7 +334,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `DIARIZATION_BUFFER_EMPTY` | The audio input buffer holds no samples. |
 | `DIARIZATION_OUT_OF_MEMORY` | Native code ran out of memory during `diarize`; a retry of the same call needs the same memory (see **Out of memory** above) |
 | `DIARIZATION_DETECT_FAILED` | Model detection failed or pack layout invalid |
-| `DIARIZATION_DESTROY_FAILED` | The native release (`destroy`) failed unexpectedly (both platforms, also the streaming engine). |
+| `DIARIZATION_DESTROY_FAILED` | The native release failed for the offline or streaming engine. On both platforms, a destroy that runs out of memory rejects with `DIARIZATION_OUT_OF_MEMORY`. |
 | `DIARIZATION_INTERNAL_ERROR` | An unexpected native failure. |
 | `DIARIZATION_METADATA_READ_FAILED` | The model metadata could not be read. |
 | `DIARIZATION_MODEL_LOAD_FAILED` | A model of the diarization pipeline did not load. |

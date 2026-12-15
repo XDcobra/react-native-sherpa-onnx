@@ -418,7 +418,7 @@ A recognize holds the engine for its whole run, and the abort signal is register
 await ocr.destroy();
 ```
 
-Frees the engine. The destroy resolves at once and is never `OCR_INSTANCE_BUSY`: a recognize that is still running is cancelled (it rejects with `OCR_CANCELLED`) and the engine is released when it has ended. Concurrent calls share one native call; when the release fails (`OCR_DESTROY_FAILED`), calling it again retries it. Other calls after it reject with `OCR_DESTROYED`.
+Frees the engine. The destroy resolves at once and is never `OCR_INSTANCE_BUSY`: a recognize that is still running is cancelled (it rejects with `OCR_CANCELLED`) and the engine is released when it has ended. Concurrent calls share one native call. On both platforms, `destroy()` rejects with `OCR_OUT_OF_MEMORY` if it runs out of memory or `OCR_DESTROY_FAILED` for other unexpected release failures. Calling it again retries the release. Other calls after it reject with `OCR_DESTROYED`.
 
 ### `engine.instanceId`
 
@@ -543,7 +543,7 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_OUT_OF_MEMORY` | `createOcr`: the process ran out of memory while loading the model. It ends the attempt list. |
 | `PROVIDER_INVALID_REQUEST` | `createOcr`: the `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `FILEIO_*` | File / URI resolution for **`FileSource`** before or during model init. |
-| `OCR_DESTROY_FAILED` | The native release (`destroy`) failed (Android only: the iOS release always resolves). |
+| `OCR_DESTROY_FAILED` | The native release failed unexpectedly. On both platforms, a destroy that runs out of memory rejects with `OCR_OUT_OF_MEMORY`. |
 
 ---
 

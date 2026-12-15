@@ -397,7 +397,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `ENHANCEMENT_OUT_OF_MEMORY` | Not enough memory for offline enhancement. Use streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 | `ENHANCEMENT_DESTROYED` | The streaming enhancement instance was used after `destroy()`. |
-| `ENHANCEMENT_DESTROY_FAILED` | The native release (`destroy`) failed unexpectedly (Android only: the iOS release always resolves). |
+| `ENHANCEMENT_DESTROY_FAILED` | The native release failed unexpectedly. On both platforms, a destroy that runs out of memory rejects with `ENHANCEMENT_OUT_OF_MEMORY`. |
 | `ENHANCEMENT_INVALID_SEGMENTATION` | `segmentation` is not valid for this call. |
 
 For streaming and live-pipeline errors (`ENHANCEMENT_*`, `PIPELINE_*`), see [enhancement-streaming.md](enhancement-streaming.md).

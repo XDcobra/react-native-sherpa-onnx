@@ -373,7 +373,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `SEPARATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `SEPARATION_DESTROYED` in JS instead (no native call). |
 | `SEPARATION_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (a separation) (or the release of a destroyed instance's engine) did not end within 10 s, for an init of any kind, a first one too; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
-| `SEPARATION_DESTROY_FAILED` | The native release (`destroy`) failed unexpectedly (Android only: the iOS release always resolves). |
+| `SEPARATION_DESTROY_FAILED` | The native release failed unexpectedly. On both platforms, a destroy that runs out of memory rejects with `SEPARATION_OUT_OF_MEMORY`. |
 
 Live-overload start codes (`SEPARATION_BUFFER_NOT_FOUND`, `SEPARATION_BUFFER_KIND_MISMATCH`, `SEPARATION_BUFFER_NOT_RECORDING`, `SEPARATION_SAMPLE_RATE_MISMATCH`, `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED`): [separation-live.md](separation-live.md#error-codes).
 

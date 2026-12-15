@@ -433,7 +433,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | `PIPELINE_NOT_FOUND` | Unknown pipeline handle id. A pipeline that already completed or stopped answers stop, flush and status (final state) as a no-op; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |
 | `KWS_INTERNAL_ERROR` | Fatal pipeline worker exception; `completed` rejects with this `code`. |
 | `PIPELINE_FAILED` | The pipeline could not be started; also the `completed` fallback when native sends no code. |
-| `KWS_DESTROY_FAILED` | The native release (`destroy`) failed unexpectedly (Android only: the iOS release always resolves). |
+| `KWS_DESTROY_FAILED` | The native release failed unexpectedly. On both platforms, a destroy that runs out of memory rejects with `KWS_OUT_OF_MEMORY`. |
 | `KWS_DETECT_FAILED` | `detectKwsModel`: native model detection failed. |
 
 Additional `FILEIO_*` / detect errors can occur during model path resolution before native init, and for `keywordsPath` (`FILEIO_NOT_FOUND` when the file is missing) before the model is detected.

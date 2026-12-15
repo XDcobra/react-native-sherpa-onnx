@@ -405,7 +405,7 @@ const run = engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
 
 ### `engine.destroy()`
 
-Releases the engine's model. The `alignTextToAudio` calls of this engine that are running finish first, a `segmentation.mode: 'auto'` run with all of its anchors included; then the native destroy resolves at once and is never `ALIGNMENT_INSTANCE_BUSY`: a native call that still runs keeps the engine until it ends, and the model is freed then (a deferred free). Calls made after `destroy()` throw `ALIGNMENT_DESTROYED`. Calling it again returns the same promise. If releasing the native resources failed unexpectedly (`ALIGNMENT_DESTROY_FAILED`), calling `destroy()` again tries once more; new calls stay rejected in the meantime. `destroy()` does not cut a run short: to end a `segmentation.mode: 'auto'` run sooner, abort the `options.signal` it was started with (the run stops between anchors), then call `destroy()`. Android and iOS behave the same.
+Releases the engine's model. The `alignTextToAudio` calls of this engine that are running finish first, a `segmentation.mode: 'auto'` run with all of its anchors included; then the native destroy resolves at once and is never `ALIGNMENT_INSTANCE_BUSY`: a native call that still runs keeps the engine until it ends, and the model is freed then (a deferred free). Calls made after `destroy()` throw `ALIGNMENT_DESTROYED`. Calling it again returns the same promise. On both platforms, `destroy()` rejects with `ALIGNMENT_OUT_OF_MEMORY` if it runs out of memory or `ALIGNMENT_DESTROY_FAILED` for other unexpected release failures. Calling it again retries the release. New calls stay rejected in the meantime. `destroy()` does not cut a run short: to end a `segmentation.mode: 'auto'` run sooner, abort the `options.signal` it was started with (the run stops between anchors), then call `destroy()`. Android and iOS behave the same.
 
 ```ts
 destroy(): Promise<void>;
@@ -583,7 +583,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `SEGMENT_BUFFER_KIND_MISMATCH` | expected `seg_off_*` output buffer |
 | `SEGMENT_INVALID_STATE` | output segment buffer already populated (checked before the run) |
 | `ALIGNMENT_MODEL_MISSING` | an `accurate` call on an engine created without `model`; also `createAlignment` when `model.modelSource` resolves to an empty folder |
-| `ALIGNMENT_DESTROY_FAILED` | `engine.destroy()`: the native release failed unexpectedly (Android only: also when the module is shutting down); a destroy is never busy |
+| `ALIGNMENT_DESTROY_FAILED` | The native release failed unexpectedly. On both platforms, a destroy that runs out of memory rejects with `ALIGNMENT_OUT_OF_MEMORY`. |
 | `ALIGNMENT_CHUNKS_MISSING` | estimated mode without `segmentSampleCounts` |
 | `ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS` | ASR-mediated strategy requires timestamped hypothesis tokens |
 | `ALIGNMENT_LINKER_NO_MAPPING` | `asrMediated` linker produced no usable mapping units |
