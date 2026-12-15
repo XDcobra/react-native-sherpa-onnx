@@ -139,9 +139,10 @@ TEST_F(OfflineRunFixture, AlignmentPcmSliceUsesSharedCodesAndExactBounds) {
   }
 }
 
-TEST_F(OfflineRunFixture, SttAndAlignmentRejectInterleavedPcm) {
+TEST_F(OfflineRunFixture, OfflineMonoReadersRejectInterleavedPcm) {
   const auto stereo = Offline(160, 16000, 2);
-  for (const auto* codes : {&so_offline_run::kStt, &so_offline_run::kAlignment}) {
+  for (const auto* codes : so_offline_run::kTables) {
+    SCOPED_TRACE(codes->bufferNotFound);
     PaOfflineSampleView view;
     auto err = so_acquire_offline_input(*codes, stereo, -1, -1, &view);
     EXPECT_STREQ(err.code, "AUDIO_INVALID_ARGUMENT");
