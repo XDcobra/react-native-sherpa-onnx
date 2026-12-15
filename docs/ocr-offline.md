@@ -228,7 +228,8 @@ type OcrRecognizeOptionsOf<'doc_vlm'> = {
 | `raw` | `'accepted'` (default): stop decode on the first DocTags / prompt-only reject so the SDK parser does not wait on a stream it will not use. `'full'`: keep generating through EOS / `maxNewTokens` so a custom parser can read the complete model answer on `result.raw`. |
 
 PaddleOCR-VL and Nemotron Parse remove trailing decoder padding and end-of-sequence tokens
-before producing text and `raw` for a parsed result.
+before producing text and `raw` for a parsed result. PaddleOCR-VL also removes
+trailing beginning-of-sequence tokens (`<s>`).
 
 | | `page` | `element: 'table'` |
 | --- | --- | --- |
