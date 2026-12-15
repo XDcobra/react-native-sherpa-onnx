@@ -2,6 +2,8 @@
 #include "common/SoReleaseNoThrow.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #include "SoLifecycleGuard.h"
+#include "SoValueObjC.h"
+#include "PunctuationJsValue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "sherpa-onnx-model-detect.h"
@@ -458,20 +460,8 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
     return;
   }
   NSLog(@"[SherpaOnnx:init] punctuation-online init ok");
-  NSMutableArray *models = [NSMutableArray array];
-  for (const auto &m : config.detectedModels) {
-    [models addObject:@{
-      @"type": [NSString stringWithUTF8String:m.type.c_str()] ?: @"",
-      @"modelDir": [NSString stringWithUTF8String:m.modelDir.c_str()] ?: @""
-    }];
-  }
-  resolve(@{
-    @"success": @YES,
-    @"modelType": [NSString stringWithUTF8String:config.modelType.c_str()] ?: @"",
-    @"detectedModels": models,
-    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
-  });
+  resolve(SoValueToNSDictionary(
+      sherpaonnx::BuildPunctuationInitJsValue(load, config.modelType, config.detectedModels)));
     });
   } catch (...) {
     guard.rejectException();

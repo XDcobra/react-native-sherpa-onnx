@@ -3,6 +3,7 @@ package com.sherpaonnx.punctuation.facade
 import com.sherpaonnx.errors.ProviderErrors
 import android.os.SystemClock
 import android.util.Log
+import com.sherpaonnx.bridge.JniWritables
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
@@ -147,20 +148,7 @@ class SherpaOnnxOnlinePunctuationHelper internal constructor(
         )
         return
       }
-      val out = Arguments.createMap()
-      out.putBoolean("success", true)
-      out.putString("modelType", raw["modelType"] as? String ?: "")
-      ProviderErrors.putExecutionProvider(out, raw)
-      val arr = Arguments.createArray()
-      for (model in raw["detectedModels"] as? List<*> ?: emptyList<Any>()) {
-        val modelMap = model as? Map<*, *> ?: continue
-        val w = Arguments.createMap()
-        w.putString("type", modelMap["type"] as? String ?: "")
-        w.putString("modelDir", modelMap["modelDir"] as? String ?: "")
-        arr.pushMap(w)
-      }
-      out.putArray("detectedModels", arr)
-      promise.resolve(out)
+      promise.resolve(JniWritables.soValueMap(raw, PunctuationErrorCodes.INIT_FAILED))
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "initializeStreamingPunctuation", e)
       promise.reject(PunctuationErrorCodes.INIT_FAILED, "Failed to initialize online punctuation: ${e.message}", e)
