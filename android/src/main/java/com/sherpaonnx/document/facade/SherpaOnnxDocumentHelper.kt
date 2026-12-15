@@ -9,6 +9,7 @@ import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.bridge.JniWritables
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.document.DocumentNative
 import com.sherpaonnx.document.NativeDocProgress
 import com.sherpaonnx.fileio.FileIOHelper
@@ -32,6 +33,9 @@ class SherpaOnnxDocumentHelper(
     executor.execute {
       try {
         doExtractText(source, textOutBufferId, promise)
+      } catch (e: NativeCodedException) {
+        Log.e(TAG, "extractDocumentText failed", e)
+        promise.reject(e.code, e.message, e)
       } catch (e: Exception) {
         Log.e(TAG, "extractDocumentText failed", e)
         promise.reject(ERR_OPEN, e.message, e)
@@ -122,7 +126,7 @@ class SherpaOnnxDocumentHelper(
     result.putInt("spatialSpanCount", (raw["spatialSpanCount"] as? Number)?.toInt() ?: 0)
     result.putArray("sections", sectionArray(raw["sections"]))
     result.putArray("imageOnlySections", sectionArray(raw["imageOnlySections"]))
-    (raw["structure"] as? Map<*, *>)?.let { result.putMap("structure", JniWritables.map(it)) }
+    (raw["structure"] as? Map<*, *>)?.let { result.putMap("structure", JniWritables.map(it, ERR_OPEN)) }
     promise.resolve(result)
   }
 

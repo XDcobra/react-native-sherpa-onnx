@@ -345,7 +345,10 @@ class SherpaOnnxOcrHelper(
         TAG,
         "recognize ok image=$imageBufferId spans=${payload["spanCount"]} rawLen=${(payload["raw"] as? String)?.length ?: 0}",
       )
-      promise.resolve(JniWritables.map(payload))
+      promise.resolve(JniWritables.map(payload, OcrErrorCodes.INTERNAL_ERROR))
+    } catch (e: NativeCodedException) {
+      Log.e(TAG, "ocrRecognize result conversion failed", e)
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(TAG, "ocrRecognize failed", e)
       promise.reject(OcrErrorCodes.RECOGNIZE_FAILED, e.message, e)

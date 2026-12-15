@@ -385,23 +385,33 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
     }
   }
 
-  // The control fields stay here (Kotlin rejects on them); the success payload is the one shared
-  // so::Value (ocr/OcrRecognizeJsValue.h: no spans, they stay in the text buffer), converted
-  // generically and resolved by Kotlin through JniWritables.
+  // The success payload is the one shared so::Value (ocr/OcrRecognizeJsValue.h: no spans, they
+  // stay in the text buffer), converted generically and resolved by Kotlin through JniWritables.
+  // It is built and converted first: a payload the VM cannot build is one coded error, never a
+  // partial result.
+  jobject jpayload = nullptr;
+  if (outcome.ok) {
+    so::Value payload = sherpa_onnx::ocr::BuildOcrRecognizeSuccessValue(
+        outcome.family, std::move(outcome.result));
+    bool converted = false;
+    jpayload = sherpaonnx::SoValueToJObject(env, payload, &converted);
+    if (!converted) {
+      outcome.ok = false;
+      outcome.errorCode = "OCR_INTERNAL_ERROR";
+      outcome.errorMessage = "recognize result could not be converted for the bridge";
+    }
+  }
+
+  // The control fields stay here (Kotlin rejects on them).
   PutBool(env, map, put, "ok", outcome.ok ? JNI_TRUE : JNI_FALSE);
   PutBool(env, map, put, "cancelled", outcome.cancelled ? JNI_TRUE : JNI_FALSE);
   PutString(env, map, put, "errorCode", outcome.errorCode);
   PutString(env, map, put, "errorMessage", outcome.errorMessage);
-  if (outcome.ok) {
-    const so::Value payload =
-        sherpa_onnx::ocr::BuildOcrRecognizeSuccessValue(outcome.family, outcome.result);
-    jobject jpayload = sherpaonnx::SoValueToJObject(env, payload);
-    if (jpayload) {
-      jstring resultKey = env->NewStringUTF("result");
-      env->CallObjectMethod(map, put, resultKey, jpayload);
-      env->DeleteLocalRef(resultKey);
-      env->DeleteLocalRef(jpayload);
-    }
+  if (jpayload) {
+    jstring resultKey = env->NewStringUTF("result");
+    env->CallObjectMethod(map, put, resultKey, jpayload);
+    env->DeleteLocalRef(resultKey);
+    env->DeleteLocalRef(jpayload);
   }
 
   return map;

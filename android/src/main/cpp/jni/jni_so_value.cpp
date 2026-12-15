@@ -55,64 +55,107 @@ struct Boxing {
   }
 };
 
-jobject Convert(JNIEnv* env, const Boxing& b, const so::Value& value) {
+/**
+ * Converts one node into `*out` (a new local ref, or null for a Null value). Returns false when
+ * the VM could not build it: a JNI call left an exception pending (out of memory, a failed
+ * boxing call) or returned null for a non-null value. Every JNI call is checked and a failed
+ * node unwinds at once, so no child is ever dropped silently: the whole conversion fails.
+ */
+bool Convert(JNIEnv* env, const Boxing& b, const so::Value& value, jobject* out) {
+  *out = nullptr;
+  // A boxing call that threw or returned null for a non-null value is a failed node.
+  const auto boxed = [&](jobject result) {
+    if (env->ExceptionCheck()) {
+      if (result) env->DeleteLocalRef(result);
+      return false;
+    }
+    *out = result;
+    return result != nullptr;
+  };
   switch (value.kind()) {
     case so::Value::Kind::Null:
-      return nullptr;
+      return true;
     case so::Value::Kind::Bool:
-      return env->CallStaticObjectMethod(b.boolean, b.booleanValueOf,
-                                         value.AsBool() ? JNI_TRUE : JNI_FALSE);
+      return boxed(env->CallStaticObjectMethod(b.boolean, b.booleanValueOf,
+                                               value.AsBool() ? JNI_TRUE : JNI_FALSE));
     case so::Value::Kind::Int: {
       const int64_t v = value.AsInt();
       if (v >= std::numeric_limits<jint>::min() && v <= std::numeric_limits<jint>::max()) {
-        return env->CallStaticObjectMethod(b.integer, b.integerValueOf, static_cast<jint>(v));
+        return boxed(
+            env->CallStaticObjectMethod(b.integer, b.integerValueOf, static_cast<jint>(v)));
       }
-      return env->CallStaticObjectMethod(b.longClass, b.longValueOf, static_cast<jlong>(v));
+      return boxed(env->CallStaticObjectMethod(b.longClass, b.longValueOf, static_cast<jlong>(v)));
     }
     case so::Value::Kind::Double:
-      return env->CallStaticObjectMethod(b.doubleClass, b.doubleValueOf,
-                                         static_cast<jdouble>(value.AsDouble()));
+      return boxed(env->CallStaticObjectMethod(b.doubleClass, b.doubleValueOf,
+                                               static_cast<jdouble>(value.AsDouble())));
     case so::Value::Kind::String:
-      return NewJStringUtf8(env, value.AsString());
+      return boxed(NewJStringUtf8(env, value.AsString()));
     case so::Value::Kind::Array: {
       const auto& items = value.AsArray();
       jobject list = env->NewObject(b.arrayList, b.arrayListInit, static_cast<jint>(items.size()));
-      if (!list) return nullptr;
+      if (!boxed(list)) return false;
       for (const auto& item : items) {
-        jobject child = Convert(env, b, item);
+        jobject child = nullptr;
+        if (!Convert(env, b, item, &child)) {
+          env->DeleteLocalRef(list);
+          *out = nullptr;
+          return false;
+        }
         env->CallBooleanMethod(list, b.arrayListAdd, child);
         if (child) env->DeleteLocalRef(child);
+        if (env->ExceptionCheck()) {
+          env->DeleteLocalRef(list);
+          *out = nullptr;
+          return false;
+        }
       }
-      return list;
+      return true;
     }
     case so::Value::Kind::Map: {
       const auto& entries = value.AsMap();
       jobject map = env->NewObject(b.hashMap, b.hashMapInit, static_cast<jint>(entries.size() * 2));
-      if (!map) return nullptr;
+      if (!boxed(map)) return false;
       for (const auto& entry : entries) {
-        if (entry.second.IsNull()) continue;
-        jobject child = Convert(env, b, entry.second);
-        if (!child) continue;
-        jstring key = env->NewStringUTF(entry.first.c_str());
-        jobject previous = env->CallObjectMethod(map, b.hashMapPut, key, child);
-        if (previous) env->DeleteLocalRef(previous);
-        env->DeleteLocalRef(key);
-        env->DeleteLocalRef(child);
+        if (entry.second.IsNull()) continue;  // a Null entry is an absent key
+        jobject child = nullptr;
+        jstring key = nullptr;
+        bool ok = Convert(env, b, entry.second, &child);
+        if (ok) {
+          key = NewJStringUtf8(env, entry.first);  // lenient, like every other string
+          ok = key != nullptr && !env->ExceptionCheck();
+        }
+        if (ok) {
+          jobject previous = env->CallObjectMethod(map, b.hashMapPut, key, child);
+          if (previous) env->DeleteLocalRef(previous);
+          ok = !env->ExceptionCheck();
+        }
+        if (key) env->DeleteLocalRef(key);
+        if (child) env->DeleteLocalRef(child);
+        if (!ok) {
+          env->DeleteLocalRef(map);
+          *out = nullptr;
+          return false;
+        }
       }
-      return map;
+      return true;
     }
   }
-  return nullptr;
+  return false;
 }
 
 }  // namespace
 
-jobject SoValueToJObject(JNIEnv* env, const so::Value& value) {
+jobject SoValueToJObject(JNIEnv* env, const so::Value& value, bool* ok) {
   Boxing boxing(env);
   jobject out = nullptr;
-  if (boxing.ok) out = Convert(env, boxing, value);
+  bool success = false;
+  if (boxing.ok) success = Convert(env, boxing, value, &out);
   boxing.Release(env);
-  return out;
+  // A failed conversion leaves no exception behind: the caller reports one coded error.
+  if (!success && env->ExceptionCheck()) env->ExceptionClear();
+  if (ok) *ok = success;
+  return success ? out : nullptr;
 }
 
 }  // namespace sherpaonnx
