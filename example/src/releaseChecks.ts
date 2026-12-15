@@ -6499,7 +6499,58 @@ type ModuleInitSpec = {
   invalid: Array<[string, Record<string, unknown>]>;
   /** The quantization option of an auto init whose pack has no such file: it is honoured. */
   quantization: Record<string, unknown>;
+  /** The quantization option that matches a file of the bundled pack: the init resolves (positive echo). */
+  quantizationHit?: Record<string, unknown>;
+  /**
+   * An offline run on a real buffer that takes a while (not a getter); resolves when the run
+   * finished. Drives the destroy and re-init rows during an in-flight run.
+   */
+  longRun?: (native: any, id: string) => Promise<unknown>;
+  /**
+   * The `cursorStarters()` name of the module's live pipeline: its worker ends `stopped` when the
+   * engine is destroyed or re-initialized under it.
+   */
+  liveStarter?: string;
+  /** The module's engine also owns a speaker embedding manager (speaker identification). */
+  hasManager?: boolean;
 };
+
+/** The completion reasons of the streaming pipelines, from the completion event. */
+function watchPipelineCompletions() {
+  const reasons = new Map<string, string>();
+  const subscription = new NativeEventEmitter(
+    NativeModules.SherpaOnnx as any
+  ).addListener('streamingPipelineCompleted', (event: any) => {
+    if (typeof event?.pipelineId === 'string') {
+      reasons.set(event.pipelineId, String(event.reason));
+    }
+  });
+  return {
+    /** The reason a pipeline ended with, waiting up to `ms` for its event. */
+    async reasonOf(
+      pipelineId: string,
+      ms = 10000
+    ): Promise<string | undefined> {
+      const end = Date.now() + ms;
+      while (Date.now() < end && !reasons.has(pipelineId)) await sleep(50);
+      return reasons.get(pipelineId);
+    },
+    remove: () => subscription.remove(),
+  };
+}
+
+/** A mono noise buffer of `seconds` at `rate` for a run that takes a while. */
+function noiseBuffer(rate: number, seconds: number) {
+  const samples = new Float32Array(rate * seconds);
+  for (let i = 0; i < samples.length; i++) {
+    samples[i] =
+      0.2 * Math.sin(i * 0.05) * Math.sin(i * 0.0007) +
+      (0.01 * ((i * 7919) % 13)) / 13;
+  }
+  return createOfflineAudioBufferFromSamples(samples, rate, {
+    targetSampleRateHz: rate,
+  });
+}
 
 /**
  * The init rules every migrated module shares, on one bundled model: an init with no option and
@@ -6559,6 +6610,16 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
     got: quantization.code,
     message: quantization.message,
   });
+
+  if (spec.quantizationHit) {
+    const hit = await attempt(spec.quantizationHit);
+    cases.push({
+      name: name('init_quantization_matching_the_pack_loads'),
+      ok: hit.code === 'resolved',
+      got: hit.code,
+      message: hit.message,
+    });
+  }
 
   let engine: Awaited<ReturnType<ModuleInitSpec['create']>> | undefined;
   try {
@@ -6631,6 +6692,17 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
       after,
     });
     engine = undefined;
+
+    if (spec.longRun) {
+      cases.push(
+        ...(await runningUseRows(spec, name, outcome, native, modelPath))
+      );
+    }
+    if (spec.liveStarter) {
+      cases.push(
+        ...(await liveWorkerRows(spec, name, outcome, native, modelPath))
+      );
+    }
   } catch (e) {
     cases.push({
       name: name('reinit_setup'),
@@ -6640,6 +6712,169 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
     });
   } finally {
     await engine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
+ * A destroy and a re-init while an offline run holds the engine (a real buffer, not a getter): the
+ * destroy resolves at once and the run still finishes; a re-init waits for the run and then
+ * succeeds, or answers `<MOD>_INSTANCE_BUSY` (nothing released), and the engine is usable after.
+ */
+async function runningUseRows(
+  spec: ModuleInitSpec,
+  name: (suffix: string) => string,
+  outcome: (p: Promise<unknown>) => Promise<string>,
+  native: any,
+  modelPath: string
+): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const run = spec.longRun!;
+  let engine: Awaited<ReturnType<ModuleInitSpec['create']>> | undefined;
+  try {
+    engine = await spec.create({});
+    const id = engine.instanceId;
+    let endedAt = 0;
+    const running = outcome(run(native, id)).then((r) => {
+      endedAt = Date.now();
+      return r;
+    });
+    await sleep(150);
+    const startedDestroy = Date.now();
+    const runEndedBeforeDestroy = endedAt !== 0;
+    const destroyed = await outcome(engine.destroy());
+    const destroyMs = Date.now() - startedDestroy;
+    const ran = await running;
+    const after = await outcome(spec.use(native, id));
+    cases.push({
+      name: name('destroy_during_a_run_resolves_at_once_and_the_run_finishes'),
+      ok:
+        !runEndedBeforeDestroy &&
+        destroyed === 'resolved' &&
+        destroyMs < 2000 &&
+        ran === 'resolved' &&
+        endedAt >= startedDestroy &&
+        after === `${spec.codePrefix}_INSTANCE_NOT_FOUND`,
+      runEndedBeforeDestroy,
+      destroyed,
+      destroyMs,
+      ran,
+      after,
+    });
+    engine = undefined;
+
+    engine = await spec.create({});
+    const id2 = engine.instanceId;
+    const running2 = outcome(run(native, id2));
+    await sleep(150);
+    const reinit = await outcome(spec.nativeInit(native, id2, {}, modelPath));
+    const ran2 = await running2;
+    const usable = await outcome(spec.use(native, id2));
+    cases.push({
+      name: name('reinit_during_a_run_waits_then_succeeds_or_is_busy'),
+      ok:
+        (reinit === 'resolved' ||
+          reinit === `${spec.codePrefix}_INSTANCE_BUSY`) &&
+        ran2 === 'resolved' &&
+        usable === 'resolved',
+      reinit,
+      ran2,
+      usable,
+    });
+  } catch (e) {
+    cases.push({
+      name: name('run_rows_setup'),
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
+ * A live worker on the engine ends `stopped` (never an error) when the engine is destroyed or
+ * re-initialized under it; speaker identification also when its manager is destroyed or created
+ * again. The engine is usable after a re-init.
+ */
+async function liveWorkerRows(
+  spec: ModuleInitSpec,
+  name: (suffix: string) => string,
+  outcome: (p: Promise<unknown>) => Promise<string>,
+  native: any,
+  modelPath: string
+): Promise<CaseResult[]> {
+  const starter = cursorStarters().find((s) => s.name === spec.liveStarter);
+  if (!starter) {
+    return [skippedCase(name('live_worker'), `no starter ${spec.liveStarter}`)];
+  }
+  const hows: Array<
+    'destroy' | 'reinit' | 'manager_destroy' | 'manager_recreate'
+  > = spec.hasManager
+    ? ['destroy', 'reinit', 'manager_destroy', 'manager_recreate']
+    : ['destroy', 'reinit'];
+  const cases: CaseResult[] = [];
+  for (const how of hows) {
+    const watch = watchPipelineCompletions();
+    const cleanup: Array<() => Promise<unknown>> = [];
+    let engine: any;
+    let pid: string | undefined;
+    try {
+      engine = await spec.create({});
+      const ids: string[] = [];
+      for (const role of starter.roles) {
+        ids.push(
+          await prepareStarterBuffer(role.kind, 'valid', starter.rate, cleanup)
+        );
+      }
+      pid = (await starter.start(native, engine.instanceId, ids, engine))
+        .pipelineId;
+      await sleep(300);
+      let step: string;
+      if (how === 'destroy') step = await outcome(engine.destroy());
+      else if (how === 'reinit') {
+        step = await outcome(
+          spec.nativeInit(native, engine.instanceId, {}, modelPath)
+        );
+      } else if (how === 'manager_destroy') {
+        step = await outcome(
+          native.destroySpeakerEmbeddingManager(engine.managerId)
+        );
+      } else {
+        step = await outcome(
+          native.createSpeakerEmbeddingManager(engine.managerId, 192)
+        );
+      }
+      const reason = await watch.reasonOf(pid);
+      const usable =
+        how === 'reinit'
+          ? await outcome(spec.use(native, engine.instanceId))
+          : 'n/a';
+      cases.push({
+        name: name(`live_worker_ends_stopped_after_${how}`),
+        ok:
+          step === 'resolved' &&
+          reason === 'stopped' &&
+          (how !== 'reinit' || usable === 'resolved'),
+        step,
+        reason,
+        usable,
+      });
+    } catch (e) {
+      cases.push({
+        name: name(`live_worker_ends_stopped_after_${how}`),
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      watch.remove();
+      if (pid) await starter.stop(native, pid).catch(() => undefined);
+      for (const c of cleanup.reverse()) await c().catch(() => undefined);
+      await engine?.destroy().catch(() => undefined);
+    }
   }
   return cases;
 }
@@ -6698,6 +6933,9 @@ async function punctuationInitChecks(): Promise<CaseResult[]> {
       options: common,
       invalid,
       quantization: { quantization: 'fp16' },
+      // The pack is the int8 one: the matching request finds its file.
+      quantizationHit: { quantization: 'int8' },
+      liveStarter: 'punctuation_offline_live',
     }))
   );
   cases.push(
@@ -6728,6 +6966,7 @@ async function punctuationInitChecks(): Promise<CaseResult[]> {
       options: common,
       invalid,
       quantization: { quantization: 'fp16' },
+      liveStarter: 'punctuation_online',
     }))
   );
   return cases;
@@ -6772,6 +7011,21 @@ async function enhancementInitChecks(): Promise<CaseResult[]> {
       options,
       invalid,
       quantization: { quantization: 'int8' },
+      longRun: async (native, id) => {
+        const input = noiseBuffer(16000, 60);
+        const out = await createEmptyOfflineAudioBuffer(16000);
+        try {
+          return await native.enhanceOfflineAudioBuffers(
+            id,
+            input.bufferId,
+            out.bufferId
+          );
+        } finally {
+          await releasePipelineAudioBuffer(input).catch(() => undefined);
+          await releasePipelineAudioBuffer(out).catch(() => undefined);
+        }
+      },
+      liveStarter: 'enhancement_offline_live',
     }))
   );
   cases.push(
@@ -6795,6 +7049,7 @@ async function enhancementInitChecks(): Promise<CaseResult[]> {
       options,
       invalid,
       quantization: { quantization: 'int8' },
+      liveStarter: 'enhancement_online',
     }))
   );
   return cases;
@@ -6842,6 +7097,27 @@ async function separationInitChecks(): Promise<CaseResult[]> {
       ],
     ],
     quantization: { quantization: 'int8' },
+    longRun: async (native, id) => {
+      const input = noiseBuffer(44100, 40);
+      const outs = [
+        await createEmptyOfflineAudioBuffer(44100),
+        await createEmptyOfflineAudioBuffer(44100),
+      ];
+      try {
+        return await native.separateOfflineAudioBuffers(
+          id,
+          input.bufferId,
+          outs.map((o) => o.bufferId),
+          null
+        );
+      } finally {
+        await releasePipelineAudioBuffer(input).catch(() => undefined);
+        for (const o of outs) {
+          await releasePipelineAudioBuffer(o).catch(() => undefined);
+        }
+      }
+    },
+    liveStarter: 'separation_live',
   });
 }
 
@@ -6903,6 +7179,10 @@ async function speakerEmbeddingInitChecks(): Promise<CaseResult[]> {
         ],
       ],
       quantization: { quantization: 'fp16' },
+      // The live pipeline holds the extractor and the manager: a destroy or re-init of the
+      // extractor and a destroy or re-create of the manager each end it `stopped`.
+      liveStarter: 'speaker_identification_live',
+      hasManager: true,
     }))
   );
   const outcome = (p: Promise<unknown>): Promise<string> =>
