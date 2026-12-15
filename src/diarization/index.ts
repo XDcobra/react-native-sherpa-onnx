@@ -9,7 +9,6 @@ import {
   createInstanceIdFactory,
   createEngineLifecycle,
 } from '../engine/engineLifecycle';
-import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import {
@@ -34,6 +33,7 @@ import { sdkError } from '../sdkError';
 import { diarizationSpansToUs } from './spans';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
 import { assertCallbackOption } from '../utils/assertCallbackOption';
+import { withNativeOperation } from '../pipeline/operationProgress';
 
 export type {
   DetectedModelEntry,
@@ -77,7 +77,6 @@ export {
 export { mapDiarizationToNames } from './mapDiarizationToNames';
 
 const nextDiarizationInstanceId = createInstanceIdFactory('diarization');
-let diarizationProgressOpCounter = 0;
 
 const DIARIZATION_PROGRESS_PHASES: readonly DiarizationProgressPhase[] = [
   'segmentation',
@@ -86,59 +85,41 @@ const DIARIZATION_PROGRESS_PHASES: readonly DiarizationProgressPhase[] = [
 ];
 
 /**
- * Forwards native `diarizationProgress` events of one run (matched by
- * `operationId`) to `onProgress`, with a fraction that never goes back.
+ * Maps native `diarizationProgress` events of one run (matched by `operationId`) to
+ * {@link DiarizationProgress}, with a fraction that never goes back.
  */
-function subscribeDiarizationProgress(
-  operationId: string,
-  startedAtMs: number,
-  onProgress: (progress: DiarizationProgress) => void
-): { remove(): void; lastFraction(): number } {
+function createDiarizationProgressMapper(startedAtMs: number) {
   let last = 0;
-  const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
-  const subscription = emitter.addListener(
-    'diarizationProgress',
-    (event: {
+  return (raw: unknown, operationId: string): DiarizationProgress | null => {
+    const event = raw as {
       operationId?: string;
       fraction?: number;
       phase?: string;
       current?: number;
       total?: number;
-    }) => {
-      if (event?.operationId !== operationId) return;
-      if (
-        typeof event.fraction !== 'number' ||
-        !Number.isFinite(event.fraction)
-      )
-        return;
-      const fraction = Math.max(last, Math.min(1, Math.max(0, event.fraction)));
-      last = fraction;
-      const phase = DIARIZATION_PROGRESS_PHASES.find((p) => p === event.phase);
-      const total =
-        typeof event.total === 'number' && event.total > 0
-          ? Math.trunc(event.total)
-          : 1;
-      const current =
-        typeof event.current === 'number' && event.current >= 0
-          ? Math.min(total, Math.trunc(event.current))
-          : 0;
-      try {
-        onProgress({
-          currentSegment: current,
-          totalSegments: total,
-          fraction,
-          currentSegmentDurationUs: 0,
-          elapsedMs: Date.now() - startedAtMs,
-          ...(phase ? { phase } : {}),
-        });
-      } catch {
-        // Errors thrown by the callback are ignored.
-      }
-    }
-  );
-  return {
-    remove: () => subscription.remove(),
-    lastFraction: () => last,
+    } | null;
+    if (event?.operationId !== operationId) return null;
+    if (typeof event.fraction !== 'number' || !Number.isFinite(event.fraction))
+      return null;
+    const fraction = Math.max(last, Math.min(1, Math.max(0, event.fraction)));
+    last = fraction;
+    const phase = DIARIZATION_PROGRESS_PHASES.find((p) => p === event.phase);
+    const total =
+      typeof event.total === 'number' && event.total > 0
+        ? Math.trunc(event.total)
+        : 1;
+    const current =
+      typeof event.current === 'number' && event.current >= 0
+        ? Math.min(total, Math.trunc(event.current))
+        : 0;
+    return {
+      currentSegment: current,
+      totalSegments: total,
+      fraction,
+      currentSegmentDurationUs: 0,
+      elapsedMs: Date.now() - startedAtMs,
+      ...(phase ? { phase } : {}),
+    };
   };
 }
 
@@ -200,13 +181,6 @@ function validateInitOptions(options: DiarizationInitializeOptions): void {
 }
 
 export { detectDiarizationModel } from './detectDiarizationModel';
-
-/** A cancel through `signal`: `name: 'AbortError'`, like the other offline engines. */
-function diarizationAbortError(): Error {
-  return sdkError(DiarizationErrorCode.CANCELLED, `operation cancelled`, {
-    assign: { name: 'AbortError' },
-  });
-}
 
 async function finishDiarizeResult(params: {
   nativeResult: {
@@ -337,68 +311,37 @@ export async function createDiarization(
         );
       }
 
-      let abortHandler: (() => void) | null = null;
-      const operationId = diarizeOptions?.onProgress
-        ? `diar_${Date.now()}_${++diarizationProgressOpCounter}`
-        : undefined;
-      let progressSubscription: { remove(): void } | null = null;
-      try {
-        if (diarizeOptions?.signal) {
-          if (diarizeOptions.signal.aborted) throw diarizationAbortError();
-          abortHandler = () => {
-            Promise.resolve(SherpaOnnx.cancelDiarization(instanceId)).catch(
-              () => undefined
-            );
-          };
-          diarizeOptions.signal.addEventListener('abort', abortHandler);
-        }
-
-        if (operationId && diarizeOptions?.onProgress) {
-          progressSubscription = subscribeDiarizationProgress(
-            operationId,
-            startedAtMs,
-            diarizeOptions.onProgress
-          );
-        }
-
-        const includeOverlap = diarizeOptions?.includeOverlap === true;
-        let nativeResult;
-        try {
-          nativeResult = await SherpaOnnx.diarizeOffline(
+      const includeOverlap = diarizeOptions?.includeOverlap === true;
+      const onProgress = diarizeOptions?.onProgress;
+      // A cancel always rejects DIARIZATION_CANCELLED (cancelDiarization, the signal, a destroy
+      // or a re-init of the instance): it is the shared AbortError. Progress events are
+      // dropped once the run settles, so the final event below stays the last one.
+      const nativeResult = await withNativeOperation<
+        DiarizationProgress,
+        Awaited<ReturnType<typeof SherpaOnnx.diarizeOffline>>
+      >({
+        prefix: 'diar',
+        signal: diarizeOptions?.signal,
+        cancelledCode: DiarizationErrorCode.CANCELLED,
+        eventName: 'diarizationProgress',
+        mapEvent: createDiarizationProgressMapper(startedAtMs),
+        onProgress,
+        cancel: () => SherpaOnnx.cancelDiarization(instanceId),
+        run: (operationId) =>
+          SherpaOnnx.diarizeOffline(
             instanceId,
             audioInBufferId,
             segmentOutBufferId,
             includeOverlap,
-            operationId || null
-          );
-        } catch (error) {
-          // A cancel always rejects DIARIZATION_CANCELLED (cancelDiarization, the signal, a destroy
-          // or a re-init of the instance); through the caller's signal it is an AbortError.
-          if (
-            diarizeOptions?.signal?.aborted &&
-            (error as { code?: unknown } | null)?.code ===
-              DiarizationErrorCode.CANCELLED
-          ) {
-            throw diarizationAbortError();
-          }
-          throw error;
-        }
-        // Native events are posted asynchronously; drop late ones so the
-        // final event below stays the last one.
-        progressSubscription?.remove();
-        progressSubscription = null;
-        return finishDiarizeResult({
-          nativeResult,
-          startedAtMs,
-          engineSampleRate: sampleRate,
-          diarizeOptions,
-        });
-      } finally {
-        progressSubscription?.remove();
-        if (abortHandler && diarizeOptions?.signal) {
-          diarizeOptions.signal.removeEventListener('abort', abortHandler);
-        }
-      }
+            onProgress ? operationId : null
+          ),
+      });
+      return finishDiarizeResult({
+        nativeResult,
+        startedAtMs,
+        engineSampleRate: sampleRate,
+        diarizeOptions,
+      });
     },
 
     async recluster(reclusterOptions?: DiarizationReclusterOptions) {
