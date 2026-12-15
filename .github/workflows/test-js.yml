@@ -49,5 +49,11 @@ jobs:
       - name: Check generated model language catalog
         run: yarn check:model-language-catalog
 
+      - name: Check Android JNI keep rules
+        run: yarn check:android-jni-keep-rules
+
+      - name: Check Android JNI symbols match every external fun
+        run: yarn check:android-jni-symbols
+
       - name: Run JS tests
         run: yarn test --ci
