@@ -164,6 +164,19 @@ const tagger = await createAudioTagging({
 });
 ```
 
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `topK` | whole number, default 5 (below 1 = default); the top-K of every `tag` call that sets none |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+
+An option value that is not usable rejects with `AUDIO_TAGGING_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`topK: 2.5`; it is never rounded), a number that is not finite, or a value of the wrong type; so does a custom init with `customConfig` paths missing. The native init detects the model of `modelSource` itself (one call), and `quantization` is honoured on both platforms (a pack without that file falls back per file to the files it has). An auto init picks the model kind from `modelType`, else from the pack's directory name (`ced`, `zipformer` or `audio-tagging`); a pack whose name gives no kind rejects with `AUDIO_TAGGING_INIT_FAILED`, there is no silent default kind: pass `modelType`. A model that cannot be found, detected or loaded rejects with `AUDIO_TAGGING_INIT_FAILED`, `AUDIO_TAGGING_PROVIDER_FAILED` or `AUDIO_TAGGING_OUT_OF_MEMORY`.
+
+Initializing an instance id that already exists (native module level) first resolves the new options completely; an invalid option or a model that is not found rejects and leaves the running engine untouched. Then it stops the live pipeline of the id, waits for running uses of the engine to end (and for a destroyed instance's tag run that is still ending), releases the engine and only then loads the new one, so two copies of the model never coexist. When the load fails the id stays registered but has no engine: every call on it rejects with `AUDIO_TAGGING_INSTANCE_NOT_FOUND`, the same on both platforms, until an init succeeds or the instance is destroyed. A second init of the same id while one runs rejects with `AUDIO_TAGGING_INSTANCE_BUSY`; so does an init whose wait for a running use times out (nothing is released then). Offline and live use of one engine are one registry; loads of one registry run one after the other.
+
 ### `tagger.tag(audio, options?)` — oneshot
 
 Whole-clip offline compute. Omit `segmentation` or set `mode: 'off'`. Optional per-call `topK`. Does **not** emit `onProgress` / `onSegment`.
@@ -223,7 +236,7 @@ Live overload `tag(liveAudio, liveText, options)`: [audio-tagging-live.md](audio
 
 ### `tagger.destroy()`
 
-Releases the native instance (joins any live workers first).
+Releases the native instance. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `AUDIO_TAGGING_INSTANCE_NOT_FOUND`), the live pipeline of the engine ends as `stopped`, a tag run that is already running finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -331,19 +344,20 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 
 | Error code | Explanation |
 | --- | --- |
-| `AUDIO_TAGGING_INVALID_ARGUMENT` | Bad options / buffer kind / unsupported segmentation / missing required fields. |
-| `AUDIO_TAGGING_INIT_FAILED` | Model load / native construct failed. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `AUDIO_TAGGING_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, required custom paths missing), bad buffer kind / unsupported segmentation / missing required fields. |
+| `AUDIO_TAGGING_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed, or its re-init failed. |
+| `AUDIO_TAGGING_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (a tag run) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
+| `AUDIO_TAGGING_INIT_FAILED` | The model could not be found, detected (no kind) or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `AUDIO_TAGGING_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `AUDIO_TAGGING_DESTROYED` | Call after `destroy()`. |
 | `AUDIO_TAGGING_TAG_FAILED` | Offline or live tag path failed. |
-| `AUDIO_TAGGING_NOT_INITIALIZED` | Native instance missing (native path). |
 | `AUDIO_TAGGING_BUFFER_NOT_FOUND` | Audio buffer id missing from the registry (native). |
 | `AUDIO_TAGGING_BUFFER_EMPTY` | Offline audio has no samples (native). |
 | `AUDIO_TAGGING_OUT_OF_MEMORY` | Offline compute ran out of memory (native). |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `SEGMENT_*` / `FILEIO_*` | Segment buffers / `FileSource` resolution (same as other offline features). |
-| `AUDIO_TAGGING_DESTROY_FAILED` | The native release (`destroy`) failed (Android only: the iOS release always resolves). |
+| `AUDIO_TAGGING_DESTROY_FAILED` | The native release (`destroy`) failed unexpectedly (Android only: the iOS release always resolves). |
 | `AUDIO_TAGGING_DETECT_FAILED` | `detectAudioTaggingModel`: native model detection failed. |
 | `AUDIO_TAGGING_FAILED` | Native tagging failed in a way no more specific code covers. |
 
