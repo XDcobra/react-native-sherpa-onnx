@@ -217,13 +217,13 @@ extern "C" void sherpaonnx_online_stt_invalidate_all(void) {
     }
 
     // Busy, after the buffers: a running pipeline rejects, a finished one is dropped.
-    if (OnlineSttPipelines().isRunning(instanceKey)) {
+    if (OnlineSttPipelines().isRunning(instanceKey) ||
+        !OnlineSttPipelines().replaceActive(instanceKey)) {
         reject(@"STT_PIPELINE_ALREADY_RUNNING",
                [NSString stringWithFormat:@"STT pipeline already running for instance %@", instanceId],
                nil);
         return;
     }
-    OnlineSttPipelines().replaceActive(instanceKey);
 
     std::string streamId = std::string("stt_pipeline_stream_") +
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());

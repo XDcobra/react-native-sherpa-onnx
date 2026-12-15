@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <new>
 
 namespace sherpaonnx::diarization {
 namespace {
@@ -54,20 +55,22 @@ std::vector<Merge> LinkageComplete(const std::vector<double>& dist, int32_t n) {
     return merges;
   }
 
-  std::vector<int32_t> active(static_cast<size_t>(n));
-  std::iota(active.begin(), active.end(), 0);
-
-  const int32_t max_id = 2 * n;
-  std::vector<double> cluster_dist(
-      static_cast<size_t>(max_id) * static_cast<size_t>(max_id),
-      std::numeric_limits<double>::infinity());
-
+  // Logical ids keep increasing for the dendrogram. Only active clusters need
+  // distance rows, so each merge reuses the left child's slot.
+  struct Cluster {
+    int32_t id;
+    int32_t slot;
+  };
+  std::vector<Cluster> active;
+  active.reserve(static_cast<size_t>(n));
+  const size_t stride = static_cast<size_t>(n);
+  std::vector<double> cluster_dist(stride * stride);
   auto at = [&](int32_t i, int32_t j) -> double& {
-    return cluster_dist[static_cast<size_t>(i) * static_cast<size_t>(max_id) +
-                        static_cast<size_t>(j)];
+    return cluster_dist[static_cast<size_t>(i) * stride + static_cast<size_t>(j)];
   };
 
   for (int32_t i = 0; i < n; ++i) {
+    active.push_back({i, i});
     for (int32_t j = i + 1; j < n; ++j) {
       const double d = dist[CondensedIndex(n, i, j)];
       at(i, j) = d;
@@ -80,18 +83,14 @@ std::vector<Merge> LinkageComplete(const std::vector<double>& dist, int32_t n) {
     double best = std::numeric_limits<double>::infinity();
     size_t best_a = 0;
     size_t best_b = 1;
+    // Erasing both children and appending the next id keeps active sorted
+    // by id. The first minimum is therefore the lexicographically first pair,
+    // independent of slot reuse.
     for (size_t a = 0; a < active.size(); ++a) {
+      const double* row = cluster_dist.data() + static_cast<size_t>(active[a].slot) * stride;
       for (size_t b = a + 1; b < active.size(); ++b) {
-        const int32_t i = active[a];
-        const int32_t j = active[b];
-        const double d = at(i, j);
-        const bool better =
-            d < best ||
-            (d == best &&
-             (std::min(i, j) < std::min(active[best_a], active[best_b]) ||
-              (std::min(i, j) == std::min(active[best_a], active[best_b]) &&
-               std::max(i, j) < std::max(active[best_a], active[best_b]))));
-        if (better) {
+        const double d = row[active[b].slot];
+        if (d < best) {
           best = d;
           best_a = a;
           best_b = b;
@@ -99,22 +98,17 @@ std::vector<Merge> LinkageComplete(const std::vector<double>& dist, int32_t n) {
       }
     }
 
-    const int32_t left = active[best_a];
-    const int32_t right = active[best_b];
-    Merge m;
-    m.left = std::min(left, right);
-    m.right = std::max(left, right);
-    m.height = best;
-    merges.push_back(m);
+    const Cluster left = active[best_a];
+    const Cluster right = active[best_b];
+    merges.push_back({left.id, right.id, best});
 
-    const int32_t new_id = next_id++;
-    for (int32_t other : active) {
-      if (other == left || other == right) {
+    for (const Cluster other : active) {
+      if (other.slot == left.slot || other.slot == right.slot) {
         continue;
       }
-      const double d = std::max(at(other, left), at(other, right));
-      at(new_id, other) = d;
-      at(other, new_id) = d;
+      const double d = std::max(at(other.slot, left.slot), at(other.slot, right.slot));
+      at(left.slot, other.slot) = d;
+      at(other.slot, left.slot) = d;
     }
 
     if (best_a > best_b) {
@@ -122,7 +116,7 @@ std::vector<Merge> LinkageComplete(const std::vector<double>& dist, int32_t n) {
     }
     active.erase(active.begin() + static_cast<std::ptrdiff_t>(best_b));
     active.erase(active.begin() + static_cast<std::ptrdiff_t>(best_a));
-    active.push_back(new_id);
+    active.push_back({next_id++, left.slot});
   }
 
   return merges;
@@ -248,7 +242,7 @@ void ComputeSilhouettes(const std::vector<double>& distance,
   std::vector<double> sum(total_elements, 0.0);
   std::vector<int32_t> count(total_elements, 0);
 
-  int32_t distance_matrix_index = 0;
+  size_t distance_matrix_index = 0;
   for (int32_t row_index = 0; row_index != num_rows; ++row_index) {
     const size_t row_offset =
         static_cast<size_t>(row_index) * static_cast<size_t>(num_clusters);
@@ -346,6 +340,13 @@ std::vector<int32_t> AgglomerativeClusterer::Cluster(
     return {0};
   }
 
+  // Check the largest distance matrix before either size_t product (32-bit
+  // targets) and keep the dendrogram's 2*n parent indices representable.
+  const size_t rows = static_cast<size_t>(num_rows);
+  if (rows > std::vector<double>().max_size() / rows ||
+      num_rows > std::numeric_limits<int32_t>::max() / 2) {
+    throw std::bad_alloc();
+  }
   NormalizeRows(features, num_rows, num_cols);
 
   const size_t condensed_n =

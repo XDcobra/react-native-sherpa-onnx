@@ -18,7 +18,6 @@ const NEW_MODULE_RUNS: Array<[string, string]> = [
   ['identifyLanguageOffline', 'languageId'],
   ['labelLanguageIdOfflineSegments', 'languageId'],
   ['startLanguageIdOfflineLivePipeline', 'languageId'],
-  ['diarizeOffline', 'diarization'],
   ['reclusterDiarization', 'diarization'],
   ['getDiarizationClusterEmbeddings', 'diarization'],
   ['startStreamingDiarizationPipeline', 'streamingDiarization'],
@@ -55,9 +54,14 @@ describe('lifecycle and runs are separate queues (v2.4)', () => {
     expect(bodyOf(module, fn)).toContain('runOffModuleThread(');
   });
 
-  it('ocrRecognize runs on the run chain (its handle is freed if the module shuts down while it waits)', () => {
-    const body = bodyOf(module, 'ocrRecognize');
-    expect(body).toMatch(/runOffModuleRunAccepted\(\s*"ocr:\$instanceId"/);
+  it.each([
+    ['ocrRecognize', 'ocr'],
+    ['diarizeOffline', 'diarization'],
+  ])('%s runs on the run chain with cleanup on shutdown', (fn, key) => {
+    const body = bodyOf(module, fn);
+    expect(body.replace(/\s/g, '')).toContain(
+      `runOffModuleRunAccepted("${key}:$instanceId"`
+    );
     expect(body).toContain('onDropped');
     expect(body).not.toContain('runOffModuleThread(');
   });

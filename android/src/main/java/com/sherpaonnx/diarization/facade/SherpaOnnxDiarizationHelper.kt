@@ -101,7 +101,7 @@ internal class SherpaOnnxDiarizationHelper(
     val optionMap = typedOptionMap(options)
     try {
       @Suppress("UNCHECKED_CAST")
-      val result = nativeInitializeDiarization(instanceId, optionMap, Runnable { nativeCancelDiarization(instanceId) }) as? HashMap<String, Any>
+      val result = nativeInitializeDiarization(instanceId, optionMap, Runnable { nativeCancelDiarization(instanceId, null) }) as? HashMap<String, Any>
       if (result == null) {
         promise.reject(DiarizationErrorCodes.DIARIZATION_INIT_FAILED, "Diarization initialization returned null")
         return
@@ -135,12 +135,27 @@ internal class SherpaOnnxDiarizationHelper(
     }
   }
 
+  // Only the cancellation registration waits in the queue. The engine lease stays on the worker.
+  fun beginRun(instanceId: String, operationId: String?, promise: Promise): Long? =
+    try {
+      nativeBeginDiarization(instanceId, operationId)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message, e)
+      null
+    } catch (e: Exception) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_FAILED, e.message, e)
+      null
+    }
+
+  fun endRun(handle: Long) = nativeEndDiarization(handle)
+
   fun diarizeOffline(
     instanceId: String,
     audioInBufferId: String,
     segmentsOutBufferId: String,
     includeOverlap: Boolean,
-    operationId: String?,
+    progressId: String?,
+    runHandle: Long,
     promise: Promise,
   ) {
     // The instance first (blank id, no usable engine: coded), then the arguments.
@@ -197,7 +212,8 @@ internal class SherpaOnnxDiarizationHelper(
           instanceId,
           audioInBufferId,
           includeOverlap,
-          operationId?.let { makeOfflineProgressCallback(instanceId, it) },
+          runHandle,
+          progressId?.let { makeOfflineProgressCallback(instanceId, it) },
         )
         if (result == null) {
           promise.reject(
@@ -369,14 +385,14 @@ internal class SherpaOnnxDiarizationHelper(
     }
   }
 
-  fun cancelDiarization(instanceId: String, promise: Promise) {
-    if (instanceId.isBlank()) {
+  fun cancelDiarization(instanceId: String, operationId: String, promise: Promise) {
+    if (instanceId.isBlank() || operationId.isBlank()) {
       promise.resolve(null)
       return
     }
     try {
       // Synchronous so AbortSignal can interrupt an in-flight process on the executor.
-      nativeCancelDiarization(instanceId)
+      nativeCancelDiarization(instanceId, operationId)
       promise.resolve(null)
     } catch (e: Exception) {
       Log.e(DiarizationErrorCodes.TAG, "cancelDiarization failed", e)
@@ -393,7 +409,7 @@ internal class SherpaOnnxDiarizationHelper(
       // The deferred-free destroy: native drops the id at once (no new use), the quiesce cancels the
       // offline runs of the id (they reject DIARIZATION_CANCELLED), and the engine is released when
       // the last running use ends. Never waits, never busy.
-      nativeUnloadDiarization(instanceId, Runnable { nativeCancelDiarization(instanceId) })
+      nativeUnloadDiarization(instanceId, Runnable { nativeCancelDiarization(instanceId, null) })
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
@@ -777,10 +793,17 @@ internal class SherpaOnnxDiarizationHelper(
     private external fun nativeCheckInstance(instanceId: String)
 
     @JvmStatic
+    private external fun nativeBeginDiarization(instanceId: String, operationId: String?): Long
+
+    @JvmStatic
+    private external fun nativeEndDiarization(handle: Long)
+
+    @JvmStatic
     private external fun nativeProcessDiarizationFromBuffer(
       instanceId: String,
       bufferId: String,
       includeOverlap: Boolean,
+      runHandle: Long,
       progressCallback: DiarizationProgressCallback?,
     ): HashMap<String, Any>?
 
@@ -798,7 +821,7 @@ internal class SherpaOnnxDiarizationHelper(
     ): ArrayList<HashMap<String, Any>>?
 
     @JvmStatic
-    private external fun nativeCancelDiarization(instanceId: String)
+    private external fun nativeCancelDiarization(instanceId: String, operationId: String?)
 
     @JvmStatic
     private external fun nativeUnloadDiarization(instanceId: String, quiesce: Runnable)

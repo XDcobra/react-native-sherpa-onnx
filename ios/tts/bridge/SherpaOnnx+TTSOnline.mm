@@ -124,13 +124,13 @@
 
     // Busy, after the buffers: a running pipeline of the instance refuses the start; a finished
     // one is dropped (the shared per-instance pipeline tracking).
-    if (TtsLivePipelines().isRunning(instanceKey)) {
+    if (TtsLivePipelines().isRunning(instanceKey) ||
+        !TtsLivePipelines().replaceActive(instanceKey)) {
         reject(@"TTS_PIPELINE_ALREADY_RUNNING",
                [NSString stringWithFormat:@"TTS pipeline already running for instance %@", instanceId],
                nil);
         return;
     }
-    TtsLivePipelines().replaceActive(instanceKey);
 
     // The check order of a start, the same on both platforms: the instance, the buffers, busy, then the
     // reference audio (held below for the whole run), then the options against the model type (policy).

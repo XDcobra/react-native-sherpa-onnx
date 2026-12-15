@@ -129,7 +129,8 @@ describe('createDiarization', () => {
       'off_audio',
       'seg_off_out',
       false,
-      null
+      null,
+      false
     );
     expect(segmentbuffer.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
     expect(segmentbuffer.appendLiveSegment).not.toHaveBeenCalled();
@@ -205,7 +206,7 @@ describe('createDiarization', () => {
     expect(embeddings[0]?.embedding).toBeInstanceOf(Float32Array);
   });
 
-  it('wires AbortSignal to cancelDiarization', async () => {
+  it('cancels just one of two pending calls without requesting progress', async () => {
     const engine = await createDiarization({
       segmentation: {
         modelSource: { kind: 'fs', path: '/models/seg/model.onnx' },
@@ -215,22 +216,45 @@ describe('createDiarization', () => {
       },
     });
 
-    const controller = new AbortController();
-    native.diarizeOffline.mockImplementation(async () => {
-      controller.abort();
-      return {
-        success: true,
-        segmentCount: 0,
-        numSpeakers: 0,
-        sampleRate: 16000,
-      };
+    const first = new AbortController();
+    const second = new AbortController();
+    let rejectFirst!: (error: Error) => void;
+    native.diarizeOffline
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectFirst = reject;
+          })
+      )
+      .mockImplementationOnce(async () => {
+        first.abort();
+        return { success: true, segmentCount: 0, numSpeakers: 0 };
+      });
+    native.cancelDiarization.mockImplementationOnce(() => {
+      rejectFirst(
+        Object.assign(new Error('cancelled'), { code: 'DIARIZATION_CANCELLED' })
+      );
     });
 
-    await engine.diarize('off_audio', 'seg_off_out', {
-      signal: controller.signal,
+    const results = await Promise.allSettled([
+      engine.diarize('off_audio', 'seg_off_a', { signal: first.signal }),
+      engine.diarize('off_audio', 'seg_off_b', { signal: second.signal }),
+    ]);
+    expect(results[0]).toMatchObject({
+      status: 'rejected',
+      reason: { name: 'AbortError', code: 'DIARIZATION_CANCELLED' },
     });
-    // abort may fire after resolve depending on timing; ensure cancel is registered
-    expect(native.cancelDiarization).toBeDefined();
+    expect(results[1]).toMatchObject({ status: 'fulfilled' });
+    const calls = native.diarizeOffline.mock.calls;
+    expect(calls[0]?.[4]).toEqual(expect.any(String));
+    expect(calls[1]?.[4]).toEqual(expect.any(String));
+    expect(calls[0]?.[4]).not.toEqual(calls[1]?.[4]);
+    expect(calls[0]?.[5]).toBe(false);
+    expect(native.cancelDiarization).toHaveBeenCalledTimes(1);
+    expect(native.cancelDiarization).toHaveBeenCalledWith(
+      engine.instanceId,
+      calls[0]?.[4]
+    );
   });
 
   it('rejects with an AbortError when the signal stops a running diarize', async () => {

@@ -329,14 +329,16 @@ export async function createDiarization(
         eventName: 'diarizationProgress',
         mapEvent: createDiarizationProgressMapper(startedAtMs),
         onProgress,
-        cancel: () => SherpaOnnx.cancelDiarization(instanceId),
+        cancel: (operationId) =>
+          SherpaOnnx.cancelDiarization(instanceId, operationId),
         run: (operationId) =>
           SherpaOnnx.diarizeOffline(
             instanceId,
             audioInBufferId,
             segmentOutBufferId,
             includeOverlap,
-            onProgress ? operationId : null
+            onProgress || diarizeOptions?.signal ? operationId : null,
+            !!onProgress
           ),
       });
       return finishDiarizeResult({

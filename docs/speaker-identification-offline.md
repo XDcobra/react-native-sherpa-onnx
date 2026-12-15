@@ -166,6 +166,8 @@ Initializing an instance id that already exists (native module level) follows th
 
 **Re-init and destroy while an embedding is computing (cancel rule).** An extractor call that carries an `operationId` (`computeEmbedding`, `identify` on audio buffers) has a cancel hook, so a re-init or a destroy of the extractor cancels it ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): it rejects with `SPEAKER_EMBEDDING_CANCELLED` at its next checkpoint (the model run itself is not interruptible). A call without an `operationId` finishes on its lease (the re-init waits for it up to 10 s, then rejects with `SPEAKER_EMBEDDING_INSTANCE_BUSY`). The live pipeline of the extractor ends as `stopped`. A manager has no cancellable run.
 
+Concurrent loads of the same embedding model path, provider, thread count and debug setting share one creation attempt, including its provider report. A later call can retry a failed load. Different configurations can load in parallel.
+
 The extractor and the named-speaker manager of an engine live in one shared native registry per kind (the same on Android and iOS): every use (an embedding, `identify` / `verify` / `enroll`, a manager call, a live pipeline run) holds the engine while it runs. A manager id without a usable manager (never created or destroyed) rejects its calls with `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND`; a manager dimension that is not a whole number of at least 1 rejects with `SPEAKER_EMBEDDING_INVALID_ARGUMENT`, a manager that cannot be created with `SPEAKER_EMBEDDING_MANAGER_FAILED`.
 
 ### `sid.enroll(name, audio)`

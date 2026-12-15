@@ -74,6 +74,33 @@ TEST(RunTracker, StopAllCancelsEveryRunOfOneInstanceOnly) {
   EXPECT_FALSE(b.IsStopped());
 }
 
+TEST(RunTracker, CancelOneDiarizationLeavesSiblingAndOtherInstanceRunning) {
+  Tracker tracker;
+  RunGuard running(tracker, "a", "first");
+  RunGuard queued(tracker, "a", "second");
+  RunGuard other(tracker, "b", "second");
+  RunGuard unnamed(tracker, "a");
+  std::promise<void> started;
+  auto worker = std::async(std::launch::async, [&] {
+    started.set_value();
+    return WaitFor([&] { return running.IsStopped(); });
+  });
+  started.get_future().wait();
+  tracker.StopOperation("a", "");
+  tracker.StopOperation("a", "second");
+  EXPECT_TRUE(queued.IsStopped());
+  EXPECT_FALSE(other.IsStopped());
+  EXPECT_FALSE(unnamed.IsStopped());
+  EXPECT_FALSE(running.IsStopped());
+  RunGuard next(tracker, "a", "third");
+  tracker.StopOperation("a", "first");
+  EXPECT_TRUE(worker.get());
+  EXPECT_FALSE(next.IsStopped());
+  tracker.StopAll("a");
+  EXPECT_TRUE(next.IsStopped());
+  EXPECT_FALSE(other.IsStopped());
+}
+
 TEST(RunTracker, AStopBeforeTheRunLooksIsNotWiped) {
   // The run registered (queued) and is cancelled before it starts polling: the flag is per run and
   // nothing at the start of the run clears it.

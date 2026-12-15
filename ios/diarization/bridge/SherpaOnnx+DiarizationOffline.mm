@@ -109,6 +109,7 @@ DiarizationLease AcquireDiarizationOrReject(const std::string &iid, RCTPromiseRe
   segmentsOutBufferId:(NSString *)segmentsOutBufferId
         includeOverlap:(NSNumber *)includeOverlap
            operationId:(NSString * _Nullable)operationId
+        reportProgress:(NSNumber *)reportProgress
                resolve:(RCTPromiseResolveBlock)resolve
                 reject:(RCTPromiseRejectBlock)reject
 {
@@ -120,7 +121,8 @@ DiarizationLease AcquireDiarizationOrReject(const std::string &iid, RCTPromiseRe
   const std::string instanceIdStr = InstanceIdOf(instanceId);
   // The run registers before it leases (a destroy / re-init quiesce then sees every run that holds
   // or is about to hold a lease and cancels it: DIARIZATION_CANCELLED); it ends with the run block.
-  auto runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(sherpaonnx::DiarizationRuns(), instanceIdStr);
+  auto runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(
+      sherpaonnx::DiarizationRuns(), instanceIdStr, Utf8FromNSString(operationId));
   DiarizationLease lease = AcquireDiarizationOrReject(instanceIdStr, reject);
   if (!lease) return;
   auto engine = std::make_shared<DiarizationLease>(std::move(lease));
@@ -172,6 +174,10 @@ DiarizationLease AcquireDiarizationOrReject(const std::string &iid, RCTPromiseRe
 
   dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
     @try {
+      if (runGuard->IsStopped()) {
+        reject(@"DIARIZATION_CANCELLED", @"Diarization cancelled while queued", nil);
+        return;
+      }
       PaOfflineSampleView pcmView;
       if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kDiarization, audioInId, -1, -1,
                                                     &pcmView),
@@ -181,11 +187,11 @@ DiarizationLease AcquireDiarizationOrReject(const std::string &iid, RCTPromiseRe
 
       DiarizationLease &wrapper = *engine;
 
-      // With an operationId, forward the core's (throttled) progress as
+      // When requested, forward the core's (throttled) progress as
       // `diarizationProgress` events; JS matches them by operationId.
       sherpaonnx::DiarizationProgressFn onProgress;
       NSString *progressOpId =
-          (operationId != nil && [operationId length] > 0) ? [operationId copy] : nil;
+          (reportProgress.boolValue && operationId != nil && [operationId length] > 0) ? [operationId copy] : nil;
       if (progressOpId != nil) {
         __weak SherpaOnnx *weakSelf = self;
         NSString *progressInstanceId = [instanceId copy];
@@ -351,12 +357,11 @@ DiarizationLease AcquireDiarizationOrReject(const std::string &iid, RCTPromiseRe
 }
 
 - (void)cancelDiarization:(NSString *)instanceId
+              operationId:(NSString *)operationId
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject
 {
-  // Cancels the offline runs of the id (they reject DIARIZATION_CANCELLED); a no-op for an id
-  // nothing runs on.
-  sherpaonnx::DiarizationRuns().StopAll(InstanceIdOf(instanceId));
+  sherpaonnx::DiarizationRuns().StopOperation(InstanceIdOf(instanceId), Utf8FromNSString(operationId));
   resolve(nil);
 }
 

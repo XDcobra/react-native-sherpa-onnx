@@ -202,7 +202,8 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
 
   // Busy, after the buffers: a running pipeline rejects (one stream per instance), a finished one
   // is dropped from the registry.
-  if (KwsPipelines().isRunning(instanceKey)) {
+  if (KwsPipelines().isRunning(instanceKey) ||
+      !KwsPipelines().replaceActive(instanceKey)) {
     reject(@"KWS_PIPELINE_ALREADY_RUNNING",
            [NSString stringWithFormat:
                @"Keyword spotting pipeline already running for instance %@",
@@ -210,7 +211,6 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
            nil);
     return;
   }
-  KwsPipelines().replaceActive(instanceKey);
 
   const std::string keywordsOverride = NormalizeCreateStreamKeywords(
       keywords != nil ? std::string([keywords UTF8String]) : "");

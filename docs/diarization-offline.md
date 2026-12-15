@@ -135,6 +135,8 @@ An option value that is not usable rejects with `DIARIZATION_INVALID_ARGUMENT` n
 
 Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `DIARIZATION_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `DIARIZATION_INSTANCE_BUSY`. Offline and streaming engines are separate registries.
 
+An `AbortSignal` cancels only the `diarize` call that received it, even while queued and without `onProgress`. Other calls on the same instance continue unless they share the aborted signal. Cancellation is cooperative. Native code checks again when inference finishes, including for single-window audio.
+
 **Re-init and destroy while `diarize` is running (cancel rule).** `diarize` has a cancel hook (also `cancelDiarization` and the `signal`), so the quiesce step of a re-init or a destroy cancels every `diarize` run of the id: it rejects with `DIARIZATION_CANCELLED` at its next window or embedding ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)). `recluster` and `getClusterEmbeddings` have no cancel hook and finish on their lease; the re-init then waits for them (at most 10 s) and answers `DIARIZATION_INSTANCE_BUSY` when it takes longer, and the cancelled `diarize` runs are not restored.
 
 ### `engine.diarize(audioIn, segmentOut, options?)`
