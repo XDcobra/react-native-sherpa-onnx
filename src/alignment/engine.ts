@@ -300,7 +300,7 @@ export interface AlignmentEngine {
    * Frees the model. The `alignTextToAudio` calls of this engine that are running (a
    * `segmentation.mode: 'auto'` run included, all of its anchors) finish first and the promise
    * resolves after the model is released (a native call that still runs keeps it until it ends);
-   * calls made after `destroy()` throw `ALIGNMENT_INSTANCE_NOT_FOUND`. Never `ALIGNMENT_INSTANCE_BUSY`.
+   * calls made after `destroy()` throw `ALIGNMENT_DESTROYED`. Never `ALIGNMENT_INSTANCE_BUSY`.
    * Calling it again returns the same promise.
    */
   destroy(): Promise<void>;
@@ -364,7 +364,7 @@ export async function createAlignment(
     : undefined;
 
   const lifecycle = createEngineLifecycle({
-    destroyedCode: AlignmentErrorCode.INSTANCE_NOT_FOUND,
+    destroyedCode: AlignmentErrorCode.DESTROYED,
     instanceId,
     label: 'Alignment engine',
   });

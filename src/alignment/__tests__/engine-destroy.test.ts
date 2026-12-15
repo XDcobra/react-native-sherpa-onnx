@@ -77,7 +77,7 @@ describe('AlignmentEngine.destroy', () => {
     expect(native.destroyAlignment).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects calls made after destroy() started with ALIGNMENT_INSTANCE_NOT_FOUND', async () => {
+  it('rejects calls made after destroy() started with ALIGNMENT_DESTROYED', async () => {
     const open = gate();
     run.mockImplementationOnce(async () => {
       await open.promise;
@@ -89,7 +89,7 @@ describe('AlignmentEngine.destroy', () => {
 
     await expect(
       engine.alignTextToAudio('t', 'a', 's', proportional)
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_INSTANCE_NOT_FOUND' });
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_DESTROYED' });
     expect(run).toHaveBeenCalledTimes(1);
 
     open.open();
@@ -175,6 +175,6 @@ describe('AlignmentEngine.destroy', () => {
     expect(native.destroyAlignment).toHaveBeenCalledTimes(2);
     await expect(
       engine.alignTextToAudio('t', 'a', 's', proportional)
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_INSTANCE_NOT_FOUND' });
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_DESTROYED' });
   });
 });

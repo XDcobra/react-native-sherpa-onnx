@@ -8095,7 +8095,8 @@ async function alignmentInitChecks(): Promise<CaseResult[]> {
       blankUse,
       unknown,
     });
-    // A call after destroy: the engine is gone (never the old ALIGNMENT_DESTROYED).
+    // A call after destroy: native code no longer knows the id (INSTANCE_NOT_FOUND); the JS engine
+    // answers ALIGNMENT_DESTROYED before any native call.
     const destroyed = await outcome(engine.destroy());
     const afterNative = await outcome(accurate(id, 1, 'hello world'));
     const afterJs = await outcome(
@@ -8106,11 +8107,11 @@ async function alignmentInitChecks(): Promise<CaseResult[]> {
       )
     );
     cases.push({
-      name: name('calls_after_destroy_are_instance_not_found'),
+      name: name('calls_after_destroy_are_destroyed_in_js_not_found_native'),
       ok:
         destroyed === 'resolved' &&
         afterNative === 'ALIGNMENT_INSTANCE_NOT_FOUND' &&
-        afterJs === 'ALIGNMENT_INSTANCE_NOT_FOUND',
+        afterJs === 'ALIGNMENT_DESTROYED',
       destroyed,
       afterNative,
       afterJs,

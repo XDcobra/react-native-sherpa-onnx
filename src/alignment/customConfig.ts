@@ -30,6 +30,7 @@ export const AlignmentErrorCode = {
   BUFFER_NOT_FOUND: 'ALIGNMENT_BUFFER_NOT_FOUND',
   CHUNKS_MISSING: 'ALIGNMENT_CHUNKS_MISSING',
   DESTROY_FAILED: 'ALIGNMENT_DESTROY_FAILED',
+  DESTROYED: 'ALIGNMENT_DESTROYED',
   DETECT_FAILED: 'ALIGNMENT_DETECT_FAILED',
   FAILED: 'ALIGNMENT_FAILED',
   FORCED_CTC_FAILED: 'ALIGNMENT_FORCED_CTC_FAILED',
@@ -37,8 +38,8 @@ export const AlignmentErrorCode = {
   GRANULARITY_INVALID: 'ALIGNMENT_GRANULARITY_INVALID',
   INIT_FAILED: 'ALIGNMENT_INIT_FAILED',
   /**
-   * No usable engine for this id: never created, destroyed (calls after `destroy()` too), or its
-   * re-init failed. An accurate call on an engine created without a model is
+   * No usable engine for this id: never created or unknown to native code, or its re-init failed.
+   * A call after `destroy()` is {@link AlignmentErrorCode.DESTROYED} instead. An accurate call on an engine created without a model is
    * `ALIGNMENT_MODEL_MISSING`, not this code.
    */
   INSTANCE_NOT_FOUND: 'ALIGNMENT_INSTANCE_NOT_FOUND',

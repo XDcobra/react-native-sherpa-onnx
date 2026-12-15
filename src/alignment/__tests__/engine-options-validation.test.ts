@@ -252,7 +252,7 @@ describe('AlignmentEngine options validation', () => {
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 
-  it('emits ALIGNMENT_INSTANCE_NOT_FOUND after destroy()', async () => {
+  it('emits ALIGNMENT_DESTROYED after destroy()', async () => {
     const engine = await createAlignment({ model: MODEL });
     await engine.destroy();
 
@@ -261,7 +261,7 @@ describe('AlignmentEngine options validation', () => {
         mode: 'proportional',
         granularity: 'word',
       })
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_INSTANCE_NOT_FOUND' });
+    ).rejects.toMatchObject({ code: 'ALIGNMENT_DESTROYED' });
     expect(native.alignOfflineTextToAudio).not.toHaveBeenCalled();
   });
 

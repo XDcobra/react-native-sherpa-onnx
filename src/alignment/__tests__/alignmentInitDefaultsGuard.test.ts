@@ -283,8 +283,12 @@ describe('alignment init: the bridges only convert', () => {
     expect(strip(jniInit)).not.toMatch(codes);
     expect(strip(initIos)).not.toMatch(codes);
     expect(read(ROWS)).toMatch(/kAlignmentCodes\{/);
+    // `ALIGNMENT_DESTROYED` is the JS-side use-after-destroy code (engine lifecycle), never native.
+    expect(read('src/alignment/customConfig.ts')).toMatch(
+      /DESTROYED: 'ALIGNMENT_DESTROYED'/
+    );
     expect(read('src/alignment/customConfig.ts')).not.toMatch(
-      /ALIGNMENT_(DESTROYED|OPTIONS_INVALID)/
+      /ALIGNMENT_OPTIONS_INVALID/
     );
   });
 });
