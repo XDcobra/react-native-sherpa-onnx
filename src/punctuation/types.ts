@@ -83,6 +83,7 @@ export const PUNCTUATION_MODEL_TYPES: readonly PunctuationModelType[] = [
 ] as const;
 
 export type PunctuationInitializeOptionsShared = {
+  /** Inference threads (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -90,6 +91,7 @@ export type PunctuationInitializeOptionsShared = {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
+  /** Native debug logging. Default: false */
   debug?: boolean;
 };
 

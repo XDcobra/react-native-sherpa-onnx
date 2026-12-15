@@ -32,8 +32,17 @@ export const PunctuationErrorCode = {
   OUT_OF_MEMORY: 'PUNCTUATION_OUT_OF_MEMORY',
   /** A punctuation run or pipeline failed natively (not a provider or memory failure). */
   FAILED: 'PUNCTUATION_FAILED',
-  /** The engine instance id is unknown or already destroyed. */
+  /**
+   * No usable engine for the instance id: never initialized, destroyed, or its re-init failed
+   * (the id stays registered without an engine until an init succeeds or it is destroyed).
+   */
   INSTANCE_NOT_FOUND: 'PUNCTUATION_INSTANCE_NOT_FOUND',
+  /**
+   * An init of the same instance id already runs, or a running use of its engine did not end
+   * within the wait of a re-init: nothing was released or loaded, the engine is still usable. A
+   * destroy is never busy.
+   */
+  INSTANCE_BUSY: 'PUNCTUATION_INSTANCE_BUSY',
   /** The model type could not be detected from the given files. */
   DETECT_FAILED: 'PUNCTUATION_DETECT_FAILED',
   BUFFER_NOT_FOUND: 'PUNCTUATION_BUFFER_NOT_FOUND',

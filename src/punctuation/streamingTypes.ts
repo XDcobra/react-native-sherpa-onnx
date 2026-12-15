@@ -23,6 +23,7 @@ export const STREAMING_PUNCTUATION_MODEL_TYPES: readonly StreamingPunctuationMod
   ['cnn_bilstm', 'auto'] as const;
 
 export type StreamingPunctuationInitializeOptionsShared = {
+  /** Inference threads (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -30,6 +31,7 @@ export type StreamingPunctuationInitializeOptionsShared = {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
+  /** Native debug logging. Default: false */
   debug?: boolean;
 };
 
