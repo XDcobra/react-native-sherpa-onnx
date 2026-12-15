@@ -4171,7 +4171,35 @@ async function detectSmokeChecks(params: unknown): Promise<CaseResult[]> {
       const r =
         e.method === 'detectAlignmentModel' || e.method === 'detectOcrModel'
           ? await native[e.method](modelDir, 'auto', null)
+          : e.method === 'detectSttModel'
+          ? await native[e.method](modelDir, null, 'auto', null, false)
           : await native[e.method](modelDir, null, 'auto', null);
+      const alwaysOffline = [
+        'detectOcrModel',
+        'detectSeparationModel',
+        'detectAlignmentModel',
+        'detectSpeakerEmbeddingModel',
+        'detectLanguageIdModel',
+        'detectAudioTaggingModel',
+      ];
+      cases.push({
+        name: `detect_smoke_${e.category}_result_fields`,
+        ok:
+          typeof r?.success === 'boolean' &&
+          typeof r.isStreaming === 'boolean' &&
+          (!alwaysOffline.includes(e.method) || !r.isStreaming) &&
+          (e.method !== 'detectTtsModel' || r.isStreaming) &&
+          Array.isArray(r.detectedModels) &&
+          r.detectedModels.every((m: unknown) =>
+            hasOnlyResultKeys(m, ['type', 'modelDir'])
+          ) &&
+          (r.languages === undefined ||
+            (Array.isArray(r.languages) &&
+              r.languages.every((l: unknown) =>
+                hasOnlyResultKeys(l, ['iso6391Hint', 'id'])
+              ))),
+        keys: Object.keys(r ?? {}),
+      });
       const paths = (r?.paths ?? {}) as Record<string, unknown>;
       const missing = e.expectPaths.filter(
         (k) => typeof paths[k] !== 'string' || (paths[k] as string).length === 0
@@ -4202,7 +4230,10 @@ async function detectSmokeChecks(params: unknown): Promise<CaseResult[]> {
       );
       cases.push({
         name: `detect_smoke_${e.category}_unified`,
-        ok: u.matched && uMissing.length === 0,
+        ok:
+          u.matched &&
+          typeof u.isStreaming === 'boolean' &&
+          uMissing.length === 0,
         category: u.matched ? u.category : undefined,
         modelType: u.matched ? u.modelType : undefined,
         pathKeys: Object.keys(uPaths),
@@ -5436,6 +5467,14 @@ async function sttInitChecks(): Promise<CaseResult[]> {
       ok: echo.decodingMethod === 'greedy_search',
       got: echo.decodingMethod,
     });
+    cases.push({
+      name: 'stt_init_result_fields',
+      ok: hasInitFields(echo, [
+        'modelType',
+        'decodingMethod',
+        'detectedModels',
+      ]),
+    });
     const hotwordsOnWhisper = await native
       .initializeStt(echoId, echoOptions({ hotwordsFile }))
       .then(
@@ -5774,9 +5813,12 @@ async function sttInitChecks(): Promise<CaseResult[]> {
       failed,
       start,
     });
-    const again = await outcome(
-      native.initializeStreamingStt(id, custom(modelPaths ?? {}))
-    );
+    const init = native.initializeStreamingStt(id, custom(modelPaths ?? {}));
+    const again = await outcome(init);
+    cases.push({
+      name: 'stt_stream_init_result_fields',
+      ok: again === 'resolved' && hasInitFields(await init, []),
+    });
     cases.push({
       name: 'stt_stream_reinit_after_a_failed_one_loads_again',
       ok: again === 'resolved',
@@ -6126,6 +6168,15 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
     const customResult: any = await native
       .initializeTts(id, custom(modelPaths ?? {}))
       .catch((e: unknown) => ({ code: codeOf(e) }));
+    cases.push({
+      name: 'tts_init_result_fields',
+      ok: hasInitFields(customResult, [
+        'detectedModels',
+        'sampleRate',
+        'numSpeakers',
+        'acceptsText',
+      ]),
+    });
     cases.push({
       name: 'tts_custom_init_from_detected_paths_keeps_accepts_text',
       ok:
@@ -6715,7 +6766,9 @@ async function vadInitChecks(): Promise<CaseResult[]> {
       const result = again === 'resolved' ? await init : null;
       cases.push({
         name: 'vad_init_result_omits_success',
-        ok: omitsSuccess(result),
+        ok:
+          omitsSuccess(result) &&
+          hasOnlyResultKeys(result, ['executionProvider', 'providerAttempts']),
       });
     }
     const usable = await outcome(native.isVadSpeechDetected(id));
@@ -6957,6 +7010,30 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
     });
     const init = spec.nativeInit(native, id, {}, modelPath);
     const again = await outcome(init);
+    const fields = initFields[spec.prefix];
+    if (fields) {
+      const result = again === 'resolved' ? await init : null;
+      cases.push({
+        name: name('init_result_fields'),
+        ok: hasInitFields(result, fields),
+        keys: Object.keys(result ?? {}),
+      });
+    } else if (spec.codePrefix === 'ALIGNMENT') {
+      const result: any = again === 'resolved' ? await init : null;
+      cases.push({
+        name: name('init_result_fields'),
+        ok:
+          result?.hasModel === true &&
+          result.instanceId === id &&
+          hasOnlyResultKeys(result, [
+            'instanceId',
+            'hasModel',
+            'executionProvider',
+            'providerAttempts',
+            ...(result.vocabPath === undefined ? [] : ['vocabPath']),
+          ]),
+      });
+    }
     if (
       spec.codePrefix === 'PUNCTUATION' ||
       spec.codePrefix === 'LANGUAGE_ID'
@@ -7782,6 +7859,40 @@ async function audioTaggingInitChecks(): Promise<CaseResult[]> {
     got: await noKind('spleeter'),
   });
   return cases;
+}
+
+const initFields: Record<string, string[]> = {
+  diarization: ['sampleRate'],
+  diarization_streaming: [
+    'sampleRate',
+    'maxSpeakers',
+    'feedSamples',
+    'strideSamples',
+    'latencySeconds',
+  ],
+  separation: ['modelType', 'sampleRate', 'numStems', 'detectedModels'],
+  enhancement_offline: ['modelType', 'sampleRate', 'detectedModels'],
+  enhancement_streaming: ['modelType', 'sampleRate', 'frameShiftInSamples'],
+  speaker_embedding: ['modelType', 'dim'],
+  audio_tagging: ['modelType', 'topK'],
+  kws: [],
+};
+
+function hasInitFields(value: unknown, fields: string[]): boolean {
+  const r = value as Record<string, unknown> | null;
+  return (
+    r?.success === true &&
+    typeof r.executionProvider === 'string' &&
+    Array.isArray(r.providerAttempts) &&
+    attemptsAreWellFormed(r.providerAttempts) &&
+    (!fields.includes('detectedModels') || Array.isArray(r.detectedModels)) &&
+    hasOnlyResultKeys(r, [
+      'success',
+      'executionProvider',
+      'providerAttempts',
+      ...fields,
+    ])
+  );
 }
 
 function hasOnlyResultKeys(value: unknown, keys: string[]): boolean {
@@ -8614,7 +8725,14 @@ async function alignmentInitChecks(): Promise<CaseResult[]> {
       missingNative,
     });
     // A second init of the id is a re-init (the duplicate-id rejection is gone).
-    const again = await outcome(native.initializeAlignment(id, {}));
+    const noModel = native.initializeAlignment(id, {});
+    const again = await outcome(noModel);
+    cases.push({
+      name: name('model_free_result_fields'),
+      ok:
+        again === 'resolved' &&
+        hasOnlyResultKeys(await noModel, ['instanceId', 'hasModel']),
+    });
     const stillThere = await outcome(accurate(id, 1, 'hello world'));
     cases.push({
       name: name('second_init_of_an_id_is_a_reinit'),
@@ -8843,9 +8961,15 @@ async function speakerEmbeddingInitChecks(): Promise<CaseResult[]> {
       outcome(native.createSpeakerEmbeddingManager(managerId, dim))
     )
   );
-  const created = await outcome(
-    native.createSpeakerEmbeddingManager(managerId, 192)
-  );
+  const managerInit = native.createSpeakerEmbeddingManager(managerId, 192);
+  const created = await outcome(managerInit);
+  cases.push({
+    name: 'speaker_embedding_manager_init_result_fields',
+    ok:
+      created === 'resolved' &&
+      hasOnlyResultKeys(await managerInit, ['success']) &&
+      (await managerInit).success === true,
+  });
   const used = await outcome(
     native.speakerEmbeddingManagerNumSpeakers(managerId)
   );

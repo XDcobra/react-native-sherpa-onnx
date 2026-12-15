@@ -16,6 +16,29 @@ TEST_P(ResultJsValue, MatchesFrozenWire) {
 INSTANTIATE_TEST_SUITE_P(Modules, ResultJsValue, testing::ValuesIn(result_test::All()),
                          [](const auto& info) { return info.param.first; });
 
+TEST(DetectResult, EmptyCollectionsAndBlankDiagnosticsAreOmittedExceptModels) {
+  sherpaonnx::SttDetectResult result;
+  result.error = " \t";
+  result.paths.encoder = " ";
+  result.quantization = "\n";
+  auto value = sherpaonnx::BuildDetectResultValue(result);
+  EXPECT_EQ(value.CountNodes(), 6u);
+  for (auto key : {"paths", "error", "quantization", "detectionSources", "languages", "qnn"}) {
+    EXPECT_EQ(value.Find(key), nullptr) << key;
+  }
+  EXPECT_TRUE(value.Find("detectedModels")->AsArray().empty());
+}
+
+TEST(InitResult, NoPrivateFieldsAndOneNodePerScalar) {
+  for (const auto& [name, value] : result_test::Init()) {
+    EXPECT_EQ(value.Find("providerReport"), nullptr) << name;
+    EXPECT_EQ(value.Find("embeddingDim"), nullptr) << name;
+    EXPECT_EQ(value.Find("success") == nullptr, name.find("align_") == 0) << name;
+  }
+  EXPECT_EQ(sherpaonnx::BuildDiarizationInitJsValue({}).CountNodes(), 5u);
+  EXPECT_EQ(sherpaonnx::BuildAlignmentInitJsValue({}, {}, "id").CountNodes(), 3u);
+}
+
 TEST(SlidJsValue, DistributionAndTiesFollowFirstAppearance) {
   auto value = sherpaonnx::BuildSlidLabelsJsValue(
       {{0, 1, 0, "fr"}, {1, 2, 0, "fr"}, {2, 5, 0, "en"}, {5, 6, 0, "fr"}}, 1000);

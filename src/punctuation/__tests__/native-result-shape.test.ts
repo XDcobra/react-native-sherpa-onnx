@@ -1,5 +1,6 @@
 import type { Spec } from '../../NativeSherpaOnnx';
 import {
+  expectDetectShape,
   expectNativeShape,
   expectSharedResult,
   section,
@@ -59,4 +60,18 @@ it.each(['Offline', 'Online'])('uses the shared %s init builder', (mode) => {
     ),
     'BuildPunctuationInitJsValue'
   );
+});
+
+it('keeps the punctuation detect fields on a hit and a miss', () => {
+  expectDetectShape('punct', 'cnn_bilstm', 'bpe_vocab', true);
+});
+
+it('reports unknown for a blank init model type', () => {
+  expectNativeShape('punct_blank_init', {
+    success: true,
+    executionProvider: 'cpu',
+    providerAttempts: [],
+    modelType: 'unknown',
+    detectedModels: [],
+  });
 });

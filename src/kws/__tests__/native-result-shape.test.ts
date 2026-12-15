@@ -1,4 +1,5 @@
 import {
+  expectDetectShape,
   expectNativeShape,
   section,
   source,
@@ -30,4 +31,16 @@ it('passes the shared hit to Android and keeps direct iOS DTO consumption', () =
   expect(source('ios/kws/pipeline/KwsStreamingPipelineWorker.mm')).toContain(
     'maybeCommitHit(wrapper_->getResult('
   );
+});
+
+it('keeps the kws detect fields on a hit and a miss', () => {
+  expectDetectShape('kws', 'transducer', 'keywords', true);
+});
+
+it('keeps the kws init fields', () => {
+  expectNativeShape('kws_init', {
+    success: true,
+    executionProvider: 'cpu',
+    providerAttempts: [],
+  });
 });

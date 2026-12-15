@@ -9,7 +9,6 @@ import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.speakerembedding.core.BufferEmbedding
 import com.sherpaonnx.speakerembedding.core.flattenEnrollment
 import com.sherpaonnx.vad.core.VadOfflineResult
-import com.sherpaonnx.vad.core.vadInitPayload
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -136,6 +135,18 @@ class JniWritablesTest {
     assertThrows(IllegalStateException::class.java) { DiarizationWrittenResult(raw().apply { put("segmentCount", 0) }) }
   }
 
+  @Test fun writtenDiarizationAcceptsLongCountsWithoutNarrowing() {
+    fun raw(count: Long) = hashMapOf<String, Any>(
+      "segmentsToWrite" to listOf(mapOf("speaker" to 1)),
+      "segmentCount" to count,
+      "sampleRate" to 16000,
+    )
+    val result = DiarizationWrittenResult(raw(1L))
+    assertEquals(1, result.segments.size)
+    assertEquals(1L, result.payload["segmentCount"])
+    assertThrows(IllegalStateException::class.java) { DiarizationWrittenResult(raw(0x1_0000_0001L)) }
+  }
+
   @Test fun clusterRowsRemainATopLevelArrayOfMaps() {
     val rows = converter.soValueMapArray(listOf(
       mapOf("speaker" to 2, "embedding" to floatArrayOf(0.5f, 0f, -0.25f)),
@@ -149,9 +160,32 @@ class JniWritablesTest {
     assertTrue(converter.soValueMapArray(listOf(mapOf("key" to null)), "CODE").getMap(0)!!.hasKey("key"))
   }
 
+  @Test fun alignmentConsumesOnlyPrivateSuccess() {
+    val raw = hashMapOf<String, Any>("success" to true, "instanceId" to "a", "hasModel" to false)
+    val out = converter.soValueMap(initPayloadWithoutSuccess(raw), "CODE")
+    assertFalse(out.hasKey("success"))
+    assertFalse(out.hasKey("providerAttempts"))
+    assertFalse(out.getBoolean("hasModel"))
+    assertEquals("a", out.getString("instanceId"))
+    assertThrows(IllegalStateException::class.java) {
+      initPayloadWithoutSuccess(hashMapOf("success" to false))
+    }
+  }
+
+  @Test fun detectKeepsPublicFailureAndNestedRows() {
+    val raw = mapOf("success" to false, "isStreaming" to true, "detectedModels" to emptyList<Any>(),
+      "paths" to mapOf("encoder" to "/e"), "languages" to listOf(mapOf("iso6391Hint" to "en", "id" to "en-US")))
+    val out = converter.soValueMap(raw, "CODE")
+    assertFalse(out.getBoolean("success"))
+    assertTrue(out.getBoolean("isStreaming"))
+    assertEquals(0, out.getArray("detectedModels")!!.size())
+    assertEquals("/e", out.getMap("paths")!!.getString("encoder"))
+    assertEquals("en-US", out.getArray("languages")!!.getMap(0)!!.getString("id"))
+  }
+
   @Test fun vadConsumesPrivateFieldsAndPreservesStats() {
     val init = hashMapOf<String, Any>("success" to true, "executionProvider" to "cpu")
-    val info = converter.soValueMap(vadInitPayload(init), "CODE")
+    val info = converter.soValueMap(initPayloadWithoutSuccess(init), "CODE")
     assertFalse(info.hasKey("success"))
     assertEquals("cpu", info.getString("executionProvider"))
     val segments = arrayListOf(hashMapOf("startSample" to 0, "endSample" to 800))

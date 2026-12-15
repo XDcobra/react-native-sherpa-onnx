@@ -1,5 +1,6 @@
 import type { Spec } from '../../NativeSherpaOnnx';
 import {
+  expectDetectShape,
   expectNativeShape,
   expectSharedResult,
   section,
@@ -93,4 +94,29 @@ it('uses the same packed builder for both computes and manager lookup', () => {
     expect(objc).not.toMatch(/FloatVectorToNSArray\(|@"embedding"/);
     expectSharedResult(kotlin, objc, native, 'BuildSpeakerEmbeddingJsValue');
   }
+});
+
+it('keeps the speaker-embedding detect fields on a hit and a miss', () => {
+  expectDetectShape('speaker', 'wespeaker', 'model', false);
+});
+
+it('keeps the speaker-embedding init fields', () => {
+  expectNativeShape('speaker_init', {
+    success: true,
+    executionProvider: 'cpu',
+    providerAttempts: [],
+    dim: 192,
+    modelType: 'wespeaker',
+  });
+  expectNativeShape('speaker_manager_init', { success: true });
+});
+
+it('reports unknown for a blank init model type', () => {
+  expectNativeShape('speaker_empty_init', {
+    success: true,
+    executionProvider: 'cpu',
+    providerAttempts: [],
+    modelType: 'unknown',
+    dim: 192,
+  });
 });

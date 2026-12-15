@@ -1,5 +1,6 @@
 import type { Spec } from '../../NativeSherpaOnnx';
 import {
+  expectDetectShape,
   expectNativeShape,
   expectSharedResult,
   source,
@@ -71,4 +72,8 @@ it('uses shared init, identify and label builders', () => {
   for (const kind of ['Init', 'Identify', 'Labels']) {
     expectSharedResult(kotlin, ios, jni, 'BuildSlid' + kind + 'JsValue');
   }
+});
+
+it('keeps the language-identification detect fields on a hit and a miss', () => {
+  expectDetectShape('slid', 'whisper', 'encoder', false);
 });

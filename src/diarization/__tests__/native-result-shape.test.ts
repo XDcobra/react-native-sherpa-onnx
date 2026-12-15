@@ -1,5 +1,6 @@
 import type { Spec } from '../../NativeSherpaOnnx';
 import {
+  expectDetectShape,
   expectNativeShape,
   expectSharedResult,
   section,
@@ -129,4 +130,40 @@ it('keeps hand-built process, feed and cluster rows out of the bridges', () => {
   for (const code of [apple, android]) {
     expect(code).toContain('BuildDiarizationClusterEmbeddingsJsValue');
   }
+});
+
+it('keeps the diarization detect fields on a hit and a miss', () => {
+  expectDetectShape('diar', 'sortformer', 'metadata', true);
+});
+
+it('keeps the diarization init fields', () => {
+  expectNativeShape('diar_init', {
+    success: true,
+    executionProvider: 'cpu',
+    providerAttempts: [
+      {
+        provider: 'cpu',
+        model: 'segmentation',
+        outcome: 'created',
+        durationMs: 3.0,
+      },
+      {
+        provider: 'cpu',
+        model: 'embedding',
+        outcome: 'created',
+        durationMs: 3.0,
+      },
+    ],
+    sampleRate: 16000,
+  });
+  expectNativeShape('diar_stream_init', {
+    success: true,
+    executionProvider: 'cpu',
+    providerAttempts: [],
+    sampleRate: 16000,
+    maxSpeakers: 4,
+    feedSamples: 320,
+    strideSamples: 160,
+    latencySeconds: 0.25,
+  });
 });
