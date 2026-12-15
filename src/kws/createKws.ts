@@ -4,6 +4,7 @@ import {
 } from '../engine/engineLifecycle';
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { readFile } from '@dr.pogodin/react-native-fs';
+import { removeFileTree } from '../download/removeFileTree';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
@@ -37,38 +38,19 @@ import {
 
 /**
  * Read the optional init `keywordsPath` (already resolved to a file path) for the createStream
- * override.
+ * override. A `contentUri` / `securityScoped` source was copied to a temp file for the read: that
+ * copy is deleted afterwards, also when the read fails.
  * Do not pass this path into KeywordSpotterConfig.keywordsFile — upstream
  * InitKeywords aborts the process on encode failure. createStream rejects
  * instead (see docs/KNOWN_ISSUES.md).
  */
-async function loadKeywordsPathOverride(
-  keywordsPath: string | undefined,
-  packKeywordsPath: string | undefined
-): Promise<string | undefined> {
-  const path = keywordsPath?.trim();
-  if (!path) {
-    return undefined;
-  }
-  const pack = packKeywordsPath?.trim();
-  if (pack && path === pack) {
-    return undefined;
-  }
+async function readKeywordsFile(
+  path: string,
+  isTempCopy: boolean
+): Promise<string> {
+  let body: string;
   try {
-    const body = (await readFile(path, 'utf8')).trim();
-    if (!body) {
-      throw sdkError(
-        KwsErrorCode.INVALID_ARGUMENT,
-        `keywordsPath is empty: ${path}`
-      );
-    }
-    if (typeof __DEV__ !== 'undefined' && __DEV__) {
-      console.log('[SherpaOnnx:kws] keywordsPath deferred to createStream', {
-        keywordsPath: path,
-        chars: body.length,
-      });
-    }
-    return body;
+    body = (await readFile(path, 'utf8')).trim();
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     throw sdkInitError(
@@ -76,7 +58,24 @@ async function loadKeywordsPathOverride(
       `Failed to read keywordsPath (${path}): ${msg}`,
       { attempts: [] }
     );
+  } finally {
+    if (isTempCopy) {
+      await removeFileTree(path).catch(() => undefined);
+    }
   }
+  if (!body) {
+    throw sdkError(
+      KwsErrorCode.INVALID_ARGUMENT,
+      `keywordsPath is empty: ${path}`
+    );
+  }
+  if (typeof __DEV__ !== 'undefined' && __DEV__) {
+    console.log('[SherpaOnnx:kws] keywordsPath deferred to createStream', {
+      keywordsPath: path,
+      chars: body.length,
+    });
+  }
+  return body;
 }
 
 const nextKeywordSpottingInstanceId =
@@ -176,7 +175,10 @@ async function resolveInitPaths(
 
 /**
  * Create a keyword-spotting engine. Call `destroy()` when finished.
- * @throws {Error} `KWS_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
+ * @throws {Error} `KWS_INVALID_ARGUMENT` — custom model paths are incomplete or invalid, or `keywordsPath`
+ *   is not a FileSource or the file is empty.
+ * @throws {Error} `FILEIO_NOT_FOUND` / `FILEIO_*` — `keywordsPath` does not resolve to an existing file
+ *   (checked before the model is detected).
  * @throws {Error} Native init failed (`Keyword spotting initialization failed` / `KWS_INIT_FAILED`).
  */
 export async function createKws(
@@ -189,16 +191,28 @@ export async function createKws(
     );
   }
 
-  const detectedPaths = await resolveInitPaths(options);
-  const bridgeOptions = buildKwsInitBridgeOptions(detectedPaths, options);
+  // keywordsPath is checked and read before the native model detect: invalid options reject
+  // before any model file is read.
   const keywordsFile = await resolveOptionalFileSourcePath(
     options.keywordsPath,
     { errorCode: KwsErrorCode.INVALID_ARGUMENT, key: 'keywordsPath' }
   );
-  const keywordsPathOverride = await loadKeywordsPathOverride(
-    keywordsFile,
-    detectedPaths.keywords
-  );
+  const keywordsSourceKind = options.keywordsPath?.kind;
+  const keywordsBody = keywordsFile?.trim()
+    ? await readKeywordsFile(
+        keywordsFile.trim(),
+        keywordsSourceKind === 'contentUri' ||
+          keywordsSourceKind === 'securityScoped'
+      )
+    : undefined;
+
+  const detectedPaths = await resolveInitPaths(options);
+  const bridgeOptions = buildKwsInitBridgeOptions(detectedPaths, options);
+  // The pack's own keywords file is already applied by init.
+  const keywordsPathOverride =
+    keywordsFile?.trim() === detectedPaths.keywords?.trim()
+      ? undefined
+      : keywordsBody;
   const instanceId = nextKeywordSpottingInstanceId();
   const result = await SherpaOnnx.initializeKws(instanceId, bridgeOptions);
   if (!result.success) {

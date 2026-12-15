@@ -164,7 +164,7 @@ sherpa-onnx-cli text2token \
 | Goal | How | Engine lifecycle |
 | --- | --- | --- |
 | Default keywords from the pack | Omit overrides; detect uses `<modelDir>/keywords.txt` | — |
-| Different keywords file at engine create | `createKws({ keywordsPath })` — body applied on each `spot` via `createStream` (pack `keywords.txt` still used for spotter construction) | Create once; path must exist on disk; tokens must match pack `tokens.txt` |
+| Different keywords file at engine create | `createKws({ keywordsPath })` — body applied on each `spot` via `createStream` (pack `keywords.txt` still used for spotter construction) | Create once; `keywordsPath` is a `FileSource` (a string rejects with `KWS_INVALID_ARGUMENT`) that must resolve to a non-empty file, checked and read before the model is detected (a missing file rejects with `FILEIO_NOT_FOUND`); tokens must match pack `tokens.txt` |
 | New phrases for **one** `spot` session | `spot(..., { keywords })` → native `createStream(keywords)` | **Same engine** — no destroy |
 | Change phrases **mid** listening | `await pipeline.stop()` then `spot(..., { keywords: next })` again | Same engine |
 | Change `keywordsScore` / `keywordsThreshold` / `numTrailingBlanks` | Initialize the instance again (native module level: the same instance id re-inits in place), or `await engine.destroy()` then `createKws` again | Re-init required (init-time config) |
@@ -197,7 +197,7 @@ All init options are applied once in native code (`kws/sherpa-onnx-kws-init.h`),
 | `provider` | default `'cpu'` (blank = default) |
 | `debug` | default false |
 
-An option value that is not usable rejects with `KWS_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, or a value of the wrong type; so does a model path (`encoder`, `decoder`, `joiner`, `tokens`, `keywords`) that is missing. The quantization of an auto init is applied by the model detection (`detectKwsModel`) that resolves the model files before the native init; a model that cannot be found or loaded rejects with `KWS_INIT_FAILED`, `KWS_PROVIDER_FAILED` or `KWS_OUT_OF_MEMORY`. Option keys the native side does not know are ignored.
+An option value that is not usable rejects with `KWS_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, or a value of the wrong type; so does a model path (`encoder`, `decoder`, `joiner`, `tokens`, `keywords`) that is missing, and a `keywordsPath` that is not a `FileSource` or names an empty file. A `keywordsPath` that does not exist rejects with `FILEIO_NOT_FOUND` (other `FILEIO_*` codes for an unusable source); a `contentUri` / `securityScoped` source is copied to a temporary file for the read and the copy is deleted afterwards. The quantization of an auto init is applied by the model detection (`detectKwsModel`) that resolves the model files before the native init; a model that cannot be found or loaded rejects with `KWS_INIT_FAILED`, `KWS_PROVIDER_FAILED` or `KWS_OUT_OF_MEMORY`. Option keys the native side does not know are ignored.
 
 Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md): the new options are resolved completely first (an invalid option or a model that is not found rejects and leaves the running engine untouched), then the streaming pipeline of the id is stopped, the running uses are drained, the old engine is released and only then the new one is loaded. A call on an id without a usable engine (a failed re-init included) rejects with `KWS_INSTANCE_NOT_FOUND`, the same on both platforms; a second init of the id while one runs, or a drain that does not end within 10 s, rejects with `KWS_INSTANCE_BUSY`. A destroy never waits and is never busy.
 
@@ -436,7 +436,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | `KWS_DESTROY_FAILED` | The native release (`destroy`) failed unexpectedly (Android only: the iOS release always resolves). |
 | `KWS_DETECT_FAILED` | `detectKwsModel`: native model detection failed. |
 
-Additional `FILEIO_*` / detect errors can occur during model path resolution before native init.
+Additional `FILEIO_*` / detect errors can occur during model path resolution before native init, and for `keywordsPath` (`FILEIO_NOT_FOUND` when the file is missing) before the model is detected.
 
 ## Troubleshooting
 
