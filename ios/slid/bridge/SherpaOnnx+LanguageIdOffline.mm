@@ -359,15 +359,20 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
 
       for (size_t i = 0; i < speechSpans.size(); ++i) {
         const auto &span = speechSpans[i];
-        const int start = std::max(0, span.startSample);
-        const int end = std::min(span.endSample, inNumSamples);
-        const int frameCount = std::max(0, end - start);
+        // The shared clamp (so_clamp_sample_range), the same as Android.
+        SoSampleRange spanRange;
+        spanRange.has = true;
+        spanRange.start = span.startSample;
+        spanRange.end = span.endSample;
+        int start = 0;
+        int end = 0;
+        const bool hasFrames = so_clamp_sample_range(spanRange, inNumSamples, &start, &end);
 
         PaOfflineSampleView pcmView;
         std::string sliceErrCode;
         std::string sliceErrMsg;
         bool havePcm = false;
-        if (frameCount > 0) {
+        if (hasFrames) {
           if (!pa_acquire_offline_sample_view(audioInIdStr, start, end, &pcmView, &sliceErrCode,
                                               &sliceErrMsg)) {
             SoRejectIfFailed(so_offline_audio_view_error("LANGUAGE_ID_BUFFER_NOT_FOUND",

@@ -197,6 +197,7 @@ internal class SherpaOnnxAlignmentHelper {
         return
       }
       OfflineRun.preflight(OfflineRun.ALIGNMENT, audioId)
+      // Kotlin reads numSamples/sampleRate here: the anchors and options are validated before the native run.
       val audioEntry = PipelineAudioRegistry.getOffline(audioId)
       if (audioEntry == null) {
         // Released between the preflight and here.
@@ -446,6 +447,7 @@ internal class SherpaOnnxAlignmentHelper {
     sampleRate: Int,
   ): OfflinePcmSpan {
     val descriptor = AlignmentOptionParsers.parsePcmSliceDescriptor(pcm)
+    // Kotlin reads the rate and length to validate the slice before the native run.
     val entry = PipelineAudioRegistry.getOffline(descriptor.audioBufferId)
       ?: throw NativeCodedException(
         AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,

@@ -217,15 +217,7 @@ internal class SherpaOnnxSeparationHelper(
       rejectCoded(promise, e)
       return
     }
-    // Released between the preflight and here: the buffer is gone.
-    val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
-    if (audioInEntry == null) {
-      promise.reject(
-        SeparationErrorCodes.SEPARATION_BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: $audioInBufferId",
-      )
-      return
-    }
+    // Kotlin owns the write into the output entries (the input is read natively under the lease).
     val outputEntries = ArrayList<OfflineEntry.InMemory>(expectedStems)
     for (i in 0 until audioOutBufferIds.size()) {
       val outId = audioOutBufferIds.getString(i)!!
@@ -244,12 +236,7 @@ internal class SherpaOnnxSeparationHelper(
       Log.i(
         SeparationErrorCodes.TAG,
         "separateOfflineAudioBuffers: instanceId=$instanceId audioIn=$audioInBufferId " +
-          "numSamples=${audioInEntry.numSamples} sampleRate=${audioInEntry.sampleRate} " +
           "expectedStems=$expectedStems",
-      )
-      Log.i(
-        SeparationErrorCodes.TAG,
-        "separateOfflineAudioBuffers: bufferId=$audioInBufferId numSamples=${audioInEntry.numSamples}",
       )
       // The run holds a native lease on the engine from the buffer read to the stems; the model
       // rate the stems come back at is read under the same lease.

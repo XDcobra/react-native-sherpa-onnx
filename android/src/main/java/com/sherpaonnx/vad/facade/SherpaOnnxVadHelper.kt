@@ -386,12 +386,6 @@ class SherpaOnnxVadHelper(
       rejectCoded(promise, e)
       return
     }
-    val audio = PipelineAudioRegistry.getOffline(audioInBufferId)
-    if (audio == null) {
-      // Released between the preflight and here.
-      promise.reject(VadErrorCodes.BUFFER_NOT_FOUND, "Offline audio buffer not found: $audioInBufferId")
-      return
-    }
     val offlineOut = if (segmentOutBufferId.startsWith("seg_off_")) SegmentPipelineRegistry.getOffline(segmentOutBufferId) else null
     val liveOut = if (segmentOutBufferId.startsWith("seg_live_")) SegmentPipelineRegistry.getLive(segmentOutBufferId) else null
     if (offlineOut == null && liveOut == null) {
@@ -430,7 +424,7 @@ class SherpaOnnxVadHelper(
     }
     val out = Arguments.createMap().apply {
       putDouble("chunksProcessed", stats.chunksProcessed.toDouble())
-      putDouble("unitsRead", audio.numSamples.toDouble())
+      putDouble("unitsRead", stats.unitsRead.toDouble())
       putDouble("unitsWritten", stats.segmentCount.toDouble())
       putDouble("segmentCount", stats.segmentCount.toDouble())
       putDouble("speechDurationUs", stats.speechDurationUs.toDouble())
@@ -447,6 +441,8 @@ class SherpaOnnxVadHelper(
     val chunksProcessed: Int,
     val segmentCount: Int,
     val speechDurationUs: Long,
+    /** The samples the native run read (the buffer's own count, answered by the acquire). */
+    val unitsRead: Int,
   )
 
   /** iOS-aligned offline path, one native call under one lease: reset → windows → flush → pop. */
@@ -478,6 +474,7 @@ class SherpaOnnxVadHelper(
       chunksProcessed = (run["chunks"] as Number).toInt(),
       segmentCount = segments.size,
       speechDurationUs = speechDurationUs,
+      unitsRead = (run["frameCount"] as Number).toInt(),
     )
   }
 

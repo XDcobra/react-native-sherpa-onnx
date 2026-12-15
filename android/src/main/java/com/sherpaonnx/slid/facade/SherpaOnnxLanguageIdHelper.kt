@@ -9,7 +9,6 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.audio.pipeline.OfflineRun
-import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
@@ -117,6 +116,8 @@ internal class SherpaOnnxLanguageIdHelper {
   }
 
   /** What one identify call over a buffer (or a range of it) computed. */
+  private class LabelRun(val langs: List<String>, val sampleRate: Int)
+
   private class IdentifyResult(val lang: String, val frameCount: Int, val sampleRate: Int)
 
   /**
@@ -181,7 +182,7 @@ internal class SherpaOnnxLanguageIdHelper {
     starts: IntArray,
     ends: IntArray,
     where: String,
-  ): List<String> {
+  ): LabelRun {
     val opId = LanguageIdDebug.nextOpId()
     LanguageIdDebug.computeEnter(
       slidIdentity = instanceId.hashCode(),
@@ -195,6 +196,7 @@ internal class SherpaOnnxLanguageIdHelper {
         as? List<HashMap<String, Any>>
         ?: throw IllegalStateException("nativeComputeSpansFromBuffer returned null")
       val langs = ArrayList<String>(results.size)
+      var sampleRate = 0
       for (raw in results) {
         val success = raw["success"] as? Boolean ?: false
         if (!success) {
@@ -205,9 +207,10 @@ internal class SherpaOnnxLanguageIdHelper {
           throw IllegalStateException(err)
         }
         langs.add((raw["lang"] as? String)?.trim().orEmpty())
+        sampleRate = (raw["sampleRate"] as? Number)?.toInt() ?: sampleRate
       }
       check(langs.size == starts.size) { "nativeComputeSpansFromBuffer returned ${langs.size} of ${starts.size} spans" }
-      return langs
+      return LabelRun(langs, sampleRate)
     } finally {
       LanguageIdDebug.computeLeave(
         slidIdentity = instanceId.hashCode(),
@@ -318,15 +321,6 @@ internal class SherpaOnnxLanguageIdHelper {
       rejectCoded(promise, e)
       return
     }
-    val audioInEntry = PipelineAudioRegistry.getOffline(audioInId)
-    if (audioInEntry == null) {
-      // Released between the preflight and here.
-      promise.reject(
-        LanguageIdErrorCodes.BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: $audioInId"
-      )
-      return
-    }
 
     if (segmentsInId.isBlank() || !segmentsInId.startsWith("seg_off_")) {
       promise.reject(
@@ -369,7 +363,6 @@ internal class SherpaOnnxLanguageIdHelper {
 
     run {
       try {
-        val sampleRate = audioInEntry.sampleRate
         val allSegments = segmentsInEntry.snapshotSegments()
         val speechSpans = allSegments.filter { it.kind == "speech" && it.endSample > it.startSample }
 
@@ -385,10 +378,13 @@ internal class SherpaOnnxLanguageIdHelper {
           return@run
         }
 
-        // One native call labels every span under one lease.
-        val spanStarts = IntArray(speechSpans.size) { speechSpans[it].startSample.coerceAtLeast(0) }
-        val spanEnds = IntArray(speechSpans.size) { speechSpans[it].endSample.coerceAtMost(audioInEntry.numSamples) }
-        val langs = computeLangs(instanceId, audioInId, spanStarts, spanEnds, "offline.label")
+        // One native call labels every span under one lease; native clamps each span to the buffer
+        // (so_clamp_sample_range) and answers the buffer's sample rate.
+        val spanStarts = IntArray(speechSpans.size) { speechSpans[it].startSample }
+        val spanEnds = IntArray(speechSpans.size) { speechSpans[it].endSample }
+        val labelRun = computeLangs(instanceId, audioInId, spanStarts, spanEnds, "offline.label")
+        val langs = labelRun.langs
+        val sampleRate = labelRun.sampleRate
 
         val records = ArrayList<SegmentRecord>(speechSpans.size)
         val segmentsArray = Arguments.createArray()

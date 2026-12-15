@@ -95,7 +95,8 @@ bool PutFloat(JNIEnv* env, jobject map, jmethodID putId, const char* key, jfloat
 
 jobject DiarizationProcessResultToJava(
     JNIEnv* env,
-    const sherpaonnx::DiarizationProcessResult& result
+    const sherpaonnx::DiarizationProcessResult& result,
+    int inputSampleRate = 0
 ) {
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
@@ -107,6 +108,10 @@ jobject DiarizationProcessResultToJava(
   PutInt(env, map, mapPut, "numSpeakers", result.numSpeakers);
   if (result.sampleRate > 0) {
     PutInt(env, map, mapPut, "sampleRate", result.sampleRate);
+  }
+  // The rate of the buffer a buffer run read (the segment samples are in it).
+  if (inputSampleRate > 0) {
+    PutInt(env, map, mapPut, "inputSampleRate", inputSampleRate);
   }
 
   jclass listClass = env->FindClass("java/util/ArrayList");
@@ -327,7 +332,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
   sherpaonnx::DiarizationProcessResult result =
       wrapper->processMonoSamples(view.data, n, view.sampleRate, includeOverlap == JNI_TRUE, onProgress,
                                   [&run] { return run.IsStopped(); });
-  return DiarizationProcessResultToJava(env, result);
+  return DiarizationProcessResultToJava(env, result, static_cast<int>(view.sampleRate));
 }
 
 JNIEXPORT jobject JNICALL
