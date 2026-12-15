@@ -248,9 +248,8 @@ Engine, detect, enrollment, and offline result types: [speaker-identification-of
 | Code / token | Typical reason |
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. Also when `attachedSegmentationEngineId` or `segmentLiveBufferId` is missing. |
-| `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` | Non-live audio or segment Out (use offline `labelOfflineSegments` instead). |
+| `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` | Non-live audio or segment Out (use offline `labelOfflineSegments` instead), or `onLabeled` provided but not a function. |
 | `SPEAKER_IDENTIFICATION_DESTROYED` | A method was called after `destroy()`. |
-| `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` | `onLabeled` provided but not a function. |
 | `SPEAKER_IDENTIFICATION_BUFFER_NOT_FOUND` | A live audio or segment buffer id is unknown or released. |
 | `SPEAKER_IDENTIFICATION_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
 | `SPEAKER_IDENTIFICATION_BUFFER_NOT_RECORDING` | The live audio input or live segment output is not recording. |

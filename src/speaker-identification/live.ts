@@ -39,6 +39,7 @@ import {
   isLiveSegmentSource,
 } from '../livePipeline/sources';
 import { assertCallbackOption } from '../utils/assertCallbackOption';
+import { SpeakerIdentificationErrorCode } from './types';
 
 const DEFAULT_THRESHOLD = 0.5;
 
@@ -54,7 +55,7 @@ function assertLiveLabelOptions(
 ): void {
   assertCallbackOption(
     options?.onLabeled,
-    'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+    SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
     'options.onLabeled'
   );
 }

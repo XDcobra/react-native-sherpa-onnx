@@ -208,7 +208,7 @@ export interface SpeakerIdentificationEngine {
    * - `string[]`: one name per speech span (`names.length` must equal the speech-span
    *   count after skipping silence/empty rows). Duplicate names in the list are
    *   grouped and averaged under that speaker (same multi-embedding `add` path).
-   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` — names, spans, or options are invalid.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` — names, spans, or options are invalid.
    * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_FAILED` — embedding extract failed.
    * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native manager add failed.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
@@ -249,7 +249,7 @@ export interface SpeakerIdentificationEngine {
   /**
    * Identify each speech span and write a labeled copy into an empty
    * `segmentsOut` buffer (`payload.source: 'sid'`).
-   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` — buffers or label options are invalid.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` — buffers or label options are invalid.
    * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_FAILED` — embedding extract failed.
    * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native search failed.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
@@ -264,7 +264,7 @@ export interface SpeakerIdentificationEngine {
   /**
    * Live overload: attach speech segmentation to `audioIn`, label each committed
    * utterance into `segmentsOut`, and return a pipeline handle.
-   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` — live label options are invalid.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` — live label options are invalid.
    * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` — live/offline overload mismatch or bad buffers.
    * @throws {Error} `SPEAKER_IDENTIFICATION_LABEL_FAILED` — live labeling pipeline failed.
    * @throws {Error} `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` — live path requires a segmentation policy, `attachedSegmentationEngineId` or `segmentLiveBufferId`.
@@ -302,7 +302,7 @@ export interface SpeakerIdentificationEngine {
    *   the speech-span count after skipping silence/empty rows).
    *
    * Returns per-span match flags plus aggregate counts.
-   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` — names, spans, or options are invalid.
+   * @throws {Error} `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` — names, spans, or options are invalid.
    * @throws {Error} `SPEAKER_EMBEDDING_COMPUTE_FAILED` — embedding extract failed.
    * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — native verify failed.
    * @throws {Error} `ORCHESTRATION_CANCELLED` — `options.signal` aborted.
@@ -367,7 +367,6 @@ export const SpeakerIdentificationErrorCode = {
   ENROLL_INVALID_RESULT: 'SPEAKER_IDENTIFICATION_ENROLL_INVALID_RESULT',
   INSTANCE_NOT_FOUND: 'SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND',
   INVALID_ARGUMENT: 'SPEAKER_IDENTIFICATION_INVALID_ARGUMENT',
-  INVALID_OPTIONS: 'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
   LABEL_FAILED: 'SPEAKER_IDENTIFICATION_LABEL_FAILED',
   MANAGER_NOT_FOUND: 'SPEAKER_IDENTIFICATION_MANAGER_NOT_FOUND',
   PIPELINE_ALREADY_RUNNING: 'SPEAKER_IDENTIFICATION_PIPELINE_ALREADY_RUNNING',

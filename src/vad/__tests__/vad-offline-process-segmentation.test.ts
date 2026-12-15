@@ -495,7 +495,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
           onSegment: 'nope' as unknown as () => void,
         },
       })
-    ).rejects.toMatchObject({ code: 'VAD_INVALID_OPTIONS' });
+    ).rejects.toMatchObject({ code: 'VAD_INVALID_ARGUMENT' });
   });
 
   it('segmented mode does not emit progress when onProgress is undefined', async () => {
@@ -827,7 +827,7 @@ describe('VAD offline process: segmentation modes, native passes, and onProgress
           ) => void,
         },
       })
-    ).rejects.toMatchObject({ code: 'VAD_INVALID_OPTIONS' });
+    ).rejects.toMatchObject({ code: 'VAD_INVALID_ARGUMENT' });
 
     expect(mockRunVadOffline).not.toHaveBeenCalled();
   });

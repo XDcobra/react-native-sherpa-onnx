@@ -408,3 +408,26 @@ describe('provider error codes of every engine module (L5)', () => {
     }
   );
 });
+
+describe('no *_INVALID_OPTIONS code beside INVALID_ARGUMENT', () => {
+  const walk = (dir: string): string[] =>
+    fs
+      .readdirSync(dir, { withFileTypes: true })
+      .flatMap((e) =>
+        e.isDirectory()
+          ? walk(path.join(dir, e.name))
+          : /\.tsx?$/.test(e.name)
+          ? [path.join(dir, e.name)]
+          : []
+      );
+
+  it.each(['vad', 'speaker-identification'])(
+    '%s reports invalid options as INVALID_ARGUMENT',
+    (dir) => {
+      const offenders = walk(path.join(__dirname, '..', dir)).filter((f) =>
+        fs.readFileSync(f, 'utf8').includes('INVALID_OPTIONS')
+      );
+      expect(offenders).toEqual([]);
+    }
+  );
+});

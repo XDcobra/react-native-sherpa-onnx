@@ -537,12 +537,12 @@ export async function createStreamingVad(
       const offlineOptions = (input as VadOfflineProcessInput).options ?? {};
       assertCallbackOption(
         offlineOptions.onProgress,
-        'VAD_INVALID_OPTIONS',
+        VadErrorCode.INVALID_ARGUMENT,
         'options.onProgress'
       );
       assertCallbackOption(
         offlineOptions.onSegment,
-        'VAD_INVALID_OPTIONS',
+        VadErrorCode.INVALID_ARGUMENT,
         'options.onSegment'
       );
 

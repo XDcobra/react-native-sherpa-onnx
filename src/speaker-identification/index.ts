@@ -220,7 +220,7 @@ function assertSegmentOptions(
 ): void {
   assertCallbackOption(
     options?.onProgress,
-    'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+    SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
     'options.onProgress'
   );
 }
@@ -229,7 +229,7 @@ function assertLabelOptions(options?: SpeakerIdentificationLabelOptions): void {
   assertSegmentOptions(options);
   assertCallbackOption(
     options?.onLabeled,
-    'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+    SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
     'options.onLabeled'
   );
 }
@@ -240,7 +240,7 @@ function assertVerifyOptions(
   assertSegmentOptions(options);
   assertCallbackOption(
     options?.onVerified,
-    'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+    SpeakerIdentificationErrorCode.INVALID_ARGUMENT,
     'options.onVerified'
   );
 }

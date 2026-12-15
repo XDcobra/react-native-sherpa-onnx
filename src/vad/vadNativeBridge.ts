@@ -15,7 +15,7 @@ import type {
 import { encodeProviderRequest } from '../provider';
 import type { VadInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
 import { resolveFileSource } from '../detect/resolveModelInput';
-import { resolveVadCustomConfigPaths } from './customConfig';
+import { resolveVadCustomConfigPaths, VadErrorCode } from './customConfig';
 
 export type { VadInitBridgeOptions };
 
@@ -61,7 +61,7 @@ function resolveRuntimeTuningOptions(
       return runtimeOptions.sileroVad;
     }
     throw sdkError(
-      'VAD_INVALID_OPTIONS',
+      VadErrorCode.INVALID_ARGUMENT,
       'VAD runtime options mismatch: expected sileroVad options for silero_vad model'
     );
   }
@@ -69,7 +69,7 @@ function resolveRuntimeTuningOptions(
     return runtimeOptions.tenVad;
   }
   throw sdkError(
-    'VAD_INVALID_OPTIONS',
+    VadErrorCode.INVALID_ARGUMENT,
     'VAD runtime options mismatch: expected tenVad options for ten_vad model'
   );
 }
