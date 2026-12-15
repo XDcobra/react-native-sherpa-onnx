@@ -2768,7 +2768,8 @@ export interface Spec extends TurboModule {
   }>;
 
   /**
-   * @param operationId - When set, native emits `diarizationProgress` events
+   * @param operationId - Identifies the run for cancellation and progress.
+   * @param reportProgress - Emit `diarizationProgress` events
    *   `{ operationId, instanceId, fraction, phase, current, total }` while it runs.
    */
   diarizeOffline(
@@ -2776,7 +2777,8 @@ export interface Spec extends TurboModule {
     audioInBufferId: string,
     segmentsOutBufferId: string,
     includeOverlap?: boolean,
-    operationId?: string | null
+    operationId?: string | null,
+    reportProgress?: boolean
   ): Promise<DiarizationProcessNativeResult>;
 
   reclusterDiarization(
@@ -2790,7 +2792,7 @@ export interface Spec extends TurboModule {
     instanceId: string
   ): Promise<Array<{ speaker: number; embedding: number[] }>>;
 
-  cancelDiarization(instanceId: string): Promise<void>;
+  cancelDiarization(instanceId: string, operationId: string): Promise<void>;
 
   destroyDiarization(instanceId: string): Promise<void>;
 

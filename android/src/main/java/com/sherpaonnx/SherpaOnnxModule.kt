@@ -8351,18 +8351,28 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     segmentsOutBufferId: String,
     includeOverlap: Boolean?,
     operationId: String?,
+    reportProgress: Boolean?,
     promise: Promise
   ) {
-    // A run: its own queue, so a destroy of the instance never waits for it.
-    runOffModuleRun("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
-      diarizationHelper.diarizeOffline(
-        instanceId,
-        audioInBufferId,
-        segmentsOutBufferId,
-        includeOverlap == true,
-        operationId?.trim()?.takeIf { it.isNotEmpty() },
-        promise,
-      )
+    // Register in call order. The run queue either drops the registration or runs the block.
+    val run = diarizationHelper.beginRun(instanceId, operationId, promise) ?: return
+    runOffModuleRunAccepted(
+      "diarization:$instanceId", promise, "DIARIZATION_FAILED",
+      onDropped = { diarizationHelper.endRun(run); false },
+    ) {
+      try {
+        diarizationHelper.diarizeOffline(
+          instanceId,
+          audioInBufferId,
+          segmentsOutBufferId,
+          includeOverlap == true,
+          operationId?.takeIf { reportProgress == true && it.isNotBlank() },
+          run,
+          promise,
+        )
+      } finally {
+        diarizationHelper.endRun(run)
+      }
     }
   }
 
@@ -8392,8 +8402,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun cancelDiarization(instanceId: String, promise: Promise) {
-    diarizationHelper.cancelDiarization(instanceId, promise)
+  override fun cancelDiarization(instanceId: String, operationId: String, promise: Promise) {
+    diarizationHelper.cancelDiarization(instanceId, operationId, promise)
   }
 
   override fun destroyDiarization(instanceId: String, promise: Promise) {

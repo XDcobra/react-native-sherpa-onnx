@@ -178,9 +178,16 @@ DiarizationProcessResult DiarizationWrapper::processMonoSamples(
 
   const std::string provider = pImpl->session.executionProvider();
   try {
-    return MarkProviderFailure(
-        ToProcessResult(pImpl->session.Process(monoSamples, numSamples, sampleRate, opts)),
-        provider);
+    const auto result = pImpl->session.Process(monoSamples, numSamples, sampleRate, opts);
+    // A single window has no between-window poll. Honor a stop during it
+    // (or during the last embedding or clustering) before publishing success.
+    if (result.status.ok && isCancelled && isCancelled()) {
+      DiarizationProcessResult cancelled;
+      cancelled.errorCode = diarization::kErrCancelled;
+      cancelled.error = "diarization cancelled";
+      return cancelled;
+    }
+    return MarkProviderFailure(ToProcessResult(result), provider);
   } catch (const std::exception& e) {
     // Any engine exception (the segmentation / embedding models catch their own
     // Run errors; this is the backstop): reject, never terminate. A std::bad_alloc

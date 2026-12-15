@@ -8115,7 +8115,8 @@ async function diarizationResultChecks(
       input.bufferId,
       out.bufferId,
       true,
-      null
+      null,
+      false
     );
     const rows = await native.getDiarizationClusterEmbeddings(id);
     const inline = await native.reclusterDiarization(id, -1, 0.5, false);
@@ -8284,7 +8285,8 @@ async function diarizationInitChecks(): Promise<CaseResult[]> {
           input.bufferId,
           out.bufferId,
           false,
-          null
+          null,
+          false
         );
       } finally {
         await releasePipelineAudioBuffer(input).catch(() => undefined);
@@ -10162,7 +10164,7 @@ function offlineRunRows(): OfflineRunRow[] {
       segmentOutput: async (e, populatedSeg, validIn) =>
         e.diarize(validIn, populatedSeg),
       native: async (native, iid, input, outs) =>
-        native.diarizeOffline(iid, input, await outs.seg(), false, null),
+        native.diarizeOffline(iid, input, await outs.seg(), false, null, false),
     },
     {
       name: 'vad',

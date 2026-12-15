@@ -131,6 +131,7 @@ describe('diarize progress', () => {
     await engine.diarize('off_audio', 'seg_off_out', { onProgress });
 
     const operationId = native.diarizeOffline.mock.calls[0]?.[4];
+    expect(native.diarizeOffline.mock.calls[0]?.[5]).toBe(true);
     expect(typeof operationId).toBe('string');
     expect(onProgress.mock.calls.map((c) => c[0])).toEqual([
       expect.objectContaining({
@@ -147,7 +148,7 @@ describe('diarize progress', () => {
     expect(mockRemove).toHaveBeenCalled();
   });
 
-  it('passes no operation id without onProgress', async () => {
+  it('passes no operation id without progress or a signal', async () => {
     const engine = await createEngine();
     native.diarizeOffline.mockResolvedValue({
       success: true,
@@ -164,6 +165,7 @@ describe('diarize progress', () => {
       'seg_off_out',
       false,
       null,
+      false,
     ]);
     expect(mockListeners).toHaveLength(0);
   });

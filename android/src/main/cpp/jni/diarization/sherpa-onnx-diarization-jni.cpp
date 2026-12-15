@@ -85,18 +85,40 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeCheckIn
   AcquireOfflineOrThrow(env, instanceId);
 }
 
+// The module queue registers before dispatch, so a cancel cannot overtake a queued run.
+// Kotlin owns the guard until the synchronous process returns or the queue drops the run.
+JNIEXPORT jlong JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeBeginDiarization(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring operationId) {
+  jlong handle = 0;
+  sherpaonnx::JniGuardNativeRun(env, "Begin diarization", [&] {
+    const auto id = sherpaonnx::JStringToUtf8(env, instanceId);
+    if (env->ExceptionCheck()) return;
+    const auto op = sherpaonnx::JStringToUtf8(env, operationId);
+    if (env->ExceptionCheck()) return;
+    handle = reinterpret_cast<jlong>(new sherpaonnx::so_run::RunGuard(sherpaonnx::DiarizationRuns(), id, op));
+  });
+  return handle;
+}
+
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeEndDiarization(
+    JNIEnv* /* env */, jclass /* clazz */, jlong handle) {
+  delete reinterpret_cast<sherpaonnx::so_run::RunGuard*>(handle);
+}
+
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcessDiarizationFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId, jboolean includeOverlap,
-    jobject progressCallback) {
-  // The run registers first (a destroy / re-init quiesce then sees every run that holds or is about
-  // to hold a lease and cancels it), then the instance (blank id, no usable engine: coded) is
-  // leased for the whole run: the buffer read and the process call.
-  const std::string runId = sherpaonnx::JStringToUtf8(env, instanceId);
-  if (env->ExceptionCheck()) return nullptr;
-  sherpaonnx::so_run::RunGuard run(sherpaonnx::DiarizationRuns(), runId);
+    jlong handle, jobject progressCallback) {
+  const auto* run = reinterpret_cast<const sherpaonnx::so_run::RunGuard*>(handle);
+  if (!run) return nullptr;
   OfflineLease wrapper = AcquireOfflineOrThrow(env, instanceId);
   if (!wrapper) return nullptr;
+  if (run->IsStopped()) {
+    sherpaonnx::JniThrowCoded(env, "DIARIZATION_CANCELLED", "Diarization cancelled while queued");
+    return nullptr;
+  }
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
   if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kDiarization, bufferId, -1, -1, &view)) {
@@ -142,7 +164,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
   }
   return sherpaonnx::JniResult(env, "Speaker diarization", [&] {
     auto result = wrapper->processMonoSamples(view.data, n, view.sampleRate, includeOverlap == JNI_TRUE,
-                                               onProgress, [&run] { return run.IsStopped(); });
+                                               onProgress, [run] { return run->IsStopped(); });
     // Android populates the output buffer in Kotlin. The public timeline remains empty.
     auto records = sherpaonnx::BuildDiarizationSegmentsJsValue(result.segments);
     auto out = sherpaonnx::BuildDiarizationProcessJsValue(std::move(result), view.sampleRate);
@@ -175,15 +197,20 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeGetClus
   });
 }
 
-// Cancels the offline runs of the instance (the quiesce step of a re-init or a destroy runs it
-// through the `quiesce` Runnable, and cancelDiarization calls it): the runs end with
-// DIARIZATION_CANCELLED. A no-op for an id nothing runs on.
+// Only the destroy/re-init quiesce Runnable passes null. An empty operation id is a no-op.
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeCancelDiarization(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  LOGI("nativeCancelDiarization: instanceId=%s", id.c_str());
-  sherpaonnx::DiarizationRuns().StopAll(id);
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring operationId) {
+  sherpaonnx::JniGuardNativeRun(env, "Cancel diarization", [&] {
+    const auto id = sherpaonnx::JStringToUtf8(env, instanceId);
+    if (env->ExceptionCheck()) return;
+    if (!operationId) {
+      sherpaonnx::DiarizationRuns().StopAll(id);
+      return;
+    }
+    const auto op = sherpaonnx::JStringToUtf8(env, operationId);
+    if (!env->ExceptionCheck()) sherpaonnx::DiarizationRuns().StopOperation(id, op);
+  });
 }
 
 // Destroy, deferred-free: the id is gone at once (a new use is DIARIZATION_INSTANCE_NOT_FOUND),
