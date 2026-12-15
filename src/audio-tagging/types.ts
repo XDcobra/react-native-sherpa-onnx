@@ -49,7 +49,19 @@ export const DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY: SegmentationPolicy = {
 export const AUDIO_TAGGING_LIVE_MIN_SPAN_MS = 1500;
 
 export const AudioTaggingErrorCode = {
+  /** A blank instance id, an init option that is not usable, or a malformed input. */
   INVALID_ARGUMENT: 'AUDIO_TAGGING_INVALID_ARGUMENT',
+  /**
+   * No usable engine for the instance id: never initialized, destroyed, or its re-init failed
+   * (the id stays registered without an engine until an init succeeds or it is destroyed).
+   */
+  INSTANCE_NOT_FOUND: 'AUDIO_TAGGING_INSTANCE_NOT_FOUND',
+  /**
+   * An init of the same instance id already runs, or a running use of its engine did not end
+   * within the wait of a re-init: nothing was released or loaded, the engine is still usable. A
+   * destroy is never busy.
+   */
+  INSTANCE_BUSY: 'AUDIO_TAGGING_INSTANCE_BUSY',
   INIT_FAILED: 'AUDIO_TAGGING_INIT_FAILED',
   DESTROYED: 'AUDIO_TAGGING_DESTROYED',
   TAG_FAILED: 'AUDIO_TAGGING_TAG_FAILED',
@@ -75,15 +87,16 @@ export const AudioTaggingErrorCode = {
    */
   OUT_OF_MEMORY: 'AUDIO_TAGGING_OUT_OF_MEMORY',
   BUFFER_EMPTY: 'AUDIO_TAGGING_BUFFER_EMPTY',
+  /** The native release failed unexpectedly (a destroy never waits and is never busy). */
   DESTROY_FAILED: 'AUDIO_TAGGING_DESTROY_FAILED',
   DETECT_FAILED: 'AUDIO_TAGGING_DETECT_FAILED',
   FAILED: 'AUDIO_TAGGING_FAILED',
-  NOT_INITIALIZED: 'AUDIO_TAGGING_NOT_INITIALIZED',
 } as const;
 
 export type AudioTaggingInitializeOptionsShared = {
-  /** Default top-K applied when `tag()` omits `topK`. */
+  /** Default top-K applied when `tag()` omits `topK` (whole number, below 1 = the default). Default: 5 */
   topK?: number;
+  /** Inference threads (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -91,6 +104,7 @@ export type AudioTaggingInitializeOptionsShared = {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
+  /** Native debug logging. Default: false */
   debug?: boolean;
 };
 
@@ -98,6 +112,7 @@ export type AudioTaggingAutoInitializeOptions =
   AudioTaggingInitializeOptionsShared & {
     initMode?: 'auto';
     modelSource: FileSource;
+    /** Quantization preference, honoured by the native model detection. Defaults to 'auto'. */
     quantization?: QuantizationPreference;
     modelType?: AudioTaggingModelType;
   };
@@ -213,7 +228,7 @@ export interface AudioTaggingEngine {
    * @throws {Error} `AUDIO_TAGGING_INVALID_ARGUMENT` — audio or options are invalid.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmented auto policy fields are invalid.
    * @throws {Error} `AUDIO_TAGGING_TAG_FAILED` — native tag failed.
-   * @throws {Error} `AUDIO_TAGGING_NOT_INITIALIZED` — engine is not initialized.
+   * @throws {Error} `AUDIO_TAGGING_INSTANCE_NOT_FOUND` — no usable engine for this instance (destroyed, or its re-init failed).
    * @throws {Error} `AUDIO_TAGGING_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `AUDIO_TAGGING_BUFFER_EMPTY` — audio buffer has no samples.
    * @throws {Error} `AUDIO_TAGGING_OUT_OF_MEMORY` — native ran out of memory.
