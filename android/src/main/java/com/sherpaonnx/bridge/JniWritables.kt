@@ -6,33 +6,46 @@ import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.errors.NativeCodedException
 
 /**
- * Plain JNI maps / lists (String, Number, Boolean) -> React writables. The mirror of
- * `jni/jni_so_value.h`: a null list element is kept as a null (`pushNull`, like NSNull on iOS), a
- * null map value is an absent key. A value of any other type is never dropped silently: it fails
- * the whole conversion with a [NativeCodedException] carrying [internalCode], the module's
- * internal-error code.
+ * JNI maps and lists to React writables. Lists always preserve null positions. Unsupported
+ * types fail the conversion with a [NativeCodedException] carrying the module's error code.
  */
-internal object JniWritables {
-  fun map(raw: Map<*, *>, internalCode: String): WritableMap {
-    val out = Arguments.createMap()
+internal object JniWritables : WritableConverter(Arguments::createMap, Arguments::createArray)
+
+// Inject the factories so the same recursion can run with JavaOnlyMap/Array on the JVM.
+internal open class WritableConverter(
+  private val newMap: () -> WritableMap,
+  private val newArray: () -> WritableArray,
+) {
+  // The JNI converter omits absent keys. Every remaining null is an explicit JS null.
+  fun soValueMap(raw: Map<*, *>, internalCode: String): WritableMap =
+    map(raw, internalCode, keepNulls = true)
+
+  // Preserve null omission for hand-built PDF and document structure maps.
+  fun map(raw: Map<*, *>, internalCode: String): WritableMap =
+    map(raw, internalCode, keepNulls = false)
+
+  private fun map(raw: Map<*, *>, internalCode: String, keepNulls: Boolean): WritableMap {
+    val out = newMap()
     for ((k, v) in raw) {
       val key = k as? String ?: throw unsupported(internalCode, "map key", k)
       when (v) {
-        null -> Unit
+        null -> if (keepNulls) out.putNull(key)
         is String -> out.putString(key, v)
         is Boolean -> out.putBoolean(key, v)
         is Int -> out.putInt(key, v)
         is Number -> out.putDouble(key, v.toDouble())
-        is Map<*, *> -> out.putMap(key, map(v, internalCode))
-        is List<*> -> out.putArray(key, array(v, internalCode))
+        is Map<*, *> -> out.putMap(key, map(v, internalCode, keepNulls))
+        is FloatArray -> out.putArray(key, array(v))
+        is IntArray -> out.putArray(key, array(v))
+        is List<*> -> out.putArray(key, array(v, internalCode, keepNulls))
         else -> throw unsupported(internalCode, "value of '$key'", v)
       }
     }
     return out
   }
 
-  fun array(raw: List<*>, internalCode: String): WritableArray {
-    val out = Arguments.createArray()
+  private fun array(raw: List<*>, internalCode: String, keepNulls: Boolean): WritableArray {
+    val out = newArray()
     for (v in raw) {
       when (v) {
         null -> out.pushNull()
@@ -40,12 +53,22 @@ internal object JniWritables {
         is Boolean -> out.pushBoolean(v)
         is Int -> out.pushInt(v)
         is Number -> out.pushDouble(v.toDouble())
-        is Map<*, *> -> out.pushMap(map(v, internalCode))
-        is List<*> -> out.pushArray(array(v, internalCode))
+        is Map<*, *> -> out.pushMap(map(v, internalCode, keepNulls))
+        is FloatArray -> out.pushArray(array(v))
+        is IntArray -> out.pushArray(array(v))
+        is List<*> -> out.pushArray(array(v, internalCode, keepNulls))
         else -> throw unsupported(internalCode, "list element", v)
       }
     }
     return out
+  }
+
+  private fun array(raw: FloatArray) = newArray().apply {
+    for (v in raw) pushDouble(v.toDouble())
+  }
+
+  private fun array(raw: IntArray) = newArray().apply {
+    for (v in raw) pushInt(v)
   }
 
   private fun unsupported(code: String, what: String, value: Any?) =
