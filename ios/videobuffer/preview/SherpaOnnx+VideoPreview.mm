@@ -356,8 +356,14 @@ void RemoveBackgroundObserverIfIdle() {
     }
     spec->compositionJson = [cjson UTF8String];
     // A renderer may attach (or be rebuilt) after this update returns.
-    spec->lutFileLease = std::shared_ptr<const void>((__bridge_retained void *)lutFiles,
-                                                    [](const void *files) { CFRelease(files); });
+    // The last spec can be dropped on the render thread. Scope teardown unpins
+    // the LUTs and can evict files from disk.
+    spec->lutFileLease = std::shared_ptr<const void>(
+        (__bridge_retained void *)lutFiles, [](const void *files) {
+          dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            CFRelease(files);
+          });
+        });
   }
   auto st = p->SetComposition(spec);
   if (!st.ok) {
