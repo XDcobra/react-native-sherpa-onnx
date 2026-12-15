@@ -229,9 +229,13 @@ TEST(VadInitResolve, AutoInitDetectsAndPassesTheQuantization) {
   ASSERT_FALSE(e.failed()) << e.message;
   EXPECT_NE(c.modelPath.find("int8"), std::string::npos) << c.modelPath;
   e = ResolveVadInit(Opts({{"modelDir", S(dir.str().c_str())}, {"quantization", S("fp16")}}), {}, &c);
+  // A variant the pack does not have falls back to the file it has.
+  ASSERT_FALSE(e.failed()) << e.message;
+  EXPECT_FALSE(c.modelPath.empty());
+  ModelDir empty("silero_vad", {"readme.txt"});
+  e = ResolveVadInit(Opts({{"modelDir", S(empty.str().c_str())}, {"quantization", S("int8")}}), {}, &c);
   EXPECT_EQ(e.kind, SoInitErrorKind::kDetect);
   EXPECT_STREQ(kVadCodes.codeFor(e.kind), "VAD_INIT_FAILED");
-  EXPECT_NE(e.message.find("quantization"), std::string::npos) << e.message;
 }
 
 TEST(VadInitResolve, AutoInitRules) {

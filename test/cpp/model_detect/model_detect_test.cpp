@@ -1177,9 +1177,11 @@ TEST(ModelDetectTest, DetectOcrDocVlmFlattenFolderFp16) {
     EXPECT_EQ(ok.selectedKind, sherpaonnx::OcrModelKind::kDocVlm);
     EXPECT_NE(ok.paths.vision_encoder.find("vision_encoder.onnx"), std::string::npos);
 
-    auto fail =
+    // A variant the pack does not have falls back to the file it has.
+    auto fallback =
         sherpaonnx::DetectOcrModelFromFileList(files, root, "auto", "q4f16");
-    EXPECT_FALSE(fail.ok);
+    ASSERT_TRUE(fallback.ok) << fallback.error;
+    EXPECT_NE(fallback.paths.vision_encoder.find("vision_encoder.onnx"), std::string::npos);
 }
 
 TEST(ModelDetectTest, DetectOcrDocVlmHubTwinsPickQ4f16) {
@@ -1200,7 +1202,7 @@ TEST(ModelDetectTest, DetectOcrDocVlmHubTwinsPickQ4f16) {
 
     auto fp16hit =
         sherpaonnx::DetectOcrModelFromFileList(files, root, "doc_vlm", "fp16");
-    EXPECT_FALSE(fp16hit.ok);
+    EXPECT_TRUE(fp16hit.ok) << fp16hit.error;
 }
 
 TEST(ModelDetectTest, DetectOcrDocVlmQuantizedTripleIsQ8) {
@@ -2748,6 +2750,124 @@ TEST(UnifiedModelDetectTest, QuantizationFallsBackPerFileInAMixedPack) {
 
     auto resAuto = sherpaonnx::DetectSttModelFromFileList(files, dir, "auto", std::string("int8"));
     EXPECT_TRUE(resAuto.ok) << resAuto.error;
+}
+
+// One test per detector: a pack with a single variant loads that file when the other variant is
+// requested (the per-file fallback of ChooseBestModelFile / PreferQuantizedIndices).
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInVad) {
+    const std::string dir = "m/silero-vad";
+    std::vector<FE> files = {MakeEntry(dir, "silero_vad.onnx")};
+    for (const char* q : {"int8", "fp16"}) {
+        auto r = sherpaonnx::DetectVadModelFromFileList(files, dir, "auto", q);
+        EXPECT_TRUE(r.ok) << q << ": " << r.error;
+        EXPECT_EQ(r.paths.model, dir + "/silero_vad.onnx");
+    }
+}
+
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInDiarization) {
+    const std::string dir = "m/diar_streaming_sortformer_4spk-v2.1";
+    std::vector<FE> files = {MakeEntry(dir, "model.onnx")};
+    auto r = sherpaonnx::DetectDiarizationModelFromFileList(files, dir, "auto", "int8");
+    EXPECT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(r.paths.model, dir + "/model.onnx");
+
+    const std::string pdir = "m/sherpa-onnx-pyannote-segmentation-3-0";
+    std::vector<FE> pfiles = {MakeEntry(pdir, "model.int8.onnx")};
+    auto p = sherpaonnx::DetectDiarizationModelFromFileList(pfiles, pdir, "auto", "fp32");
+    EXPECT_TRUE(p.ok) << p.error;
+    EXPECT_EQ(p.paths.model, pdir + "/model.int8.onnx");
+}
+
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInPunctuation) {
+    const std::string dir = "m/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12";
+    std::vector<FE> files = {MakeEntry(dir, "model.onnx"), MakeEntry(dir, "tokens.json")};
+    auto r = sherpaonnx::DetectPunctuationModelFromFileList(files, dir, "auto", "int8");
+    EXPECT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(r.paths.ct_transformer, dir + "/model.onnx");
+}
+
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInEnhancement) {
+    const std::string dir = "m/sherpa-onnx-gtcrn-simple";
+    std::vector<FE> files = {MakeEntry(dir, "gtcrn_simple.onnx")};
+    auto r = sherpaonnx::DetectEnhancementModelFromFileList(files, dir, "auto", "int8");
+    EXPECT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(r.paths.model, dir + "/gtcrn_simple.onnx");
+}
+
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInSpeakerEmbedding) {
+    const std::string dir = "m/wespeaker_en_voxceleb_resnet34";
+    std::vector<FE> files = {MakeEntry(dir, "wespeaker_en_voxceleb_resnet34.onnx")};
+    auto r = sherpaonnx::DetectSpeakerEmbeddingModelFromFileList(files, dir, "auto", "int8");
+    EXPECT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(r.paths.model, dir + "/wespeaker_en_voxceleb_resnet34.onnx");
+}
+
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInSeparation) {
+    const std::string dir = "sherpa-onnx-spleeter-2stems-fp16";
+    std::vector<FE> files = {MakeEntry(dir, "vocals.fp16.onnx"),
+                             MakeEntry(dir, "accompaniment.fp16.onnx")};
+    auto r = sherpaonnx::DetectSeparationModelFromFileList(files, dir, "auto", "int8");
+    EXPECT_TRUE(r.ok) << r.error;
+}
+
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInLanguageId) {
+    const std::string dir = "test-models/sherpa-onnx-whisper-tiny";
+    std::vector<FE> files = {MakeEntry(dir, "tiny-encoder.onnx"), MakeEntry(dir, "tiny-decoder.onnx")};
+    auto r = sherpaonnx::DetectLanguageIdModelFromFileList(files, dir, "auto", "int8");
+    EXPECT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(r.paths.encoder, dir + "/tiny-encoder.onnx");
+}
+
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInKws) {
+    const std::string root = "/tmp/kws-model";
+    const auto files = model_detect_test::BuildFileEntriesFromPathLines(
+        root, {"encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "keywords.txt"});
+    auto r = sherpaonnx::DetectKwsModelFromFileList(files, root, "auto", "int8");
+    EXPECT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(r.paths.encoder, "encoder.onnx");
+}
+
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInAudioTagging) {
+    const std::string root = "/tmp/sherpa-onnx-ced-tiny-audio-tagging";
+    const auto files = model_detect_test::BuildFileEntriesFromPathLines(
+        root, {"model.onnx", "class_labels_indices.csv"});
+    auto r = sherpaonnx::DetectAudioTaggingModelFromFileList(files, root, "auto", "int8");
+    EXPECT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(r.paths.model, "model.onnx");
+}
+
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInAlignment) {
+    const std::string dir = "m/wav2vec2-base-960h";
+    std::vector<FE> files = {MakeEntry(dir, "model.onnx"), MakeEntry(dir, "vocab.json")};
+    auto r = sherpaonnx::DetectAlignmentModelFromFileList(files, dir, "auto", "int8");
+    EXPECT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(r.paths.model, dir + "/model.onnx");
+}
+
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInTts) {
+    const std::string dir = "m/vits-piper-en_US-amy-low";
+    std::vector<FE> files = {MakeEntry(dir, "en_US-amy-low.onnx"), MakeEntry(dir, "tokens.txt"),
+                             MakeEntry(dir, "espeak-ng-data/phontab")};
+    auto r = sherpaonnx::DetectTtsModelFromFileList(files, dir, "auto", "int8");
+    EXPECT_TRUE(r.ok) << r.error;
+}
+
+TEST(UnifiedModelDetectTest, MissingQuantizationFallsBackInOcr) {
+    const std::string root = "ppocr-fp32-only";
+    auto files = model_detect_test::BuildFileEntriesFromPathLines(
+        root, {root + "/det.onnx", root + "/rec.onnx", root + "/rec_inference.yml"});
+    auto p = sherpaonnx::DetectOcrModelFromFileList(files, root, "ppocr", "int8");
+    ASSERT_TRUE(p.ok) << p.error;
+    EXPECT_NE(p.paths.det.find("det.onnx"), std::string::npos);
+
+    // Twin pack with only unsuffixed and q4f16 groups: fp16 falls back.
+    const std::string vroot = "hub-twins";
+    auto lines = DocVlmFileLines(vroot, true, true);
+    auto q4 = DocVlmSuffixedFileLines(vroot, "_q4f16");
+    lines.insert(lines.end(), q4.begin(), q4.end());
+    auto vfiles = model_detect_test::BuildFileEntriesFromPathLines(vroot, lines);
+    auto v = sherpaonnx::DetectOcrModelFromFileList(vfiles, vroot, "doc_vlm", "fp16");
+    EXPECT_TRUE(v.ok) << v.error;
 }
 
 // Models that work on the sound get no language codes from their names:

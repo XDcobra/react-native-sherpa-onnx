@@ -76,14 +76,8 @@ std::string FindDiarizationModelOnnx(const std::vector<FileEntry>& files, const 
             quantization);
         if (!tokenMatch.empty()) return tokenMatch;
 
-        for (const auto& entry : files) {
-            bool isOnnx = (entry.nameLower.size() > 5 && entry.nameLower.substr(entry.nameLower.size() - 5) == ".onnx") ||
-                          (entry.nameLower.size() > 4 && entry.nameLower.substr(entry.nameLower.size() - 4) == ".ort");
-            if (isOnnx && MatchesQuantization(entry.nameLower, quantization)) {
-                return entry.path;
-            }
-        }
-        return "";
+        // The requested variant is not in the pack: take the model the unrequested rules find.
+        return FindDiarizationModelOnnx(files, "");
     }
 
     std::string exact = FindFileByName(files, "model.onnx");
@@ -167,13 +161,8 @@ sherpaonnx::DiarizationDetectResult DetectDiarizationModelFromFiles(
 
     const std::string modelOnnx = FindDiarizationModelOnnx(files, quantization);
     if (modelOnnx.empty()) {
-        if (!quantization.empty() && quantization != "auto") {
-            result.error =
-                "Diarization: requested quantization '" + quantization + "' not found in " + modelDir;
-        } else {
-            result.error =
-                "Diarization: no compatible ONNX model found in " + modelDir;
-        }
+        result.error =
+            "Diarization: no compatible ONNX model found in " + modelDir;
         return result;
     }
 

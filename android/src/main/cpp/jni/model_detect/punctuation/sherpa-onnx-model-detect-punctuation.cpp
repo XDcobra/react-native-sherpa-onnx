@@ -37,14 +37,8 @@ std::string FindPrimaryOnnxForPunc(const std::vector<FileEntry>& files, const st
         std::string tokenMatch = FindOnnxByAnyToken(files, {"model", "punct", "bilstm"}, quantization);
         if (!tokenMatch.empty()) return tokenMatch;
 
-        for (const auto& entry : files) {
-            bool isOnnx = (entry.nameLower.size() > 5 && entry.nameLower.substr(entry.nameLower.size() - 5) == ".onnx") ||
-                          (entry.nameLower.size() > 4 && entry.nameLower.substr(entry.nameLower.size() - 4) == ".ort");
-            if (isOnnx && MatchesQuantization(entry.nameLower, quantization)) {
-                return entry.path;
-            }
-        }
-        return "";
+        // The requested variant is not in the pack: take the model the unrequested rules find.
+        return FindPrimaryOnnxForPunc(files, "");
     }
     std::string a = FindFileByName(files, "model.int8.onnx");
     if (!a.empty()) {

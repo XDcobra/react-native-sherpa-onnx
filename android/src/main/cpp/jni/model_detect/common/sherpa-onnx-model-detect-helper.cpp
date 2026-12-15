@@ -339,6 +339,19 @@ std::string FindFileEndingWith(const std::vector<FileEntry>& files, const std::s
     return "";
 }
 
+std::vector<size_t> PreferQuantizedIndices(
+    const std::vector<std::string>& namesLower,
+    const std::string& preferQuant
+) {
+    std::vector<size_t> preferred;
+    std::vector<size_t> all;
+    for (size_t i = 0; i < namesLower.size(); ++i) {
+        all.push_back(i);
+        if (MatchesQuantization(namesLower[i], preferQuant)) preferred.push_back(i);
+    }
+    return preferred.empty() ? all : preferred;
+}
+
 bool MatchesQuantization(const std::string& nameLower, const std::string& quant) {
     std::string q = ToLower(quant);
     if (q.empty() || q == "auto") return true;

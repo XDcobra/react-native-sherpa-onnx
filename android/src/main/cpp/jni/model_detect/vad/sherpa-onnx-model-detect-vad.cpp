@@ -114,21 +114,24 @@ sherpaonnx::VadDetectResult DetectVadModelFromFiles(
 
     std::vector<std::string> onnxCandidates;
     onnxCandidates.reserve(files.size());
-    for (const auto& file : files) {
-        bool isOnnx = (file.nameLower.size() > 5 && file.nameLower.substr(file.nameLower.size() - 5) == ".onnx") ||
-                      (file.nameLower.size() > 4 && file.nameLower.substr(file.nameLower.size() - 4) == ".ort");
-        if (isOnnx) {
-            if (quantization.empty() || quantization == "auto" || MatchesQuantization(file.nameLower, quantization)) {
-                onnxCandidates.push_back(file.path);
+    {
+        std::vector<std::string> onnxPaths;
+        std::vector<std::string> onnxNames;
+        for (const auto& file : files) {
+            bool isOnnx = (file.nameLower.size() > 5 && file.nameLower.substr(file.nameLower.size() - 5) == ".onnx") ||
+                          (file.nameLower.size() > 4 && file.nameLower.substr(file.nameLower.size() - 4) == ".ort");
+            if (isOnnx) {
+                onnxPaths.push_back(file.path);
+                onnxNames.push_back(file.nameLower);
             }
+        }
+        // The requested variant first; a pack without it falls back to the other variant.
+        for (size_t i : PreferQuantizedIndices(onnxNames, quantization)) {
+            onnxCandidates.push_back(onnxPaths[i]);
         }
     }
     if (onnxCandidates.empty()) {
-        if (!quantization.empty() && quantization != "auto") {
-            result.error = "VAD: requested quantization '" + quantization + "' not found in " + modelDir;
-        } else {
-            result.error = "VAD: no .onnx model file found in " + modelDir;
-        }
+        result.error = "VAD: no .onnx model file found in " + modelDir;
         return result;
     }
 

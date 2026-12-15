@@ -115,16 +115,20 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
     std::string genericModel =
         FindOnnxByAnyToken(files, {"model"}, quantization);
     if (genericModel.empty()) {
-        std::vector<std::string> onnxCandidates;
+        std::vector<std::string> onnxPaths;
+        std::vector<std::string> onnxNames;
         for (const auto& f : files) {
             bool isOnnx = (f.nameLower.size() > 5 && f.nameLower.substr(f.nameLower.size() - 5) == ".onnx") ||
                           (f.nameLower.size() > 4 && f.nameLower.substr(f.nameLower.size() - 4) == ".ort");
-            if (isOnnx && (quantization.empty() || quantization == "auto" || MatchesQuantization(f.nameLower, quantization))) {
-                onnxCandidates.push_back(f.path);
+            if (isOnnx) {
+                onnxPaths.push_back(f.path);
+                onnxNames.push_back(f.nameLower);
             }
         }
-        if (onnxCandidates.size() == 1) {
-            genericModel = onnxCandidates[0];
+        // A single model of the requested variant, else a single model of the pack.
+        const std::vector<size_t> preferred = PreferQuantizedIndices(onnxNames, quantization);
+        if (preferred.size() == 1) {
+            genericModel = onnxPaths[preferred[0]];
         }
     }
 

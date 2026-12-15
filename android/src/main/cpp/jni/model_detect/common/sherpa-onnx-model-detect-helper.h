@@ -45,6 +45,17 @@ std::string FindFileEndingWith(const std::vector<FileEntry>& files, const std::s
 
 bool MatchesQuantization(const std::string& nameLower, const std::string& quant);
 
+/**
+ * The per-file quantization rule for a detector that filters a list instead of calling
+ * ChooseBestModelFile: the indices of \p namesLower that carry the requested variant, or every index
+ * when none does (fall back to the other variant). No detector filters by quantization anywhere
+ * else; MatchesQuantization is only called from the helper.
+ */
+std::vector<size_t> PreferQuantizedIndices(
+    const std::vector<std::string>& namesLower,
+    const std::string& preferQuant
+);
+
 std::string ChooseBestModelFile(
     const std::vector<FileEntry>& files,
     const std::vector<std::string>& excludeTokens = {},

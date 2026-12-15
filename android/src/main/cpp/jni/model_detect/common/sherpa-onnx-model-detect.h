@@ -43,7 +43,7 @@ enum class DetectionSource {
     kCuratedCatalog,
 };
 
-/** Stable literals for JNI / NSDictionary / TypeScript (must match src/types/modelDetect.ts). */
+/** Stable literals for JNI / NSDictionary / TypeScript (must match the detect literals in the TS sources). */
 inline const char* DetectionSourceToLiteral(DetectionSource s) {
     switch (s) {
         case DetectionSource::kFileListing: return "fileListing";
