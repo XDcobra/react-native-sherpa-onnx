@@ -1,3 +1,4 @@
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 import { sdkError } from '../sdkError';
 import {
   nativeDownloadFailure,
@@ -727,10 +728,7 @@ async function downloadModelOnce(
       }
 
       // Failed files keep the temp dir and the state, so a retry downloads only those.
-      if (
-        (error as { code?: unknown } | null)?.code ===
-        DownloadTaskErrorCode.ASSETS_INCOMPLETE
-      ) {
+      if (nativeErrorCode(error) === DownloadTaskErrorCode.ASSETS_INCOMPLETE) {
         throw error;
       }
 

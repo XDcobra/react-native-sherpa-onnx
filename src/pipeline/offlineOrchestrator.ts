@@ -1,3 +1,4 @@
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 import {
   appendOfflineToLiveAudioBuffer,
   appendSamplesToLiveAudioBuffer,
@@ -437,8 +438,8 @@ function formatError(err: unknown): string {
 
 /** `{ code }` when `err` carries a string code (native promise rejections do). */
 function errorCodeField(err: unknown): { code?: string } {
-  const code = (err as { code?: unknown } | null | undefined)?.code;
-  return typeof code === 'string' && code.length > 0 ? { code } : {};
+  const code = nativeErrorCode(err);
+  return code !== undefined ? { code } : {};
 }
 
 function hasSynthesizableText(text: string): boolean {

@@ -4,6 +4,7 @@
  * Prefer {@link ensureAssetPackReady} over bare {@link fetchAssetPack} for app readiness.
  * @see docs/model-delivery-pad-odr.md
  */
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 import { reportProgress } from '../pipeline/operationProgress';
 import { sdkError } from '../sdkError';
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
@@ -346,13 +347,7 @@ export function classifyAssetPackDeliveryFailure(
     }
   }
   const code =
-    error instanceof Error
-      ? error.name
-      : error &&
-        typeof error === 'object' &&
-        typeof (error as { code?: unknown }).code === 'string'
-      ? (error as { code: string }).code
-      : '';
+    error instanceof Error ? error.name : nativeErrorCode(error) ?? '';
   const message =
     error instanceof Error
       ? error.message

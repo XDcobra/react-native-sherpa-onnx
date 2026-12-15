@@ -1,3 +1,4 @@
+import { nativeErrorCode } from '../../nativeBridge/nativeErrors';
 import { sdkError, type SdkError } from '../../sdkError';
 import { sdkAbortError } from '../../pipeline/operationProgress';
 import type { ModelCategory } from '../types';
@@ -121,6 +122,5 @@ export function isPauseCompatibleError(error: unknown): boolean {
     return true;
   }
 
-  const maybeCode = (error as { code?: unknown }).code;
-  return maybeCode === DOWNLOAD_ERROR_CODES.PAUSED;
+  return nativeErrorCode(error) === DOWNLOAD_ERROR_CODES.PAUSED;
 }

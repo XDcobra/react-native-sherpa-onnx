@@ -1,3 +1,4 @@
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { sdkError } from '../sdkError';
 
@@ -116,11 +117,8 @@ export function createEngineLifecycle(options: {
               ((id: string) => SherpaOnnx.getStreamingPipelineStatus(id));
             running = (await getStatus(last.pipelineId)).isRunning;
           } catch (error) {
-            const code = (error as { code?: unknown } | null)?.code;
-            if (
-              typeof code !== 'string' ||
-              !code.endsWith('PIPELINE_NOT_FOUND')
-            ) {
+            const code = nativeErrorCode(error);
+            if (code === undefined || !code.endsWith('PIPELINE_NOT_FOUND')) {
               throw error;
             }
             running = false;

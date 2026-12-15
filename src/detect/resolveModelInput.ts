@@ -8,6 +8,7 @@
  * Concrete kinds/bases map to exactly one strategy. `kind: 'auto'` tries an explicit
  * {@link FileSourceAutoTryTarget} list in order and uses the first resolvable directory.
  */
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 import { exists } from '@dr.pogodin/react-native-fs';
 import { Platform } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
@@ -141,15 +142,12 @@ async function resolveBundledRelativePath(
 
 function toFileIOResolveError(error: unknown): Error {
   if (error instanceof Error) {
-    const code = (error as Error & { code?: unknown }).code;
-    if (typeof code === 'string' && code.startsWith('FILEIO_')) {
+    const code = nativeErrorCode(error);
+    if (code !== undefined && code.startsWith('FILEIO_')) {
       return error;
     }
 
-    const resolvedCode =
-      typeof code === 'string' && code.length > 0
-        ? code
-        : FileIOErrorCode.RESOLVE_FAILED;
+    const resolvedCode = code ?? FileIOErrorCode.RESOLVE_FAILED;
     return sdkError(resolvedCode, error.message, { cause: error });
   }
 
@@ -157,11 +155,7 @@ function toFileIOResolveError(error: unknown): Error {
 }
 
 function fileSourceErrorCode(error: unknown): string | undefined {
-  if (!(error instanceof Error)) {
-    return undefined;
-  }
-  const code = (error as Error & { code?: unknown }).code;
-  return typeof code === 'string' ? code : undefined;
+  return error instanceof Error ? nativeErrorCode(error) : undefined;
 }
 
 function isFatalAutoResolveError(error: unknown): boolean {

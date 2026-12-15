@@ -276,3 +276,37 @@ describe('withNativeOperation', () => {
     });
   });
 });
+
+describe('shapeNativeCancel', () => {
+  const { shapeNativeCancel, sdkAbortError } = jest.requireActual(
+    '../operationProgress'
+  );
+
+  it('turns a native cancelled rejection into an AbortError that keeps message and cause', () => {
+    const native = Object.assign(new Error('TTS_CANCELLED: stopped'), {
+      code: 'TTS_CANCELLED',
+    });
+    const shaped = shapeNativeCancel(native, 'TTS_CANCELLED');
+    expect(shaped).toMatchObject({ name: 'AbortError', code: 'TTS_CANCELLED' });
+    expect((shaped as Error).message).toContain('stopped');
+    expect((shaped as { cause?: unknown }).cause).toBe(native);
+  });
+
+  it('returns an AbortError of the code as is', () => {
+    const abort = sdkAbortError('TTS_CANCELLED');
+    expect(shapeNativeCancel(abort, 'TTS_CANCELLED')).toBe(abort);
+  });
+
+  it('shapes another cancellation only when asked to', () => {
+    const other = sdkAbortError('DECODE_CANCELLED');
+    expect(shapeNativeCancel(other, 'TTS_CANCELLED')).toBe(other);
+    expect(shapeNativeCancel(other, 'TTS_CANCELLED', () => true)).toMatchObject(
+      { name: 'AbortError', code: 'TTS_CANCELLED' }
+    );
+  });
+
+  it('leaves any other error alone', () => {
+    const err = new Error('boom');
+    expect(shapeNativeCancel(err, 'TTS_CANCELLED')).toBe(err);
+  });
+});

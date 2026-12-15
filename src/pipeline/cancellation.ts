@@ -1,3 +1,4 @@
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 import { sdkAbortError } from './operationProgress';
 /** Error codes thrown by the offline segment orchestrator. */
 export const OrchestrationErrorCode = {
@@ -33,7 +34,7 @@ export function isOrchestrationCancelledError(
 ): err is OrchestrationCancelledError {
   return (
     err instanceof Error &&
-    (err as { code?: unknown }).code === OrchestrationErrorCode.CANCELLED
+    nativeErrorCode(err) === OrchestrationErrorCode.CANCELLED
   );
 }
 

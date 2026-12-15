@@ -1,3 +1,4 @@
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { PipelineErrorCode } from '../errors/commonErrorCodes';
 import { sdkError } from '../sdkError';
@@ -225,10 +226,8 @@ export function createLivePipelineHandle<TCompletion, TStatus>(
         failedChecks = 0;
       } catch (error) {
         // An unknown pipeline is a finished one; any other failure of the check says nothing.
-        const code = (error as { code?: unknown } | null)?.code;
-        running = !(
-          typeof code === 'string' && code.endsWith('PIPELINE_NOT_FOUND')
-        );
+        const code = nativeErrorCode(error);
+        running = !(code !== undefined && code.endsWith('PIPELINE_NOT_FOUND'));
         if (running) failedChecks += 1;
       }
       if (!running) {

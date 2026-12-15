@@ -150,4 +150,14 @@ describe('shared TS helpers (no local copies)', () => {
   it('never decides a cancel from the message text', () => {
     expect(offenders(/\/cancel\/i\.test\(/, () => false)).toEqual([]);
   });
+
+  it('reads a native error code only through nativeErrorCode and shapes cancels only in operationProgress', () => {
+    expect(
+      offenders(
+        /\(\w+ as \{ code\??: (?:unknown|string) \}(?: \| null(?: \| undefined)?)?\)\??\.code/,
+        (rel) => rel === 'nativeBridge/nativeErrors.ts'
+      )
+    ).toEqual([]);
+    expect(offenders(/withTtsCancelShape/, () => false)).toEqual([]);
+  });
 });

@@ -67,7 +67,10 @@ import type {
 } from '../textbuffer/types';
 import { runOfflineTtsPipeline } from './orchestrate';
 import { isCancellationError } from '../pipeline/cancellation';
-import { sdkAbortError } from '../pipeline/operationProgress';
+import {
+  sdkAbortError,
+  shapeNativeCancel,
+} from '../pipeline/operationProgress';
 import {
   createTtsProgressEmitter,
   synthesizeTtsWithProgress,
@@ -134,41 +137,6 @@ function toNativeOfflineLivePipelineOptions(
 }
 
 const warnedNoFrontendModelDirs = new Set<string>();
-
-/**
- * One cancel shape for `synthesize`: a stop through `signal`, a native cancel (a destroy or a
- * re-create of the instance during the run) and the orchestrator's cancel all reject with
- * `TTS_CANCELLED` and `name: 'AbortError'`.
- */
-function withTtsCancelShape<A extends unknown[], R>(
-  fn: (...args: A) => Promise<R>
-): (...args: A) => Promise<R> {
-  return async (...args: A) => {
-    try {
-      return await fn(...args);
-    } catch (err) {
-      if (
-        isCancellationError(err) ||
-        (err as { code?: unknown } | null)?.code === TtsErrorCode.CANCELLED
-      ) {
-        const alreadyShaped =
-          (err as { code?: unknown }).code === TtsErrorCode.CANCELLED &&
-          (err as { name?: unknown }).name === 'AbortError';
-        if (!alreadyShaped) {
-          throw sdkAbortError(
-            TtsErrorCode.CANCELLED,
-            (err as { code?: unknown }).code === TtsErrorCode.CANCELLED &&
-              err instanceof Error
-              ? err.message
-              : undefined,
-            err
-          );
-        }
-      }
-      throw err;
-    }
-  };
-}
 
 /** Dev-only hint, once per model folder and process. */
 function warnNoTextFrontendOnce(instanceId: string, modelDir: string): void {
@@ -770,9 +738,16 @@ export async function createTts(
   const rawSynthesize = engine.synthesize.bind(engine) as (
     ...args: unknown[]
   ) => Promise<unknown>;
-  engine.synthesize = withTtsCancelShape(
-    rawSynthesize
-  ) as TtsEngine['synthesize'];
+  // One cancel shape for `synthesize`: a stop through `signal`, a native cancel (a destroy or a
+  // re-create of the instance during the run) and the orchestrator's cancel all reject with
+  // `TTS_CANCELLED` and `name: 'AbortError'`.
+  engine.synthesize = (async (...args: unknown[]) => {
+    try {
+      return await rawSynthesize(...args);
+    } catch (err) {
+      throw shapeNativeCancel(err, TtsErrorCode.CANCELLED, isCancellationError);
+    }
+  }) as TtsEngine['synthesize'];
   return engine;
 }
 
