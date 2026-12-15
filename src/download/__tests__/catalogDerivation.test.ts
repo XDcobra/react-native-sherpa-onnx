@@ -19,6 +19,7 @@ const SOURCES = [
   'ios/detect',
   'src/download/catalogHints.ts',
   'src/download/catalogDetectCategories.ts',
+  'src/download/qnnRelease.ts',
 ];
 
 function files(path: string): string[] {
@@ -44,8 +45,8 @@ function digest(): string {
 }
 
 const EXPECTED = {
-  revision: 15,
-  digest: '125c4d0799c7e779def5243cec0544c17527704f959a01603ade5ea57cc5bd77',
+  revision: 16,
+  digest: 'd38ee8655d82bfd0b173a70285bbf02ab3ba8c530cb41a95d53fd0ff97b10126',
 };
 
 describe('catalog derivation revision', () => {

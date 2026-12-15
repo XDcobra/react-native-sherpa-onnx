@@ -33,6 +33,7 @@ export {
 } from './downloadEvents';
 
 export { CATALOG_DERIVATION_REVISION } from './catalogDerivation';
+export { qnnReleaseMatchesDevice, type QnnRelease } from './qnnRelease';
 
 export {
   listModels,

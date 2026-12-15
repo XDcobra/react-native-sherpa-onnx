@@ -39,10 +39,12 @@ The following mapping is relevant when using the built-in GitHub providers (`git
 | `Enhancement`   | [`speech-enhancement-models`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speech-enhancement-models)     |
 | `Separation`    | [`source-separation-models`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/source-separation-models)       |
 | `SpeakerEmbedding` | [`speaker-recongition-models`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models) |
-| `Qnn`           | [`asr-models-qnn-binary`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models-qnn-binary), [`-2`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models-qnn-binary-2), [`-3`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models-qnn-binary-3) (one release holds at most 1000 assets; the lists are merged, duplicate names once). Every `sherpa-onnx-qnn-<SoC>-binary-...` archive is listed, whatever its window naming. Each tag's `checksum.txt` is fetched and merged, and the asset's own digest comes first |
+| `Qnn`           | [`asr-models-qnn-binary`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models-qnn-binary), [`-2`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models-qnn-binary-2), [`-3`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models-qnn-binary-3) (one release holds at most 1000 assets; the lists are merged, duplicate names once). Every `sherpa-onnx-qnn-<SoC>-binary-...` archive is listed, whatever its window naming. Each tag's `checksum.txt` is fetched and merged, and the asset's own digest comes first. Recognized archive names populate `ModelMeta.qnnRelease` |
 | `Alignment`     | [`alignment-models`](https://github.com/XDcobra/react-native-sherpa-onnx/releases/tag/alignment-models)         |
 | `Kws`           | [`kws-models`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models)                                   |
 | `AudioTagging`  | [`audio-tagging-models`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/audio-tagging-models)               |
+
+`qnnRelease` contains the normalized `soc`, the `windowSec` when the name states a window, whether it says `streaming`, and the remaining model name in `stem`. Use `qnnReleaseMatchesDevice(model, info)` from `react-native-sherpa-onnx/download` with `getQnnDeviceInfo()` to filter before downloading. The release name is a hint. The [create pre-check](execution-providers.md#running-a-qnn-pack) verifies the pack's files and reports `model_mismatch` if the binaries fail the SoC check.
 
 ## Quick start
 
@@ -235,20 +237,20 @@ configureDownloadManager({
 });
 ```
 
-### Source-aware storage layout
+### Storage
 
-Downloaded artifacts are grouped by source:
+Downloaded artifacts are grouped by source under `getModelsBaseDir(category)`. The category root is normally `/Documents/sherpa-onnx/models/<category>`. QNN context binaries are bound to a device's SoC, so the `Qnn` category uses storage excluded from backup and device transfer.
 
-- model root:
-  - `/Documents/sherpa-onnx/models/<category>/sources/<sourceId>/<modelId>/`
-- download state:
-  - `/Documents/sherpa-onnx/models/<category>/sources/<sourceId>/.download-state-<modelId>.json`
-- extraction state:
-  - `/Documents/sherpa-onnx/models/<category>/sources/<sourceId>/.extraction-state-<modelId>.json`
+- Android uses `noBackupFilesDir/sherpa-onnx/models/qnn`.
+- iOS uses `Library/Application Support/sherpa-onnx-nobackup/models/qnn` with `NSURLIsExcludedFromBackupKey` set on the `sherpa-onnx-nobackup` root. If setting the flag fails, the SDK logs a warning, keeps the directory usable and retries when native constants are requested again.
 
-For archive layouts, the downloaded archive also lives under the same source directory.
+The first asynchronous QNN storage operation migrates legacy packs from Documents by rename. If a move fails, the Download Manager logs the failure and keeps using the existing path for the affected model. `purgeAll` includes QNN models and incomplete downloads in both locations.
 
-The download manager only reads and writes under `/Documents/sherpa-onnx/models/<category>/sources/<sourceId>/`: the model folder (with its manifest and ready marker), the archive, temporary `.tmp-<modelId>-*` folders, the download and extraction state files and the failed-download record. Delete, cancel, LRU cleanup and `purgeAll` remove only these. It never touches `/Documents/models/<id>`, where `resolveAssetPath` materializes bundled assets and where apps keep models they extract themselves; that folder is owned by the app, also when an id equals a download-manager model id.
+`getModelsBaseDir(Qnn)` and `getSourceModelsBaseDir(Qnn, sourceId)` return the destination in no-backup storage. `getModelDir(Qnn, id, sourceId)` also returns that destination before migration runs and can return a Documents path once the SDK has located a legacy pack there. These synchronous helpers do not start migration or verify an install. If an app has saved absolute QNN paths, keep the model ID and source ID and resolve the path again with `await getModelPath(ModelCategory.Qnn, id, { source: sourceId })` before use. It waits for migration and resolves the installed model in either location.
+
+#### Source-aware storage layout
+
+Each `sources/<sourceId>/` directory contains the model folder with its manifest and ready marker, any downloaded archive, temporary `.tmp-<modelId>-*` folders, `.download-state-<modelId>.json`, `.extraction-state-<modelId>.json` and the failed-download record. Delete, cancel, LRU cleanup and `purgeAll` manage these artifacts. The Download Manager never touches `/Documents/models/<id>`, where `resolveAssetPath` materializes bundled assets and where apps can keep models they extract themselves.
 
 ### Retry policy
 
@@ -316,6 +318,22 @@ The SDK does not read `espeak-ng-data` (it is GPL data, about 20 MB unpacked), s
 - **Archives:** the extraction is native and writes every entry; right after it the download empties the pack's top-level `espeak-ng-data/` and keeps the empty directory. The archive checksum is unchanged. Archives you extract yourself with `extractArchive` are not touched.
 
 ## Registry
+
+### `qnnReleaseMatchesDevice(model, info)`
+
+```ts
+function qnnReleaseMatchesDevice(
+  model: Pick<ModelMeta, 'qnnRelease'>,
+  info: Pick<QnnDeviceInfo, 'eligible' | 'soc' | 'reason'>
+): boolean;
+```
+
+Use the release-name hint to filter the QNN catalog before downloading. The helper requires an eligible device and an exact normalized SoC match. The [create pre-check](execution-providers.md#running-a-qnn-pack) verifies the binaries.
+
+```ts
+const info = await getQnnDeviceInfo(); // react-native-sherpa-onnx/provider
+const candidates = models.filter((model) => qnnReleaseMatchesDevice(model, info));
+```
 
 ### `refreshModels(category, options?)`
 
@@ -805,7 +823,7 @@ function purgeAll(options?: {
 }): Promise<PurgeAllResult>;
 ```
 
-Deletes complete and incomplete artifacts across all categories/sources.
+Deletes complete and incomplete artifacts across categories and sources. If QNN storage fails, the purge finishes the other categories and then rejects with the QNN error.
 
 ### `getProtectedKeys()`
 
@@ -859,7 +877,7 @@ Checks available storage with safety buffer.
 function getStorageBasePath(): Promise<string>;
 ```
 
-Returns SDK storage base path.
+Returns the app's Documents directory. Use `getModelsBaseDir(ModelCategory.Qnn)` for the QNN no-backup directory.
 
 ## Types and constants
 
@@ -883,6 +901,7 @@ import {
 
 import type {
   ModelMeta,
+  QnnRelease,
   Progress,
   ProgressPhase,
   DownloadOptions,
@@ -921,6 +940,7 @@ type ModelMeta = {
   category: ModelCategory;
   modelType?: string;
   languages?: string[];
+  qnnRelease?: QnnRelease;
   // …
 };
 
@@ -997,11 +1017,12 @@ type ChecksumMismatchInfo = {
 | `DOWNLOAD_CHECKSUM_FAILED` | The checksum of a downloaded file could not be computed. |
 | `DOWNLOAD_CHECKSUM_MISMATCH` | The checksum of a downloaded file differs from the expected one. |
 | `DOWNLOAD_ASSETS_INCOMPLETE` | Some files of the model failed to download; the retry downloads only those. |
-| `DOWNLOAD_FILES_MISSING` | Files the model needs are missing after the extraction (the validation, or the archive that was to be extracted). |
+| `DOWNLOAD_FILES_MISSING` | Model files, an archive needed for extraction or the QNN storage directory could not be found. |
 | `DOWNLOAD_INTERNAL_ERROR` | An unexpected native failure of the download or extraction. |
 | `DOWNLOAD_INVALID_ARGUMENT` | The download needs an id, a URL and a destination; a model id that is not one folder name, or an asset path that is absolute, has a `..` segment or contains a NUL character, is refused. |
 | `DOWNLOAD_INVALID_URL` | The download URL is not valid. |
 | `DOWNLOAD_PAUSE_FAILED` | Pausing a foreground download failed. |
+| `DOWNLOAD_QNN_STORAGE_RENAME_FAILED` | A native QNN migration rename failed. The migration logs the filesystem error and preserves the legacy entry. |
 | `DOWNLOAD_RESUME_FAILED` | Resuming a foreground download failed. |
 | `DOWNLOAD_START_FAILED` | The foreground download could not be started. |
 
