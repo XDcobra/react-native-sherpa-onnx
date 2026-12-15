@@ -256,6 +256,14 @@ TEST_F(OfflineRunFixture, AnOutputThatAlreadyHoldsSamplesIsOutputNotEmpty) {
   EXPECT_STREQ(err.bufferRole, "output");
 }
 
+// A module without an output code row never produces a failure with a null code (it would read as a success).
+TEST_F(OfflineRunFixture, ARefusedOutputOfAModuleWithoutAnOutputCodeStillCarriesACode) {
+  const SoError err = so_check_offline_audio_out(so_offline_run::kStt, Offline(32), true);
+  ASSERT_TRUE(err);
+  EXPECT_EQ(err.fail, BufFail::OutputNotEmpty);
+  EXPECT_STREQ(err.code, "STT_BUFFER_KIND_MISMATCH");
+}
+
 TEST_F(OfflineRunFixture, TheOutputOfTtsKeepsItsOwnPopulatedCode) {
   const SoError err = so_check_offline_audio_out(so_offline_run::kTts, Offline(32), true);
   ASSERT_TRUE(err);
