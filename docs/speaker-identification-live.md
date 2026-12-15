@@ -257,8 +257,8 @@ Engine, detect, enrollment, and offline result types: [speaker-identification-of
 | `SPEAKER_IDENTIFICATION_PIPELINE_ALREADY_RUNNING` | A running pipeline of this engine did not stop in time to be replaced (the new start does not run). |
 | `SEGMENTATION_BUFFER_NOT_RECORDING` | With `segmentation.mode: 'auto'`, the live input is already finalized when the segmentation engine attaches. |
 | `AUDIO_BUFFER_INVALIDATED` | The live audio buffer passed as input was moved into an offline buffer and is no longer valid when the pipeline starts; the start rejects and nothing runs (the buffer is reported as moved, not as not found). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
-| `SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND` | Live start: the embedding extractor is not initialized (both platforms). |
-| `SPEAKER_IDENTIFICATION_MANAGER_NOT_FOUND` | Live start: the embedding manager does not exist (both platforms). |
+| `SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND` | Live start: the embedding extractor has no usable engine in the shared native registry (never initialized, destroyed or its re-init failed; both platforms). A destroy or re-init of the extractor (or of the manager) during a running pipeline ends it as `stopped`. |
+| `SPEAKER_IDENTIFICATION_MANAGER_NOT_FOUND` | Live start: the embedding manager has no usable engine in the shared native registry (both platforms). |
 | `SPEAKER_IDENTIFICATION_LABEL_FAILED` | Segmentation engine did not produce an internal segment buffer. |
 | `PIPELINE_FAILED` | Fallback `code` of `completed` for a fatal labeling error when native sends no module code. |
 | `SPEAKER_EMBEDDING_*` / `SEGMENT_*` | Same native / segment codes as [offline SID](speaker-identification-offline.md#error-codes). |

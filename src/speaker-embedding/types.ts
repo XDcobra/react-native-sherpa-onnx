@@ -30,6 +30,7 @@ export const SPEAKER_EMBEDDING_MODEL_TYPES: readonly SpeakerEmbeddingModelType[]
   ['wespeaker', '3d-speaker', 'nemo', 'auto'] as const;
 
 export type SpeakerEmbeddingInitializeOptionsShared = {
+  /** Inference threads (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -37,6 +38,7 @@ export type SpeakerEmbeddingInitializeOptionsShared = {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
+  /** Native debug logging. Default: false */
   debug?: boolean;
 };
 
