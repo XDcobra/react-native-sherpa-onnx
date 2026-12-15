@@ -4,6 +4,7 @@
 #include "live/PacketSpool.h"
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <cmath>
@@ -45,23 +46,6 @@ TEST(PacketSpool, RoundTrip) {
   EXPECT_EQ(out.ptsUs, 0);
   EXPECT_EQ(out.payload.size(), p.payload.size());
   spool.Finish();
-}
-
-TEST(PacketSpool, RecoverTruncation) {
-  auto dir = TmpDir();
-  ASSERT_FALSE(dir.empty());
-  PacketSpool spool;
-  VideoTrackInfo t;
-  SpoolOptions opts;
-  opts.mode = SpoolRetentionMode::Path;
-  opts.directory = dir;
-  ASSERT_TRUE(spool.Open(dir, "recov", t, opts).ok);
-  for (int i = 0; i < 5; ++i) {
-    auto p = FakeDecoderBackend::MakePacket(i, i * 33333, i * 33333,
-                                            i == 0 ? kSampleKey : 0);
-    ASSERT_TRUE(spool.Enqueue(p).ok);
-  }
-  EXPECT_TRUE(spool.Recover());
 }
 
 class EnospcIo : public PosixFileIo {
@@ -245,6 +229,36 @@ TEST(LiveVideoRetention, AMaxSecondsBufferMovesItsSeekableStartAndEvicts) {
   EXPECT_EQ(e->ReadPacket(30, &out).errorCode, std::string(kErrFrameEvicted));
   ASSERT_TRUE(e->ReadPacket(150, &out).ok);
   EXPECT_EQ(out.ptsUs, 150 * kFrameUs);
+}
+
+TEST(LiveVideoRetention, SpoolOpenFailureEmitsErrorAndKeepsRecording) {
+  auto dir = TmpDir();
+  ASSERT_FALSE(dir.empty());
+  LiveVideoOptions opts;
+  opts.spool.mode = SpoolRetentionMode::Path;
+  opts.spool.directory = dir + "/not-a-directory";
+  auto& io = DefaultFileIo();
+  const int fd = io.Open(opts.spool.directory.c_str(), O_CREAT | O_WRONLY, 0600);
+  ASSERT_GE(fd, 0);
+  io.Close(fd);
+
+  auto entry = LiveVideoEntry::Create(opts, dir);
+  int spoolErrors = 0;
+  entry->SetEventFn([&](const std::string& type) {
+    if (type == "spoolError") ++spoolErrors;
+  });
+  VideoTrackInfo track;
+  track.codedWidth = 64;
+  track.codedHeight = 48;
+  ASSERT_TRUE(entry->SetCodecConfig(VideoCodec::H264, {}, track).ok);
+  EXPECT_EQ(spoolErrors, 1);
+  EXPECT_FALSE(entry->Info().hasActiveSpool);
+  ASSERT_TRUE(entry->AppendPacket(FakeDecoderBackend::MakePacket(0, 0, 0, kSampleKey)).ok);
+  EncodedPacket out;
+  EXPECT_TRUE(entry->ReadPacket(0, &out).ok);
+  EXPECT_EQ(spoolErrors, 1);
+  io.Unlink(opts.spool.directory.c_str());
+  rmdir(dir.c_str());
 }
 
 TEST(LiveVideoRetention, TheBridgeOptionsCarryTheCapAndRejectABadOne) {

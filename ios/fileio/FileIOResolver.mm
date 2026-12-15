@@ -69,8 +69,8 @@ static void nofdPin(NSString *path) {
   NSLog(@"[SherpaOnnxFileIO] nofd pin path=%@ count=%ld", key, (long)n);
 }
 
-static void nofdUnpin(NSString *path) {
-  if (!nofdIsCachePath(path)) return;
+static BOOL nofdUnpinWithoutEviction(NSString *path) {
+  if (!nofdIsCachePath(path)) return NO;
   NSString *key = nofdCanonical(path);
   nofdEnsureLocks();
   [gNoFdLock lock];
@@ -82,7 +82,18 @@ static void nofdUnpin(NSString *path) {
   }
   [gNoFdLock unlock];
   NSLog(@"[SherpaOnnxFileIO] nofd unpin path=%@ count=%ld", key, (long)MAX(n, 0));
-  nofdEvict();
+  return YES;
+}
+
+static void nofdUnpin(NSString *path) {
+  if (nofdUnpinWithoutEviction(path)) nofdEvict();
+}
+
+static BOOL nofdRemoveIfUnpinned(NSFileManager *fm, NSString *path) {
+  [gNoFdLock lock];
+  BOOL removed = gNoFdPins[path].integerValue <= 0 && [fm removeItemAtPath:path error:nil];
+  [gNoFdLock unlock];
+  return removed;
 }
 
 static void nofdTouch(NSString *path) {
@@ -125,7 +136,7 @@ static void nofdEvict(void) {
     BOOL expired = ageLimit == 0 ? YES : ageMs > (NSTimeInterval)ageLimit;
     if (expired) {
       NSLog(@"[SherpaOnnxFileIO] nofd evict age path=%@ ageMs=%.0f", e[@"path"], ageMs);
-      [fm removeItemAtPath:e[@"path"] error:nil];
+      nofdRemoveIfUnpinned(fm, e[@"path"]);
     }
   }
 
@@ -163,7 +174,7 @@ static void nofdEvict(void) {
     unsigned long long size = [e[@"size"] unsignedLongLongValue];
     NSLog(@"[SherpaOnnxFileIO] nofd evict lru path=%@ size=%llu total=%llu cap=%llu",
           e[@"path"], size, total, cap);
-    if ([fm removeItemAtPath:e[@"path"] error:nil]) {
+    if (nofdRemoveIfUnpinned(fm, e[@"path"])) {
       if (total >= size) total -= size;
       else total = 0;
     }
@@ -670,13 +681,17 @@ static NSString *extensionHint(NSDictionary *source) {
   NSString *key = sha256Hex(demuxCacheIdentity(source ?: @{}));
   NSString *outPath = [cacheRoot stringByAppendingPathComponent:
                        [key stringByAppendingString:extensionHint(source ?: @{})]];
+  // Reserve the path before the lookup so another reader's unpin cannot
+  // evict a cache hit before this caller gets its own pin.
+  nofdPin(outPath);
   if ([fm fileExistsAtPath:outPath]) {
     NSDictionary *attrs = [fm attributesOfItemAtPath:outPath error:nil];
     unsigned long long size = [attrs fileSize];
     int64_t known = handle.length;
     if (size > 0 && (known <= 0 || (unsigned long long)known == size)) {
       NSLog(@"[SherpaOnnxFileIO] nofd cache hit path=%@", outPath);
-      nofdAdopt(outPath);
+      nofdTouch(outPath);
+      nofdEvict();
       return outPath;
     }
     NSLog(@"[SherpaOnnxFileIO] nofd cache stale path=%@ size=%llu expected=%lld — recopy",
@@ -697,6 +712,7 @@ static NSString *extensionHint(NSDictionary *source) {
   [out close];
   if (bytesRead < 0 || streamErr) {
     [fm removeItemAtPath:tmpPath error:nil];
+    nofdUnpinWithoutEviction(outPath);
     if (errorCode) *errorCode = kFIOErrReadError;
     if (errorMessage) *errorMessage = @"Failed to materialize stream source for demux";
     return nil;
@@ -705,6 +721,7 @@ static NSString *extensionHint(NSDictionary *source) {
   NSError *mvErr = nil;
   if (![fm moveItemAtPath:tmpPath toPath:outPath error:&mvErr]) {
     [fm removeItemAtPath:tmpPath error:nil];
+    nofdUnpinWithoutEviction(outPath);
     if (errorCode) *errorCode = kFIOErrWriteError;
     if (errorMessage) {
       *errorMessage = [NSString stringWithFormat:
@@ -712,7 +729,8 @@ static NSString *extensionHint(NSDictionary *source) {
     }
     return nil;
   }
-  nofdAdopt(outPath);
+  nofdTouch(outPath);
+  nofdEvict();
   return outPath;
 }
 
@@ -722,6 +740,12 @@ static NSString *extensionHint(NSDictionary *source) {
 
 + (void)unpinNofdPath:(NSString *)path {
   nofdUnpin(path);
+}
+
++ (void)unpinNofdPaths:(NSArray<NSString *> *)paths {
+  if (paths.count == 0) return;
+  for (NSString *path in paths) nofdUnpinWithoutEviction(path);
+  nofdEvict();
 }
 
 + (void)retainNofdPinForBuffer:(NSString *)bufferId path:(NSString *)path {

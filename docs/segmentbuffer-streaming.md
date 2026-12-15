@@ -14,6 +14,7 @@
 | **[Live segment buffer](segmentbuffer-streaming.md)** | Mutable segment stream (`recording` -> `finished`) with bounded in-memory log and optional spool-backed full history. | VAD live segmentation, runtime subtitle boundaries, incremental post-processing. |
 
 `fullIfSpooled` is strict: if spool is unavailable, conversion rejects with `SEGMENT_SPOOL_*`.
+An append that fails to open or write the spool rejects without changing the live window or segment count.
 
 **Live events (opt-in, notify + pull):** `createEmptyLiveSegmentBuffer` supports `onSegmentAppended` and optional throttling via `streamEvents.segmentAppended` (`enabled` + `minIntervalMs`). Appended events carry **scalar routing/timing fields only** (no `payload` dump on the RN bridge). Pull richness with `readLiveSegment(event)` / `getLiveSegmentBufferSegments`.
 

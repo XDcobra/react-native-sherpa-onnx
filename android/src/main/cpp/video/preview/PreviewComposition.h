@@ -58,6 +58,8 @@ struct PreviewCompositionSpec {
    * entries stay alive with the composition); null = the clip alone.
    */
   std::shared_ptr<const LoadedComposition> loaded;
+  /** Keeps platform LUT paths readable when a renderer attaches or is rebuilt. */
+  std::shared_ptr<const void> lutFileLease;
 };
 
 

@@ -14,6 +14,7 @@
 #import "assets/core/OdrDelivery.h"
 #import "fileio/FileIOResolver.h"
 #import "videobuffer/VideoMemoryPressure.h"
+#import "videobuffer/SherpaOnnx+VideoModule.h"
 #import "sherpa-onnx-archive-helper.h"
 #import <React/RCTLog.h>
 #import <AVFoundation/AVFoundation.h>
@@ -93,6 +94,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 {
     // Watchers stop their workers off the module method queue, including late starts.
     if (_pipelineInvalidated) _pipelineInvalidated->store(true);
+    SoInvalidateStep("video events", [self] { UnbindVideoModule(self); });
     SoInvalidateStep("memory pressure", [] { SherpaMemoryPressureSetHandler(nil); });
     SoInvalidateStep("text events", [] { txt_set_partial_event_module(nil); });
     SoInvalidateStep("mic events", [] { paMicInstallSessionHandler(nil); });

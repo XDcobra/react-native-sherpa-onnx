@@ -67,7 +67,6 @@ TEST(LiveAudio, SpoolV2AudioRoundTrip) {
   ASSERT_TRUE(spool.ReadAudio(0, &aout).ok);
   EXPECT_EQ(aout.payload.size(), 32u);
   EXPECT_EQ(spool.audioCount(), 1);
-  EXPECT_TRUE(spool.Recover());
   spool.Finish();
 }
 

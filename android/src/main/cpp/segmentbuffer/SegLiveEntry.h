@@ -211,7 +211,6 @@ struct SegLiveEntry {
     throw std::runtime_error(code + ": " + message);
   }
 
-  std::string snapshotForSpoolLocked() { return segment_records_to_json(segments); }
   std::string journalPath() const { return spoolPath + ".segj"; }
   std::string checkpointPath() const { return spoolPath + ".segc"; }
 
@@ -327,9 +326,10 @@ struct SegLiveEntry {
       remove(tmpPath.c_str());
       throwSpoolError("SEGMENT_SPOOL_WRITE_FAILED", "Failed to write segment checkpoint payload for " + bufferId);
     }
-    fflush(tmp);
-    fclose(tmp);
-    remove(cpPath.c_str());
+    if (fclose(tmp) != 0) {
+      remove(tmpPath.c_str());
+      throwSpoolError("SEGMENT_SPOOL_WRITE_FAILED", "Failed to flush segment checkpoint for " + bufferId);
+    }
     if (rename(tmpPath.c_str(), cpPath.c_str()) != 0) {
       remove(tmpPath.c_str());
       throwSpoolError("SEGMENT_SPOOL_WRITE_FAILED", "Failed to finalize segment checkpoint for " + bufferId);
@@ -358,47 +358,31 @@ struct SegLiveEntry {
     }
   }
 
-  void maybeAppendSegmentToSpool(
-    const SegRecord &seg,
-    bool mayActivateAuto,
-    const std::string &checkpointSnapshot
-  ) {
+  // The caller holds lock, so activation and rotation can snapshot the
+  // published window and append in the same order as the live buffer.
+  void appendSegmentToSpoolLocked(const SegRecord &seg) {
     if (!spoolEnabled()) return;
     std::lock_guard<std::mutex> lockGuard(spoolLock);
     if (!spoolFailureCode.empty()) {
       throw std::runtime_error(spoolFailureCode + ": " + spoolFailureMessage);
     }
+    const std::string payload = segment_records_to_json({seg});
+    const auto recordBytes = static_cast<int64_t>(kHeaderBytes + payload.size());
     if (!journalFile) {
-      switch (spoolingMode) {
-        case SPOOL_OFF:
+      if (spoolingMode == SPOOL_AUTO) {
+        spoolEstimatedBytes += recordBytes;
+        if (spoolEstimatedBytes < std::max<int64_t>(0, spoolThresholdBytes)) {
+          spoolReady = false;
           return;
-        case SPOOL_ON:
-          ensureSpoolWriterActivatedLocked(checkpointSnapshot);
-          break;
-        case SPOOL_AUTO: {
-          if (!mayActivateAuto) return;
-          const std::vector<SegRecord> one = {seg};
-          const std::string estimated = segment_records_to_json(one);
-          spoolEstimatedBytes += (int64_t)(kHeaderBytes + estimated.size());
-          if (spoolEstimatedBytes < std::max<int64_t>(0, spoolThresholdBytes)) {
-            spoolReady = false;
-            return;
-          }
-          ensureSpoolWriterActivatedLocked(checkpointSnapshot);
-          break;
         }
       }
+      ensureSpoolWriterActivatedLocked(segment_records_to_json(segments));
     }
     if (!journalFile) return;
 
-    const std::vector<SegRecord> one = {seg};
-    const std::string payload = segment_records_to_json(one);
-    appendJournalRecordLocked(kRecordSegmentAppend, payload);
-    journalEventCount += 1;
-    journalBytesSinceCheckpoint += (kHeaderBytes + payload.size());
-    if (journalEventCount >= kCheckpointEveryEvents ||
-        journalBytesSinceCheckpoint >= kCheckpointEveryBytes) {
-      writeCheckpointSnapshotLocked(checkpointSnapshot);
+    if (journalEventCount + 1 >= kCheckpointEveryEvents ||
+        journalBytesSinceCheckpoint + recordBytes >= kCheckpointEveryBytes) {
+      writeCheckpointSnapshotLocked(segment_records_to_json(segments));
       fclose(journalFile);
       journalFile = fopen(journalPath().c_str(), "wb");
       if (!journalFile) {
@@ -410,6 +394,9 @@ struct SegLiveEntry {
       journalBytesSinceCheckpoint = 0;
       journalEventCount = 0;
     }
+    appendJournalRecordLocked(kRecordSegmentAppend, payload);
+    journalEventCount += 1;
+    journalBytesSinceCheckpoint += recordBytes;
   }
 
   void finalize_() {
@@ -564,6 +551,7 @@ struct SegLiveEntry {
     std::string pathToDelete;
     bool shouldDelete = false;
     {
+      std::lock_guard<std::mutex> stateGuard(lock);
       std::lock_guard<std::mutex> guard(spoolLock);
       closeSpoolFileLocked(false);
       if (spoolTemporary && !spoolPath.empty()) {

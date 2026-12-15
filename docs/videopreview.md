@@ -485,7 +485,7 @@ const player = await createVideoPreviewPlayer(video, {
 
 ### HDR and Log clips
 
-By default (`dynamicRange: 'sdr'`) the preview shows HDR (HLG, PQ, Dolby Vision 8.4) and Apple Log clips as the export's SDR picture. `dynamicRange: 'keepHdr'` shows them as HDR where the display can: on iOS 16+ with an EDR screen, in the clip's own format (HLG or PQ) on a 10-bit canvas. Everywhere else, Android included, it stays SDR. `stats.renderer.dynamicRange` (`'sdr'`, `'hlg'`, `'pq'`) and `dynamicRangeReason` say what the preview shows and why. LUTs and `colorOverride` show as in the export.
+By default (`dynamicRange: 'sdr'`) the preview shows HDR (HLG, PQ, Dolby Vision 8.4) and Apple Log clips as the export's SDR picture. `dynamicRange: 'keepHdr'` shows them as HDR where the display can: on iOS 16+ with an EDR screen, in the clip's own format (HLG or PQ) on a 10-bit canvas. Everywhere else, Android included, it stays SDR. `stats.renderer.dynamicRange` (`'sdr'`, `'hlg'`, `'pq'`) and `dynamicRangeReason` say what the preview shows and why. LUTs and `colorOverride` show as in the export. On iOS, the player keeps cached LUT files readable until the composition is replaced or the player is destroyed.
 
 ```ts
 const player = await createVideoPreviewPlayer(hdrClip, { dynamicRange: 'keepHdr' });

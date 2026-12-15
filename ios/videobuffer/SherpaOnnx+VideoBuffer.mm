@@ -1,6 +1,7 @@
 #import "SherpaOnnx.h"
 #import "../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../fileio/FileIOResolver.h"
+#import "../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 
 #include "SoCancel.h"
 #include "VideoImageBridge.h"
@@ -64,7 +65,14 @@ using sherpa_onnx::video::VideoToolboxEncoder;
 
 namespace {
 
-SherpaOnnx *gVideoModule = nil;
+__weak SherpaOnnx *gVideoModule = nil;
+std::mutex gVideoModuleMu;
+
+bool VideoModuleIsActive(SherpaOnnx *mod) {
+  if (mod == nil) return false;
+  const auto invalidated = mod.pipelineInvalidated;
+  return invalidated && !invalidated->load();
+}
 std::mutex gLiveAudioTapMu;
 std::unordered_map<std::string, std::unique_ptr<sherpa_onnx::video::LiveAudioTap>>
     gLiveAudioTaps;
@@ -166,7 +174,7 @@ void EnsureVideoInit() {
     reg.SetEventSink([](const std::string &type, const std::string &bufferId,
                         const std::string &json) {
       SherpaOnnx *mod = gVideoModule;
-      if (mod == nil) return;
+      if (!VideoModuleIsActive(mod)) return;
       NSString *t = [NSString stringWithUTF8String:type.c_str()];
       NSString *bid = [NSString stringWithUTF8String:bufferId.c_str()];
       [mod sendEventWithName:@"SherpaOnnxVideoEvent"
@@ -179,7 +187,7 @@ void EnsureVideoInit() {
     });
     sherpa_onnx::codec::SetEventSink([](const std::string &json) {
       SherpaOnnx *mod = gVideoModule;
-      if (mod == nil) return;
+      if (!VideoModuleIsActive(mod)) return;
       [mod sendEventWithName:@"SherpaOnnxCodecEvent"
                         body:@{
                           @"type" : @"codec",
@@ -249,9 +257,46 @@ NSDictionary *VideoError(const char *code, const std::string &msg) {
 }  // namespace
 
 void BindVideoModule(SherpaOnnx *mod) {
-  gVideoModule = mod;
+  {
+    std::lock_guard<std::mutex> lock(gVideoModuleMu);
+    if (!VideoModuleIsActive(mod)) return;
+    gVideoModule = mod;
+  }
   EnsureVideoInit();
 }
+
+void UnbindVideoModule(SherpaOnnx *mod) {
+  std::lock_guard<std::mutex> lock(gVideoModuleMu);
+  if (gVideoModule == mod) gVideoModule = nil;
+}
+
+@implementation SherpaVideoFileScope {
+  NSMutableArray<FileIOReadHandle *> *_handles;
+  NSMutableArray<NSString *> *_pins;
+}
+
+- (NSString *)resolvePath:(NSDictionary *)source error:(NSString **)code message:(NSString **)message {
+  if (source == nil) return nil;
+  FileIOReadHandle *handle = [FileIOResolver resolveSource:source error:code message:message];
+  if (handle == nil) return nil;
+  if (_handles == nil) _handles = [NSMutableArray array];
+  [_handles addObject:handle];
+  NSString *path = [FileIOResolver demuxableFilePathFromHandle:handle source:source
+                                                        error:code message:message];
+  if (path.length > 0 && [FileIOResolver isNofdCachePath:path]) {
+    if (_pins == nil) _pins = [NSMutableArray array];
+    [_pins addObject:path];
+  }
+  return path;
+}
+
+- (void)dealloc {
+  @autoreleasepool {
+    for (FileIOReadHandle *handle in _handles) [handle cleanup];
+    [FileIOResolver unpinNofdPaths:_pins];
+  }
+}
+@end
 
 /**
  * E23: the canvas and per-segment framing of an options dictionary (the
@@ -272,12 +317,12 @@ static sherpa_onnx::video::compose::FramingWire FramingFromOptions(NSDictionary 
 
 /**
  * E26 `texts[]` of exportVideo / exportVideoFrame as the JSON string the native
- * text stage parses. A `style.fontFile` `FileSource` is resolved to a path; its
- * read handle goes to `handles` (the caller cleans up after the export). Returns
+ * text stage parses. A `style.fontFile` `FileSource` is resolved to a path
+ * held by `files` for the export. Returns
  * nil with `code` / `message` set on a bad description; an empty string means
  * no texts.
  */
-static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle *> *handles,
+static NSString *VideoTextsJson(NSArray *texts, SherpaVideoFileScope *files,
                                 NSString **code, NSString **message) {
   if (![texts isKindOfClass:[NSArray class]] || texts.count == 0) return @"";
   NSMutableArray *out = [NSMutableArray arrayWithCapacity:texts.count];
@@ -294,19 +339,12 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
     if (font != nil) {
       NSString *c = nil;
       NSString *m = nil;
-      FileIOReadHandle *rh = [FileIOResolver resolveSource:font error:&c message:&m];
-      NSString *path = rh ? [FileIOResolver demuxableFilePathFromHandle:rh
-                                                                 source:font
-                                                                  error:&c
-                                                                message:&m]
-                          : nil;
+      NSString *path = [files resolvePath:font error:&c message:&m];
       if (path.length == 0) {
-        [rh cleanup];
         *code = c ?: @"VIDEO_INVALID_ARGUMENT";
         *message = m ?: [NSString stringWithFormat:@"texts[%lu].style.fontFile", (unsigned long)i];
         return nil;
       }
-      [handles addObject:rh];
       NSMutableDictionary *styleCopy = [style mutableCopy];
       styleCopy[@"fontFile"] = path;
       copy[@"style"] = styleCopy;
@@ -323,12 +361,6 @@ static NSString *VideoTextsJson(NSArray *texts, NSMutableArray<FileIOReadHandle 
   return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
 }
 
-/**
- * E24: the composition (`{ sources, pieces, layers }`, built by JS) as one JSON
- * string for the native `ParseCompositionJson`; every image FileSource is
- * resolved to a path (its handle goes to `handles`, cleaned up after the call).
- * Videos are offline VideoBuffers already. `@""` when there is none.
- */
 /**
  * E25: the log curve AVFoundation reads from a file's video format
  * description (`kCMFormatDescriptionExtension_LogTransferFunction`, iOS 17.2+);
@@ -373,8 +405,8 @@ static sherpa_onnx::video::StreamLogCurve SherpaAppleLogCurve(NSString *path) {
   return sherpa_onnx::video::StreamLogCurve::None;
 }
 
-NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHandle *> *handles,
-                                     NSString **code, NSString **message) {
+NSString *SherpaVideoCompositionJson(id composition, SherpaVideoFileScope *images,
+                                     SherpaVideoFileScope *lutFiles, NSString **code, NSString **message) {
   if (![composition isKindOfClass:[NSDictionary class]]) return @"";
   NSDictionary *c = composition;
   NSMutableDictionary *out = [c mutableCopy];
@@ -389,19 +421,12 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
     }
     NSString *ec = nil;
     NSString *em = nil;
-    FileIOReadHandle *rh = [FileIOResolver resolveSource:image error:&ec message:&em];
-    NSString *path = rh ? [FileIOResolver demuxableFilePathFromHandle:rh
-                                                               source:image
-                                                                error:&ec
-                                                              message:&em]
-                        : nil;
+    NSString *path = [images resolvePath:image error:&ec message:&em];
     if (path.length == 0) {
-      [rh cleanup];
       *code = ec ?: @"VIDEO_INVALID_ARGUMENT";
       *message = em ?: [NSString stringWithFormat:@"composition source %lu: image", (unsigned long)i];
       return nil;
     }
-    [handles addObject:rh];
     [resolved addObject:@{@"image" : path}];
   }
   out[@"sources"] = resolved;
@@ -415,20 +440,13 @@ NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHa
       NSDictionary *lut = [luts[i] isKindOfClass:[NSDictionary class]] ? luts[i] : nil;
       NSString *ec = nil;
       NSString *em = nil;
-      FileIOReadHandle *rh = lut ? [FileIOResolver resolveSource:lut error:&ec message:&em] : nil;
-      NSString *path = rh ? [FileIOResolver demuxableFilePathFromHandle:rh
-                                                                 source:lut
-                                                                  error:&ec
-                                                                message:&em]
-                          : nil;
+      NSString *path = [lutFiles resolvePath:lut error:&ec message:&em];
       if (path.length == 0) {
-        [rh cleanup];
         *code = ec ?: @"VIDEO_INVALID_ARGUMENT";
         *message = em ?: [NSString stringWithFormat:@"color.luts[%lu]: not a readable file",
                                                     (unsigned long)i];
         return nil;
       }
-      [handles addObject:rh];
       [paths addObject:path];
     }
     col[@"luts"] = paths;
@@ -1170,7 +1188,7 @@ static dispatch_queue_t VideoWorkQueue() {
   }
 
   // Overlay images are read by native code: resolve every FileSource to a path.
-  NSMutableArray<FileIOReadHandle *> *overlayHandles = [NSMutableArray array];
+  SherpaVideoFileScope *overlayFiles = [SherpaVideoFileScope new];
   NSArray *overlays = [options[@"overlays"] isKindOfClass:[NSArray class]]
                           ? options[@"overlays"]
                           : nil;
@@ -1179,17 +1197,8 @@ static dispatch_queue_t VideoWorkQueue() {
     NSDictionary *image = [o[@"image"] isKindOfClass:[NSDictionary class]] ? o[@"image"] : nil;
     NSString *oCode = nil;
     NSString *oMsg = nil;
-    FileIOReadHandle *rh =
-        image ? [FileIOResolver resolveSource:image error:&oCode message:&oMsg] : nil;
-    NSString *imagePath =
-        rh ? [FileIOResolver demuxableFilePathFromHandle:rh
-                                                  source:image
-                                                   error:&oCode
-                                                 message:&oMsg]
-           : nil;
+    NSString *imagePath = [overlayFiles resolvePath:image error:&oCode message:&oMsg];
     if (imagePath.length == 0) {
-      [rh cleanup];
-      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
       reject(oCode ?: @"VIDEO_INVALID_ARGUMENT",
              oMsg ?: [NSString stringWithFormat:@"overlay %lu: image is required",
@@ -1197,7 +1206,6 @@ static dispatch_queue_t VideoWorkQueue() {
              nil);
       return;
     }
-    [overlayHandles addObject:rh];
     auto num = ^double(NSString *key, double def) {
       id v = o[key];
       return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : def;
@@ -1216,17 +1224,16 @@ static dispatch_queue_t VideoWorkQueue() {
   {
     NSString *tCode = nil;
     NSString *tMsg = nil;
-    NSString *json = VideoTextsJson(options[@"texts"], overlayHandles, &tCode, &tMsg);
+    NSString *json = VideoTextsJson(options[@"texts"], overlayFiles, &tCode, &tMsg);
     if (json == nil) {
-      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
       reject(tCode, tMsg, nil);
       return;
     }
     opts.textsJson = [json UTF8String];
-    NSString *cjson = SherpaVideoCompositionJson(options[@"composition"], overlayHandles, &tCode, &tMsg);
+    NSString *cjson = SherpaVideoCompositionJson(options[@"composition"], overlayFiles,
+                                                overlayFiles, &tCode, &tMsg);
     if (cjson == nil) {
-      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
       reject(tCode, tMsg, nil);
       return;
@@ -1242,7 +1249,6 @@ static dispatch_queue_t VideoWorkQueue() {
     NSString *codecName = [t[@"codec"] isKindOfClass:[NSString class]] ? t[@"codec"] : @"";
     sherpa_onnx::video::ExportTextTrackSpec spec;
     if (!sherpa_onnx::video::ExportTextCodecFromName([codecName UTF8String], &spec.codec)) {
-      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
       reject(@"VIDEO_INVALID_ARGUMENT", @"text track codec", nil);
       return;
@@ -1275,7 +1281,6 @@ static dispatch_queue_t VideoWorkQueue() {
     NSString *pMsg = nil;
     exportBefore = pa_snapshot_output(std::string([wh.filePath UTF8String]));
     if (![wh prepareForOverwriteWithError:&pCode message:&pMsg]) {
-      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       [wh cleanup];
       reject(pCode, pMsg, nil);
       return;
@@ -1304,7 +1309,7 @@ static dispatch_queue_t VideoWorkQueue() {
                                      }];
           });
         });
-    for (FileIOReadHandle *h in overlayHandles) [h cleanup];
+    (void)overlayFiles;
     SherpaVideoExportEnd(opIdNs, st.ok);
     if (!st.ok) {
       // Delete first: cleanup may end the access to a security-scoped destination.
@@ -1448,7 +1453,7 @@ static dispatch_queue_t VideoWorkQueue() {
     r.blankUs = [segments[i + 2] longLongValue];
     opts.segments.push_back(r);
   }
-  NSMutableArray<FileIOReadHandle *> *overlayHandles = [NSMutableArray array];
+  SherpaVideoFileScope *overlayFiles = [SherpaVideoFileScope new];
   NSArray *overlays = [options[@"overlays"] isKindOfClass:[NSArray class]]
                           ? options[@"overlays"]
                           : nil;
@@ -1457,24 +1462,14 @@ static dispatch_queue_t VideoWorkQueue() {
     NSDictionary *image = [o[@"image"] isKindOfClass:[NSDictionary class]] ? o[@"image"] : nil;
     NSString *oCode = nil;
     NSString *oMsg = nil;
-    FileIOReadHandle *rh =
-        image ? [FileIOResolver resolveSource:image error:&oCode message:&oMsg] : nil;
-    NSString *imagePath =
-        rh ? [FileIOResolver demuxableFilePathFromHandle:rh
-                                                  source:image
-                                                   error:&oCode
-                                                 message:&oMsg]
-           : nil;
+    NSString *imagePath = [overlayFiles resolvePath:image error:&oCode message:&oMsg];
     if (imagePath.length == 0) {
-      [rh cleanup];
-      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       reject(oCode ?: @"VIDEO_INVALID_ARGUMENT",
              oMsg ?: [NSString stringWithFormat:@"overlay %lu: image is required",
                                                 (unsigned long)i],
              nil);
       return;
     }
-    [overlayHandles addObject:rh];
     sherpa_onnx::video::ExportOverlaySpec spec;
     spec.imagePath = [imagePath UTF8String];
     spec.fromUs = static_cast<int64_t>(num(o, @"fromUs", 0));
@@ -1489,16 +1484,15 @@ static dispatch_queue_t VideoWorkQueue() {
   {
     NSString *tCode = nil;
     NSString *tMsg = nil;
-    NSString *json = VideoTextsJson(options[@"texts"], overlayHandles, &tCode, &tMsg);
+    NSString *json = VideoTextsJson(options[@"texts"], overlayFiles, &tCode, &tMsg);
     if (json == nil) {
-      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       reject(tCode, tMsg, nil);
       return;
     }
     opts.textsJson = [json UTF8String];
-    NSString *cjson = SherpaVideoCompositionJson(options[@"composition"], overlayHandles, &tCode, &tMsg);
+    NSString *cjson = SherpaVideoCompositionJson(options[@"composition"], overlayFiles,
+                                                overlayFiles, &tCode, &tMsg);
     if (cjson == nil) {
-      for (FileIOReadHandle *h in overlayHandles) [h cleanup];
       reject(tCode, tMsg, nil);
       return;
     }
@@ -1510,7 +1504,7 @@ static dispatch_queue_t VideoWorkQueue() {
     sherpa_onnx::video::VideoExportOptions mutOpts = opts;
     std::string imageId;
     auto st = sherpa_onnx::video::RenderGpuExportStill(idStr, pts, mutOpts, &imageId);
-    for (FileIOReadHandle *h in overlayHandles) [h cleanup];
+    (void)overlayFiles;
     dispatch_async(dispatch_get_main_queue(), ^{
       if (!st.ok) {
         reject([NSString stringWithUTF8String:st.errorCode.c_str()],
@@ -1560,13 +1554,13 @@ static dispatch_queue_t VideoWorkQueue() {
   for (id t in timesUs) {
     if ([t respondsToSelector:@selector(longLongValue)]) times.push_back([t longLongValue]);
   }
-  NSMutableArray<FileIOReadHandle *> *thumbHandles = [NSMutableArray array];
+  SherpaVideoFileScope *thumbFiles = [SherpaVideoFileScope new];
   {
     NSString *cCode = nil;
     NSString *cMsg = nil;
-    NSString *cjson = SherpaVideoCompositionJson(options[@"composition"], thumbHandles, &cCode, &cMsg);
+    NSString *cjson = SherpaVideoCompositionJson(options[@"composition"], thumbFiles,
+                                                thumbFiles, &cCode, &cMsg);
     if (cjson == nil) {
-      for (FileIOReadHandle *h in thumbHandles) [h cleanup];
       reject(cCode, cMsg, nil);
       return;
     }
@@ -1577,7 +1571,7 @@ static dispatch_queue_t VideoWorkQueue() {
     sherpa_onnx::video::VideoExportOptions mutOpts = opts;
     sherpa_onnx::video::GpuThumbnails th;
     auto st = sherpa_onnx::video::RenderGpuThumbnails(idStr, times, mutOpts, &th);
-    for (FileIOReadHandle *h in thumbHandles) [h cleanup];
+    (void)thumbFiles;
     dispatch_async(dispatch_get_main_queue(), ^{
       if (!st.ok) {
         reject([NSString stringWithUTF8String:st.errorCode.c_str()],
