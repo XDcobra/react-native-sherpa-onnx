@@ -109,6 +109,9 @@ add_executable(model_detect_test
   # The shared separation init (rows, envelope, kind, detect + validate).
   "${CMAKE_CURRENT_SOURCE_DIR}/separation/separation_init_resolve_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/separation/sherpa-onnx-separation-init.cpp"
+  # The shared speaker embedding init (extractor rows, envelope, kind, detect + validate; the manager dim).
+  "${CMAKE_CURRENT_SOURCE_DIR}/speaker-embedding/speaker_embedding_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/speaker-embedding/sherpa-onnx-speaker-embedding-init.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -145,6 +148,7 @@ target_include_directories(model_detect_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/enhancement"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/separation"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/speaker-embedding"
 )
 
 find_package(GTest QUIET)
@@ -3038,6 +3042,7 @@ add_executable(native_run_exception_test
   "${RUN_EXC_WRAPPER_ROOT}/separation/sherpa-onnx-separation-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding/speaker-embedding-runner.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding/speaker-embedding-manager.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding/sherpa-onnx-speaker-embedding-wrapper.cpp"
 )
 # Model detection / validation (enhancement init needs it); no engine calls.
 target_sources(native_run_exception_test PRIVATE ${PRODUCTION_SOURCES})

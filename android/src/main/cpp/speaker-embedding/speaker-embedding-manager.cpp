@@ -67,7 +67,7 @@ Status SpeakerEmbeddingManagerCore::Add(const std::string& name,
                                         const std::vector<float>& flattened,
                                         int32_t count) {
   if (!isReady()) {
-    return Status::Fail(kErrNotInitialized, "manager not created");
+    return Status::Fail(kErrInstanceNotFound, "manager not created");
   }
   if (name.empty() || count <= 0) {
     return Status::Fail(kErrInvalidArgument, "invalid add args");
@@ -99,7 +99,7 @@ Status SpeakerEmbeddingManagerCore::Add(const std::string& name,
 
 Status SpeakerEmbeddingManagerCore::Remove(const std::string& name) {
   if (!isReady()) {
-    return Status::Fail(kErrNotInitialized, "manager not created");
+    return Status::Fail(kErrInstanceNotFound, "manager not created");
   }
   if (name.empty()) {
     return Status::Fail(kErrInvalidArgument, "name is empty");
@@ -179,7 +179,7 @@ Status SpeakerEmbeddingManagerCore::GetEmbedding(
     out->reset();
   }
   if (!isReady()) {
-    return Status::Fail(kErrNotInitialized, "manager not created");
+    return Status::Fail(kErrInstanceNotFound, "manager not created");
   }
   if (name.empty()) {
     return Status::Fail(kErrInvalidArgument, "name is empty");

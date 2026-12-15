@@ -237,7 +237,7 @@ Status SpeakerEmbeddingRunner::Compute(
     const std::vector<SampleRange>& ranges, std::vector<float>* out_embedding,
     const CancelToken* cancel) const {
   if (!isReady()) {
-    return Status::Fail(kErrNotInitialized, "embedding runner not acquired");
+    return Status::Fail(kErrInstanceNotFound, "embedding runner not acquired");
   }
   if (audio == nullptr || out_embedding == nullptr || sample_rate <= 0 ||
       num_samples < 0) {

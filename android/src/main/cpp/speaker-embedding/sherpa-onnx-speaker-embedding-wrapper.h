@@ -2,6 +2,7 @@
 #define SHERPA_ONNX_SPEAKER_EMBEDDING_WRAPPER_H
 
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-speaker-embedding-init-defaults.h"
 #include "speaker-embedding-manager.h"
 #include "speaker-embedding-runner.h"
 #include "speaker-embedding-types.h"
@@ -16,8 +17,11 @@ namespace sherpaonnx {
 
 struct SpeakerEmbeddingInitializeResult {
   bool success = false;
+  /** The engine failed with a C++ std::bad_alloc (SoInitErrorKind::kOutOfMemory). */
+  bool outOfMemory = false;
+  /** Every provider attempt failed and the last one was not cpu (SoInitErrorKind::kProvider). */
+  bool providerFailed = false;
   std::string error;
-  std::string errorCode;
   std::string modelType;
   int32_t dim = 0;
   std::vector<DetectedModel> detectedModels;
@@ -31,7 +35,29 @@ struct SpeakerEmbeddingInitializeResult {
 };
 
 /**
- * PIMPL facade: detect/init + compute via shared SpeakerEmbeddingRunner
+ * The resolved extractor config (ResolveSpeakerEmbeddingInit fills it; the defaults are the single
+ * source, sherpa-onnx-speaker-embedding-init-defaults.h): the model kind and its path, the shared
+ * rows and what the init reports back (the detected models). initialize() checks its invariants
+ * and rejects a config that breaks one instead of clamping it.
+ */
+struct SpeakerEmbeddingEngineConfig {
+  /** The canonical model kind ("wespeaker", "3d-speaker", "nemo"). */
+  std::string modelType;
+  SpeakerEmbeddingModelPaths paths;
+  int32_t numThreads = SpeakerEmbeddingInitDefaults::kNumThreads;
+  std::string provider = SpeakerEmbeddingInitDefaults::kProvider;
+  bool debug = SpeakerEmbeddingInitDefaults::kDebug;
+  std::vector<DetectedModel> detectedModels;
+};
+
+/**
+ * True when `config` holds every invariant initialize() needs (a known model kind with its model
+ * path, numThreads >= 1, a provider); else false with `*error` naming the broken one.
+ */
+bool SpeakerEmbeddingEngineConfigInvariants(const SpeakerEmbeddingEngineConfig& config, std::string* error);
+
+/**
+ * PIMPL facade: init + compute via shared SpeakerEmbeddingRunner
  * registry. Compiled on Android and iOS (no jni.h).
  */
 class SpeakerEmbeddingExtractorWrapper {
@@ -39,17 +65,7 @@ class SpeakerEmbeddingExtractorWrapper {
   SpeakerEmbeddingExtractorWrapper();
   ~SpeakerEmbeddingExtractorWrapper();
 
-  SpeakerEmbeddingInitializeResult initialize(
-      const std::string& modelDir, const std::string& modelType = "auto",
-      int32_t numThreads = 1,
-      const std::optional<std::string>& provider = std::nullopt,
-      bool debug = false);
-
-  SpeakerEmbeddingInitializeResult initializeCustom(
-      const std::string& modelType, const SpeakerEmbeddingModelPaths& paths,
-      int32_t numThreads = 1,
-      const std::optional<std::string>& provider = std::nullopt,
-      bool debug = false);
+  SpeakerEmbeddingInitializeResult initialize(const SpeakerEmbeddingEngineConfig& config);
 
   /** Returns empty vector on failure; check lastError() / lastErrorCode(). */
   std::vector<float> computeFromSamples(
@@ -79,7 +95,8 @@ class SpeakerEmbeddingManagerWrapper {
   SpeakerEmbeddingManagerWrapper();
   ~SpeakerEmbeddingManagerWrapper();
 
-  bool create(int32_t dim);
+  /** False (with `*outOfMemory` set when it was an allocation failure) when the manager could not be created. */
+  bool create(int32_t dim, bool* outOfMemory = nullptr);
   bool add(const std::string& name, const std::vector<float>& flattened,
            int32_t count);
   bool remove(const std::string& name);

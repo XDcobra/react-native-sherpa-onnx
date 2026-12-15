@@ -213,6 +213,7 @@ set(SOURCES
     speaker-embedding/speaker-embedding-runner.cpp
     speaker-embedding/speaker-embedding-manager.cpp
     speaker-embedding/sherpa-onnx-speaker-embedding-wrapper.cpp
+    speaker-embedding/sherpa-onnx-speaker-embedding-init.cpp
     jni/speaker-embedding/sherpa-onnx-speaker-embedding-jni.cpp
     jni/model_detect/punctuation/sherpa-onnx-punctuation-catalog-metadata.cpp
     jni/model_detect/punctuation/sherpa-onnx-punctuation-online-guard.cpp

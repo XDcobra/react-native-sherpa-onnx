@@ -21,6 +21,7 @@
 #include "sherpa-onnx-enhancement-wrapper.h"
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "sherpa-onnx-separation-wrapper.h"
+#include "sherpa-onnx-speaker-embedding-wrapper.h"
 #include "speaker-embedding-manager.h"
 #include "speaker-embedding-runner.h"
 #include "ort/CoreMlConfig.h"
@@ -681,6 +682,62 @@ TEST_F(NativeRunExceptionTest, SpeakerManagerCreateErrorFails) {
   SpeakerEmbeddingManagerCore manager;
   S().create = Throw::kRuntimeError;
   EXPECT_FALSE(manager.Create(4).ok);
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingEngineConfigInvariants) {
+  std::string error;
+  sherpaonnx::SpeakerEmbeddingEngineConfig c;
+  EXPECT_FALSE(sherpaonnx::SpeakerEmbeddingEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("modelType"), std::string::npos) << error;
+  c.modelType = "nemo";
+  EXPECT_FALSE(sherpaonnx::SpeakerEmbeddingEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("model"), std::string::npos) << error;
+  c.paths.model = "/m/spk.onnx";
+  EXPECT_TRUE(sherpaonnx::SpeakerEmbeddingEngineConfigInvariants(c, &error));
+  c.numThreads = 0;
+  EXPECT_FALSE(sherpaonnx::SpeakerEmbeddingEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("numThreads >= 1"), std::string::npos) << error;
+  c.numThreads = 1;
+  c.provider.clear();
+  EXPECT_FALSE(sherpaonnx::SpeakerEmbeddingEngineConfigInvariants(c, &error));
+  // A wrapper rejects a config that breaks one (no clamping, no second detection).
+  sherpaonnx::SpeakerEmbeddingExtractorWrapper extractor;
+  const auto rejected = extractor.initialize(c);
+  EXPECT_FALSE(rejected.success);
+  EXPECT_FALSE(extractor.isInitialized());
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingExtractorInitFlagsOutOfMemory) {
+  sherpaonnx::SpeakerEmbeddingEngineConfig c;
+  c.modelType = "nemo";
+  c.paths.model = "/m/titanet-oom.onnx";
+  sherpaonnx::SpeakerEmbeddingExtractorWrapper extractor;
+  S().create = Throw::kBadAlloc;
+  const auto oom = extractor.initialize(c);
+  EXPECT_FALSE(oom.success);
+  EXPECT_TRUE(oom.outOfMemory);
+  S().create = Throw::kRuntimeError;
+  const auto failed = extractor.initialize(c);
+  EXPECT_FALSE(failed.success);
+  EXPECT_FALSE(failed.outOfMemory);
+  S().create = Throw::kNone;
+  const auto ok = extractor.initialize(c);
+  EXPECT_TRUE(ok.success) << ok.error;
+  EXPECT_EQ(ok.modelType, "nemo");
+  EXPECT_TRUE(extractor.isInitialized());
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingManagerCreateFlagsOutOfMemory) {
+  sherpaonnx::SpeakerEmbeddingManagerWrapper manager;
+  bool oom = false;
+  S().create = Throw::kBadAlloc;
+  EXPECT_FALSE(manager.create(4, &oom));
+  EXPECT_TRUE(oom);
+  S().create = Throw::kNone;
+  EXPECT_TRUE(manager.create(4, &oom));
+  EXPECT_FALSE(oom);
+  EXPECT_TRUE(manager.isInitialized());
+  EXPECT_FALSE(manager.create(0, &oom));
 }
 
 // ---- source separation ----------------------------------------------------------
