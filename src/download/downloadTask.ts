@@ -835,6 +835,43 @@ export async function downloadModel(
   return downloadModelOnce(category, id, opts);
 }
 
+// A saved transfer can predate a source change or a move. Never use a
+// ready marker or delete an archive in a different source directory.
+function scopedDownloadPath(
+  category: ModelCategory,
+  modelId: string,
+  sourceId: string,
+  state: DownloadStateFile & { archivePath?: string }
+): string {
+  const saved = state.downloadPath ?? state.archivePath;
+  const prefix = getSourceModelsBaseDir(category, sourceId) + '/';
+  const isLocalFile = (path: string) =>
+    path.startsWith(prefix) &&
+    path
+      .slice(prefix.length)
+      .split('/')
+      .every(
+        (part) =>
+          part !== '' && part !== '.' && part !== '..' && !part.includes('\\')
+      );
+  if (typeof saved === 'string' && isLocalFile(saved)) return saved;
+
+  const archive = getArchivePath(
+    category,
+    modelId,
+    state.model.layout,
+    state.model.assets,
+    sourceId
+  );
+  if (!isLocalFile(archive)) {
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      'Invalid download state path'
+    );
+  }
+  return archive;
+}
+
 async function listDownloadStateModelIds(
   category: ModelCategory,
   sourceId: string
@@ -887,14 +924,7 @@ export async function getIncompleteDownloads(
     try {
       const raw = await readFile(statePath, 'utf8');
       const state = JSON.parse(raw) as DownloadStateFile;
-      const effectiveSourceId = resolveSourceId(
-        state.sourceId ?? state.model?.sourceId
-      );
-      const readyPath = getReadyMarkerPath(
-        category,
-        modelId,
-        effectiveSourceId
-      );
+      const readyPath = getReadyMarkerPath(category, modelId, sourceId);
       if (await exists(readyPath)) {
         continue;
       }
@@ -908,16 +938,7 @@ export async function getIncompleteDownloads(
         category,
         phase: 'downloading',
         startedAt: state.startedAt ?? new Date().toISOString(),
-        downloadPath:
-          state.downloadPath ??
-          (state as DownloadStateFile & { archivePath?: string }).archivePath ??
-          getArchivePath(
-            category,
-            modelId,
-            state.model.layout,
-            state.model.assets,
-            effectiveSourceId
-          ),
+        downloadPath: scopedDownloadPath(category, modelId, sourceId, state),
         model: state.model,
         totalBytes: state.totalBytes ?? state.model.bytes,
       });
@@ -942,12 +963,8 @@ export async function getIncompleteDownloads(
     if (statesByModelId.has(record.modelId)) {
       continue;
     }
-    if (
-      await exists(
-        getReadyMarkerPath(category, record.modelId, record.sourceId)
-      )
-    ) {
-      await clearFailedDownload(category, record.modelId, record.sourceId);
+    if (await exists(getReadyMarkerPath(category, record.modelId, sourceId))) {
+      await clearFailedDownload(category, record.modelId, sourceId);
       continue;
     }
     failed.push({
@@ -1129,7 +1146,7 @@ export async function deleteIncompleteDownload(
     if (await exists(statePath)) {
       const raw = await readFile(statePath, 'utf8');
       const parsed = JSON.parse(raw) as DownloadStateFile;
-      downloadPath = parsed.downloadPath;
+      downloadPath = scopedDownloadPath(category, id, sourceId, parsed);
     }
   } catch {
     // ignore

@@ -312,6 +312,60 @@ beforeEach(() => {
   mockWriteFile(extractionStatePath, 2, '{}');
 });
 
+it('never removes a source folder via a malformed archive name', async () => {
+  const model = makeModel({
+    assets: [
+      { relativePath: '..', url: 'https://example.invalid/file', bytes: 1 },
+    ],
+  });
+  mockWriteFile(statePath, 1, JSON.stringify({ model }));
+  const { removeFileTree } = jest.requireMock('../../NativeSherpaOnnx').default;
+  removeFileTree.mockClear();
+  await deleteIncompleteDownload(CAT, MODEL_ID, SOURCE_ID);
+  expect(removeFileTree).not.toHaveBeenCalledWith(
+    expect.stringMatching(/\/\.\.$/)
+  );
+  expect(has(archivePath)).toBe(true);
+  expect(has(statePath)).toBe(false);
+});
+
+it('scopes stale transfer and failure metadata to the source being scanned', async () => {
+  const other = 'other';
+  const otherArchive = getModelDir(CAT, MODEL_ID, other) + '.tar.bz2';
+  mockWriteFile(getReadyMarkerPath(CAT, MODEL_ID, other), 1);
+  mockWriteFile(otherArchive, 50);
+  const model = makeModel({ sourceId: other });
+  mockWriteFile(
+    statePath,
+    1,
+    JSON.stringify({ model, sourceId: other, downloadPath: otherArchive })
+  );
+  const options = { source: SOURCE_ID };
+  expect(await getIncompleteDownloads(CAT, options)).toMatchObject([
+    { phase: 'downloading', downloadPath: archivePath },
+  ]);
+  await deleteIncompleteDownload(CAT, MODEL_ID, SOURCE_ID);
+  expect(has(archivePath)).toBe(false);
+  expect(has(otherArchive)).toBe(true);
+
+  mockWriteFile(
+    failedPath,
+    1,
+    JSON.stringify({
+      model,
+      modelId: MODEL_ID,
+      sourceId: other,
+      phase: 'failed',
+      failedStep: 'extract',
+      retryFrom: 'download',
+    })
+  );
+  expect(await getIncompleteDownloads(CAT, options)).toMatchObject([
+    { phase: 'failed', modelId: MODEL_ID },
+  ]);
+  expect(has(failedPath)).toBe(true);
+});
+
 describe('failure record per step', () => {
   it('truncated archive: extract / download, nothing stays', async () => {
     mockWriteFile(archivePath, 50);
