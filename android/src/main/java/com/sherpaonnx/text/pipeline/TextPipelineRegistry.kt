@@ -1,6 +1,7 @@
 package com.sherpaonnx.text.pipeline
 
 import com.sherpaonnx.SherpaOnnxNativeLoader
+import com.sherpaonnx.textbuffer.LiveTextPartialDelivery
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -106,6 +107,7 @@ object TextPipelineRegistry {
         spoolTemporary = resolvedTemporary,
         spoolThresholdBytes = spoolingThresholdBytes,
       )
+    if (emitPartialEvents) LiveTextPartialDelivery.register(id)
     liveEntries[id] = entry
     return entry
   }

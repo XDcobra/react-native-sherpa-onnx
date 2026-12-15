@@ -3,19 +3,124 @@
 #include "../common/CodedSplit.h"
 #include "../common/SpoolMode.h"
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
 #include <sstream>
+#include <thread>
 
 namespace {
 
 std::string g_txt_cache_dir;
-TxtPartialEmitFn g_txt_partial_emit = nullptr;
-// Steady-clock ms of the last emitted partial per buffer (only buffers with an interval).
-std::unordered_map<std::string, int64_t> g_txt_partial_last_emit_ms;
-std::mutex g_txt_partial_throttle_mutex;
+std::atomic<TxtPartialEmitFn> g_txt_partial_emit{nullptr};
+
+// A leading-only throttle loses the end of a burst when no further write arrives.
+// Keep one trailing snapshot per throttled buffer. One lazy timer serves both platforms,
+// and neither the timer nor the writer holds the throttle mutex across a callback.
+class PartialThrottle {
+  using Clock = std::chrono::steady_clock;
+  struct Slot {
+    Clock::time_point next{};
+    std::chrono::milliseconds interval{0};
+    int64_t revision = 0;
+    int length = 0;
+    std::string source;
+    bool pending = false;
+  };
+
+ public:
+  ~PartialThrottle() {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      stopping_ = true;
+    }
+    changed_.notify_one();
+    if (timer_.joinable()) timer_.join();
+  }
+
+  bool emitNow(const std::string &id, const char *source, int length, int64_t revision,
+               int64_t intervalMs, const std::atomic<bool> *unregistered) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    // A writer delayed after taking its snapshot must not recreate a released slot.
+    if (unregistered && unregistered->load()) return false;
+    auto &slot = slots_[id];
+    if (revision <= slot.revision) return false;
+    slot.revision = revision;
+    const auto now = Clock::now();
+    // Bound the conversion to clock ticks even for an extreme JS interval.
+    const auto limit = std::chrono::duration_cast<std::chrono::milliseconds>(
+        Clock::duration::max() / 2);
+    slot.interval = std::min(std::chrono::milliseconds(intervalMs), limit);
+    if (now >= slot.next) {
+      slot.next = now + slot.interval;
+      slot.pending = false;
+      return true;
+    }
+    slot.source = source ? source : "unknown";
+    slot.length = length;
+    if (!slot.pending) {
+      if (!timer_.joinable()) timer_ = std::thread([this] { run(); });
+      slot.pending = true;
+      changed_.notify_one();
+    }
+    return false;
+  }
+
+  void forget(const std::string &id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (slots_.erase(id)) changed_.notify_one();
+  }
+
+ private:
+  void run() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    while (!stopping_) {
+      auto due = slots_.end();
+      for (auto it = slots_.begin(); it != slots_.end(); ++it) {
+        if (it->second.pending &&
+            (due == slots_.end() || it->second.next < due->second.next)) due = it;
+      }
+      if (due == slots_.end()) {
+        changed_.wait(lock);
+        continue;
+      }
+      const auto deadline = due->second.next;
+      const auto now = Clock::now();
+      if (now < deadline) {
+        changed_.wait_until(lock, deadline);
+        continue;
+      }
+      auto &slot = due->second;
+      slot.pending = false;
+      slot.next = now + slot.interval;
+      try {
+        const auto id = due->first;
+        const auto snapshot = slot;
+        lock.unlock();
+        if (auto emit = g_txt_partial_emit.load(std::memory_order_acquire)) {
+          emit(id, snapshot.source.c_str(), snapshot.length, snapshot.revision);
+        }
+      } catch (...) {
+        // A failed bridge conversion must not terminate the timer thread.
+      }
+      if (!lock.owns_lock()) lock.lock();
+    }
+  }
+
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  std::unordered_map<std::string, Slot> slots_;
+  std::thread timer_;
+  bool stopping_ = false;
+};
+
+PartialThrottle &partialThrottle() {
+  static PartialThrottle throttle;
+  return throttle;
+}
 
 std::string makeUuidLike() {
   // Match TS dashed UUID; do not use unpadded std::hex.
@@ -65,32 +170,35 @@ TXT_WEAK_ATTR void seg_engine_on_buffer_released(const std::string & /*bufferId*
 
 void txt_dispatch_pipeline_live_text_partial(const std::string &bufferId, const char *source,
                                              int utf16Length, int64_t revisionValue,
-                                             int64_t partialEventMinIntervalMs) {
-  TxtPartialEmitFn emit = g_txt_partial_emit;
+                                             int64_t partialEventMinIntervalMs,
+                                             const std::atomic<bool> *unregistered) {
+  auto emit = g_txt_partial_emit.load(std::memory_order_acquire);
   if (!emit) return;
-  // The one interval gate of pipelineLiveTextPartial (both platforms): a partial inside the
-  // minimum interval of the last emitted one of the buffer is dropped.
-  if (partialEventMinIntervalMs > 0) {
-    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                              std::chrono::steady_clock::now().time_since_epoch())
-                              .count();
-    std::lock_guard<std::mutex> lock(g_txt_partial_throttle_mutex);
-    auto found = g_txt_partial_last_emit_ms.find(bufferId);
-    if (found != g_txt_partial_last_emit_ms.end() &&
-        (nowMs - found->second) < partialEventMinIntervalMs) {
-      return;
-    }
-    g_txt_partial_last_emit_ms[bufferId] = nowMs;
+  if (partialEventMinIntervalMs > 0 &&
+      !partialThrottle().emitNow(bufferId, source, utf16Length, revisionValue,
+                                 partialEventMinIntervalMs, unregistered)) {
+    return;
   }
   emit(bufferId, source, utf16Length, revisionValue);
 }
 
-void txt_forget_partial_throttle(const std::string &bufferId) {
-  std::lock_guard<std::mutex> lock(g_txt_partial_throttle_mutex);
-  g_txt_partial_last_emit_ms.erase(bufferId);
+bool txt_claim_partial_delivery(const std::string &bufferId, int64_t revision) {
+  std::lock_guard<std::mutex> lock(g_txt_mutex);
+  auto it = g_txt_live.find(bufferId);
+  if (it == g_txt_live.end() || !it->second || it->second->unregistered_) return false;
+  auto &last = it->second->lastDeliveredPartialRevision;
+  if (revision <= last) return false;
+  last = revision;
+  return true;
 }
 
-void txt_set_partial_emit_fn(TxtPartialEmitFn fn) { g_txt_partial_emit = fn; }
+void txt_forget_partial_throttle(const std::string &bufferId) {
+  partialThrottle().forget(bufferId);
+}
+
+void txt_set_partial_emit_fn(TxtPartialEmitFn fn) {
+  g_txt_partial_emit.store(fn, std::memory_order_release);
+}
 
 void txt_configure_cache_dir(const std::string &cacheDir) { g_txt_cache_dir = cacheDir; }
 

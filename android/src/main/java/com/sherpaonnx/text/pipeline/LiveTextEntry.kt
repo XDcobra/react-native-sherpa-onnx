@@ -2,6 +2,7 @@ package com.sherpaonnx.text.pipeline
 
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
+import com.sherpaonnx.textbuffer.LiveTextPartialDelivery
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
@@ -192,6 +193,7 @@ class LiveTextEntry(
       }
     } catch (_: Exception) {
     }
+    LiveTextPartialDelivery.forget(bufferId)
     TextBufferNative.nativeRelease(bufferId)
     // Engine release: C release → seg_engine_on_buffer_released (SegEngine)
     appendListeners.clear()

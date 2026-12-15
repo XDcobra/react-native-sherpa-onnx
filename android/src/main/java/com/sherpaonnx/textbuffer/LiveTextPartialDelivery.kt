@@ -36,6 +36,7 @@ object LiveTextPartialDelivery {
   internal fun install(reactContext: ReactApplicationContext) {
     // One step with uninstall: the owner and the native switch never disagree.
     synchronized(lifecycleLock) {
+      if (context !== reactContext) batch.clear()
       context = reactContext
       TextBufferNative.nativeSetPartialEmitter(true)
     }
@@ -51,24 +52,32 @@ object LiveTextPartialDelivery {
     }
   }
 
+  internal fun register(bufferId: String) {
+    // A create finishing during teardown must not add state after uninstall cleared it.
+    synchronized(lifecycleLock) {
+      if (context != null) batch.register(bufferId)
+    }
+  }
+
+  internal fun forget(bufferId: String) = batch.forget(bufferId)
+
   fun resetCounters() {
     emitCount.set(0)
   }
 
   fun emitCount(): Long = emitCount.get()
 
-  /** Called by the shared C++ after its interval gate, on the thread that wrote the text. */
+  /** Called by the shared C++ after its interval gate, on a writer or the interval timer. */
   @JvmStatic
   fun emitFromNative(payload: java.util.HashMap<String, Any?>) {
     val ctx = context ?: return
+    val bufferId = payload["liveBufferId"] as? String ?: return
     when (mode) {
-      Mode.Sync -> emitNow(ctx, payload)
+      Mode.Sync -> batch.deliver(bufferId, payload) { emitNow(ctx, it) }
       Mode.Batched -> {
-        val bufferId = payload["liveBufferId"] as? String ?: return
         if (!batch.offer(bufferId, payload)) return
         mainHandler.post {
-          val latest = batch.take(bufferId) ?: return@post
-          emitNow(ctx, latest)
+          if (context === ctx) batch.deliver(bufferId) { emitNow(ctx, it) }
         }
       }
     }
@@ -80,15 +89,14 @@ object LiveTextPartialDelivery {
     val ctx = context ?: return true
     val latch = CountDownLatch(1)
     mainHandler.post {
-      for (payload in batch.drain()) {
-        emitNow(ctx, payload)
-      }
+      if (context === ctx) batch.drain { emitNow(ctx, it) }
       latch.countDown()
     }
     return latch.await(timeoutMs, TimeUnit.MILLISECONDS)
   }
 
   private fun emitNow(ctx: ReactApplicationContext, payload: Map<String, Any?>) {
+    if (context !== ctx) return
     LiveEvents.emitTextPartial(ctx, payload)
     emitCount.incrementAndGet()
   }

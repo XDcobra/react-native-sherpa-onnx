@@ -159,5 +159,7 @@ void txt_release_all_entries();
 using TxtPartialEmitFn = void (*)(const std::string &bufferId, const char *source,
                                   int utf16Length, int64_t revision);
 void txt_set_partial_emit_fn(TxtPartialEmitFn fn);
+/** Claim a revision on a serial delivery queue. Reject stale events and released buffers. */
+bool txt_claim_partial_delivery(const std::string &bufferId, int64_t revision);
 /** Drops the interval state of a buffer (on release); the next partial emits at once. */
 void txt_forget_partial_throttle(const std::string &bufferId);

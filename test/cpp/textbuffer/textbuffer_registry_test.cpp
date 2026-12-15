@@ -119,7 +119,9 @@ class TextRegistryFixture : public ::testing::Test {
   }
 
   void TearDown() override {
+    txt_set_partial_emit_fn(nullptr);
     txt_release_all_entries();
+    ResetSegHooks();
     std::error_code ec;
     fs::remove_all(cacheDir_, ec);
   }
@@ -720,22 +722,31 @@ void CountPartial(const std::string &bufferId, const char *, int, int64_t) {
 }
 }  // namespace
 
-TEST_F(TextRegistryFixture, PartialThrottle_BurstWithinIntervalEmitsOnce) {
-  g_partial_calls = 0;
-  txt_set_partial_emit_fn(&CountPartial);
-  std::string id;
-  std::string err;
+TEST_F(TextRegistryFixture, PartialThrottle_BurstDeliversLatestEvenWithoutAnotherWrite) {
+  static std::mutex mutex;
+  static std::condition_variable changed;
+  static std::vector<std::pair<int, int64_t>> seen;
+  seen.clear();
+  txt_set_partial_emit_fn([](const std::string &, const char *, int length, int64_t revision) {
+    std::lock_guard<std::mutex> lock(mutex);
+    seen.emplace_back(length, revision);
+    changed.notify_one();
+  });
+  std::string id, err;
   ASSERT_TRUE(txt_create_live(1024, 100, true, 50, "off", "", true, 0, &id, &err)) << err;
   auto live = txt_get_live_entry(id);
   ASSERT_NE(live, nullptr);
   ASSERT_TRUE(txt_live_write_partial(live, "a", &err)) << err;
   ASSERT_TRUE(txt_live_append_text(live, "b", &err)) << err;
   ASSERT_TRUE(txt_live_append_text(live, "c", &err)) << err;
-  EXPECT_EQ(g_partial_calls, 1);
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
-  ASSERT_TRUE(txt_live_append_text(live, "d", &err)) << err;
-  EXPECT_EQ(g_partial_calls, 2);
-  txt_set_partial_emit_fn(nullptr);
+  live->commitSegment("ab");
+  live->finalize_();
+  std::unique_lock<std::mutex> lock(mutex);
+  EXPECT_EQ(seen.size(), 1u);
+  ASSERT_TRUE(changed.wait_for(lock, std::chrono::seconds(2), [] { return seen.size() >= 2; }));
+  EXPECT_EQ(seen.size(), 2u);
+  EXPECT_EQ(seen.back().first, 1);
+  EXPECT_EQ(seen.back().second, live->revision.load());
 }
 
 // A partial never goes backwards: the engine notify of writePartial can commit a segment and write
@@ -747,6 +758,66 @@ void RecordPartial(const std::string &, const char *, int utf16Length, int64_t r
   g_partial_seen.emplace_back(utf16Length, revision);
 }
 }  // namespace
+
+TEST_F(TextRegistryFixture, SerialPartialDeliveryRejectsLateDuplicateAndReleasedEvents) {
+  std::string id, other, err;
+  ASSERT_TRUE(txt_create_live(1024, 100, true, 0, "off", "", true, 0, &id, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, true, 0, "off", "", true, 0, &other, &err)) << err;
+  EXPECT_TRUE(txt_claim_partial_delivery(id, 5));
+  EXPECT_FALSE(txt_claim_partial_delivery(id, 4));
+  EXPECT_FALSE(txt_claim_partial_delivery(id, 5));
+  EXPECT_TRUE(txt_claim_partial_delivery(other, 1));
+  EXPECT_TRUE(txt_claim_partial_delivery(id, 6));
+  EXPECT_TRUE(txt_release_buffer(id));
+  EXPECT_FALSE(txt_claim_partial_delivery(id, 7));
+  txt_release_all_entries();
+  EXPECT_FALSE(txt_claim_partial_delivery(other, 2));
+}
+
+TEST_F(TextRegistryFixture, PartialEmit_CommitDuringEngineNotifyPublishesLatestUnlocked) {
+  g_partial_seen.clear();
+  txt_set_partial_emit_fn([](const std::string &id, const char *source, int length, int64_t rev) {
+    // Probe from another thread: try_lock on a mutex owned by this thread is undefined.
+    std::thread probe([&] {
+      {
+        std::unique_lock<std::mutex> lock(g_txt_mutex, std::try_to_lock);
+        ASSERT_TRUE(lock.owns_lock());
+      }
+      auto entry = txt_get_live_entry(id);
+      ASSERT_NE(entry, nullptr);
+      for (auto *m : {&entry->stateMutex, &entry->segmentMutex, &entry->cursorMutex,
+                      &entry->spoolMutex, &entry->appendListenerMutex, &entry->commitListenerMutex}) {
+        std::unique_lock<std::mutex> lock(*m, std::try_to_lock);
+        EXPECT_TRUE(lock.owns_lock());
+      }
+    });
+    probe.join();
+    RecordPartial(id, source, length, rev);
+  });
+  std::string id, err;
+  ASSERT_TRUE(txt_create_live(1024, 100, true, 0, "off", "", true, 0, &id, &err)) << err;
+  auto live = txt_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  g_seg_text_write_hook = [&](const std::string &) {
+    // Between the writer's mutation and its check, with no nested remainder write.
+    std::thread commit([&] { live->commitSegment("abc"); });
+    commit.join();
+  };
+  live->writePartial("abcX");
+  ASSERT_EQ(g_partial_seen.size(), 1u);
+  EXPECT_EQ(g_partial_seen.back().first, 1);
+  EXPECT_EQ(g_partial_seen.back().second, live->revision.load());
+  g_seg_text_write_hook = nullptr;
+  live->commitSegment("X");
+  ASSERT_EQ(g_partial_seen.size(), 2u);
+  EXPECT_EQ(g_partial_seen.back().first, 0);
+  EXPECT_EQ(g_partial_seen.back().second, live->revision.load());
+  g_seg_text_write_hook = [&](const std::string &) { live->commitSegment("abc"); };
+  live->appendText("abctail");
+  ASSERT_EQ(g_partial_seen.size(), 3u);
+  EXPECT_EQ(g_partial_seen.back().first, 4);
+  EXPECT_EQ(g_partial_seen.back().second, live->revision.load());
+}
 
 TEST_F(TextRegistryFixture, PartialEmit_NestedWriteInEngineNotifyNeverGoesBackwards) {
   g_partial_seen.clear();
@@ -762,6 +833,7 @@ TEST_F(TextRegistryFixture, PartialEmit_NestedWriteInEngineNotifyNeverGoesBackwa
     nested = true;
     std::string nestedErr;
     // The engine commits the first part and writes the remainder.
+    live->commitSegment("012345");
     EXPECT_TRUE(txt_live_write_partial(live, "tail", &nestedErr)) << nestedErr;
   };
   ASSERT_TRUE(txt_live_write_partial(live, "0123456789", &err)) << err;
@@ -833,6 +905,7 @@ TEST_F(TextRegistryFixture, PartialThrottle_ReleaseForgetsTheClock) {
   txt_forget_partial_throttle("buf");
   txt_dispatch_pipeline_live_text_partial("buf", "append", 3, 3, 1000);
   EXPECT_EQ(g_partial_calls, 2);
+  txt_forget_partial_throttle("buf");
   txt_set_partial_emit_fn(nullptr);
 }
 

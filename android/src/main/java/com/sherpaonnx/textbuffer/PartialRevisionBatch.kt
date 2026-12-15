@@ -1,41 +1,62 @@
-// Per-buffer latest-wins batch of pipelineLiveTextPartial payloads. "Latest" is the greater
-// revision, not the later arrival: partials of one buffer can reach the batch out of order
-// (a nested write inside the engine notify, or two writer threads), and a partial must never go
-// backwards for JS. No Android dependency (unit-testable).
+// The revision check and the actual emit are serialized per buffer, including Sync mode.
+// No Android dependencies, so the same delivery path can run in unit tests.
 package com.sherpaonnx.textbuffer
 
 import java.util.concurrent.ConcurrentHashMap
 
 internal class PartialRevisionBatch {
-  private val pending = ConcurrentHashMap<String, Map<String, Any?>>()
-  private val scheduled = ConcurrentHashMap.newKeySet<String>()
+  private class State {
+    var delivered = Long.MIN_VALUE
+    var pending: Map<String, Any?>? = null
+  }
 
-  /**
-   * Keeps [payload] unless the pending one of its buffer has a greater revision.
-   * Returns true when the caller must schedule the delivery of the buffer (none was scheduled).
-   */
+  private val buffers = ConcurrentHashMap<String, State>()
+
+  // Only creation can add state. A late writer or queued post cannot resurrect a released id.
+  fun register(bufferId: String) {
+    buffers.putIfAbsent(bufferId, State())
+  }
+
+  fun forget(bufferId: String) {
+    buffers.remove(bufferId)
+  }
+
+  fun clear() = buffers.clear()
+
+  /** Only a transition from no pending payload to one needs a Handler post. */
   fun offer(bufferId: String, payload: Map<String, Any?>): Boolean {
-    pending.merge(bufferId, payload) { old, new -> if (revisionOf(new) >= revisionOf(old)) new else old }
-    return scheduled.add(bufferId)
+    val state = buffers[bufferId] ?: return false
+    synchronized(state) {
+      val pending = state.pending
+      val revision = revisionOf(payload)
+      if (revision <= state.delivered || (pending != null && revision <= revisionOf(pending))) return false
+      state.pending = payload
+      return pending == null
+    }
   }
 
-  /** The delivery of [bufferId] runs: the pending payload (null when cleared meanwhile). */
-  fun take(bufferId: String): Map<String, Any?>? {
-    scheduled.remove(bufferId)
-    return pending.remove(bufferId)
+  /** Deliver a posted batch or an immediate Sync payload. A mode switch shares the same history. */
+  fun deliver(
+    bufferId: String,
+    immediate: Map<String, Any?>? = null,
+    emit: (Map<String, Any?>) -> Unit,
+  ) {
+    val state = buffers[bufferId] ?: return
+    synchronized(state) {
+      if (buffers[bufferId] !== state) return
+      val pending = state.pending
+      val payload = immediate ?: pending ?: return
+      val revision = revisionOf(payload)
+      if (revision <= state.delivered) return
+      if (immediate != null && pending != null && revision <= revisionOf(pending)) return
+      state.pending = null
+      state.delivered = revision
+      emit(payload)
+    }
   }
 
-  /** All pending payloads, cleared. */
-  fun drain(): List<Map<String, Any?>> {
-    val out = ArrayList(pending.values)
-    pending.clear()
-    scheduled.clear()
-    return out
-  }
-
-  fun clear() {
-    pending.clear()
-    scheduled.clear()
+  fun drain(emit: (Map<String, Any?>) -> Unit) {
+    for (id in buffers.keys) deliver(id, emit = emit)
   }
 
   private fun revisionOf(payload: Map<String, Any?>): Long =

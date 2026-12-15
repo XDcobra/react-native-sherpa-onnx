@@ -153,13 +153,20 @@ static void txt_ios_partial_emit(
     int utf16Length,
     int64_t revisionValue
 ) {
-    SherpaOnnx *bridge = g_txt_partial_event_module;
-    if (bridge == nil) return;
-    NSDictionary *body = SoValueToNSDictionary(sherpaonnx::events::BuildLiveTextPartialValue(
-        bufferId, source ? source : "unknown", utf16Length, revisionValue));
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [bridge sendEventWithName:@"pipelineLiveTextPartial" body:body];
-    });
+    // A throttled callback can arrive on the shared timer thread.
+    @autoreleasepool {
+        SherpaOnnx *bridge = g_txt_partial_event_module;
+        if (bridge == nil) return;
+        const std::string idForDelivery = bufferId;
+        NSDictionary *body = SoValueToNSDictionary(sherpaonnx::events::BuildLiveTextPartialValue(
+            bufferId, source ? source : "unknown", utf16Length, revisionValue));
+        dispatch_async(dispatch_get_main_queue(), ^{
+            // Writers can enqueue out of order. Check at delivery on this serial queue.
+            if (bridge != g_txt_partial_event_module ||
+                !txt_claim_partial_delivery(idForDelivery, revisionValue)) return;
+            [bridge sendEventWithName:@"pipelineLiveTextPartial" body:body];
+        });
+    }
 }
 
 __attribute__((constructor))
