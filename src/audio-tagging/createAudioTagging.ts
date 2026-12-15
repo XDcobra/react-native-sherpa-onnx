@@ -1,4 +1,7 @@
-import { createEngineLifecycle } from '../engine/engineLifecycle';
+import {
+  createEngineLifecycle,
+  createInstanceIdFactory,
+} from '../engine/engineLifecycle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
@@ -31,7 +34,7 @@ import {
   sdkInitError,
 } from '../provider';
 
-let instanceCounter = 0;
+const nextAudioTaggingInstanceId = createInstanceIdFactory('audio_tagging');
 
 /**
  * Create an audio-tagging engine. Call `destroy()` when finished.
@@ -67,7 +70,7 @@ export async function createAudioTagging(
   }
 
   const bridgeOptions = await buildAudioTaggingInitBridgeOptions(options);
-  const instanceId = `audio_tagging_${++instanceCounter}_${Date.now()}`;
+  const instanceId = nextAudioTaggingInstanceId();
 
   const initResult = await SherpaOnnx.initializeAudioTagging(
     instanceId,

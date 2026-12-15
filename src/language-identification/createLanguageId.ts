@@ -1,4 +1,7 @@
-import { createEngineLifecycle } from '../engine/engineLifecycle';
+import {
+  createEngineLifecycle,
+  createInstanceIdFactory,
+} from '../engine/engineLifecycle';
 import SherpaOnnx, {
   type LanguageIdProcessNativeResult,
 } from '../NativeSherpaOnnx';
@@ -36,7 +39,7 @@ import {
   sdkInitError,
 } from '../provider';
 
-let instanceCounter = 0;
+const nextLanguageIdInstanceId = createInstanceIdFactory('lang_id');
 
 /**
  * Create a language-identification engine. Call `destroy()` when finished.
@@ -55,7 +58,7 @@ export async function createLanguageId(
   }
 
   const bridgeOptions = await buildLanguageIdInitBridgeOptions(options);
-  const instanceId = `lang_id_${++instanceCounter}_${Date.now()}`;
+  const instanceId = nextLanguageIdInstanceId();
 
   const initResult = await SherpaOnnx.initializeLanguageId(
     instanceId,

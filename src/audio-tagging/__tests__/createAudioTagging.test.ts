@@ -94,7 +94,7 @@ describe('createAudioTagging', () => {
       debug: false,
     });
 
-    expect(engine.instanceId).toMatch(/^audio_tagging_\d+_\d+$/);
+    expect(engine.instanceId).toMatch(/^audio_tagging_[a-z0-9]+_\d+$/);
     expect(SherpaOnnx.initializeAudioTagging).toHaveBeenCalledWith(
       engine.instanceId,
       {

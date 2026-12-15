@@ -80,7 +80,7 @@ describe('createLanguageId', () => {
       debug: false,
     });
 
-    expect(engine.instanceId).toMatch(/^lang_id_\d+_\d+$/);
+    expect(engine.instanceId).toMatch(/^lang_id_[a-z0-9]+_\d+$/);
     expect(SherpaOnnx.initializeLanguageId).toHaveBeenCalledWith(
       engine.instanceId,
       {

@@ -1,4 +1,7 @@
-import { createEngineLifecycle } from '../engine/engineLifecycle';
+import {
+  createEngineLifecycle,
+  createInstanceIdFactory,
+} from '../engine/engineLifecycle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
   assertAlignmentCustomConfig,
@@ -306,12 +309,7 @@ export interface AlignmentEngine {
   destroy(): Promise<void>;
 }
 
-// Engine ids are unique per JS context: the counter starts again at 1 after a reload, and the
-// token keeps a native engine that outlived the old context from ever sharing an id with a new one.
-const alignmentContextToken = `${Date.now().toString(36)}${Math.random()
-  .toString(36)
-  .slice(2, 8)}`;
-let alignmentInstanceCounter = 0;
+const nextAlignmentInstanceId = createInstanceIdFactory('alignment');
 
 /**
  * Creates an alignment engine, with its own model when `options.model` is given. A model that
@@ -348,7 +346,7 @@ export async function createAlignment(
     bridge = await buildAlignmentInitBridgeOptions(modelConfig);
   }
 
-  const instanceId = `alignment_${alignmentContextToken}_${++alignmentInstanceCounter}`;
+  const instanceId = nextAlignmentInstanceId();
   const initResult = await SherpaOnnx.initializeAlignment(
     instanceId,
     bridge?.options ?? {}

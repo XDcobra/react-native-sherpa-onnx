@@ -160,4 +160,13 @@ describe('shared TS helpers (no local copies)', () => {
     ).toEqual([]);
     expect(offenders(/withTtsCancelShape/, () => false)).toEqual([]);
   });
+
+  it('creates engine instance ids only through createInstanceIdFactory', () => {
+    expect(
+      offenders(
+        /\b\w*[iI]nstanceCounter\b/,
+        (rel) => rel === 'engine/engineLifecycle.ts'
+      )
+    ).toEqual([]);
+  });
 });
