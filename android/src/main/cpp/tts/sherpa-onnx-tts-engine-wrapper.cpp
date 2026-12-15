@@ -293,7 +293,7 @@ TtsInitializeResult TtsWrapper::initialize(const TtsEngineConfig& config) {
         LOGI("TTS: kind=%s dir=%s lexicon=%s", TtsModelKindToString(config.kind), config.modelDir.c_str(),
              config.paths.lexicon.empty() ? "(empty)" : config.paths.lexicon.c_str());
         LOGI("TTS: Creating OfflineTts instance...");
-        const auto ladder = sherpa_onnx::RunProviderLadder(
+        auto ladder = sherpa_onnx::RunProviderLadder(
             config.provider, "tts",
             [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                 sherpaConfig.model.provider = step.engine_provider;
@@ -308,6 +308,7 @@ TtsInitializeResult TtsWrapper::initialize(const TtsEngineConfig& config) {
             },
             sherpa_onnx::EngineKind::kSherpa);
         result.providerReport = ladder.ReportJson();
+        result.providerAttempts = std::move(ladder.attempts);
         if (!ladder.ok) {
             // Out of memory ends the attempt list and keeps its kind.
             result.outOfMemory = ladder.out_of_memory;

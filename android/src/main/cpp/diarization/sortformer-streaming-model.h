@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_DIARIZATION_SORTFORMER_STREAMING_MODEL_H
 #define SHERPA_ONNX_DIARIZATION_SORTFORMER_STREAMING_MODEL_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "streaming-diarizer-interface.h"
 #include "sortformer-fbank.h"
 #include "sortformer-post-processor.h"
@@ -39,6 +40,9 @@ class SortformerStreamingModel : public IStreamingDiarizer {
 
   /** The execution provider that runs (the attempt that created the engine). */
   std::string ExecutionProvider() const override { return execution_provider_; }
+  const std::vector<sherpa_onnx::ProviderAttemptInfo>& ProviderAttempts() const override {
+    return provider_attempts_;
+  }
   std::string ProviderReport() const override { return provider_report_; }
 
   // Expose state update and cache compression routines for unit testing
@@ -99,6 +103,7 @@ class SortformerStreamingModel : public IStreamingDiarizer {
   Status InitializeOnce(const StreamingDiarizerConfig& config);
   std::string execution_provider_ = "cpu";
   std::string provider_report_;
+  std::vector<sherpa_onnx::ProviderAttemptInfo> provider_attempts_;
   Status LoadMetadata(const std::string& model_path,
                       const std::string& metadata_path);
   void UpdateSilenceProfile(const float* embs, const float* preds,

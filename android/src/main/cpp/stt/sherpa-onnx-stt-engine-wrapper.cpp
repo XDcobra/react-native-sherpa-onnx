@@ -129,7 +129,7 @@ bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, 
                              SttInitializeResult& result, const char* logWhat) {
     const bool qnnSet = !qnn.Empty();
     try {
-        const auto ladder = sherpa_onnx::RunProviderLadder(
+        auto ladder = sherpa_onnx::RunProviderLadder(
             requestedProvider, "stt",
             [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                 config.model_config.provider = step.engine_provider;
@@ -158,6 +158,7 @@ bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, 
             sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa, SttHasQnnPath(kind),
                                       SttQnnModelFacts(SttQnnRoles(kind), qnn)));
         result.providerReport = ladder.ReportJson();
+        result.providerAttempts = std::move(ladder.attempts);
         if (!ladder.ok) {
             // Out of memory ends the attempt list and keeps its code.
             result.error = ladder.out_of_memory

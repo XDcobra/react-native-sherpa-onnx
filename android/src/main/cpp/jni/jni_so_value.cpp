@@ -1,3 +1,4 @@
+#include "jni/jni_put.h"
 #include "jni/jni_so_value.h"
 
 #include <atomic>
@@ -205,6 +206,95 @@ bool Convert(JNIEnv* env, const Boxing& b, const so::Value& value, jobject* out)
 
 }  // namespace
 
+bool PutLocal(JNIEnv* env, jobject map, jmethodID put, const char* key, jobject value) {
+  jstring name = env->ExceptionCheck() ? nullptr : env->NewStringUTF(key);
+  const bool ready = name && !env->ExceptionCheck();
+  if (ready) {
+    jobject previous = env->CallObjectMethod(map, put, name, value);
+    if (previous) env->DeleteLocalRef(previous);
+  }
+  if (name) env->DeleteLocalRef(name);
+  if (value) env->DeleteLocalRef(value);
+  return ready && !env->ExceptionCheck();
+}
+
+bool PutString(JNIEnv* env, jobject map, jmethodID put, const char* key, const std::string& value,
+               bool keepEmpty) {
+  if (env->ExceptionCheck()) return false;
+  if (!keepEmpty && value.empty()) return PutLocal(env, map, put, key, nullptr);
+  auto text = NewJStringUtf8(env, value);
+  return text && PutLocal(env, map, put, key, text);
+}
+
+// Reuse the converter's VM cache, including for the Long fields that must stay
+// Long even when the value would fit into an Integer.
+bool PutBoolean(JNIEnv* env, jobject map, jmethodID put, const char* key, bool value) {
+  if (env->ExceptionCheck() || !EnsureBoxing(env)) return false;
+  auto boxed = env->CallStaticObjectMethod(g_boxing.boolean, g_boxing.booleanValueOf, value ? JNI_TRUE : JNI_FALSE);
+  return boxed && PutLocal(env, map, put, key, boxed);
+}
+
+bool PutInt(JNIEnv* env, jobject map, jmethodID put, const char* key, jint value) {
+  if (env->ExceptionCheck() || !EnsureBoxing(env)) return false;
+  auto boxed = env->CallStaticObjectMethod(g_boxing.integer, g_boxing.integerValueOf, value);
+  return boxed && PutLocal(env, map, put, key, boxed);
+}
+
+bool PutLong(JNIEnv* env, jobject map, jmethodID put, const char* key, jlong value) {
+  if (env->ExceptionCheck() || !EnsureBoxing(env)) return false;
+  auto boxed = env->CallStaticObjectMethod(g_boxing.longClass, g_boxing.longValueOf, value);
+  return boxed && PutLocal(env, map, put, key, boxed);
+}
+
+bool PutDouble(JNIEnv* env, jobject map, jmethodID put, const char* key, jdouble value) {
+  if (env->ExceptionCheck() || !EnsureBoxing(env)) return false;
+  auto boxed = env->CallStaticObjectMethod(g_boxing.doubleClass, g_boxing.doubleValueOf, value);
+  return boxed && PutLocal(env, map, put, key, boxed);
+}
+
+bool PutStringList(JNIEnv* env, jobject map, jmethodID put, const char* key,
+                   const std::vector<std::string>& strings) {
+  if (env->ExceptionCheck() || strings.size() > std::numeric_limits<jsize>::max() || !EnsureBoxing(env)) {
+    return false;
+  }
+  auto list = env->NewObject(g_boxing.arrayList, g_boxing.arrayListInit, static_cast<jint>(strings.size()));
+  if (env->ExceptionCheck() || !list) {
+    if (list) env->DeleteLocalRef(list);
+    return false;
+  }
+  for (const auto& item : strings) {
+    auto text = NewJStringUtf8(env, item);
+    const bool added = text && !env->ExceptionCheck() && env->CallBooleanMethod(list, g_boxing.arrayListAdd, text);
+    if (text) env->DeleteLocalRef(text);
+    if (env->ExceptionCheck() || !added) {
+      env->DeleteLocalRef(list);
+      return false;
+    }
+  }
+  return PutLocal(env, map, put, key, list);
+}
+
+bool PutLongArray(JNIEnv* env, jobject map, jmethodID put, const char* key,
+                  const std::vector<int64_t>& values) {
+  if (env->ExceptionCheck() || values.size() > std::numeric_limits<jsize>::max()) return false;
+  const auto n = static_cast<jsize>(values.size());
+  auto array = env->NewLongArray(n);
+  if (array && !env->ExceptionCheck() && n) {
+    env->SetLongArrayRegion(array, 0, n, reinterpret_cast<const jlong*>(values.data()));
+  }
+  // PutLocal also releases the array when allocation or the region copy raised an exception.
+  return array && PutLocal(env, map, put, key, array);
+}
+
+bool PutFloatArray(JNIEnv* env, jobject map, jmethodID put, const char* key,
+                   const std::vector<float>& values) {
+  if (env->ExceptionCheck() || values.size() > std::numeric_limits<jsize>::max()) return false;
+  const auto n = static_cast<jsize>(values.size());
+  auto array = env->NewFloatArray(n);
+  if (array && !env->ExceptionCheck() && n) env->SetFloatArrayRegion(array, 0, n, values.data());
+  return array && PutLocal(env, map, put, key, array);
+}
+
 void ReleaseSoValueJniCache(JNIEnv* env) {
   g_boxing.Release(env);
   g_boxing = {};
@@ -213,6 +303,10 @@ void ReleaseSoValueJniCache(JNIEnv* env) {
 
 jobject SoValueToJObject(JNIEnv* env, const so::Value& value, bool* ok) {
   jobject out = nullptr;
+  if (env->ExceptionCheck()) {
+    if (ok) *ok = false;
+    return nullptr;
+  }
   const bool success = EnsureBoxing(env) && Convert(env, g_boxing, value, &out);
   // A failed conversion leaves no exception behind: the caller reports one coded error.
   if (!success && env->ExceptionCheck()) env->ExceptionClear();

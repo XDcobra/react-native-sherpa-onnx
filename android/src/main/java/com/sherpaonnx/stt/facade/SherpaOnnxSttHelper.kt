@@ -1,9 +1,9 @@
 package com.sherpaonnx.stt.facade
 
+import com.sherpaonnx.bridge.JniWritables
 import com.sherpaonnx.errors.ProviderErrors
 import android.content.Context
 import android.util.Log
-import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReadableType
@@ -109,22 +109,7 @@ internal class SherpaOnnxSttHelper(
         return
       }
       Log.i(logTag, "[SherpaOnnx:init] stt Create ok")
-      val resultMap = Arguments.createMap()
-      resultMap.putBoolean("success", true)
-      resultMap.putString("executionProvider", ProviderErrors.executionProviderOf(raw))
-      ProviderErrors.putProviderAttempts(resultMap, ProviderErrors.reportOf(raw))
-      resultMap.putString("modelType", raw["modelType"] as? String ?: "")
-      resultMap.putString("decodingMethod", raw["decodingMethod"] as? String ?: "")
-      val detectedModelsArray = Arguments.createArray()
-      for (model in raw["detectedModels"] as? List<*> ?: emptyList<Any>()) {
-        val modelMap = model as? Map<*, *> ?: continue
-        val modelResultMap = Arguments.createMap()
-        modelResultMap.putString("type", modelMap["type"] as? String ?: "")
-        modelResultMap.putString("modelDir", modelMap["modelDir"] as? String ?: "")
-        detectedModelsArray.pushMap(modelResultMap)
-      }
-      resultMap.putArray("detectedModels", detectedModelsArray)
-      promise.resolve(resultMap)
+      promise.resolve(JniWritables.soValueMap(raw, SttErrorCodes.INIT_FAILED))
     } catch (e: Exception) {
       val errorMsg = "Exception creating recognizer: ${e.message ?: e.javaClass.simpleName}"
       Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $errorMsg", e)

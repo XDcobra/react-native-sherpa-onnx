@@ -51,50 +51,6 @@ StreamingLease AcquireStreamingOrThrow(JNIEnv* env, jstring instanceId) {
                                        instanceId);
 }
 
-bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key, jint value) {
-  jclass intClass = env->FindClass("java/lang/Integer");
-  if (!intClass) return false;
-  jmethodID valueOf = env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-  if (!valueOf) {
-    env->DeleteLocalRef(intClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, value);
-  env->DeleteLocalRef(intClass);
-  if (!boxed) return false;
-  jstring jkey = env->NewStringUTF(key);
-  if (!jkey) {
-    env->DeleteLocalRef(boxed);
-    return false;
-  }
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
-bool PutFloat(JNIEnv* env, jobject map, jmethodID putId, const char* key, jfloat value) {
-  jclass floatClass = env->FindClass("java/lang/Float");
-  if (!floatClass) return false;
-  jmethodID valueOf = env->GetStaticMethodID(floatClass, "valueOf", "(F)Ljava/lang/Float;");
-  if (!valueOf) {
-    env->DeleteLocalRef(floatClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(floatClass, valueOf, value);
-  env->DeleteLocalRef(floatClass);
-  if (!boxed) return false;
-  jstring jkey = env->NewStringUTF(key);
-  if (!jkey) {
-    env->DeleteLocalRef(boxed);
-    return false;
-  }
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
 }  // namespace
 
 extern "C" {
@@ -116,9 +72,8 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitial
       },
       [](sherpaonnx::DiarizationWrapper& engine, const Config& config) { return engine.initialize(config); },
       [](const Result& r) { return sherpaonnx::DiarizationLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
-        if (r.sampleRate > 0) PutInt(e, map, put, "sampleRate", r.sampleRate);
-        if (r.embeddingDim > 0) PutInt(e, map, put, "embeddingDim", r.embeddingDim);
+      [](const Config&, const Result& r) {
+        return sherpaonnx::BuildDiarizationInitJsValue(r);
       });
 }
 
@@ -256,12 +211,8 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitial
       },
       [](sherpaonnx::StreamingDiarizationWrapper& engine, const Config& config) { return engine.initialize(config); },
       [](const Result& r) { return sherpaonnx::StreamingDiarizationLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
-        PutInt(e, map, put, "sampleRate", r.sampleRate);
-        PutInt(e, map, put, "maxSpeakers", r.maxSpeakers);
-        PutInt(e, map, put, "feedSamples", r.feedSamples);
-        PutInt(e, map, put, "strideSamples", r.strideSamples);
-        PutFloat(e, map, put, "latencySeconds", r.latencySeconds);
+      [](const Config&, const Result& r) {
+        return sherpaonnx::BuildStreamingDiarizationInitJsValue(r);
       });
 }
 
@@ -276,8 +227,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeStreami
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  PutInt(env, map, mapPut, "sampleRate", wrapper->getSampleRate());
-  return map;
+  return sherpaonnx::FinishMap(env, map, sherpaonnx::PutInt(env, map, mapPut, "sampleRate", wrapper->getSampleRate()));
 }
 
 JNIEXPORT jobject JNICALL

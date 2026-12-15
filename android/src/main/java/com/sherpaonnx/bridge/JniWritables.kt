@@ -5,6 +5,12 @@ import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.errors.NativeCodedException
 
+/** VAD and alignment use success for JNI control only. */
+internal fun initPayloadWithoutSuccess(raw: HashMap<String, Any>): Map<String, Any> {
+  check(raw.remove("success") == true) { "Expected a successful native init" }
+  return raw
+}
+
 /**
  * JNI maps and lists to React writables. Lists always preserve null positions. Unsupported
  * types fail the conversion with a [NativeCodedException] carrying the module's error code.

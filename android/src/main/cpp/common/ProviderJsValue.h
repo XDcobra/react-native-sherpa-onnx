@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ResultText.h"
 #include "SoValue.h"
 #include "../ort/ProviderAttemptInfo.h"
 
@@ -24,6 +25,22 @@ inline so::Value BuildProviderJsValue(
     list.Push(std::move(row));
   }
   out.Set("providerAttempts", std::move(list));
+  return out;
+}
+
+// For init contracts that expose success. VAD and alignment keep it private.
+template <class Load>
+so::Value BuildInitSuccessValue(const Load& load) {
+  auto out = BuildProviderJsValue(load.executionProvider, load.providerAttempts);
+  out.Set("success", so::Value::Bool(true));
+  return out;
+}
+
+// Only the init contracts that already expose modelType use this overload.
+template <class Load>
+so::Value BuildInitSuccessValue(const Load& load, const std::string& modelType) {
+  auto out = BuildInitSuccessValue(load);
+  out.Set("modelType", so::Value::String(HasResultText(modelType) ? modelType : "unknown"));
   return out;
 }
 

@@ -2,6 +2,9 @@
  * SherpaOnnx+TTSInit.mm — TTS init, detect, param updates.
  */
 
+#include "tts/TtsInitJsValue.h"
+#include "common/DetectResultValue.h"
+#include "SoValueObjC.h"
 #import "SherpaOnnx.h"
 #include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
@@ -11,9 +14,6 @@
 #include "SoOptionMap.h"
 #include "sherpa-onnx-tts-init.h"
 #include "sherpa-onnx-model-detect.h"
-#include "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
-#include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
-#include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
 
 #include <memory>
@@ -27,33 +27,6 @@
 
 namespace {
 
-/** What a successful init or update reports back, read from the engine before it is published. */
-struct TtsLoadedInfo {
-    int32_t sampleRate = 0;
-    int32_t numSpeakers = 0;
-};
-
-NSDictionary *TtsInitResultDict(const sherpaonnx::TtsEngineConfig &config,
-                                const sherpaonnx::TtsInitializeResult &load,
-                                const TtsLoadedInfo &info) {
-    NSMutableArray *detectedModels = [NSMutableArray array];
-    for (const auto &model : config.detectedModels) {
-        [detectedModels addObject:@{
-            @"type": [NSString stringWithUTF8String:model.type.c_str()] ?: @"",
-            @"modelDir": [NSString stringWithUTF8String:model.modelDir.c_str()] ?: @""
-        }];
-    }
-    return @{
-        @"success": @YES,
-        @"detectedModels": detectedModels,
-        @"sampleRate": @(info.sampleRate),
-        @"numSpeakers": @(info.numSpeakers),
-        @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-        @"providerAttempts": SherpaProviderAttempts(load.providerReport),
-        @"acceptsText": @(load.acceptsText)
-    };
-}
-
 /**
  * The registry re-init of a resolved config: busy check, close, the live pipeline of the id stops
  * (`stopPipeline`; an update never stops it: it is refused while one runs), drain, release the old
@@ -61,14 +34,14 @@ NSDictionary *TtsInitResultDict(const sherpaonnx::TtsEngineConfig &config,
  */
 sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx::TtsEngineConfig &config,
                                         bool stopPipeline, sherpaonnx::TtsInitializeResult *load,
-                                        TtsLoadedInfo *info) {
+                                        NSDictionary *__strong *payload) {
     return sherpaonnx::SoReinitGuarded(
         g_tts_engines, "TTS", iid,
         [&](sherpaonnx::TtsWrapper &engine) {
             *load = engine.initialize(config);
             if (load->success) {
-                info->sampleRate = engine.getSampleRate();
-                info->numSpeakers = engine.getNumSpeakers();
+                *payload = SoValueToNSDictionary(sherpaonnx::BuildTtsInitJsValue(
+                    *load, config, engine.getSampleRate(), engine.getNumSpeakers()));
             }
             return load->success;
         },
@@ -131,15 +104,15 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
         sherpaonnx::TtsEngineConfig config;
         sherpaonnx::SoInitError error = sherpaonnx::ResolveTtsInit(optionMap, pathMap, &config);
         sherpaonnx::TtsInitializeResult load;
-        TtsLoadedInfo info;
-        if (!error.failed()) error = ReinitTtsEngine(iid, config, /*stopPipeline=*/true, &load, &info);
+        NSDictionary *payload = nil;
+        if (!error.failed()) error = ReinitTtsEngine(iid, config, /*stopPipeline=*/true, &load, &payload);
         if (error.failed()) {
             NSLog(@"TTS init failed: %s", error.message.c_str());
             SherpaRejectInitFailure(reject, sherpaonnx::kTtsCodes.codeFor(error.kind), error.message,
                                     load.providerReport);
             return;
         }
-        resolve(TtsInitResultDict(config, load, info));
+        resolve(payload);
     });
   } catch (...) {
     guard.rejectException();
@@ -169,55 +142,7 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
         sherpaonnx::TtsDetectResult result =
             sherpaonnx::DetectTtsModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
 
-        NSMutableDictionary *resultDict = [NSMutableDictionary dictionary];
-        resultDict[@"success"] = @(result.ok);
-        if (!result.error.empty()) {
-            resultDict[@"error"] = [NSString stringWithUTF8String:result.error.c_str()];
-        }
-        NSMutableArray *detectedModelsArray = [NSMutableArray array];
-        for (const auto& model : result.detectedModels) {
-            [detectedModelsArray addObject:@{
-                @"type": [NSString stringWithUTF8String:model.type.c_str()],
-                @"modelDir": [NSString stringWithUTF8String:model.modelDir.c_str()]
-            }];
-        }
-        resultDict[@"detectedModels"] = detectedModelsArray;
-        resultDict[@"modelType"] = @(sherpaonnx::TtsModelKindToString(result.selectedKind));
-        if (!result.lexiconLanguages.empty()) {
-            NSMutableArray *lexiconLanguages = [NSMutableArray array];
-            for (const auto& lang : result.lexiconLanguages) {
-                [lexiconLanguages addObject:@{
-                    @"id": [NSString stringWithUTF8String:lang.languageId.c_str()],
-                    @"path": [NSString stringWithUTF8String:lang.path.c_str()]
-                }];
-            }
-            resultDict[@"lexiconLanguages"] = lexiconLanguages;
-        }
-        if (!result.derivedLanguages.empty()) {
-            resultDict[@"languages"] =
-                sherpaonnx::detect::bridge::PublicLanguageRowsToNSArray(result.derivedLanguages);
-        }
-        if (!result.quantization.empty()) {
-            resultDict[@"quantization"] = [NSString stringWithUTF8String:result.quantization.c_str()];
-        }
-        if (!result.sizeTier.empty()) {
-            resultDict[@"sizeTier"] = [NSString stringWithUTF8String:result.sizeTier.c_str()];
-        }
-        if (result.numSpeakers >= 0) {
-            resultDict[@"numSpeakers"] = @(result.numSpeakers);
-        }
-        if (!result.detectionSources.empty()) {
-            NSMutableArray *sources = [NSMutableArray array];
-            for (const auto s : result.detectionSources) {
-                [sources addObject:[NSString stringWithUTF8String:sherpaonnx::DetectionSourceToLiteral(s)]];
-            }
-            resultDict[@"detectionSources"] = sources;
-        }
-        if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
-                sherpaonnx::TtsModelPathsToStringMap(result.paths))) {
-            resultDict[@"paths"] = paths;
-        }
-        resolve(resultDict);
+        resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"TTS model detection failed: %@", exception.reason];
         NSLog(@"%@", errorMsg);
@@ -270,16 +195,16 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
         }
         sherpaonnx::TtsEngineConfig config;
         sherpaonnx::TtsInitializeResult load;
-        TtsLoadedInfo info;
+        NSDictionary *payload = nil;
         if (!error.failed()) error = sherpaonnx::ResolveTtsParamsUpdate(current, overrides, &config);
-        if (!error.failed()) error = ReinitTtsEngine(iid, config, /*stopPipeline=*/false, &load, &info);
+        if (!error.failed()) error = ReinitTtsEngine(iid, config, /*stopPipeline=*/false, &load, &payload);
         if (error.failed()) {
             NSLog(@"TTS update failed: %s", error.message.c_str());
             SherpaRejectInitFailure(reject, sherpaonnx::kTtsCodes.codeFor(error.kind), error.message,
                                     load.providerReport);
             return;
         }
-        resolve(TtsInitResultDict(config, load, info));
+        resolve(payload);
     });
   } catch (...) {
     guard.rejectException();

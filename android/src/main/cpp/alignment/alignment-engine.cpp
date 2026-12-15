@@ -55,6 +55,7 @@ AlignmentInitializeResult AlignmentEngine::Initialize(const AlignmentEngineConfi
   }
   // The attempt report is filled on success and on failure (also by a creation that threw).
   out.providerReport = info.report;
+  out.providerAttempts = std::move(info.attempts);
   provider_report = info.report;
   if (session == nullptr) return out;
   execution_provider = info.execution_provider;

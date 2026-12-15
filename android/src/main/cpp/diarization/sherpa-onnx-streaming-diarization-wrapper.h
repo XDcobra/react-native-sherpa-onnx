@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_STREAMING_DIARIZATION_WRAPPER_H
 #define SHERPA_ONNX_STREAMING_DIARIZATION_WRAPPER_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "sherpa-onnx-diarization-init-defaults.h"
 #include "streaming-diarizer-interface.h"
 
@@ -37,6 +38,7 @@ struct StreamingDiarizationInitResult {
   std::string executionProvider = "cpu";
   /** The attempt report of this init (ProviderLadderResult::ReportJson); "" when none ran. */
   std::string providerReport;
+  std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 struct StreamingDiarizationFeedResult {

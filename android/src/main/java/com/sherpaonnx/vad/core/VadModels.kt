@@ -47,12 +47,6 @@ data class VadSummary(
 /** A VAD position as the 32-bit sample index the segment buffer stores (saturates, never wraps). */
 fun Long.toSegmentSample(): Int = coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
 
-/** Consume private JNI fields before passing the remaining fields to React. */
-internal fun vadInitPayload(raw: HashMap<String, Any>): Map<String, Any> {
-  check(raw.remove("success") == true) { "Expected a successful VAD init" }
-  return raw
-}
-
 internal class VadOfflineResult(raw: HashMap<String, Any>) {
   val sampleRate = (raw.remove("sampleRate") as Number).toInt()
   val segments = raw.remove("segments") as List<*>

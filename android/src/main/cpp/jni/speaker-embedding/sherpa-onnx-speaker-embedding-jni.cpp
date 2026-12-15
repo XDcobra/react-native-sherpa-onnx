@@ -29,7 +29,6 @@ namespace {
 
 using sherpaonnx::kSpeakerEmbeddingCodes;
 using sherpaonnx::kSpeakerEmbeddingManagerCodes;
-using sherpaonnx::PutInt;
 using sherpaonnx::SpeakerEmbeddingExtractorLease;
 using sherpaonnx::SpeakerEmbeddingManagerLease;
 using sherpaonnx::SpeakerEmbeddingExtractors;
@@ -51,8 +50,7 @@ jobject OkMap(JNIEnv* env, bool ok) {
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "ok", ok);
-  return map;
+  return sherpaonnx::FinishMap(env, map, sherpaonnx::PutBoolean(env, map, mapPut, "ok", ok));
 }
 
 so::Value ComputeFailure(const std::string& code, const std::string& message) {
@@ -98,9 +96,8 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
         return engine.initialize(config);
       },
       [](const Result& r) { return sherpaonnx::SpeakerEmbeddingLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
-        sherpaonnx::PutString(e, map, put, "modelType", r.modelType);
-        if (r.dim > 0) PutInt(e, map, put, "dim", r.dim);
+      [](const Config&, const Result& r) {
+        return sherpaonnx::BuildSpeakerEmbeddingInitJsValue(r);
       });
 }
 
@@ -228,7 +225,9 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
         return sherpaonnx::LoadSpeakerEmbeddingManager(engine, config);
       },
       [](const Result& r) { return sherpaonnx::SpeakerEmbeddingManagerLoadError(r); },
-      [](JNIEnv*, jobject, jmethodID, const Config&, const Result&) {});
+      [](const Config&, const Result&) {
+        return sherpaonnx::BuildSpeakerManagerInitJsValue();
+      });
 }
 
 JNIEXPORT jobject JNICALL
@@ -277,12 +276,12 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   std::vector<float> emb(static_cast<size_t>(n));
   if (n > 0) {
     env->GetFloatArrayRegion(embedding, 0, n, emb.data());
+    if (env->ExceptionCheck()) return nullptr;
   }
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  sherpaonnx::PutString(env, map, mapPut, "name", manager->search(emb, threshold));
-  return map;
+  return sherpaonnx::FinishMap(env, map, sherpaonnx::PutString(env, map, mapPut, "name", manager->search(emb, threshold)));
 }
 
 JNIEXPORT jobject JNICALL
@@ -296,6 +295,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   std::vector<float> emb(static_cast<size_t>(n));
   if (n > 0) {
     env->GetFloatArrayRegion(embedding, 0, n, emb.data());
+    if (env->ExceptionCheck()) return nullptr;
   }
   return OkMap(env, manager->verify(nameStr, emb, threshold));
 }

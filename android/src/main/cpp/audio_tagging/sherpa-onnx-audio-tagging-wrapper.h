@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_AUDIO_TAGGING_WRAPPER_H
 #define SHERPA_ONNX_AUDIO_TAGGING_WRAPPER_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "sherpa-onnx-audio-tagging-init-defaults.h"
 #include "sherpa-onnx-model-detect.h"
 
@@ -32,6 +33,7 @@ struct AudioTaggingInitializeResult {
    * attempt list ran (the init failed before it). The bridge reads it from here.
    */
   std::string providerReport;
+  std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 struct AudioTaggingComputeResult {

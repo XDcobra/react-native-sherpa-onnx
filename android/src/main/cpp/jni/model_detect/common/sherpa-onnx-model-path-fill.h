@@ -9,14 +9,8 @@
 
 namespace sherpaonnx {
 
-// The one path <-> string-map conversion of every detect result type, shared by Android (the JNI
-// wrappers under jni/model_detect and the OCR detect, through PutPathsMap in
-// sherpa-onnx-detect-jni-common.h) and iOS (the bridges include this header and turn the map into
-// their `paths` dictionary with PathsMapToNSDictionary in ios/detect/native). No wrapper or bridge
-// keeps a key list of its own, and Kotlin hands the map on to JS unchanged (DetectPaths.kt). The
-// STT and TTS bridges convert their detect result the same way (SttModelPathsToStringMap, which also
-// covers the online STT keys, and TtsModelPathsToStringMap); a result without any path has no
-// `paths` key on either platform.
+// BuildDetectResultValue uses these same path tables on both platforms.
+// A result without any nonempty path has no paths key.
 
 /** One path of a model-paths struct: its key in the string map and its place in the struct. */
 template <typename P>

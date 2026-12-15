@@ -74,11 +74,13 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
   sherpaonnx::StreamingDiarizationEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveStreamingDiarizationInit(optionMap, &config);
   sherpaonnx::StreamingDiarizationInitResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         DiarizationStreamingEngines(), "streaming diarization", iid,
         [&](sherpaonnx::StreamingDiarizationWrapper &engine) {
           load = engine.initialize(config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildStreamingDiarizationInitJsValue(load));
           return load.success;
         },
         [&] { DiarizationLivePipelines().stopActive(iid); }, [&] { return sherpaonnx::StreamingDiarizationLoadError(load); });
@@ -88,16 +90,7 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
     SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  resolve(@{
-    @"success": @YES,
-    @"sampleRate": @(load.sampleRate),
-    @"maxSpeakers": @(load.maxSpeakers),
-    @"feedSamples": @(load.feedSamples),
-    @"strideSamples": @(load.strideSamples),
-    @"latencySeconds": @(load.latencySeconds),
-    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
-  });
+  resolve(payload);
   });
   } catch (...) {
     guard.rejectException();

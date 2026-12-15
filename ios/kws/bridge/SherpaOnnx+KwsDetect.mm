@@ -1,8 +1,7 @@
+#include "common/DetectResultValue.h"
+#include "SoValueObjC.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
-#import "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
-#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
-#include "sherpa-onnx-model-path-fill.h"
 
 #include "sherpa-onnx-model-detect.h"
 
@@ -14,10 +13,6 @@ namespace {
 std::optional<std::string> OptionalUtf8(NSString *value) {
   if (value == nil || [value length] == 0) return std::nullopt;
   return std::string([value UTF8String]);
-}
-
-NSString *String(const std::string &value) {
-  return [NSString stringWithUTF8String:value.c_str()] ?: @"";
 }
 
 }  // namespace
@@ -40,39 +35,13 @@ NSString *String(const std::string &value) {
             ? std::string([modelType UTF8String]) : "auto",
         quantization != nil ? std::string([quantization UTF8String]) : "");
 
-    NSMutableArray *models = [NSMutableArray array];
-    for (const auto &model : result.detectedModels) {
-      [models addObject:@{@"type": String(model.type), @"modelDir": String(model.modelDir)}];
-    }
-    NSMutableDictionary *dict = [@{
-      @"success": @(result.ok),
-      @"isStreaming": @(result.isStreaming),
-      @"detectedModels": models,
-      @"modelType": result.selectedKind == sherpaonnx::KwsModelKind::kTransducer
-          ? @"transducer" : @"unknown"
-    } mutableCopy];
-    if (!result.error.empty()) dict[@"error"] = String(result.error);
-    if (!result.quantization.empty()) dict[@"quantization"] = String(result.quantization);
-    if (!result.derivedLanguages.empty()) {
-      dict[@"languages"] =
-          sherpaonnx::detect::bridge::PublicLanguageRowsToNSArray(result.derivedLanguages);
-    }
-    if (!result.detectionSources.empty()) {
-      NSMutableArray *sources = [NSMutableArray array];
-      for (const auto source : result.detectionSources) {
-        [sources addObject:String(sherpaonnx::DetectionSourceToLiteral(source))];
-      }
-      dict[@"detectionSources"] = sources;
-    }
-    if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
-            sherpaonnx::KwsModelPathsToStringMap(result.paths))) {
-      dict[@"paths"] = paths;
-    }
-    resolve(dict);
+    resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
   } @catch (NSException *exception) {
     reject(@"KWS_DETECT_FAILED",
            [NSString stringWithFormat:@"KWS detect failed: %@", exception.reason],
            nil);
+  } @catch (...) {
+    reject(@"KWS_DETECT_FAILED", @"Native detection failed", nil);
   }
   });
 }

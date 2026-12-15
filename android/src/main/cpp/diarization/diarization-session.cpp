@@ -54,6 +54,7 @@ void DiarizationSession::setClustering(int32_t num_clusters, float threshold,
 Status DiarizationSession::Initialize(const DiarizationInitConfig& config) {
   Release();
   provider_report_.clear();
+  provider_attempts_.clear();
 
   if (!(config.min_active_ratio >= 0.f && config.min_active_ratio <= 1.f)) {
     return Status::Fail(kErrInvalidArgument, "minActiveRatio must be in [0, 1]");
@@ -71,8 +72,9 @@ Status DiarizationSession::Initialize(const DiarizationInitConfig& config) {
   // extractor's on a cache hit).
   std::vector<std::pair<std::string, sherpa_onnx::ProviderLadderResult>> parts;
   auto record = [&] {
-    const auto combined = sherpa_onnx::CombineModelResults(parts);
+    auto combined = sherpa_onnx::CombineModelResults(parts);
     provider_report_ = combined.attempts.empty() ? std::string() : combined.ReportJson();
+    provider_attempts_ = std::move(combined.attempts);
     return combined;
   };
 

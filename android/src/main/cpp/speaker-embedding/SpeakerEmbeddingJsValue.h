@@ -9,7 +9,22 @@
 #include "common/SoValue.h"
 #include "speaker-embedding-types.h"
 
+#include "common/ProviderJsValue.h"
+#include "sherpa-onnx-speaker-embedding-wrapper.h"
+
 namespace sherpaonnx {
+
+inline so::Value BuildSpeakerEmbeddingInitJsValue(const SpeakerEmbeddingInitializeResult& load) {
+  auto out = BuildInitSuccessValue(load, load.modelType);
+  out.Set("dim", so::Value::Int(load.dim));
+  return out;
+}
+
+inline so::Value BuildSpeakerManagerInitJsValue() {
+  auto out = so::Value::MakeMap();
+  out.Set("success", so::Value::Bool(true));
+  return out;
+}
 
 // A clamped-away compute range is an empty vector. Only a missing manager entry is null.
 inline so::Value BuildSpeakerEmbeddingJsValue(std::optional<std::vector<float>> embedding) {

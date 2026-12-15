@@ -1,6 +1,6 @@
 package com.sherpaonnx
 
-import com.sherpaonnx.detect.DetectPaths
+import com.sherpaonnx.bridge.JniWritables
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.media.AudioDeviceInfo
@@ -965,61 +965,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject("STT_DETECT_FAILED", "STT model detection returned null")
           return@runDetect
         }
-        val success = result["success"] as? Boolean ?: false
-        val isStreaming = result["isStreaming"] as? Boolean ?: false
-        val isHardwareSpecificUnsupported = result["isHardwareSpecificUnsupported"] as? Boolean ?: false
-        val detectedModels = result["detectedModels"] as? ArrayList<*>
-          ?: arrayListOf<HashMap<String, String>>()
-        val modelTypeStr = result["modelType"] as? String
-        val detectionSources = result["detectionSources"] as? ArrayList<*>
-        val languages = result["languages"] as? ArrayList<*>
-        val quantization = result["quantization"] as? String
-        val error = result["error"] as? String
-
-        val resultMap = Arguments.createMap()
-        resultMap.putBoolean("success", success)
-        resultMap.putBoolean("isStreaming", isStreaming)
-        resultMap.putBoolean("isHardwareSpecificUnsupported", isHardwareSpecificUnsupported)
-        val modelsArray = Arguments.createArray()
-        for (model in detectedModels) {
-          val modelMap = model as? HashMap<*, *>
-          if (modelMap != null) {
-            val entry = Arguments.createMap()
-            entry.putString("type", modelMap["type"] as? String ?: "")
-            entry.putString("modelDir", modelMap["modelDir"] as? String ?: "")
-            modelsArray.pushMap(entry)
-          }
-        }
-        resultMap.putArray("detectedModels", modelsArray)
-        if (modelTypeStr != null) {
-          resultMap.putString("modelType", modelTypeStr)
-        }
-        if (!error.isNullOrBlank()) {
-          resultMap.putString("error", error)
-        }
-        if (detectionSources != null && detectionSources.isNotEmpty()) {
-          val sourceArray = Arguments.createArray()
-          for (source in detectionSources) {
-            if (source is String && source.isNotBlank()) {
-              sourceArray.pushString(source)
-            }
-          }
-          resultMap.putArray("detectionSources", sourceArray)
-        }
-        if (languages != null && languages.isNotEmpty()) {
-          val languagesArray = Arguments.createArray()
-          for (lang in languages) {
-            if (lang is String && lang.isNotBlank()) {
-              languagesArray.pushString(lang)
-            }
-          }
-          resultMap.putArray("languages", languagesArray)
-        }
-        if (!quantization.isNullOrBlank()) {
-          resultMap.putString("quantization", quantization)
-        }
-        DetectPaths.putInto(resultMap, result)
-        promise.resolve(resultMap)
+        promise.resolve(JniWritables.soValueMap(result, "STT_DETECT_FAILED"))
       } catch (e: Exception) {
         android.util.Log.e(NAME, "STT_DETECT_FAILED: STT model detection failed: ${e.message}", e)
         promise.reject("STT_DETECT_FAILED", "STT model detection failed: ${e.message}", e)
@@ -8169,60 +8115,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject("LANGUAGE_ID_DETECT_FAILED", "Language ID model detection returned null")
           return@runDetect
         }
-        val success = result["success"] as? Boolean ?: false
-        val detectedModels = result["detectedModels"] as? ArrayList<*>
-          ?: arrayListOf<HashMap<String, String>>()
-        val modelTypeStr = result["modelType"] as? String
-        val resultMap = Arguments.createMap()
-        resultMap.putBoolean("success", success)
-        resultMap.putBoolean("isStreaming", false)
-        val modelsArray = Arguments.createArray()
-        for (model in detectedModels) {
-          val modelMap = model as? HashMap<*, *>
-          if (modelMap != null) {
-            val entry = Arguments.createMap()
-            entry.putString("type", modelMap["type"] as? String ?: "")
-            entry.putString("modelDir", modelMap["modelDir"] as? String ?: "")
-            modelsArray.pushMap(entry)
-          }
-        }
-        resultMap.putArray("detectedModels", modelsArray)
-        if (modelTypeStr != null) {
-          resultMap.putString("modelType", modelTypeStr)
-        }
-        val detectionSources = result["detectionSources"] as? ArrayList<*>
-        if (detectionSources != null) {
-          val sourcesArray = Arguments.createArray()
-          for (src in detectionSources) {
-            if (src is String) sourcesArray.pushString(src)
-          }
-          resultMap.putArray("detectionSources", sourcesArray)
-        }
-        val languages = result["languages"] as? ArrayList<*>
-        if (languages != null) {
-          val langArray = Arguments.createArray()
-          for (lang in languages) {
-            if (lang is HashMap<*, *>) {
-              val langMap = Arguments.createMap()
-              langMap.putString("id", lang["id"] as? String ?: "")
-              langMap.putString("iso6391Hint", lang["iso6391Hint"] as? String ?: "")
-              langArray.pushMap(langMap)
-            }
-          }
-          resultMap.putArray("languages", langArray)
-        }
-        val quant = result["quantization"] as? String
-        if (!quant.isNullOrBlank()) {
-          resultMap.putString("quantization", quant)
-        }
-        DetectPaths.putInto(resultMap, result)
-        if (!success) {
-          val error = result["error"] as? String
-          if (!error.isNullOrBlank()) {
-            resultMap.putString("error", error)
-          }
-        }
-        promise.resolve(resultMap)
+        promise.resolve(JniWritables.soValueMap(result, "LANGUAGE_ID_DETECT_FAILED"))
       } catch (e: Exception) {
         Log.e(NAME, "detectLanguageIdModel failed", e)
         promise.reject("LANGUAGE_ID_DETECT_FAILED", "Language ID model detection failed: ${e.message}", e)
@@ -8248,41 +8141,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject("KWS_DETECT_FAILED", "KWS model detection returned null")
           return@runDetect
         }
-        val out = Arguments.createMap()
-        out.putBoolean("success", result["success"] as? Boolean ?: false)
-        out.putBoolean("isStreaming", result["isStreaming"] as? Boolean ?: false)
-        (result["error"] as? String)?.takeIf { it.isNotBlank() }?.let { out.putString("error", it) }
-        (result["modelType"] as? String)?.let { out.putString("modelType", it) }
-        (result["quantization"] as? String)?.takeIf { it.isNotBlank() }?.let {
-          out.putString("quantization", it)
-        }
-        val models = Arguments.createArray()
-        for (model in result["detectedModels"] as? ArrayList<*> ?: arrayListOf<Any>()) {
-          if (model is HashMap<*, *>) {
-            val entry = Arguments.createMap()
-            entry.putString("type", model["type"] as? String ?: "")
-            entry.putString("modelDir", model["modelDir"] as? String ?: "")
-            models.pushMap(entry)
-          }
-        }
-        out.putArray("detectedModels", models)
-        (result["detectionSources"] as? ArrayList<*>)?.let { values ->
-          val sources = Arguments.createArray()
-          values.filterIsInstance<String>().forEach { sources.pushString(it) }
-          out.putArray("detectionSources", sources)
-        }
-        (result["languages"] as? ArrayList<*>)?.let { values ->
-          val languages = Arguments.createArray()
-          values.filterIsInstance<HashMap<*, *>>().forEach { value ->
-            val language = Arguments.createMap()
-            language.putString("id", value["id"] as? String ?: "")
-            language.putString("iso6391Hint", value["iso6391Hint"] as? String ?: "")
-            languages.pushMap(language)
-          }
-          out.putArray("languages", languages)
-        }
-        DetectPaths.putInto(out, result)
-        promise.resolve(out)
+        promise.resolve(JniWritables.soValueMap(result, "KWS_DETECT_FAILED"))
       } catch (e: Exception) {
         Log.e(NAME, "detectKwsModel failed", e)
         promise.reject("KWS_DETECT_FAILED", "KWS model detection failed: ${e.message}", e)
@@ -8308,41 +8167,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject("AUDIO_TAGGING_DETECT_FAILED", "Audio tagging model detection returned null")
           return@runDetect
         }
-        val out = Arguments.createMap()
-        out.putBoolean("success", result["success"] as? Boolean ?: false)
-        out.putBoolean("isStreaming", result["isStreaming"] as? Boolean ?: false)
-        (result["error"] as? String)?.takeIf { it.isNotBlank() }?.let { out.putString("error", it) }
-        (result["modelType"] as? String)?.let { out.putString("modelType", it) }
-        (result["quantization"] as? String)?.takeIf { it.isNotBlank() }?.let {
-          out.putString("quantization", it)
-        }
-        val models = Arguments.createArray()
-        for (model in result["detectedModels"] as? ArrayList<*> ?: arrayListOf<Any>()) {
-          if (model is HashMap<*, *>) {
-            val entry = Arguments.createMap()
-            entry.putString("type", model["type"] as? String ?: "")
-            entry.putString("modelDir", model["modelDir"] as? String ?: "")
-            models.pushMap(entry)
-          }
-        }
-        out.putArray("detectedModels", models)
-        (result["detectionSources"] as? ArrayList<*>)?.let { values ->
-          val sources = Arguments.createArray()
-          values.filterIsInstance<String>().forEach { sources.pushString(it) }
-          out.putArray("detectionSources", sources)
-        }
-        (result["languages"] as? ArrayList<*>)?.let { values ->
-          val languages = Arguments.createArray()
-          values.filterIsInstance<HashMap<*, *>>().forEach { value ->
-            val language = Arguments.createMap()
-            language.putString("id", value["id"] as? String ?: "")
-            language.putString("iso6391Hint", value["iso6391Hint"] as? String ?: "")
-            languages.pushMap(language)
-          }
-          out.putArray("languages", languages)
-        }
-        DetectPaths.putInto(out, result)
-        promise.resolve(out)
+        promise.resolve(JniWritables.soValueMap(result, "AUDIO_TAGGING_DETECT_FAILED"))
       } catch (e: Exception) {
         Log.e(NAME, "detectAudioTaggingModel failed", e)
         promise.reject("AUDIO_TAGGING_DETECT_FAILED", "Audio tagging model detection failed: ${e.message}", e)
@@ -8963,35 +8788,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject("ALIGNMENT_DETECT_FAILED", "Alignment model detection returned null")
           return@runDetect
         }
-        val success = result["success"] as? Boolean ?: false
-        val detectedModels = result["detectedModels"] as? ArrayList<*>
-          ?: arrayListOf<HashMap<String, String>>()
-        val modelTypeStr = result["modelType"] as? String
-
-        val resultMap = Arguments.createMap()
-        resultMap.putBoolean("success", success)
-        val modelsArray = Arguments.createArray()
-        for (model in detectedModels) {
-          val modelMap = model as? HashMap<*, *>
-          if (modelMap != null) {
-            val entry = Arguments.createMap()
-            entry.putString("type", modelMap["type"] as? String ?: "")
-            entry.putString("modelDir", modelMap["modelDir"] as? String ?: "")
-            modelsArray.pushMap(entry)
-          }
-        }
-        resultMap.putArray("detectedModels", modelsArray)
-        if (modelTypeStr != null) {
-          resultMap.putString("modelType", modelTypeStr)
-        }
-        DetectPaths.putInto(resultMap, result)
-        if (!success) {
-          val error = result["error"] as? String
-          if (!error.isNullOrBlank()) {
-            resultMap.putString("error", error)
-          }
-        }
-        promise.resolve(resultMap)
+        promise.resolve(JniWritables.soValueMap(result, "ALIGNMENT_DETECT_FAILED"))
       } catch (e: Exception) {
         android.util.Log.e(NAME, "ALIGNMENT_DETECT_FAILED: Alignment model detection failed: ${e.message}", e)
         promise.reject("ALIGNMENT_DETECT_FAILED", "Alignment model detection failed: ${e.message}", e)
@@ -9108,7 +8905,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject("DETECT_FAILED", "Unified model detection returned null")
           return@runDetect
         }
-        promise.resolve(Companion.unifiedDetectHashMapToWritableMap(result))
+        promise.resolve(JniWritables.soValueMap(result, "DETECT_FAILED"))
       } catch (e: Exception) {
         promise.reject("DETECT_FAILED", "Unified model detection failed: ${e.message}", e)
       }
@@ -9133,15 +8930,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           }
           nativeInputs.add(item)
         }
-        @Suppress("UNCHECKED_CAST")
         val results = Companion.nativeDetectModelsBatch(nativeInputs)
-          as? ArrayList<HashMap<String, Any?>>
-          ?: arrayListOf()
-        val out = Arguments.createArray()
-        for (result in results) {
-          out.pushMap(Companion.unifiedDetectHashMapToWritableMap(result))
-        }
-        promise.resolve(out)
+          ?: error("Could not convert batch detect results")
+        promise.resolve(JniWritables.soValueMapArray(results, "DETECT_FAILED"))
       } catch (e: Exception) {
         promise.reject("DETECT_FAILED", "Unified batch model detection failed: ${e.message}", e)
       }
@@ -9884,7 +9675,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     @JvmStatic
     private external fun nativeDetectModelsBatch(
       inputs: ArrayList<HashMap<String, String?>>
-    ): ArrayList<HashMap<String, Any?>>
+    ): ArrayList<HashMap<String, Any?>>?
 
     @JvmStatic
     internal fun validateCustomModelPathsNative(
@@ -9913,96 +9704,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       category: String,
       modelType: String
     ): HashMap<String, Any?>?
-
-    /**
-     * Native detect emits `{ iso6391Hint, id }` maps. Catalog chips read those
-     * rows; casting them to String dropped Pocket/Supertonic curated hints.
-     */
-    @JvmStatic
-    internal fun publicLanguageRowsToWritableArray(
-      languages: ArrayList<*>?
-    ): com.facebook.react.bridge.WritableArray? {
-      if (languages.isNullOrEmpty()) {
-        return null
-      }
-      val arr = Arguments.createArray()
-      var count = 0
-      for (entry in languages) {
-        val row = entry as? HashMap<*, *> ?: continue
-        val hint = (row["iso6391Hint"] as? String)?.trim().orEmpty()
-        val id = (row["id"] as? String)?.trim().orEmpty()
-        if (hint.isEmpty() && id.isEmpty()) {
-          continue
-        }
-        val language = Arguments.createMap()
-        language.putString("iso6391Hint", hint.ifEmpty { id })
-        language.putString("id", id.ifEmpty { hint })
-        arr.pushMap(language)
-        count += 1
-      }
-      return if (count > 0) arr else null
-    }
-
-    @JvmStatic
-    internal fun unifiedDetectHashMapToWritableMap(
-      result: HashMap<String, Any?>
-    ): com.facebook.react.bridge.WritableMap {
-      val map = Arguments.createMap()
-      map.putBoolean("matched", result["matched"] as? Boolean ?: false)
-      map.putBoolean("success", result["success"] as? Boolean ?: false)
-      map.putBoolean("isStreaming", result["isStreaming"] as? Boolean ?: false)
-      val isHardwareSpecificUnsupported = result["isHardwareSpecificUnsupported"] as? Boolean ?: false
-      if (isHardwareSpecificUnsupported) {
-        map.putBoolean("isHardwareSpecificUnsupported", true)
-      }
-      val category = result["category"] as? String
-      if (!category.isNullOrBlank()) map.putString("category", category)
-      val modelType = result["modelType"] as? String
-      if (!modelType.isNullOrBlank()) map.putString("modelType", modelType)
-      val error = result["error"] as? String
-      if (!error.isNullOrBlank()) map.putString("error", error)
-      val quantization = result["quantization"] as? String
-      if (!quantization.isNullOrBlank()) map.putString("quantization", quantization)
-      val sizeTier = result["sizeTier"] as? String
-      if (!sizeTier.isNullOrBlank()) map.putString("sizeTier", sizeTier)
-
-      val modelsArray = Arguments.createArray()
-      @Suppress("UNCHECKED_CAST")
-      val detectedModels = result["detectedModels"] as? ArrayList<HashMap<String, String>> ?: arrayListOf()
-      for (entry in detectedModels) {
-        val m = Arguments.createMap()
-        m.putString("type", entry["type"] ?: "")
-        m.putString("modelDir", entry["modelDir"] ?: "")
-        modelsArray.pushMap(m)
-      }
-      map.putArray("detectedModels", modelsArray)
-
-      publicLanguageRowsToWritableArray(result["languages"] as? ArrayList<*>)?.let { rows ->
-        map.putArray("languages", rows)
-      }
-
-      val detectionSources = result["detectionSources"] as? ArrayList<*>
-      if (!detectionSources.isNullOrEmpty()) {
-        val arr = Arguments.createArray()
-        for (entry in detectionSources) {
-          val value = entry as? String
-          if (!value.isNullOrBlank()) arr.pushString(value)
-        }
-        map.putArray("detectionSources", arr)
-      }
-
-      (result["qnn"] as? HashMap<*, *>)?.let { values ->
-        val qnn = Arguments.createMap()
-        for ((k, v) in values) {
-          if (k is String && v is String && v.isNotBlank()) qnn.putString(k, v)
-        }
-        map.putMap("qnn", qnn)
-      }
-
-      DetectPaths.putInto(map, result)
-
-      return map
-    }
 
     @JvmStatic
     internal fun customValidationHashMapToWritableMap(

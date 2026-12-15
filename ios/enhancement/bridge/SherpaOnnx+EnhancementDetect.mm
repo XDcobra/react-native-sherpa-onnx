@@ -1,3 +1,6 @@
+#include "enhancement/EnhancementJsValue.h"
+#include "common/DetectResultValue.h"
+#include "SoValueObjC.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "SoLifecycleGuard.h"
@@ -49,21 +52,23 @@ bool EnhancementOptionMaps(const JS::NativeSherpaOnnx::EnhancementInitBridgeOpti
 /**
  * The whole init of an engine: resolved first (a failure leaves the old engine untouched), then the
  * registry re-inits the id: busy check, close, stop the live pipeline, drain, release, load
- * (common/init/SoEngineRegistry.h). Resolves with `facts(config, result)` added to the common fields.
+ * (common/init/SoEngineRegistry.h).
  */
-template <class Engine, class Facts>
+template <class Engine>
 void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry, SoInstancePipelines &pipelines,
                                  const std::string &iid, const sherpaonnx::OptionMap &optionMap,
                                  const sherpaonnx::OptionMap &pathMap, RCTPromiseResolveBlock resolve,
-                                 RCTPromiseRejectBlock reject, Facts &&facts) {
+                                 RCTPromiseRejectBlock reject, bool streaming) {
   sherpaonnx::EnhancementEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveEnhancementInit(optionMap, pathMap, &config);
   sherpaonnx::EnhancementInitializeResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         registry, "enhancement", iid,
         [&](Engine &engine) {
           load = engine.initialize(config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildEnhancementInitJsValue(load, streaming));
           return load.success;
         },
         [&] { pipelines.stopActive(iid); }, [&] { return sherpaonnx::EnhancementLoadError(load); });
@@ -72,15 +77,7 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
     SherpaRejectInitFailure(reject, sherpaonnx::kEnhancementCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  NSMutableDictionary *result = [@{
-    @"success": @YES,
-    @"modelType": [NSString stringWithUTF8String:load.modelType.c_str()] ?: @"unknown",
-    @"sampleRate": @(load.sampleRate),
-    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-    @"providerAttempts": SherpaProviderAttempts(load.providerReport)
-  } mutableCopy];
-  facts(result, config, load);
-  resolve(result);
+  resolve(payload);
 }
 
 }  // namespace
@@ -103,11 +100,13 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
     std::string modelTypeStr = sherpaonnx::enhancement::bridge::ModelTypeOrAuto(modelType);
 
     auto result = sherpaonnx::DetectEnhancementModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
-    resolve(sherpaonnx::enhancement::bridge::EnhancementDetectResultToDict(result));
+    resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
   } @catch (NSException *exception) {
     reject(@"ENHANCEMENT_DETECT_FAILED",
            [NSString stringWithFormat:@"Enhancement detect failed: %@", exception.reason],
            nil);
+  } @catch (...) {
+    reject(@"ENHANCEMENT_DETECT_FAILED", @"Native detection failed", nil);
   }
   });
 }
@@ -133,17 +132,7 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
   InitializeEnhancementEngine(
       sherpaonnx::enhancement::bridge::g_enhancement_engines,
       sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines(), iid, optionMap, pathMap, resolve, reject,
-      [](NSMutableDictionary *result, const sherpaonnx::EnhancementEngineConfig &config,
-         const sherpaonnx::EnhancementInitializeResult &) {
-        NSMutableArray *detectedModelsArray = [NSMutableArray array];
-        for (const auto &model : config.detectedModels) {
-          [detectedModelsArray addObject:@{
-            @"type": [NSString stringWithUTF8String:model.type.c_str()] ?: @"",
-            @"modelDir": [NSString stringWithUTF8String:model.modelDir.c_str()] ?: @""
-          }];
-        }
-        result[@"detectedModels"] = detectedModelsArray;
-      });
+      /*streaming=*/false);
   });
   } catch (...) {
     guard.rejectException();
@@ -171,10 +160,7 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
   InitializeEnhancementEngine(
       sherpaonnx::enhancement::bridge::g_online_enhancement_engines,
       sherpaonnx::enhancement::bridge::EnhancementOnlinePipelines(), iid, optionMap, pathMap, resolve, reject,
-      [](NSMutableDictionary *result, const sherpaonnx::EnhancementEngineConfig &,
-         const sherpaonnx::EnhancementInitializeResult &load) {
-        result[@"frameShiftInSamples"] = @(load.frameShiftInSamples);
-      });
+      /*streaming=*/true);
   });
   } catch (...) {
     guard.rejectException();

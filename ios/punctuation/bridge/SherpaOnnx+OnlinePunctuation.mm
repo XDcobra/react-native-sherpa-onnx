@@ -445,11 +445,13 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
   sherpaonnx::PunctuationOnlineEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolvePunctuationOnlineInit(optionMap, pathMap, &config);
   sherpaonnx::PunctuationInitializeResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         g_punct_online_engines, "punctuation", iid,
         [&](sherpaonnx::OnlinePunctuationWrapper &engine) {
           load = engine.initialize(config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildPunctuationInitJsValue(load, config.modelType, config.detectedModels));
           return load.success;
         },
         [&] { StreamingPunctuationPipelines().stopActive(iid); }, [&] { return sherpaonnx::PunctuationLoadError(load); });
@@ -460,8 +462,7 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
     return;
   }
   NSLog(@"[SherpaOnnx:init] punctuation-online init ok");
-  resolve(SoValueToNSDictionary(
-      sherpaonnx::BuildPunctuationInitJsValue(load, config.modelType, config.detectedModels)));
+  resolve(payload);
     });
   } catch (...) {
     guard.rejectException();

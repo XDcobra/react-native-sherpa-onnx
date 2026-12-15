@@ -9,6 +9,7 @@
 #ifndef SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "sherpa-onnx-online-stt-init-defaults.h"
 #include "sherpa-onnx-online-stt-tail-padding.h"
 #include "sherpa-onnx-stt-native-guard.h"
@@ -51,6 +52,7 @@ struct OnlineSttInitResult {
      * attempt list ran (the init failed before it). The bridge reads it from here.
      */
     std::string providerReport;
+    std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 struct OnlineSttStreamResult {

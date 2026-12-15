@@ -2,6 +2,7 @@
 #define SHERPA_ONNX_DIARIZATION_STREAMING_DIARIZER_INTERFACE_H
 
 #include "diarization-types.h"
+#include "../ort/ProviderAttemptInfo.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -99,6 +100,10 @@ class IStreamingDiarizer {
   virtual void Reset() = 0;
   /** The execution provider that runs: the bare name of the attempt that created the engine. */
   virtual std::string ExecutionProvider() const { return "cpu"; }
+  virtual const std::vector<sherpa_onnx::ProviderAttemptInfo>& ProviderAttempts() const {
+    static const std::vector<sherpa_onnx::ProviderAttemptInfo> empty;
+    return empty;
+  }
   /** The attempt report of the last Initialize (ProviderLadderResult::ReportJson); "" when none ran. */
   virtual std::string ProviderReport() const { return std::string(); }
 

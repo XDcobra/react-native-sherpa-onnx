@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_STT_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_STT_ENGINE_WRAPPER_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-stt-model-options.h"
@@ -38,6 +39,7 @@ struct SttInitializeResult {
      * attempt list ran (the init failed before it). The bridge reads it from here.
      */
     std::string providerReport;
+    std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 /**

@@ -211,7 +211,7 @@ SeparationInitializeResult SeparationWrapper::initialize(const SeparationEngineC
         engineConfig.accompaniment.c_str(),
         engineConfig.uvrModel.c_str()
     );
-    const auto ladder = sherpa_onnx::RunProviderLadder(
+    auto ladder = sherpa_onnx::RunProviderLadder(
         config.provider, "separation",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             engineConfig.provider = step.engine_provider;
@@ -232,6 +232,7 @@ SeparationInitializeResult SeparationWrapper::initialize(const SeparationEngineC
         },
             sherpa_onnx::EngineKind::kSherpa);
     result.providerReport = ladder.ReportJson();
+    result.providerAttempts = std::move(ladder.attempts);
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;

@@ -7,6 +7,8 @@
  * - destroyStreamingStt
  */
 
+#include "SoValueObjC.h"
+#include "common/ProviderJsValue.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #include "SoLifecycleGuard.h"
@@ -121,12 +123,14 @@ extern "C" void sherpaonnx_online_stt_invalidate_all(void) {
   sherpaonnx::OnlineSttEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveOnlineSttInit(optionMap, pathMap, &config);
   sherpaonnx::OnlineSttInitResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     @try {
       error = sherpaonnx::SoReinitGuarded(
         g_online_stt_engines, "STT", iid,
         [&](sherpaonnx::OnlineSttWrapper &engine) {
             load = engine.initialize(config);
+            if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildInitSuccessValue(load));
             return load.success;
           },
         [&] { StopOnlineSttPipelineForInstance(iid); }, [&] { return sherpaonnx::OnlineSttLoadError(load); });
@@ -134,17 +138,15 @@ extern "C" void sherpaonnx_online_stt_invalidate_all(void) {
       error = sherpaonnx::SoInitError::Of(sherpaonnx::SoInitErrorKind::kLoad, "",
                                           std::string("Online STT init failed: ") +
                                               [(exception.reason ?: @"") UTF8String]);
+    } @catch (...) {
+      error = sherpaonnx::SoInitError::Of(sherpaonnx::SoInitErrorKind::kLoad, "", "Native initialization failed");
     }
   }
   if (error.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  resolve(@{
-      @"success": @YES,
-      @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(load.providerReport),
-  });
+  resolve(payload);
   });
   } catch (...) {
     guard.rejectException();

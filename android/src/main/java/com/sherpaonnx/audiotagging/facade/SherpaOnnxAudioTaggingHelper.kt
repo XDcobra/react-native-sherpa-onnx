@@ -5,7 +5,6 @@ import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.sherpaonnx.bridge.JniWritables
-import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.audiotagging.core.AudioTaggingErrorCodes
@@ -98,12 +97,7 @@ internal class SherpaOnnxAudioTaggingHelper(moduleInvalidated: AtomicBoolean) {
         )
         return
       }
-      val out = Arguments.createMap()
-      out.putBoolean("success", true)
-      (result["modelType"] as? String)?.let { out.putString("modelType", it) }
-      (result["topK"] as? Number)?.let { out.putInt("topK", it.toInt()) }
-      ProviderErrors.putExecutionProvider(out, result)
-      promise.resolve(out)
+      promise.resolve(JniWritables.soValueMap(result, AudioTaggingErrorCodes.INIT_FAILED))
     } catch (e: Exception) {
       Log.e(AudioTaggingErrorCodes.TAG, "Failed to initialize audio tagging", e)
       promise.reject(

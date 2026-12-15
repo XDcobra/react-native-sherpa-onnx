@@ -80,11 +80,13 @@ DiarizationLease AcquireDiarizationOrReject(const std::string &iid, RCTPromiseRe
   sherpaonnx::DiarizationEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveDiarizationInit(optionMap, &config);
   sherpaonnx::DiarizationInitializeResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         DiarizationOfflineEngines(), "diarization", iid,
         [&](sherpaonnx::DiarizationWrapper &engine) {
           load = engine.initialize(config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildDiarizationInitJsValue(load));
           return load.success;
         },
         // The quiesce cancels the offline runs of the id (they reject DIARIZATION_CANCELLED).
@@ -95,12 +97,7 @@ DiarizationLease AcquireDiarizationOrReject(const std::string &iid, RCTPromiseRe
     SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  resolve(@{
-    @"success": @YES,
-    @"sampleRate": @(load.sampleRate),
-    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
-  });
+  resolve(payload);
   });
   } catch (...) {
     guard.rejectException();

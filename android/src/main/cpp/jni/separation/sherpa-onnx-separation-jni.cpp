@@ -1,3 +1,4 @@
+#include "separation/SeparationJsValue.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-separation-init.h"
 #include "sherpa-onnx-separation-wrapper.h"
@@ -100,11 +101,8 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeInitializ
       quiesce, sherpaonnx::ResolveSeparationInit,
       [](sherpaonnx::SeparationWrapper& engine, const Config& config) { return engine.initialize(config); },
       [](const Result& r) { return sherpaonnx::SeparationLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
-        sherpaonnx::PutString(e, map, put, "modelType", r.modelType);
-        sherpaonnx::JniPutDetectedModels(e, map, put, r.detectedModels);
-        sherpaonnx::PutInt(e, map, put, "sampleRate", r.sampleRate);
-        sherpaonnx::PutInt(e, map, put, "numStems", r.numStems);
+      [](const Config&, const Result& r) {
+        return sherpaonnx::BuildSeparationInitJsValue(r);
       });
 }
 

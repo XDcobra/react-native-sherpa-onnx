@@ -1,3 +1,4 @@
+#include "common/ProviderJsValue.h"
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "sherpa-onnx-kws-init.h"
 #include "KwsJsValue.h"
@@ -45,26 +46,6 @@ KwsLease AcquireQuiet(JNIEnv* env, jstring instanceId) {
   return g_kws.acquire(sherpaonnx::JStringToUtf8(env, instanceId), &status);
 }
 
-bool PutLong(JNIEnv* env, jobject map, jmethodID putId, const char* key,
-             jlong value) {
-  jclass longClass = env->FindClass("java/lang/Long");
-  if (!longClass) return false;
-  jmethodID valueOf =
-      env->GetStaticMethodID(longClass, "valueOf", "(J)Ljava/lang/Long;");
-  if (!valueOf) {
-    env->DeleteLocalRef(longClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(longClass, valueOf, value);
-  env->DeleteLocalRef(longClass);
-  if (!boxed) return false;
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
 }  // namespace
 
 extern "C" {
@@ -85,7 +66,9 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInitialize(
       [](sherpaonnx::KwsEngineWrapper& engine, const Config& config) { return engine.initialize(config); },
       [](const Result& r) { return sherpaonnx::KwsLoadError(r.outOfMemory, r.providerFailed, r.error); },
       // No model fact to add (the input rate comes from nativeInstanceInfo).
-      [](JNIEnv*, jobject, jmethodID, const Config&, const Result&) {});
+      [](const Config&, const Result& r) {
+        return sherpaonnx::BuildInitSuccessValue(r);
+      });
 }
 
 // The instance first: throws coded KWS_INVALID_ARGUMENT / KWS_INSTANCE_NOT_FOUND when the id has no
@@ -98,8 +81,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInstanceInfo(
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  PutLong(env, map, mapPut, "sampleRate", inst->getSampleRate());
-  return map;
+  return sherpaonnx::FinishMap(env, map, sherpaonnx::PutLong(env, map, mapPut, "sampleRate", inst->getSampleRate()));
 }
 
 JNIEXPORT jboolean JNICALL

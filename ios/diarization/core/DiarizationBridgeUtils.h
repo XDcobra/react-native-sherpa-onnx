@@ -11,11 +11,6 @@ namespace sherpaonnx {
 namespace diarization {
 namespace bridge {
 
-
-NSDictionary *DiarizationDetectResultToDict(
-    const sherpaonnx::DiarizationDetectResult &result
-);
-
 std::string ModelTypeOrAuto(NSString *modelType);
 
 }  // namespace bridge

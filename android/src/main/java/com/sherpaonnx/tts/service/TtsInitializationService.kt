@@ -1,8 +1,8 @@
 package com.sherpaonnx.tts.service
 
+import com.sherpaonnx.bridge.JniWritables
 import android.os.Handler
 import android.util.Log
-import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReadableType
@@ -54,22 +54,7 @@ internal class TtsInitializationService(
       mainHandler.post { ProviderErrors.rejectInitFailure(promise, code, message, ProviderErrors.reportOf(raw)) }
       return
     }
-    val modelsArray = Arguments.createArray()
-    (raw["detectedModels"] as? List<*>)?.forEach { modelObj ->
-      val model = modelObj as? Map<*, *> ?: return@forEach
-      val modelMap = Arguments.createMap()
-      modelMap.putString("type", model["type"] as? String ?: "")
-      modelMap.putString("modelDir", model["modelDir"] as? String ?: "")
-      modelsArray.pushMap(modelMap)
-    }
-    val resultMap = Arguments.createMap()
-    resultMap.putBoolean("success", true)
-    ProviderErrors.putExecutionProvider(resultMap, raw)
-    resultMap.putArray("detectedModels", modelsArray)
-    resultMap.putInt("sampleRate", (raw["sampleRate"] as? Number)?.toInt() ?: 0)
-    resultMap.putInt("numSpeakers", (raw["numSpeakers"] as? Number)?.toInt() ?: 0)
-    resultMap.putBoolean("acceptsText", raw["acceptsText"] as? Boolean ?: true)
-    resolveOnUiThread(promise, resultMap)
+    resolveOnUiThread(promise, JniWritables.soValueMap(raw, TtsErrorCodes.INIT_FAILED))
   }
 
   fun initializeTts(instanceId: String, options: ReadableMap, promise: Promise) {

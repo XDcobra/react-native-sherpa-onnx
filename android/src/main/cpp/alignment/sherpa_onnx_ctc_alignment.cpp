@@ -1138,7 +1138,7 @@ std::shared_ptr<CtcAlignmentSession> CtcAlignmentSession::Create(
   impl->profile = ResolveVocabProfile(model_path, vocab_json_utf8);
 
   // The init attempt list (ProviderLadder.h): the caller's providers in order.
-  const auto ladder = RunProviderLadder(
+  auto ladder = RunProviderLadder(
       provider, "alignment",
       [&](const ProviderStep& step, std::string* error) {
         (void)error;
@@ -1154,7 +1154,10 @@ std::shared_ptr<CtcAlignmentSession> CtcAlignmentSession::Create(
       },
       EngineKind::kOwnSession);
   impl->report = ladder.ReportJson();
-  if (info != nullptr) info->report = impl->report;
+  if (info != nullptr) {
+    info->report = impl->report;
+    info->attempts = std::move(ladder.attempts);
+  }
   if (!ladder.ok) {
     impl->ReleaseSession();
     // Out of memory ended the ladder: keep it a bad_alloc for the module's code.

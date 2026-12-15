@@ -131,11 +131,13 @@ std::vector<float> NSArrayToFloatVector(NSArray *arr) {
   sherpaonnx::SpeakerEmbeddingEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveSpeakerEmbeddingInit(optionMap, pathMap, &config);
   sherpaonnx::SpeakerEmbeddingInitializeResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         sherpaonnx::SpeakerEmbeddingExtractors(), "speaker embedding extractor", iid,
         [&](sherpaonnx::SpeakerEmbeddingExtractorWrapper &engine) {
           load = engine.initialize(config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildSpeakerEmbeddingInitJsValue(load));
           return load.success;
         },
         [&] {
@@ -148,13 +150,7 @@ std::vector<float> NSArrayToFloatVector(NSArray *arr) {
                             load.providerReport);
     return;
   }
-  resolve(@{
-    @"success": @YES,
-    @"dim": @(load.dim),
-    @"modelType": [NSString stringWithUTF8String:load.modelType.c_str()] ?: @"unknown",
-    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-    @"providerAttempts": SherpaProviderAttempts(load.providerReport)
-  });
+  resolve(payload);
     });
   } catch (...) {
     guard.rejectException();
@@ -919,11 +915,13 @@ std::vector<float> NSArrayToFloatVector(NSArray *arr) {
   sherpaonnx::SpeakerEmbeddingManagerConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveSpeakerEmbeddingManagerInit(optionMap, {}, &config);
   sherpaonnx::SpeakerEmbeddingManagerLoadResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         sherpaonnx::SpeakerEmbeddingManagers(), "speaker embedding manager", mid,
         [&](sherpaonnx::SpeakerEmbeddingManagerWrapper &engine) {
           load = sherpaonnx::LoadSpeakerEmbeddingManager(engine, config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildSpeakerManagerInitJsValue());
           return load.success;
         },
         [&] { sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationStopForManager(mid); }, [&] { return sherpaonnx::SpeakerEmbeddingManagerLoadError(load); });
@@ -932,7 +930,7 @@ std::vector<float> NSArrayToFloatVector(NSArray *arr) {
     RejectSpeakerEmbeddingManagerInit(reject, error);
     return;
   }
-  resolve(@{ @"success": @YES });
+  resolve(payload);
   });
   } catch (...) {
     guard.rejectException();

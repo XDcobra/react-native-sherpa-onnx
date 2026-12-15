@@ -39,30 +39,6 @@ AtLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
   return sherpaonnx::JniAcquireOrThrow(env, g_audio_tagging, kAudioTaggingCodes, "audio tagging", instanceId);
 }
 
-bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
-            jint value) {
-  jclass intClass = env->FindClass("java/lang/Integer");
-  if (!intClass) return false;
-  jmethodID valueOf =
-      env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-  if (!valueOf) {
-    env->DeleteLocalRef(intClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, value);
-  env->DeleteLocalRef(intClass);
-  if (!boxed) return false;
-  jstring jkey = env->NewStringUTF(key);
-  if (!jkey) {
-    env->DeleteLocalRef(boxed);
-    return false;
-  }
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
 jobject TagResult(JNIEnv* env, const sherpaonnx::AudioTaggingComputeResult& result,
                   int32_t topK, int64_t durationUs, double elapsedMs) {
   return sherpaonnx::JniResult(env, [&] {
@@ -95,10 +71,8 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeIniti
       quiesce, sherpaonnx::ResolveAudioTaggingInit,
       [](sherpaonnx::AudioTaggingWrapper& engine, const Config& config) { return engine.initialize(config); },
       [](const Result& r) { return sherpaonnx::AudioTaggingLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config& config, const Result&) {
-        sherpaonnx::PutString(e, map, put, "modelType", config.modelType);
-        PutInt(e, map, put, "topK", config.topK);
-        sherpaonnx::JniPutDetectedModels(e, map, put, config.detectedModels);
+      [](const Config& config, const Result& r) {
+        return sherpaonnx::BuildAudioTaggingInitJsValue(r, config);
       });
 }
 

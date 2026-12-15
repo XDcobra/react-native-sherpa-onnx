@@ -11,11 +11,6 @@ namespace sherpaonnx {
 namespace language_id {
 namespace bridge {
 
-
-NSDictionary *LanguageIdDetectResultToDict(
-    const sherpaonnx::LanguageIdDetectResult &result
-);
-
 std::string ModelTypeOrAuto(NSString *modelType);
 
 }  // namespace bridge

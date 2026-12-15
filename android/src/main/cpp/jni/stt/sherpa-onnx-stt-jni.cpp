@@ -1,3 +1,4 @@
+#include "stt/SttInitJsValue.h"
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx-stt-init.h"
 #include "sherpa-onnx-stt-model-options.h"
@@ -56,30 +57,11 @@ SttLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
   return lease;
 }
 
-void PutSttFailure(JNIEnv* env, jobject map, jmethodID mapPut,
-                   const sherpaonnx::SttNativeFailure& failure) {
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-  sherpaonnx::PutString(env, map, mapPut, "error", failure.message);
-  if (!failure.code.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode", failure.code);
-  }
-}
-
-jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  if (!listClass) return nullptr;
-  jmethodID init = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID add =
-      env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  if (!init || !add) {
-    env->DeleteLocalRef(listClass);
-    return nullptr;
-  }
-  jobject list = env->NewObject(listClass, init);
-  env->DeleteLocalRef(listClass);
-  if (!list) return nullptr;
-  *outAdd = add;
-  return list;
+[[nodiscard]] bool PutSttFailure(JNIEnv* env, jobject map, jmethodID mapPut,
+                                 const sherpaonnx::SttNativeFailure& failure) {
+  return sherpaonnx::PutBoolean(env, map, mapPut, "success", false) &&
+         sherpaonnx::PutString(env, map, mapPut, "error", failure.message) &&
+         (failure.code.empty() || sherpaonnx::PutString(env, map, mapPut, "errorCode", failure.code));
 }
 
 /** Reads one `modelOptions.<block>` map (an absent or empty block stays empty). */
@@ -91,61 +73,17 @@ bool ReadBlock(JNIEnv* env, const char* name, jobject map, sherpaonnx::OptionMap
   return false;
 }
 
-jobject DetectedModelList(JNIEnv* env, const std::vector<sherpaonnx::DetectedModel>& models) {
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  if (!listClass) return nullptr;
-  jmethodID init = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID add = env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  jobject list = (init && add) ? env->NewObject(listClass, init) : nullptr;
-  env->DeleteLocalRef(listClass);
-  if (!list) return nullptr;
-  for (const auto& model : models) {
-    jmethodID put = nullptr;
-    jobject entry = NewHashMap(env, &put);
-    if (!entry) continue;
-    sherpaonnx::PutString(env, entry, put, "type", model.type);
-    sherpaonnx::PutString(env, entry, put, "modelDir", model.modelDir);
-    env->CallBooleanMethod(list, add, entry);
-    env->DeleteLocalRef(entry);
-  }
-  return list;
-}
-
 /** The recognition result of an offline run as the Kotlin helper reads it. */
-void PutRecognition(JNIEnv* env, jobject map, jmethodID mapPut, const sherpaonnx::SttRecognitionResult& result) {
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", true);
-  sherpaonnx::PutString(env, map, mapPut, "text", result.text);
-  sherpaonnx::PutString(env, map, mapPut, "lang", result.lang);
-  sherpaonnx::PutString(env, map, mapPut, "emotion", result.emotion);
-  sherpaonnx::PutString(env, map, mapPut, "event", result.event);
-
-  jmethodID listAdd = nullptr;
-  jobject tokens = NewArrayList(env, &listAdd);
-  if (tokens && listAdd) {
-    for (const auto& t : result.tokens) {
-      jstring js = sherpaonnx::NewJStringUtf8(env, t);
-      env->CallBooleanMethod(tokens, listAdd, js);
-      env->DeleteLocalRef(js);
-    }
-    jstring key = env->NewStringUTF("tokens");
-    env->CallObjectMethod(map, mapPut, key, tokens);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(tokens);
-  }
-  const auto putLongs = [&](const char* name, const std::vector<int64_t>& values) {
-    jlongArray arr = env->NewLongArray(static_cast<jsize>(values.size()));
-    if (!arr) return;
-    if (!values.empty()) {
-      env->SetLongArrayRegion(arr, 0, static_cast<jsize>(values.size()),
-                              reinterpret_cast<const jlong*>(values.data()));
-    }
-    jstring key = env->NewStringUTF(name);
-    env->CallObjectMethod(map, mapPut, key, arr);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(arr);
-  };
-  putLongs("timestampsUs", result.timestampsUs);
-  putLongs("durationsUs", result.durationsUs);
+[[nodiscard]] bool PutRecognition(JNIEnv* env, jobject map, jmethodID mapPut,
+                                  const sherpaonnx::SttRecognitionResult& result) {
+  return sherpaonnx::PutBoolean(env, map, mapPut, "success", true) &&
+         sherpaonnx::PutString(env, map, mapPut, "text", result.text) &&
+         sherpaonnx::PutString(env, map, mapPut, "lang", result.lang) &&
+         sherpaonnx::PutString(env, map, mapPut, "emotion", result.emotion) &&
+         sherpaonnx::PutString(env, map, mapPut, "event", result.event) &&
+         sherpaonnx::PutStringList(env, map, mapPut, "tokens", result.tokens) &&
+         sherpaonnx::PutLongArray(env, map, mapPut, "timestampsUs", result.timestampsUs) &&
+         sherpaonnx::PutLongArray(env, map, mapPut, "durationsUs", result.durationsUs);
 }
 
 }  // namespace
@@ -162,72 +100,27 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeInitialize(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject modelPaths,
     jobject whisperMap, jobject senseVoiceMap, jobject canaryMap, jobject funasrMap, jobject qwen3Map,
-    jobject cohereMap, jobject quiesce) try {
-  const std::string id = JStringToUtf8(env, instanceId);
-
-  sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
-  sherpaonnx::SttEngineConfig config;
-  sherpaonnx::SttInitializeResult load;
-  if (!error.failed()) {
-    sherpaonnx::OptionMap optionMap;
-    sherpaonnx::OptionMap pathMap;
-    sherpaonnx::SttModelOptionBlocks blocks;
-    std::string convert;
-    if (!sherpaonnx::JavaMapToOptionMap(env, options, &optionMap, &convert)) {
-      error = sherpaonnx::SoInitError::Invalid("options", convert);
-    } else if (!sherpaonnx::JavaMapToOptionMap(env, modelPaths, &pathMap, &convert)) {
-      error = sherpaonnx::SoInitError::Invalid("modelPaths", convert);
-    } else if (!(ReadBlock(env, "whisper", whisperMap, &blocks.whisper, &convert) &&
-                 ReadBlock(env, "senseVoice", senseVoiceMap, &blocks.senseVoice, &convert) &&
-                 ReadBlock(env, "canary", canaryMap, &blocks.canary, &convert) &&
-                 ReadBlock(env, "funasrNano", funasrMap, &blocks.funasrNano, &convert) &&
-                 ReadBlock(env, "qwen3Asr", qwen3Map, &blocks.qwen3Asr, &convert) &&
-                 ReadBlock(env, "cohereTranscribe", cohereMap, &blocks.cohereTranscribe, &convert))) {
-      error = sherpaonnx::SoInitError::Invalid("modelOptions", convert);
-    } else {
-      error = sherpaonnx::ResolveSttInit(optionMap, pathMap, blocks, &config);
-    }
-  }
-  if (!error.failed()) {
-    error = sherpaonnx::SoReinitGuarded(
-        g_stt, "STT", id,
-        [&](sherpaonnx::SttWrapper& engine) {
-          load = engine.initialize(config);
-          return load.success;
-        },
-        [&] { sherpaonnx::JniRunRunnable(env, quiesce); }, [&] { return sherpaonnx::SttLoadError(load); });
-  }
-  if (error.failed()) {
-    LOGE("nativeInitialize failed id=%s: %s", id.c_str(), error.message.c_str());
-  } else {
-    LOGI("nativeInitialize ok id=%s type=%s", id.c_str(), config.modelType.c_str());
-  }
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", !error.failed());
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", load.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", load.providerReport);
-  if (error.failed()) {
-    sherpaonnx::PutString(env, map, mapPut, "code", sherpaonnx::kSttCodes.codeFor(error.kind));
-    sherpaonnx::PutString(env, map, mapPut, "error", error.message);
-    return map;
-  }
-  sherpaonnx::PutString(env, map, mapPut, "modelType", load.modelType);
-  sherpaonnx::PutString(env, map, mapPut, "decodingMethod", load.decodingMethod);
-  jobject models = DetectedModelList(env, load.detectedModels);
-  if (models) {
-    jstring key = env->NewStringUTF("detectedModels");
-    env->CallObjectMethod(map, mapPut, key, models);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(models);
-  }
-  return map;
-} catch (const std::exception& e) {
-  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kSttCodes, sherpaonnx::IsOutOfMemory(e));
-} catch (...) {
-  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kSttCodes, false);
+    jobject cohereMap, jobject quiesce) {
+  using Config = sherpaonnx::SttEngineConfig;
+  using Result = sherpaonnx::SttInitializeResult;
+  return sherpaonnx::JniInitializeEngine<Config, Result>(
+      env, g_stt, sherpaonnx::kSttCodes, "STT", STT_JNI_TAG, instanceId, options, modelPaths, quiesce,
+      [&](const sherpaonnx::OptionMap& optionMap, const sherpaonnx::OptionMap& pathMap, Config* config) {
+        sherpaonnx::SttModelOptionBlocks blocks;
+        std::string convert;
+        if (!(ReadBlock(env, "whisper", whisperMap, &blocks.whisper, &convert) &&
+              ReadBlock(env, "senseVoice", senseVoiceMap, &blocks.senseVoice, &convert) &&
+              ReadBlock(env, "canary", canaryMap, &blocks.canary, &convert) &&
+              ReadBlock(env, "funasrNano", funasrMap, &blocks.funasrNano, &convert) &&
+              ReadBlock(env, "qwen3Asr", qwen3Map, &blocks.qwen3Asr, &convert) &&
+              ReadBlock(env, "cohereTranscribe", cohereMap, &blocks.cohereTranscribe, &convert))) {
+          return sherpaonnx::SoInitError::Invalid("modelOptions", convert);
+        }
+        return sherpaonnx::ResolveSttInit(optionMap, pathMap, blocks, config);
+      },
+      [](sherpaonnx::SttWrapper& engine, const Config& config) { return engine.initialize(config); },
+      [](const Result& r) { return sherpaonnx::SttLoadError(r); },
+      [](const Config&, const Result& r) { return sherpaonnx::BuildSttInitJsValue(r); });
 }
 
 // The usable-engine check of an id (under a lease): throws STT_INVALID_ARGUMENT for a blank id and
@@ -248,16 +141,18 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeSamples(
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
+  bool complete = false;
   sherpaonnx::SttNativeFailure failure;
   const bool ok = sherpaonnx::GuardSttNativeRun(&failure, [&] {
     const auto pcm = CopyFloatArray(env, samples);
+    if (env->ExceptionCheck()) return;
     const auto result = lease->transcribeSamples(
         pcm.empty() ? nullptr : pcm.data(), static_cast<int32_t>(pcm.size()),
         sampleRate);
-    PutRecognition(env, map, mapPut, result);
+    complete = PutRecognition(env, map, mapPut, result);
   });
-  if (!ok) PutSttFailure(env, map, mapPut, failure);
-  return map;
+  if (!ok) complete = PutSttFailure(env, map, mapPut, failure);
+  return sherpaonnx::FinishMap(env, map, complete);
 }
 
 // The whole offline run under one lease: the buffer's samples, then the recognition.
@@ -267,23 +162,24 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeFromBuffer(
     jint startSample, jint endSampleExclusive) {
   SttLease lease = AcquireOrThrow(env, instanceId);
   if (!lease) return nullptr;
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
   if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kStt, bufferId, startSample, endSampleExclusive, &view)) {
     return nullptr;
   }
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  bool complete = false;
   sherpaonnx::SttNativeFailure failure;
   const bool ok = sherpaonnx::GuardSttNativeRun(&failure, [&] {
     const auto result = lease->transcribeSamples(
         view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
         view.sampleRate);
-    PutRecognition(env, map, mapPut, result);
+    complete = PutRecognition(env, map, mapPut, result);
   });
-  if (!ok) PutSttFailure(env, map, mapPut, failure);
-  return map;
+  if (!ok) complete = PutSttFailure(env, map, mapPut, failure);
+  return sherpaonnx::FinishMap(env, map, complete);
 }
 
 // setConfig: the instance first (STT_INVALID_ARGUMENT for a blank id, STT_INSTANCE_NOT_FOUND
@@ -310,12 +206,12 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeSetConfig(
   if (!map) return nullptr;
   try {
     lease->setConfig(opts);
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", true);
+    return sherpaonnx::FinishMap(env, map, sherpaonnx::PutBoolean(env, map, mapPut, "success", true));
   } catch (const std::exception& e) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", e.what());
+    const bool complete = sherpaonnx::PutBoolean(env, map, mapPut, "success", false) &&
+                          sherpaonnx::PutString(env, map, mapPut, "error", e.what());
+    return sherpaonnx::FinishMap(env, map, complete);
   }
-  return map;
 }
 
 // Destroy, deferred-free: the id is gone at once (a new use is STT_INSTANCE_NOT_FOUND),

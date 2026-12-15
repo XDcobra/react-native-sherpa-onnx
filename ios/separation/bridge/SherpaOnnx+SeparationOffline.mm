@@ -1,3 +1,5 @@
+#include "SoValueObjC.h"
+#include "separation/SeparationJsValue.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #include "SoLifecycleGuard.h"
@@ -105,11 +107,13 @@ static NSString *const kOfflineSeparationOomMessage =
   sherpaonnx::SeparationEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveSeparationInit(optionMap, pathMap, &config);
   sherpaonnx::SeparationInitializeResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         g_separation_engines, "separation", iid,
         [&](sherpaonnx::SeparationWrapper &engine) {
           load = engine.initialize(config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildSeparationInitJsValue(load));
           return load.success;
         },
         [&] { SeparationLivePipelines().stopActive(iid); }, [&] { return sherpaonnx::SeparationLoadError(load); });
@@ -119,22 +123,7 @@ static NSString *const kOfflineSeparationOomMessage =
     SherpaRejectInitFailure(reject, sherpaonnx::kSeparationCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  NSMutableArray *detectedModelsArray = [NSMutableArray array];
-  for (const auto &model : load.detectedModels) {
-    [detectedModelsArray addObject:@{
-      @"type": [NSString stringWithUTF8String:model.type.c_str()] ?: @"",
-      @"modelDir": [NSString stringWithUTF8String:model.modelDir.c_str()] ?: @""
-    }];
-  }
-  resolve(@{
-    @"success": @YES,
-    @"detectedModels": detectedModelsArray,
-    @"modelType": [NSString stringWithUTF8String:load.modelType.c_str()] ?: @"unknown",
-    @"sampleRate": @(load.sampleRate),
-    @"numStems": @(load.numStems),
-    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
-  });
+  resolve(payload);
     });
   } catch (...) {
     guard.rejectException();

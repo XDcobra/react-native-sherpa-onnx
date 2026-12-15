@@ -34,20 +34,20 @@ inline bool JavaMapToOptionMap(JNIEnv* env, jobject map, OptionMap* out, std::st
   jclass mapClass = env->GetObjectClass(map);
   jmethodID entrySet = mapClass ? env->GetMethodID(mapClass, "entrySet", "()Ljava/util/Set;") : nullptr;
   jobject set = entrySet ? env->CallObjectMethod(map, entrySet) : nullptr;
-  jclass setClass = set ? env->GetObjectClass(set) : nullptr;
+  jclass setClass = set && !env->ExceptionCheck() ? env->GetObjectClass(set) : nullptr;
   jmethodID iteratorId = setClass ? env->GetMethodID(setClass, "iterator", "()Ljava/util/Iterator;") : nullptr;
   jobject iter = iteratorId ? env->CallObjectMethod(set, iteratorId) : nullptr;
-  jclass iterClass = iter ? env->GetObjectClass(iter) : nullptr;
+  jclass iterClass = iter && !env->ExceptionCheck() ? env->GetObjectClass(iter) : nullptr;
   jmethodID hasNext = iterClass ? env->GetMethodID(iterClass, "hasNext", "()Z") : nullptr;
-  jmethodID next = iterClass ? env->GetMethodID(iterClass, "next", "()Ljava/lang/Object;") : nullptr;
-  jclass entryClass = env->FindClass("java/util/Map$Entry");
+  jmethodID next = hasNext ? env->GetMethodID(iterClass, "next", "()Ljava/lang/Object;") : nullptr;
+  jclass entryClass = next ? env->FindClass("java/util/Map$Entry") : nullptr;
   jmethodID getKey = entryClass ? env->GetMethodID(entryClass, "getKey", "()Ljava/lang/Object;") : nullptr;
-  jmethodID getValue = entryClass ? env->GetMethodID(entryClass, "getValue", "()Ljava/lang/Object;") : nullptr;
-  jclass stringClass = env->FindClass("java/lang/String");
-  jclass numberClass = env->FindClass("java/lang/Number");
-  jclass booleanClass = env->FindClass("java/lang/Boolean");
-  jmethodID doubleValue = numberClass ? env->GetMethodID(numberClass, "doubleValue", "()D") : nullptr;
-  jmethodID booleanValue = booleanClass ? env->GetMethodID(booleanClass, "booleanValue", "()Z") : nullptr;
+  jmethodID getValue = getKey ? env->GetMethodID(entryClass, "getValue", "()Ljava/lang/Object;") : nullptr;
+  jclass stringClass = getValue ? env->FindClass("java/lang/String") : nullptr;
+  jclass numberClass = stringClass ? env->FindClass("java/lang/Number") : nullptr;
+  jclass booleanClass = numberClass ? env->FindClass("java/lang/Boolean") : nullptr;
+  jmethodID doubleValue = booleanClass ? env->GetMethodID(numberClass, "doubleValue", "()D") : nullptr;
+  jmethodID booleanValue = doubleValue ? env->GetMethodID(booleanClass, "booleanValue", "()Z") : nullptr;
 
   bool ok = true;
   if (!(hasNext && next && getKey && getValue && stringClass && numberClass && booleanClass &&
@@ -75,7 +75,9 @@ inline bool JavaMapToOptionMap(JNIEnv* env, jobject map, OptionMap* out, std::st
       ok = fail("option map: a key is not a string");
     } else if (valObj != nullptr) {
       const std::string key = JStringToUtf8(env, static_cast<jstring>(keyObj));
-      if (env->IsInstanceOf(valObj, stringClass)) {
+      if (env->ExceptionCheck()) {
+        ok = fail("option map: reading a key failed");
+      } else if (env->IsInstanceOf(valObj, stringClass)) {
         (*out)[key] = OptionValue::String(JStringToUtf8(env, static_cast<jstring>(valObj)));
       } else if (env->IsInstanceOf(valObj, booleanClass)) {
         (*out)[key] = OptionValue::Bool(env->CallBooleanMethod(valObj, booleanValue) == JNI_TRUE);

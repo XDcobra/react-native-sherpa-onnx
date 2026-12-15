@@ -1,6 +1,5 @@
 package com.sherpaonnx.speakerembedding.facade
 
-import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -92,7 +91,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         promise.reject(DETECT_FAILED, "Speaker embedding model detection returned null")
         return
       }
-      promise.resolve(detectResultToWritable(result))
+      promise.resolve(JniWritables.soValueMap(result, DETECT_FAILED))
     } catch (e: Exception) {
       Log.e(TAG, "Speaker embedding detection failed", e)
       promise.reject(
@@ -141,12 +140,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         )
         return
       }
-      val out = Arguments.createMap()
-      out.putBoolean("success", true)
-      ProviderErrors.putExecutionProvider(out, result)
-      out.putInt("dim", (result["dim"] as? Number)?.toInt() ?: 0)
-      out.putString("modelType", (result["modelType"] as? String) ?: "unknown")
-      promise.resolve(out)
+      promise.resolve(JniWritables.soValueMap(result, INIT_FAILED))
     } catch (e: Exception) {
       Log.e(TAG, "Failed to initialize speaker embedding extractor", e)
       promise.reject(
@@ -490,9 +484,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         )
         return
       }
-      val out = Arguments.createMap()
-      out.putBoolean("success", true)
-      promise.resolve(out)
+      promise.resolve(JniWritables.soValueMap(result, MANAGER_FAILED))
     } catch (e: Exception) {
       Log.e(TAG, "Failed to create speaker embedding manager", e)
       promise.reject(
@@ -892,54 +884,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     val out = Arguments.createMap()
     out.putBoolean("ok", ok)
     return out
-  }
-
-  private fun detectResultToWritable(result: HashMap<String, Any>): WritableMap {
-    val map = Arguments.createMap()
-    map.putBoolean("success", result["success"] as? Boolean ?: false)
-    map.putBoolean("isStreaming", result["isStreaming"] as? Boolean ?: false)
-    val error = result["error"] as? String
-    if (!error.isNullOrBlank()) map.putString("error", error)
-    val mt = result["modelType"] as? String
-    if (!mt.isNullOrBlank()) map.putString("modelType", mt)
-
-    val models = Arguments.createArray()
-    @Suppress("UNCHECKED_CAST")
-    val detected = result["detectedModels"] as? ArrayList<HashMap<String, String>> ?: arrayListOf()
-    for (entry in detected) {
-      val m = Arguments.createMap()
-      m.putString("type", entry["type"] ?: "")
-      m.putString("modelDir", entry["modelDir"] ?: "")
-      models.pushMap(m)
-    }
-    map.putArray("detectedModels", models)
-
-    val languages = result["languages"] as? ArrayList<*>
-    if (!languages.isNullOrEmpty()) {
-      val arr = Arguments.createArray()
-      for (entry in languages) {
-        val value = entry as? String
-        if (!value.isNullOrBlank()) arr.pushString(value)
-      }
-      if (arr.size() > 0) map.putArray("languages", arr)
-    }
-
-    val quantization = result["quantization"] as? String
-    if (!quantization.isNullOrBlank()) map.putString("quantization", quantization)
-
-    val detectionSources = result["detectionSources"] as? ArrayList<*>
-    if (!detectionSources.isNullOrEmpty()) {
-      val arr = Arguments.createArray()
-      for (entry in detectionSources) {
-        val value = entry as? String
-        if (!value.isNullOrBlank()) arr.pushString(value)
-      }
-      if (arr.size() > 0) map.putArray("detectionSources", arr)
-    }
-
-    DetectPaths.putInto(map, result)
-
-    return map
   }
 
   companion object {

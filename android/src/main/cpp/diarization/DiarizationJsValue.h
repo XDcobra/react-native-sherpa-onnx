@@ -10,7 +10,26 @@
 #include "sherpa-onnx-diarization-wrapper.h"
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
 
+#include "common/ProviderJsValue.h"
+
 namespace sherpaonnx {
+
+inline so::Value BuildDiarizationInitJsValue(const DiarizationInitializeResult& load) {
+  auto out = BuildInitSuccessValue(load);
+  out.Set("sampleRate", so::Value::Int(load.sampleRate));
+  return out;
+}
+
+inline so::Value BuildStreamingDiarizationInitJsValue(const StreamingDiarizationInitResult& load) {
+  using so::Value;
+  auto out = BuildInitSuccessValue(load);
+  out.Set("sampleRate", Value::Int(load.sampleRate));
+  out.Set("maxSpeakers", Value::Int(load.maxSpeakers));
+  out.Set("feedSamples", Value::Int(load.feedSamples));
+  out.Set("strideSamples", Value::Int(load.strideSamples));
+  out.Set("latencySeconds", Value::Double(load.latencySeconds));
+  return out;
+}
 
 namespace diarization {
 

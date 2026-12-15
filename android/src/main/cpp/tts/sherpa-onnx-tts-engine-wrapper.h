@@ -2,12 +2,12 @@
  * sherpa-onnx-tts-engine-wrapper.h
  *
  * Shared CXX OfflineTts wrapper for TTS (Android + iOS).
- * Distinct from jni/model_detect/tts/sherpa-onnx-tts-wrapper (detect marshalling only).
  */
 
 #ifndef SHERPA_ONNX_TTS_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_TTS_ENGINE_WRAPPER_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "OptionMap.h"
 #include "SoRunTracker.h"
 #include "sherpa-onnx-common.h"
@@ -116,6 +116,7 @@ struct TtsInitializeResult {
      * attempt list ran (the init failed before it). The bridge reads it from here.
      */
     std::string providerReport;
+    std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 /**

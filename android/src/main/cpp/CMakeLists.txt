@@ -156,7 +156,6 @@ set(SOURCES
     jni/model_detect/common/sherpa-onnx-model-detect-unified.cpp
     jni/model_detect/common/sherpa-onnx-model-path-fill.cpp
     jni/model_detect/common/sherpa-onnx-validate-custom.cpp
-    jni/model_detect/common/sherpa-onnx-unified-detect-wrapper.cpp
     jni/model_detect/common/sherpa-onnx-catalog-metadata.cpp
     jni/model_detect/common/model_language_catalog.cpp
     jni/model_detect/common/sherpa-onnx-ort-guard-utils.cpp
@@ -168,7 +167,6 @@ set(SOURCES
     jni/model_detect/stt/sherpa-onnx-validate-stt.cpp
     jni/model_detect/stt/sherpa-onnx-validate-online-stt.cpp
     jni/model_detect/stt/sherpa-onnx-stt-qnn.cpp
-    jni/model_detect/stt/sherpa-onnx-stt-wrapper.cpp
     jni/model_detect/stt/sherpa-onnx-stt-online-guard.cpp
     jni/model_detect/stt/sherpa-onnx-stt-online-guard-transducer.cpp
     jni/model_detect/stt/sherpa-onnx-stt-online-guard-paraformer.cpp
@@ -176,25 +174,20 @@ set(SOURCES
     jni/model_detect/tts/sherpa-onnx-tts-catalog-metadata.cpp
     jni/model_detect/tts/sherpa-onnx-model-detect-tts.cpp
     jni/model_detect/tts/sherpa-onnx-validate-tts.cpp
-    jni/model_detect/tts/sherpa-onnx-tts-wrapper.cpp
     jni/model_detect/enhancement/sherpa-onnx-enhancement-catalog-metadata.cpp
     jni/model_detect/enhancement/sherpa-onnx-enhancement-online-guard.cpp
     jni/model_detect/enhancement/sherpa-onnx-model-detect-enhancement.cpp
     jni/model_detect/enhancement/sherpa-onnx-validate-enhancement.cpp
-    jni/model_detect/enhancement/sherpa-onnx-enhancement-detect-wrapper.cpp
     enhancement/sherpa-onnx-enhancement-wrapper.cpp
     enhancement/sherpa-onnx-enhancement-init.cpp
     jni/enhancement/sherpa-onnx-enhancement-jni.cpp
     jni/model_detect/separation/sherpa-onnx-model-detect-separation.cpp
     jni/model_detect/separation/sherpa-onnx-validate-separation.cpp
-    jni/model_detect/separation/sherpa-onnx-separation-detect-wrapper.cpp
     jni/model_detect/speaker/sherpa-onnx-model-detect-speaker-embedding.cpp
     jni/model_detect/speaker/sherpa-onnx-validate-speaker-embedding.cpp
     jni/model_detect/speaker/sherpa-onnx-speaker-embedding-online-guard.cpp
-    jni/model_detect/speaker/sherpa-onnx-speaker-embedding-detect-wrapper.cpp
     jni/model_detect/diarization/sherpa-onnx-model-detect-diarization.cpp
     jni/model_detect/diarization/sherpa-onnx-validate-diarization.cpp
-    jni/model_detect/diarization/sherpa-onnx-diarization-detect-wrapper.cpp
     separation/sherpa-onnx-separation-wrapper.cpp
     separation/sherpa-onnx-separation-init.cpp
     jni/separation/sherpa-onnx-separation-jni.cpp
@@ -224,29 +217,23 @@ set(SOURCES
     jni/model_detect/punctuation/sherpa-onnx-punctuation-online-guard.cpp
     jni/model_detect/punctuation/sherpa-onnx-model-detect-punctuation.cpp
     jni/model_detect/punctuation/sherpa-onnx-validate-punctuation.cpp
-    jni/model_detect/punctuation/sherpa-onnx-punctuation-wrapper.cpp
     jni/model_detect/vad/sherpa-onnx-vad-catalog-metadata.cpp
     jni/model_detect/vad/sherpa-onnx-model-detect-vad.cpp
     jni/model_detect/vad/sherpa-onnx-validate-vad.cpp
-    jni/model_detect/vad/sherpa-onnx-vad-wrapper.cpp
     jni/model_detect/alignment/sherpa-onnx-model-detect-alignment.cpp
     jni/model_detect/alignment/sherpa-onnx-validate-alignment.cpp
-    jni/model_detect/alignment/sherpa-onnx-alignment-wrapper.cpp
     jni/model_detect/ocr/sherpa-onnx-model-detect-ocr.cpp
     jni/model_detect/ocr/sherpa-onnx-validate-ocr.cpp
     jni/model_detect/slid/sherpa-onnx-model-detect-slid.cpp
     jni/model_detect/slid/sherpa-onnx-validate-slid.cpp
-    jni/model_detect/slid/sherpa-onnx-slid-detect-wrapper.cpp
     slid/sherpa-onnx-slid-wrapper.cpp
     slid/sherpa-onnx-language-id-init.cpp
     jni/slid/sherpa-onnx-slid-jni.cpp
     jni/model_detect/kws/sherpa-onnx-model-detect-kws.cpp
     jni/model_detect/kws/sherpa-onnx-validate-kws.cpp
-    jni/model_detect/kws/sherpa-onnx-kws-detect-wrapper.cpp
     jni/model_detect/audio_tagging/sherpa-onnx-audio-tagging-catalog-metadata.cpp
     jni/model_detect/audio_tagging/sherpa-onnx-model-detect-audio-tagging.cpp
     jni/model_detect/audio_tagging/sherpa-onnx-validate-audio-tagging.cpp
-    jni/model_detect/audio_tagging/sherpa-onnx-audio-tagging-detect-wrapper.cpp
     audio_tagging/sherpa-onnx-audio-tagging-wrapper.cpp
     audio_tagging/sherpa-onnx-audio-tagging-init.cpp
     jni/audio_tagging/sherpa-onnx-audio-tagging-jni.cpp

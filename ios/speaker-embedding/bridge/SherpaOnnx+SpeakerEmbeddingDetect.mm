@@ -1,3 +1,5 @@
+#include "common/DetectResultValue.h"
+#include "SoValueObjC.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
@@ -31,11 +33,13 @@ namespace {
 
     auto result =
         sherpaonnx::DetectSpeakerEmbeddingModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
-    resolve(sherpaonnx::speaker_embedding::bridge::SpeakerEmbeddingDetectResultToDict(result));
+    resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
   } @catch (NSException *exception) {
     reject(@"SPEAKER_EMBEDDING_DETECT_FAILED",
            [NSString stringWithFormat:@"Speaker embedding detect failed: %@", exception.reason],
            nil);
+  } @catch (...) {
+    reject(@"SPEAKER_EMBEDDING_DETECT_FAILED", @"Native detection failed", nil);
   }
   });
 }

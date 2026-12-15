@@ -1,3 +1,4 @@
+#include "common/DetectResultValue.h"
 #import "../../SherpaOnnx.h"
 #include "SoLifecycleGuard.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
@@ -17,9 +18,6 @@
 #include "OcrRecognizeJsValue.h"
 #include "OcrTextPopulate.h"
 #include "OcrTypes.h"
-#include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
-#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
-#include "sherpa-onnx-model-path-fill.h"
 #include "../../../android/src/main/cpp/jni/model_detect/common/sherpa-onnx-model-detect.h"
 #include "../../../android/src/main/cpp/jni/model_detect/common/sherpa-onnx-validate-custom.h"
 #include "TextRegistry.h"
@@ -98,64 +96,7 @@ using OcrLease = sherpaonnx::SoEngineLease<sherpa_onnx::ocr::OcrEngine>;
             : "";
     auto detect =
         DetectOcrModel(modelDir ? [modelDir UTF8String] : "", type, quant);
-    NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
-        sherpaonnx::OcrModelPathsToStringMap(detect.paths));
-    NSMutableArray *sources = [NSMutableArray array];
-    for (const auto &src : detect.detectionSources) {
-      [sources addObject:[NSString stringWithUTF8String:src.c_str()] ?: @""];
-    }
-    NSMutableArray *detectedModels = [NSMutableArray array];
-    for (const auto &m : detect.detectedModels) {
-      [detectedModels addObject:@{
-        @"type" : [NSString stringWithUTF8String:m.type.c_str()] ?: @"",
-        @"modelDir" : [NSString stringWithUTF8String:m.modelDir.c_str()] ?: @"",
-      }];
-    }
-    NSMutableDictionary *out = [@{
-      @"success" : @(detect.ok),
-      @"hasDet" : @(detect.hasDet),
-      @"hasRec" : @(detect.hasRec),
-      @"hasCls" : @(detect.hasCls),
-      @"hasRecYml" : @(detect.hasRecYml),
-      @"detectionSources" : sources,
-      @"detectedModels" : detectedModels,
-    } mutableCopy];
-    if (paths != nil) {
-      out[@"paths"] = paths;
-    }
-    if (!detect.modelType.empty()) {
-      out[@"modelType"] =
-          [NSString stringWithUTF8String:detect.modelType.c_str()];
-      out[@"family"] = [NSString stringWithUTF8String:detect.family.c_str()];
-    }
-    if (!detect.quantization.empty()) {
-      out[@"quantization"] =
-          [NSString stringWithUTF8String:detect.quantization.c_str()];
-    }
-    if (!detect.sizeTier.empty()) {
-      out[@"sizeTier"] =
-          [NSString stringWithUTF8String:detect.sizeTier.c_str()];
-    }
-    if (!detect.languages.empty()) {
-      std::vector<sherpaonnx::PublicLanguageRow> rows;
-      rows.reserve(detect.languages.size());
-      for (const auto &lang : detect.languages) {
-        rows.push_back(
-            sherpaonnx::PublicLanguageRow{lang.iso6391Hint, lang.id});
-      }
-      out[@"languages"] =
-          sherpaonnx::detect::bridge::PublicLanguageRowsToNSArray(rows);
-    }
-    if (!detect.errorCode.empty()) {
-      out[@"errorCode"] = [NSString stringWithUTF8String:detect.errorCode.c_str()];
-    }
-    if (!detect.errorMessage.empty()) {
-      NSString *msg =
-          [NSString stringWithUTF8String:detect.errorMessage.c_str()];
-      out[@"errorMessage"] = msg;
-      out[@"error"] = msg;
-    }
-    resolve(out);
+    resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(detect)));
   } @catch (NSException *ex) {
     reject(kOcrInternal, ex.reason, nil);
   } @catch (...) {

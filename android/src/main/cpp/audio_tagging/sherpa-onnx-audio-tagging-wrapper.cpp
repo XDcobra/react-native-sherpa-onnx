@@ -85,7 +85,7 @@ class AudioTaggingWrapper::Impl {
       config.model.zipformer.model = modelPath_.c_str();
     }
 
-    const auto ladder = sherpa_onnx::RunProviderLadder(
+    auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider_, "audio tagging",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.model.provider = step.engine_provider.c_str();
@@ -104,6 +104,7 @@ class AudioTaggingWrapper::Impl {
         },
             sherpa_onnx::EngineKind::kSherpa);
     out.providerReport = ladder.ReportJson();
+    out.providerAttempts = std::move(ladder.attempts);
     if (!ladder.ok) {
       handle_ = nullptr;
       out.error = ladder.error;

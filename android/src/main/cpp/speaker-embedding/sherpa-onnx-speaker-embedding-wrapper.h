@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_SPEAKER_EMBEDDING_WRAPPER_H
 #define SHERPA_ONNX_SPEAKER_EMBEDDING_WRAPPER_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-speaker-embedding-init-defaults.h"
 #include "speaker-embedding-manager.h"
@@ -32,6 +33,7 @@ struct SpeakerEmbeddingInitializeResult {
    * the attempts that created the shared extractor; "" when no attempt list ran.
    */
   std::string providerReport;
+  std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 /**

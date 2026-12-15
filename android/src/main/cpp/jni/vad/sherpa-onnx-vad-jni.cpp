@@ -44,26 +44,6 @@ namespace {
 sherpaonnx::SoEngineRegistry<sherpaonnx::VadEngineWrapper> g_vad;
 using VadLease = sherpaonnx::SoEngineLease<sherpaonnx::VadEngineWrapper>;
 
-bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
-            jint value) {
-  jclass intClass = env->FindClass("java/lang/Integer");
-  if (!intClass) return false;
-  jmethodID valueOf =
-      env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-  if (!valueOf) {
-    env->DeleteLocalRef(intClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, value);
-  env->DeleteLocalRef(intClass);
-  if (!boxed) return false;
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
 /** Throws the coded error of a failure (the VAD code row); returns false then. */
 bool ThrowIfFailed(JNIEnv* env, const sherpaonnx::SoInitError& error) {
   if (!error.failed()) return true;
@@ -95,6 +75,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
     jobject modelPaths, jobject quiesce) try {
   const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
 
+  if (env->ExceptionCheck()) return nullptr;
   sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
   sherpaonnx::VadEngineConfig config;
   sherpaonnx::VadEngineInitializeResult load;
@@ -129,13 +110,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
   }
   if (success) env->DeleteLocalRef(success);
   LOGE("nativeInitialize failed id=%s: %s", id.c_str(), error.message.c_str());
-  auto out = so::Value::MakeMap();
-  out.Set("success", so::Value::Bool(false));
-  out.Set("code", so::Value::String(sherpaonnx::kVadCodes.codeFor(error.kind)));
-  out.Set("error", so::Value::String(error.message));
-  out.Set("providerReport", so::Value::String(load.providerReport));
-  auto map = sherpaonnx::SoValueToJObject(env, out);
-  return map ? map : sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kVadCodes, false);
+  return sherpaonnx::JniInitFailure(env, sherpaonnx::kVadCodes, error, load.providerReport);
 } catch (const std::exception& e) {
   return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kVadCodes, sherpaonnx::IsOutOfMemory(e));
 } catch (...) {
@@ -152,9 +127,10 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInstanceInfo(
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(lease->sampleRate()));
-  PutInt(env, map, mapPut, "windowSize", static_cast<jint>(lease->windowSize()));
-  return map;
+  const bool complete =
+      sherpaonnx::PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(lease->sampleRate())) &&
+      sherpaonnx::PutInt(env, map, mapPut, "windowSize", static_cast<jint>(lease->windowSize()));
+  return sherpaonnx::FinishMap(env, map, complete);
 }
 
 JNIEXPORT void JNICALL
