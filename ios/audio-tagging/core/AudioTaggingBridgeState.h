@@ -2,39 +2,32 @@
 
 #ifdef __cplusplus
 
+#import <Foundation/Foundation.h>
+
 #include "sherpa-onnx-audio-tagging-wrapper.h"
+#include "init/SoEngineRegistry.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 
-#include <memory>
-#include <mutex>
 #include <string>
-#include <unordered_map>
 
-namespace sherpaonnx {
-namespace audio_tagging {
-namespace bridge {
+/**
+ * The audio tagging engines of the bridge, shared by the offline bridge, the live start and the
+ * live worker: instance id -> engine, with leases (common/init/SoEngineRegistry.h). Every use holds
+ * a lease while it touches the engine; a live pipeline holds one for its run.
+ */
+inline sherpaonnx::SoEngineRegistry<sherpaonnx::AudioTaggingWrapper> &AudioTaggingEngines() {
+  static sherpaonnx::SoEngineRegistry<sherpaonnx::AudioTaggingWrapper> engines;
+  return engines;
+}
 
-struct AudioTaggingInstanceState {
-  std::shared_ptr<sherpaonnx::AudioTaggingWrapper> wrapper;
-  int32_t defaultTopK = 5;
-  int32_t numThreads = 1;
-  std::string provider = "cpu";
-  std::string modelType;
-  std::string activeLivePipelineId;
+/** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+inline SoInstancePipelines &AudioTaggingLivePipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
 
-  bool isReady() const {
-    return wrapper != nullptr && wrapper->isInitialized();
-  }
-};
-
-extern std::unordered_map<std::string, std::shared_ptr<AudioTaggingInstanceState>>
-    g_audio_tagging_instances;
-extern std::mutex g_audio_tagging_mutex;
-
-std::shared_ptr<AudioTaggingInstanceState> LookupAudioTagging(const std::string &id);
-void RemoveAudioTagging(const std::string &id);
-
-}  // namespace bridge
-}  // namespace audio_tagging
-}  // namespace sherpaonnx
+inline std::string AudioTaggingInstanceIdOf(NSString *instanceId) {
+  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
+}
 
 #endif

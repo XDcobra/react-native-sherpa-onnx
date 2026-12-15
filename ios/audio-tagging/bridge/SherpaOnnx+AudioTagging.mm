@@ -1,5 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -8,36 +9,38 @@
 #include "SegTypes.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 #include "../core/AudioTaggingBridgeState.h"
 
-#include "sherpa-onnx-model-detect.h"
-#include "sherpa-onnx-model-path-fill.h"
-#include "sherpa-onnx-validate-audio-tagging.h"
+#include "sherpa-onnx-audio-tagging-init.h"
+#include "sherpa-onnx-audio-tagging-wrapper.h"
+#include "init/SoEngineRegistry.h"
+#include "SoOptionMap.h"
 
 #include <chrono>
 #include <cmath>
-#include <cstring>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
-#include <vector>
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoObjC.h"
 
 namespace {
 
-std::optional<std::string> OptionalUtf8(NSString *value) {
-  if (value == nil || [value length] == 0) return std::nullopt;
-  return std::string([value UTF8String]);
+using AudioTaggingLease = sherpaonnx::SoEngineLease<sherpaonnx::AudioTaggingWrapper>;
+
+/** Rejects with the code of `error` (the audio tagging code row of the shared C++). */
+void RejectAudioTagging(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
+  reject([NSString stringWithUTF8String:sherpaonnx::kAudioTaggingCodes.codeFor(error.kind)],
+         [NSString stringWithUTF8String:error.message.c_str()], nil);
 }
 
-void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &paths) {
-  if (![dict isKindOfClass:[NSDictionary class]]) return;
-  const auto pathMap = StringMapFromDictionary(dict);
-  sherpaonnx::FillAudioTaggingModelPathsFromStringMap(pathMap, paths);
+/** The lease of `iid`, or none after rejecting AUDIO_TAGGING_INVALID_ARGUMENT / AUDIO_TAGGING_INSTANCE_NOT_FOUND. */
+AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  AudioTaggingLease lease = AudioTaggingEngines().acquire(iid, &status);
+  if (!lease) RejectAudioTagging(reject, sherpaonnx::SoRegistryError(status, "audio tagging", iid));
+  return lease;
 }
 
 }  // namespace
@@ -50,160 +53,70 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
                         reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"instanceId is required", nil);
+  const std::string iid = AudioTaggingInstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kAudioTaggingCodes.codeFor(invalid.kind), invalid.message, "");
+    return;
+  }
+  // The codegen options struct only lives for the duration of this call, so it is converted into
+  // owned typed maps here, before the block runs on another queue. A converter only: the keys are
+  // the public option names (the envelope plus the rows of audio_tagging/sherpa-onnx-audio-tagging-init.h,
+  // guarded by jest against the codegen spec); an option the caller did not set is not in the map.
+  sherpaonnx::OptionMap optionMap;
+  const auto putString = [&](const char *key, NSString *value) {
+    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
+  };
+  const auto putNumber = [&](const char *key, std::optional<double> value) {
+    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
+  };
+  putString("initMode", options.initMode());
+  putString("modelDir", options.modelDir());
+  putString("modelType", options.modelType());
+  putString("quantization", options.quantization());
+  putNumber("topK", options.topK());
+  putNumber("numThreads", options.numThreads());
+  putString("provider", options.provider());
+  if (const auto debug = options.debug(); debug.has_value()) {
+    optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
+  }
+  sherpaonnx::OptionMap pathMap;
+  std::string pathError;
+  id pathsRaw = options.modelPaths();
+  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
+      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &pathError)) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kAudioTaggingCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
+                            "modelPaths: " + pathError, "");
     return;
   }
 
-  NSString *initMode = options.initMode();
-  if (initMode == nil || [initMode length] == 0) {
-    initMode = @"auto";
+  SherpaOnnxRunModelLifecycle(@"audioTagging", ^{
+  // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
+  // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
+  sherpaonnx::AudioTaggingEngineConfig config;
+  sherpaonnx::SoInitError error = sherpaonnx::ResolveAudioTaggingInit(optionMap, pathMap, &config);
+  sherpaonnx::AudioTaggingInitializeResult load;
+  if (!error.failed()) {
+    const sherpaonnx::SoRegistryStatus status = AudioTaggingEngines().reinit(
+        iid,
+        [&](sherpaonnx::AudioTaggingWrapper &engine) {
+          load = engine.initialize(config);
+          return load.success;
+        },
+        [&] { AudioTaggingLivePipelines().stopActive(iid); });
+    error = sherpaonnx::SoRegistryError(status, "audio tagging", iid, sherpaonnx::AudioTaggingLoadError(load));
   }
-  const bool isCustomInit = [initMode isEqualToString:@"custom"];
-  const std::string instanceIdStr = [instanceId UTF8String];
-
-  const int32_t topK = options.topK().has_value()
-      ? std::max<int32_t>(1, static_cast<int32_t>(options.topK().value()))
-      : 5;
-  const int32_t numThreads = options.numThreads().has_value()
-      ? std::max<int32_t>(1, static_cast<int32_t>(options.numThreads().value()))
-      : 1;
-  const bool debug = options.debug().has_value() ? options.debug().value() : false;
-  std::string provider = "cpu";
-  if (options.provider() != nil && [options.provider() length] > 0) {
-    provider = [options.provider() UTF8String];
-  }
-
-  std::string modelTypeStr = "auto";
-  if (options.modelType() != nil && [options.modelType() length] > 0) {
-    modelTypeStr = [options.modelType() UTF8String];
-  }
-
-  std::string modelPath;
-  std::string labelsPath;
-  std::string resolvedModelType;
-
-  if (isCustomInit) {
-    if (SoIsAutoModelType(NSStringFromUtf8(modelTypeStr))) {
-      reject(@"AUDIO_TAGGING_INIT_FAILED",
-             @"custom init requires a concrete modelType (ced|zipformer)", nil);
-      return;
-    }
-    const auto kind = sherpaonnx::ParseAudioTaggingModelType(modelTypeStr);
-    if (kind == sherpaonnx::AudioTaggingModelKind::kUnknown) {
-      reject(@"AUDIO_TAGGING_INIT_FAILED",
-             [NSString stringWithFormat:@"Unsupported audio tagging model type: %s",
-                                        modelTypeStr.c_str()],
-             nil);
-      return;
-    }
-    id pathsRaw = options.modelPaths();
-    NSDictionary *pathsDict =
-        [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
-    if (pathsDict == nil || pathsDict.count == 0) {
-      reject(@"AUDIO_TAGGING_INIT_FAILED", @"modelPaths is required for initMode custom", nil);
-      return;
-    }
-    sherpaonnx::AudioTaggingModelPaths paths;
-    FillPathsFromDict(pathsDict, paths);
-    auto validation = sherpaonnx::ValidateAudioTaggingPaths(kind, paths, "custom");
-    if (!validation.ok) {
-      NSString *msg = validation.error.empty()
-          ? @"Invalid custom audio tagging model paths"
-          : [NSString stringWithUTF8String:validation.error.c_str()];
-      reject(@"AUDIO_TAGGING_INIT_FAILED", msg, nil);
-      return;
-    }
-    modelPath = paths.model;
-    labelsPath = paths.labels;
-    resolvedModelType = sherpaonnx::AudioTaggingModelKindToString(kind);
-  } else {
-    NSString *modelDir = options.modelDir();
-    if (modelDir == nil || [modelDir length] == 0) {
-      reject(@"AUDIO_TAGGING_INIT_FAILED", @"modelDir is required for initMode auto", nil);
-      return;
-    }
-    std::string quantStr;
-    if (options.quantization() != nil && [options.quantization() length] > 0) {
-      quantStr = [options.quantization() UTF8String];
-    }
-    const auto detect = sherpaonnx::DetectAudioTaggingModel(
-        OptionalUtf8(modelDir),
-        std::nullopt,
-        modelTypeStr,
-        quantStr);
-    if (!detect.ok) {
-      NSString *msg = detect.error.empty()
-          ? @"Failed to detect audio tagging model"
-          : [NSString stringWithUTF8String:detect.error.c_str()];
-      reject(@"AUDIO_TAGGING_INIT_FAILED", msg, nil);
-      return;
-    }
-    if (detect.selectedKind == sherpaonnx::AudioTaggingModelKind::kUnknown) {
-      reject(@"AUDIO_TAGGING_INIT_FAILED", @"Detected unsupported audio tagging model type", nil);
-      return;
-    }
-    modelPath = detect.paths.model;
-    labelsPath = detect.paths.labels;
-    resolvedModelType = sherpaonnx::AudioTaggingModelKindToString(detect.selectedKind);
-  }
-
-  if (modelPath.empty() || labelsPath.empty()) {
-    reject(@"AUDIO_TAGGING_INIT_FAILED", @"model and labels paths are required", nil);
+  if (error.failed()) {
+    RCTLogWarn(@"[SherpaOnnx:audioTagging] initializeAudioTagging failed: %s", error.message.c_str());
+    SherpaRejectInitFailure(reject, sherpaonnx::kAudioTaggingCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-
-  dispatch_async(SherpaOnnxInstanceQueue(@"audioTagging", instanceId), ^{
-    @try {
-      RCTLogInfo(@"[SherpaOnnx:audioTagging] init branch=%@ instanceId=%@ modelType=%@ topK=%d model=%s",
-                 initMode, instanceId,
-                 [NSString stringWithUTF8String:resolvedModelType.c_str()],
-                 (int)topK, modelPath.c_str());
-
-      auto wrapper = std::make_shared<sherpaonnx::AudioTaggingWrapper>();
-      const auto init = wrapper->initialize(
-          resolvedModelType, modelPath, labelsPath, topK, numThreads, provider, debug);
-      if (!init.success) {
-        NSString *msg = init.error.empty()
-            ? @"Failed to create AudioTaggingWrapper"
-            : [NSString stringWithUTF8String:init.error.c_str()];
-        if (init.outOfMemory) {
-        SherpaRejectOutOfMemory(reject, @"AUDIO_TAGGING_OUT_OF_MEMORY", msg, init.providerReport);
-      } else {
-        SherpaRejectInit(reject, @"AUDIO_TAGGING_INIT_FAILED", msg, init.providerReport);
-      }
-        return;
-      }
-
-      auto state = std::make_shared<sherpaonnx::audio_tagging::bridge::AudioTaggingInstanceState>();
-      state->wrapper = std::move(wrapper);
-      state->defaultTopK = topK;
-      state->numThreads = numThreads;
-      state->provider = provider;
-      state->modelType = resolvedModelType;
-
-      sherpaonnx::audio_tagging::bridge::RemoveAudioTagging(instanceIdStr);
-      {
-        std::lock_guard<std::mutex> lock(
-            sherpaonnx::audio_tagging::bridge::g_audio_tagging_mutex);
-        sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances[instanceIdStr] = state;
-      }
-
-      resolve(@{
-        @"success": @YES,
-        @"modelType": [NSString stringWithUTF8String:resolvedModelType.c_str()] ?: @"unknown",
-        @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(init.providerReport),
-      });
-    } @catch (NSException *exception) {
-      reject(@"AUDIO_TAGGING_INIT_FAILED",
-             [NSString stringWithFormat:@"Audio tagging init failed: %@", exception.reason],
-             nil);
-    } @catch (...) {
-      reject(@"AUDIO_TAGGING_INIT_FAILED",
-             [NSString stringWithFormat:@"Audio tagging init failed: %@", @"unexpected native error"],
-             nil);
-    }
+  resolve(@{
+    @"success": @YES,
+    @"modelType": [NSString stringWithUTF8String:config.modelType.c_str()] ?: @"unknown",
+    @"topK": @(config.topK),
+    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
+    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
+  });
   });
 }
 
@@ -215,10 +128,13 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
+  // The instance first (blank id, no usable engine: coded), then the arguments. Leased here, on
+  // the module queue, in call order: a re-init that follows waits for the run (or answers busy), a
+  // destroy resolves at once and the engine is released when the run ends.
+  const std::string instanceIdStr = AudioTaggingInstanceIdOf(instanceId);
+  AudioTaggingLease lease = AcquireAudioTaggingOrReject(instanceIdStr, reject);
+  if (!lease) return;
+  auto engine = std::make_shared<AudioTaggingLease>(std::move(lease));
   if (audioBufferId == nil || [audioBufferId length] == 0) {
     reject(@"AUDIO_TAGGING_BUFFER_NOT_FOUND", @"audioBufferId is required", nil);
     return;
@@ -233,16 +149,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
     return;
   }
 
-  const std::string instanceIdStr = [instanceId UTF8String];
   const std::string audioInId = [audioBufferId UTF8String];
-
-  auto state = sherpaonnx::audio_tagging::bridge::LookupAudioTagging(instanceIdStr);
-  if (!state || !state->isReady()) {
-    reject(@"AUDIO_TAGGING_NOT_INITIALIZED",
-           [NSString stringWithFormat:@"Audio tagging instance not found: %@", instanceId],
-           nil);
-    return;
-  }
 
   // One shared preflight (kind, existence, not empty), the same on both platforms.
   PaOfflineSampleView wholeView;
@@ -257,7 +164,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
 
   const int32_t effectiveTopK = topK != nil
       ? std::max<int32_t>(1, static_cast<int32_t>([topK intValue]))
-      : state->defaultTopK;
+      : (*engine)->defaultTopK();
 
   dispatch_async(SherpaOnnxInstanceQueue(@"audioTagging", instanceId), ^{
     @try {
@@ -298,7 +205,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
       RCTLogInfo(@"[SherpaOnnx:audioTagging] tagOffline instanceId=%@ bufferId=%@ sampleRate=%d numSamples=%zu topK=%d",
                  instanceId, audioBufferId, sampleRate, pcmView.count, (int)effectiveTopK);
 
-      const auto computed = state->wrapper->compute(
+      const auto computed = (*engine)->compute(
           pcmView.data, static_cast<int32_t>(pcmView.count), sampleRate,
           std::optional<int32_t>(effectiveTopK));
       if (!computed.success) {
@@ -307,7 +214,7 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
             : [NSString stringWithUTF8String:computed.error.c_str()];
         SherpaRejectRun(reject,
                         computed.outOfMemory ? @"AUDIO_TAGGING_OUT_OF_MEMORY" : @"AUDIO_TAGGING_TAG_FAILED",
-                        computed.errorCode, msg, state->wrapper->executionProvider());
+                        computed.errorCode, msg, (*engine)->executionProvider());
         return;
       }
 
@@ -349,46 +256,18 @@ void FillPathsFromDict(NSDictionary *dict, sherpaonnx::AudioTaggingModelPaths &p
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject
 {
-  if (instanceId == nil || [instanceId length] == 0) {
-    resolve(nil);
+  SherpaOnnxRunModelLifecycle(@"audioTagging", ^{
+  // Deferred-free: the id is gone at once (a new use is AUDIO_TAGGING_INSTANCE_NOT_FOUND), the live
+  // pipeline stops, and the engine is released when its last running use ends. Never waits, never
+  // busy; an unknown id resolves, a blank id is AUDIO_TAGGING_INVALID_ARGUMENT.
+  const std::string iid = AudioTaggingInstanceIdOf(instanceId);
+  const sherpaonnx::SoRegistryStatus status =
+      AudioTaggingEngines().remove(iid, [&] { AudioTaggingLivePipelines().stopActive(iid); });
+  if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
+    RejectAudioTagging(reject, sherpaonnx::SoRegistryError(status, "audio tagging", iid));
     return;
   }
-  const std::string instanceIdStr = [instanceId UTF8String];
-  dispatch_async(SherpaOnnxInstanceQueue(@"audioTagging", instanceId), ^{
-    // Stop any live overload pipeline before destroying the tagger.
-    std::string pipelineId;
-    {
-      std::lock_guard<std::mutex> lock(sherpaonnx::audio_tagging::bridge::g_audio_tagging_mutex);
-      auto it = sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.find(instanceIdStr);
-      if (it != sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.end()) {
-        pipelineId = it->second->activeLivePipelineId;
-        it->second->activeLivePipelineId.clear();
-      }
-    }
-    if (!pipelineId.empty()) {
-      std::shared_ptr<StreamingPipelineWorker> worker;
-      {
-        std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-        auto it = g_streaming_pipelines.find(pipelineId);
-        if (it != g_streaming_pipelines.end()) {
-          worker = it->second;
-        }
-      }
-      if (worker) {
-        so_mark_streaming_pipeline_stop_requested(pipelineId, worker);
-        worker->stop();
-        using namespace std::chrono_literals;
-        const auto deadline = std::chrono::steady_clock::now() + 120s;
-        while (worker->isRunning() && std::chrono::steady_clock::now() < deadline) {
-          std::this_thread::sleep_for(20ms);
-        }
-        so_record_stopped_streaming_pipeline(pipelineId, worker);
-        so_drop_streaming_pipeline(pipelineId, worker);
-        worker->release();
-      }
-    }
-    sherpaonnx::audio_tagging::bridge::RemoveAudioTagging(instanceIdStr);
-    resolve(nil);
+  resolve(nil);
   });
 }
 

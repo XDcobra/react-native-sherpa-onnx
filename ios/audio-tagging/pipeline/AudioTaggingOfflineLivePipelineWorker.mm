@@ -74,7 +74,7 @@ AudioTaggingOfflineLivePipelineWorker::AudioTaggingOfflineLivePipelineWorker(
   std::string audioInBufferId,
   std::shared_ptr<TxtLiveEntry> textOutput,
   std::string targetSegmentsOutBufferId,
-  std::shared_ptr<sherpaonnx::audio_tagging::bridge::AudioTaggingInstanceState> taggingState,
+  sherpaonnx::SoEngineLease<sherpaonnx::AudioTaggingWrapper> engine,
   int32_t topK
 )
   : OfflineLivePipelineWorker(
@@ -87,7 +87,7 @@ AudioTaggingOfflineLivePipelineWorker::AudioTaggingOfflineLivePipelineWorker(
     audioInBufferId_(std::move(audioInBufferId)),
     textOutput_(std::move(textOutput)),
     targetSegmentsOutBufferId_(std::move(targetSegmentsOutBufferId)),
-    taggingState_(std::move(taggingState)),
+    engine_(std::move(engine)),
     topK_(std::max<int32_t>(1, topK))
 {
   setLiveOutputs(SoLiveOutputs(StartCodesId::AudioTagging)
@@ -99,7 +99,7 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment
 ) {
   if (!std::holds_alternative<CommittedSegmentSpeech>(segment)) return;
-  if (!audioInput() || !textOutput_ || !taggingState_ || !taggingState_->isReady()) {
+  if (!audioInput() || !textOutput_ || !engine_) {
     throw std::runtime_error("Invalid audio tagging live pipeline worker state");
   }
 
@@ -117,7 +117,7 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
   auto samples = audioInput()->getSamplesSlice(speech.startSample, frameCount);
   if (samples.empty()) return;
 
-  const auto computed = taggingState_->wrapper->compute(
+  const auto computed = engine_->compute(
       samples, speech.sampleRate, std::optional<int32_t>(topK_));
   if (!computed.success && computed.outOfMemory) {
     throw SoCodedError("AUDIO_TAGGING_OUT_OF_MEMORY", computed.error);
@@ -201,4 +201,8 @@ void AudioTaggingOfflineLivePipelineWorker::onSegmentCommitted(
       appendError.empty() ? "Failed to append audio tagging labeled segment" : appendError
     );
   }
+}
+
+void AudioTaggingOfflineLivePipelineWorker::onRunEnded() {
+  engine_.reset();
 }
