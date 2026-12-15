@@ -156,6 +156,12 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   // An empty operation id registers nothing and can never be cancelled.
   sherpaonnx::cancel::ScopedCancel operation(sherpaonnx::JStringToUtf8(env, operationId),
                                              sherpaonnx::cancel::Early::kHonour);
+  // The run registers before it leases (a destroy / re-init quiesce then sees every run that holds or
+  // is about to hold a lease and cancels it: SPEAKER_EMBEDDING_CANCELLED, template v2.5); its stop
+  // also cancels the operation's token, which the compute polls.
+  const sherpaonnx::so_run::RunGuard run(sherpaonnx::SpeakerEmbeddingRuns(),
+                                         sherpaonnx::JStringToUtf8(env, instanceId));
+  run.Link(operation.token());
   // The instance first (a coded throw), under a lease for the whole run: the buffer view and the compute.
   SpeakerEmbeddingExtractorLease extractor = AcquireExtractorOrThrow(env, instanceId);
   if (!extractor) return nullptr;
@@ -197,8 +203,16 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   return SpeakerEmbeddingManagers().acquire(sherpaonnx::JStringToUtf8(env, managerId)) ? JNI_TRUE : JNI_FALSE;
 }
 
+// Stops the cancellable computes of the extractor (the quiesce step of a re-init or a destroy runs
+// it through the `quiesce` Runnable); they end as SPEAKER_EMBEDDING_CANCELLED.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeStopRuns(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  SpeakerEmbeddingRuns().StopAll(sherpaonnx::JStringToUtf8(env, instanceId));
+}
+
 // Destroy, deferred-free: the id is gone at once (a new use is SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND),
-// `quiesce.run()` stops the speaker identification pipeline of the extractor, and the engine is
+// `quiesce.run()` stops the speaker identification pipeline of the extractor and its computes, and the engine is
 // released when its last running use ends (at once when none runs). Never waits, never busy.
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeUnloadExtractor(
@@ -372,6 +386,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
+  SpeakerEmbeddingRuns().StopEverything();
   const size_t extractors = SpeakerEmbeddingExtractors().removeAll();
   const size_t managers = SpeakerEmbeddingManagers().removeAll();
   LOGI("nativeShutdownAll extractors=%zu managers=%zu", extractors, managers);

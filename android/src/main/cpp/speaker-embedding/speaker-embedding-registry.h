@@ -18,6 +18,7 @@
 #ifndef SHERPA_ONNX_SPEAKER_EMBEDDING_REGISTRY_H
 #define SHERPA_ONNX_SPEAKER_EMBEDDING_REGISTRY_H
 
+#include "SoRunTracker.h"
 #include "init/SoEngineRegistry.h"
 #include "sherpa-onnx-speaker-embedding-wrapper.h"
 
@@ -30,6 +31,17 @@ using SpeakerEmbeddingManagerLease = SoEngineLease<SpeakerEmbeddingManagerWrappe
 inline SoEngineRegistry<SpeakerEmbeddingExtractorWrapper>& SpeakerEmbeddingExtractors() {
   static SoEngineRegistry<SpeakerEmbeddingExtractorWrapper> registry;
   return registry;
+}
+
+/**
+ * The cancellable computes of each extractor (template v2.5: a compute that has an operationId
+ * registers here before it leases the extractor; a destroy / re-init quiesce stops it and it
+ * rejects SPEAKER_EMBEDDING_CANCELLED). A compute without an operationId has no cancel hook and
+ * finishes on its lease. A manager has no cancellable run.
+ */
+inline so_run::Tracker& SpeakerEmbeddingRuns() {
+  static auto* tracker = new so_run::Tracker;
+  return *tracker;
 }
 
 /** Manager id -> engine. */

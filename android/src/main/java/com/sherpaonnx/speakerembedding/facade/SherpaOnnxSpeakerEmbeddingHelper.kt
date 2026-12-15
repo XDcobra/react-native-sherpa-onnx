@@ -113,7 +113,7 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         instanceId,
         optionMap,
         modelPaths,
-        Runnable { livePipelines.stopActive(instanceId) },
+        Runnable { stopExtractorUses(instanceId) },
       ) as? HashMap<String, Any>
       if (result == null) {
         promise.reject(INIT_FAILED, "Speaker embedding initialize returned null")
@@ -507,11 +507,20 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
     }
   }
 
+  /**
+   * The quiesce step of a re-init / destroy of an extractor: its live pipeline stops, and its
+   * cancellable computes end as SPEAKER_EMBEDDING_CANCELLED (template v2.5).
+   */
+  private fun stopExtractorUses(instanceId: String) {
+    livePipelines.stopActive(instanceId)
+    nativeStopRuns(instanceId)
+  }
+
   fun destroySpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
     try {
       // Deferred-free: native drops the id at once (no new use), runs the pipeline stop and
       // releases the engine when its last running use ends. Never waits, never busy.
-      nativeUnloadExtractor(instanceId, Runnable { livePipelines.stopActive(instanceId) })
+      nativeUnloadExtractor(instanceId, Runnable { stopExtractorUses(instanceId) })
       liveManagerOfInstance.remove(instanceId)
       promise.resolve(null)
     } catch (e: NativeCodedException) {
@@ -1093,6 +1102,10 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
 
     @JvmStatic
     private external fun nativeHasManager(managerId: String): Boolean
+
+    /** Stops the cancellable computes of the extractor (they end as SPEAKER_EMBEDDING_CANCELLED). */
+    @JvmStatic
+    private external fun nativeStopRuns(instanceId: String)
 
     /** Destroy (an unknown id is a no-op); runs `quiesce` once no new use can start; throws coded. */
     @JvmStatic

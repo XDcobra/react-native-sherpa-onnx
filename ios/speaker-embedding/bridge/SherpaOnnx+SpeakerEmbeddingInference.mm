@@ -167,7 +167,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
           load = engine.initialize(config);
           return load.success;
         },
-        [&] { sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().stopActive(iid); });
+        [&] {
+          sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().stopActive(iid);
+          sherpaonnx::SpeakerEmbeddingRuns().StopAll(iid);
+        });
     error = sherpaonnx::SoRegistryError(status, "speaker embedding extractor", iid,
                                         sherpaonnx::SpeakerEmbeddingLoadError(load));
   }
@@ -197,6 +200,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // The instance first (blank id, no usable engine: coded). Leased here, on the module queue, in
   // call order: a re-init that follows waits for the call (or answers busy), a destroy resolves at
   // once and the engine is released when the call ends.
+  // A compute with an operationId registers before it leases (a destroy / re-init quiesce then sees
+  // every run that holds or is about to hold a lease and cancels it: SPEAKER_EMBEDDING_CANCELLED,
+  // template v2.5); the operation's token is linked inside the run block. Without an operationId the
+  // compute has no cancel hook and finishes on its lease.
+  std::shared_ptr<sherpaonnx::so_run::RunGuard> runGuard;
+  if (operationId != nil && [operationId length] > 0) {
+    runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(sherpaonnx::SpeakerEmbeddingRuns(),
+                                                              SpeakerEmbeddingIdOf(instanceId));
+  }
   ExtractorLease extractorLease = AcquireExtractorOrReject(SpeakerEmbeddingIdOf(instanceId), reject);
   if (!extractorLease) return;
   auto extractorRef = std::make_shared<ExtractorLease>(std::move(extractorLease));
@@ -233,6 +245,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       operationId != nil ? std::string([operationId UTF8String]) : std::string();
   dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
   sherpaonnx::cancel::ScopedCancel operation(operationIdStr, sherpaonnx::cancel::Early::kHonour);
+  if (runGuard) runGuard->Link(operation.token());
   @try {
     int rangeStart = -1;
     int rangeEnd = -1;
@@ -300,6 +313,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // The instance first (blank id, no usable engine: coded). Leased here, on the module queue, in
   // call order: a re-init that follows waits for the call (or answers busy), a destroy resolves at
   // once and the engine is released when the call ends.
+  // A compute with an operationId registers before it leases (a destroy / re-init quiesce then sees
+  // every run that holds or is about to hold a lease and cancels it: SPEAKER_EMBEDDING_CANCELLED,
+  // template v2.5); the operation's token is linked inside the run block. Without an operationId the
+  // compute has no cancel hook and finishes on its lease.
+  std::shared_ptr<sherpaonnx::so_run::RunGuard> runGuard;
+  if (operationId != nil && [operationId length] > 0) {
+    runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(sherpaonnx::SpeakerEmbeddingRuns(),
+                                                              SpeakerEmbeddingIdOf(instanceId));
+  }
   ExtractorLease extractorLease = AcquireExtractorOrReject(SpeakerEmbeddingIdOf(instanceId), reject);
   if (!extractorLease) return;
   auto extractorRef = std::make_shared<ExtractorLease>(std::move(extractorLease));
@@ -338,6 +360,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       operationId != nil ? std::string([operationId UTF8String]) : std::string();
   dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
   sherpaonnx::cancel::ScopedCancel operation(operationIdStr, sherpaonnx::cancel::Early::kHonour);
+  if (runGuard) runGuard->Link(operation.token());
   @try {
     int rangeStart = -1;
     int rangeEnd = -1;
@@ -883,7 +906,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // SPEAKER_EMBEDDING_INVALID_ARGUMENT.
   const std::string iid = SpeakerEmbeddingIdOf(instanceId);
   const sherpaonnx::SoRegistryStatus status = sherpaonnx::SpeakerEmbeddingExtractors().remove(
-      iid, [&] { sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().stopActive(iid); });
+      iid, [&] {
+        sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().stopActive(iid);
+        sherpaonnx::SpeakerEmbeddingRuns().StopAll(iid);
+      });
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
     RejectSpeakerEmbedding(reject, sherpaonnx::kSpeakerEmbeddingCodes,
                            sherpaonnx::SoRegistryError(status, "speaker embedding extractor", iid));
