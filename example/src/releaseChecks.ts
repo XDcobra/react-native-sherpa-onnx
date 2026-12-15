@@ -9879,6 +9879,24 @@ export async function runReleaseChecks(): Promise<void> {
     await step('speaker_embedding_init', async () => {
       cases.push(...(await speakerEmbeddingInitChecks()));
     });
+    await step('language_id_init', async () => {
+      cases.push(...(await languageIdInitChecks()));
+    });
+    await step('audio_tagging_init', async () => {
+      cases.push(...(await audioTaggingInitChecks()));
+    });
+    await step('diarization_init', async () => {
+      cases.push(...(await diarizationInitChecks()));
+    });
+    await step('diarization_streaming_init', async () => {
+      cases.push(...(await streamingDiarizationInitChecks()));
+    });
+    await step('kws_init', async () => {
+      cases.push(...(await kwsInitChecks()));
+    });
+    await step('ocr_init', async () => {
+      cases.push(...(await ocrInitChecks()));
+    });
     await step('pipeline_control_after_complete', async () => {
       cases.push(...(await pipelineControlAfterCompleteChecks()));
     });
