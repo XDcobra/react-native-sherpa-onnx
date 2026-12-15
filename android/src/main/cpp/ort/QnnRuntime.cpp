@@ -151,6 +151,16 @@ using GetProvidersFn = ErrorHandle (*)(const InterfaceProvider*** providers, uin
 // older tables may be shorter than the prefix above, so they are not read.
 constexpr uint32_t kMinCoreApiMinor = 24;
 
+bool IsPrepareFailure(std::string_view reason) {
+  return reason == "library_missing" || reason == "system_library_missing" ||
+         reason == "adsp_path_failed";
+}
+
+bool IsProbeFailure(std::string_view reason) {
+  return reason == "library_missing" || reason == "symbol_missing" || reason == "no_provider" ||
+         reason == "backend_create_failed" || reason == "device_create_failed";
+}
+
 // The simulation is debug-only, the same rule as ort/OomInjection.h: never in a release build
 // (CMake defines SHERPAONNX_RELEASE_BUILD for those, and NDEBUG is set), on iOS only with DEBUG.
 #if !defined(NDEBUG) && (defined(__ANDROID__) || (defined(__APPLE__) && defined(DEBUG)) || \
@@ -163,6 +173,10 @@ constexpr uint32_t kMinCoreApiMinor = 24;
 #endif
 
 #ifdef SHERPAONNX_QNN_SIMULATION
+bool IsRuntimeSimulationValue(std::string_view value) {
+  return value == "ok" || IsPrepareFailure(value) || IsProbeFailure(value);
+}
+
 std::mutex g_sim_mutex;
 std::string g_sim_stage;
 // The simulated device (SetQnnSimulation); unset fields keep the device's values.
@@ -379,8 +393,8 @@ QnnRuntimeProbe ProbeQnnRuntime(const QnnRuntimeOptions& options) {
   if (!sim.empty()) {
     QnnRuntimeProbe p;
     p.simulated = true;
-    p.ok = sim == "ok";
-    p.reason = sim;
+    p.ok = !IsProbeFailure(sim);
+    p.reason = p.ok ? "ok" : sim;
     p.message = p.ok ? "simulated" : "simulated failure";
     if (p.ok) p.build_id = "simulated";
     return p;
@@ -494,10 +508,10 @@ QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options) {
   const std::string sim = SimulationStage();
   if (!sim.empty()) {
     r.simulated = true;
-    r.ok = sim == "ok";
-    r.reason = r.ok ? "ok" : "library_missing";
+    r.ok = !IsPrepareFailure(sim);
+    r.reason = r.ok ? "ok" : sim;
     r.message = "simulated";
-    r.backend_loaded = r.ok;
+    r.backend_loaded = r.ok || sim == "system_library_missing";
     r.system_loaded = r.ok;
     // A simulated success counts as a prepared process, like a real one (QnnRuntimePrepared).
     if (r.ok) g_prepared.store(true);
@@ -539,6 +553,7 @@ QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options) {
 
 bool SetQnnRuntimeSimulation(const std::string& stage) {
 #ifdef SHERPAONNX_QNN_SIMULATION
+  if (!stage.empty() && !IsRuntimeSimulationValue(stage)) return false;
   std::lock_guard<std::mutex> lock(g_sim_mutex);
   g_sim_stage = stage;
   return true;
@@ -549,11 +564,6 @@ bool SetQnnRuntimeSimulation(const std::string& stage) {
 }
 
 namespace {
-bool IsProbeReason(const std::string& v) {
-  return v == "ok" || v == "library_missing" || v == "symbol_missing" || v == "no_provider" ||
-         v == "backend_create_failed" || v == "device_create_failed";
-}
-
 bool SimulationValueOk(const std::string& v) {
   if (v.empty() || v.size() > 32) return false;
   for (unsigned char c : v) {
@@ -599,7 +609,7 @@ bool SetQnnSimulation(const std::string& spec, std::string* error) {
       }
       device.api = static_cast<int>(v);
     } else if (key == "runtime") {
-      if (!IsProbeReason(value)) {
+      if (!IsRuntimeSimulationValue(value)) {
         if (error) *error = "Bad runtime '" + value + "'";
         return false;
       }

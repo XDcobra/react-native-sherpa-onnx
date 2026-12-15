@@ -150,14 +150,14 @@ std::string ComposeAdspLibraryPath(const std::string& skel_dir, const std::strin
 // (`library_missing`, or `system_library_missing` for libQnnSystem.so).
 QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options);
 
-// Debug-only: `stage` is one of the probe reasons (ok, library_missing, ...); "" clears. Returns
-// whether simulation is compiled into this build (false in release builds, where nothing is set).
+// Debug-only: `stage` is "ok" or a failure reason from prepare or probe. "" clears.
+// Returns false for an unknown value or when simulation is unavailable (release builds).
 bool SetQnnRuntimeSimulation(const std::string& stage);
 
 // Debug-only simulation of a device (test builds of the app, like SetQnnRuntimeSimulation).
 // `spec` is `key=value` pairs separated by ';': `soc` (the SoC model, ro.soc.model), `manufacturer`
-// (ro.soc.manufacturer), `api` (the Android API level), `runtime` (the outcome of the runtime probe
-// and the prepare call: one of the probe reasons). An absent key keeps the device's value; a
+// (ro.soc.manufacturer), `api` (the Android API level), `runtime` ("ok" or a failure reason from
+// prepare or probe, applied at the corresponding call). An absent key keeps the device's value; a
 // simulated API below 31 hides the SoC fields, as on a real device. "" clears everything. The
 // simulated SoC and API are the device facts every consumer reads (CurrentHostFacts(): the
 // provider pre-check, QnnDeviceFactsJson()). Returns false with `error` set for a bad spec, and
