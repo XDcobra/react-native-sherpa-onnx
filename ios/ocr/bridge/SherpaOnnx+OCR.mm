@@ -1,11 +1,17 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
+#import <React/RCTLog.h>
 
 #include "ImageRegistry.h"
 #include "OcrCapabilities.h"
 #include "OcrDetect.h"
 #include "OcrEngine.h"
+#include "OcrRunTracker.h"
+#include "sherpa-onnx-ocr-init.h"
+#include "init/SoEngineRegistry.h"
+#include "SoOptionMap.h"
+#include "../core/OcrBridgeState.h"
 #include "OcrTextPopulate.h"
 #include "OcrTypes.h"
 #include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
@@ -28,16 +34,13 @@ using sherpa_onnx::ocr::CapabilitiesForFamily;
 using sherpa_onnx::ocr::DetectOcrModel;
 using sherpa_onnx::ocr::GranularityName;
 using sherpa_onnx::ocr::OcrEngine;
-using sherpa_onnx::ocr::OcrEngineRegistry;
 using sherpa_onnx::ocr::OcrGranularity;
-using sherpa_onnx::ocr::OcrLoadOptions;
 using sherpa_onnx::ocr::OcrSpanLevel;
 
 namespace {
 
 std::mutex g_ocr_emit_mutex;
 
-static NSString *kOcrInstanceNotFound = @"OCR_INSTANCE_NOT_FOUND";
 static NSString *kOcrInvalidArg = @"OCR_INVALID_ARGUMENT";
 static NSString *kOcrInternal = @"OCR_INTERNAL_ERROR";
 static NSString *kOcrCancelled = @"OCR_CANCELLED";
@@ -67,6 +70,13 @@ static OcrGranularity ParseGranularity(NSString *raw) {
   return OcrGranularity::kLine;
 }
 
+using OcrLease = sherpaonnx::SoEngineLease<sherpa_onnx::ocr::OcrEngine>;
+
+/** Rejects with the code of `error` (the OCR code row of the shared C++). */
+static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
+  reject([NSString stringWithUTF8String:sherpaonnx::kOcrCodes.codeFor(error.kind)],
+         [NSString stringWithUTF8String:error.message.c_str()], nil);
+}
 
 }  // namespace
 
@@ -159,139 +169,80 @@ static OcrGranularity ParseGranularity(NSString *raw) {
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject {
   reject = SherpaInitReject(reject);
-    SherpaOnnxRunModelLifecycle(@"ocr", ^{
-  // The attempt report of this instance's load, success or failure ("" when none ran).
-  const std::string instanceKey = instanceId ? std::string([instanceId UTF8String]) : std::string();
-  auto loadReport = [&instanceKey]() -> std::string {
-    auto *loaded = OcrEngineRegistry::Instance().Get(instanceKey);
-    return loaded != nullptr ? loaded->ProviderReport() : std::string();
-  };
-  @try {
-    try {
-      NSString *initMode = options[@"initMode"] ?: @"auto";
-      NSString *modelType = options[@"modelType"] ?: @"auto";
-      NSString *modelDir = options[@"modelDir"] ?: @"";
-      NSDictionary *modelPaths =
-          [options[@"modelPaths"] isKindOfClass:[NSDictionary class]]
-              ? options[@"modelPaths"]
-              : nil;
-
-      const BOOL isCustom = [initMode isEqualToString:@"custom"];
-      if (isCustom) {
-        // Unknown, empty and "auto" types all parse to kUnknown; the native parser is the one list.
-        const sherpaonnx::OcrModelKind customKind =
-            sherpaonnx::ParseOcrModelType([modelType UTF8String]);
-        if (customKind == sherpaonnx::OcrModelKind::kUnknown) {
-          reject(kOcrInvalidArg,
-                 @"custom init requires a concrete modelType (ppocr|doctr|doc_vlm|nemotron_parse|paddleocr_vl)",
-                 nil);
-          return;
-        }
-        modelType = @(sherpaonnx::OcrModelKindToString(customKind));
-        if (modelPaths == nil || modelPaths.count == 0) {
-          reject(kOcrInvalidArg, @"modelPaths is required for initMode custom",
-                 nil);
-          return;
-        }
-        const auto pathMap = StringMapFromDictionary(modelPaths);
-        auto validation = sherpaonnx::ValidateCustomModelPaths(
-            "ocr", [modelType UTF8String], pathMap, "custom");
-        if (!validation.ok) {
-          NSString *msg =
-              validation.error.empty()
-                  ? @"Invalid custom OCR model paths"
-                  : [NSString stringWithUTF8String:validation.error.c_str()];
-          reject(kOcrInvalidArg, msg, nil);
-          return;
-        }
-      } else if (modelDir.length == 0) {
-        reject(kOcrInvalidArg, @"modelDir is required", nil);
-        return;
-      }
-
-      int numThreads =
-          options[@"numThreads"] ? [options[@"numThreads"] intValue] : 4;
-      NSString *provider = options[@"provider"] ?: @"cpu";
-      int maxSideLen =
-          options[@"maxSideLen"] ? [options[@"maxSideLen"] intValue] : 960;
-      BOOL useCls = options[@"enableOrientationClassifier"]
-                        ? [options[@"enableOrientationClassifier"] boolValue]
-                        : YES;
-      float detBoxThresh =
-          options[@"detBoxThresh"] ? [options[@"detBoxThresh"] floatValue] : -1.f;
-      float detBoxScoreThresh =
-          options[@"detBoxScoreThresh"] ? [options[@"detBoxScoreThresh"] floatValue]
-                                        : -1.f;
-      float detUnclipRatio =
-          options[@"detUnclipRatio"] ? [options[@"detUnclipRatio"] floatValue] : 1.5f;
-      int maxNewTokens =
-          options[@"maxNewTokens"] ? [options[@"maxNewTokens"] intValue] : 0;
-      int maxPixels =
-          options[@"maxPixels"] ? [options[@"maxPixels"] intValue] : 0;
-
-      std::string idStr = instanceId ? [instanceId UTF8String] : "";
-      auto &engine = OcrEngineRegistry::Instance().Create(idStr);
-      OcrLoadOptions opts;
-      opts.num_threads = numThreads > 0 ? numThreads : 4;
-      opts.max_side_len = maxSideLen > 0 ? maxSideLen : 960;
-      opts.use_orientation_cls = useCls;
-      opts.det_box_thresh = detBoxThresh;
-      opts.det_box_score_thresh = detBoxScoreThresh;
-      opts.det_unclip_ratio = detUnclipRatio;
-      opts.max_new_tokens = maxNewTokens;
-      opts.max_pixels = maxPixels;
-      opts.provider = provider ? [provider UTF8String] : "cpu";
-      NSString *quantization = options[@"quantization"];
-      if ([quantization isKindOfClass:[NSString class]] && quantization.length > 0) {
-        opts.quantization = [quantization UTF8String];
-      }
-      if (isCustom && modelPaths != nil) {
-        sherpaonnx::FillOcrModelPathsFromStringMap(
-            StringMapFromDictionary(modelPaths), opts.paths);
-      }
-      engine.Load(modelType ? [modelType UTF8String] : "auto",
-                  [modelDir UTF8String], opts);
-      const char *familyC = engine.Family();
-      NSString *family =
-          (familyC && familyC[0] != '\0')
-              ? [NSString stringWithUTF8String:familyC]
-              : (modelType ?: @"auto");
-      auto caps = CapabilitiesForFamily(family.UTF8String);
-      NSMutableArray *tasks = [NSMutableArray array];
-      for (const auto &task : caps.tasks) {
-        [tasks addObject:[NSString stringWithUTF8String:task.c_str()]];
-      }
-      NSMutableArray *granularities = [NSMutableArray array];
-      for (const auto g : caps.granularities) {
-        [granularities
-            addObject:[NSString stringWithUTF8String:GranularityName(g)]];
-      }
-      resolve(@{
-        @"instanceId" : instanceId ?: @"",
-        @"modelType" : family,
-        @"tasks" : tasks,
-        @"granularities" : granularities,
-        @"supportsCrop" : @(caps.supports_crop),
-        @"producesElements" : @(caps.produces_elements),
-        @"executionProvider" : SherpaExecutionProviderString(engine.ExecutionProvider()),
-      @"providerAttempts": SherpaProviderAttempts(engine.ProviderReport()),
-      });
-    } catch (const std::exception &e) {
-      NSString *message = [NSString stringWithUTF8String:e.what()] ?: @"OCR load failed";
-      if (sherpaonnx::IsOutOfMemory(e)) {
-        SherpaRejectOutOfMemory(reject, @"OCR_OUT_OF_MEMORY", message, loadReport());
-      } else {
-        SherpaRejectInit(reject, @"OCR_INIT_FAILED", message, loadReport());
-      }
-    } catch (...) {
-      SherpaRejectInit(reject, @"OCR_INIT_FAILED", @"OCR load failed", loadReport());
-    }
-  } @catch (NSException *ex) {
-    SherpaRejectInit(reject, @"OCR_INIT_FAILED", ex.reason ?: @"OCR load failed", loadReport());
-  } @catch (...) {
-    SherpaRejectInit(reject, @"OCR_INIT_FAILED", @"unexpected native error", loadReport());
+  const std::string iid = OcrInstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kOcrCodes.codeFor(invalid.kind), invalid.message, "");
+    return;
   }
+  // A converter only: the keys are the public option names (the envelope plus the rows of
+  // ocr/sherpa-onnx-ocr-init.h, guarded by jest against the codegen spec); an option the caller did
+  // not set is not in the map.
+  sherpaonnx::OptionMap optionMap;
+  std::string convertError;
+  if (!SoOptionMapFromDictionary(options, &optionMap, &convertError)) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kOcrCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
+                            convertError, "");
+    return;
+  }
+  sherpaonnx::OptionMap pathMap;
+  id pathsRaw = options[@"modelPaths"];
+  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
+      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &convertError)) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kOcrCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
+                            "modelPaths: " + convertError, "");
+    return;
+  }
+
+  SherpaOnnxRunModelLifecycle(@"ocr", ^{
+  // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
+  // busy check, close, stop the recognize runs, drain, release, load (common/init/SoEngineRegistry.h).
+  @try {
+    sherpa_onnx::ocr::OcrEngineConfig config;
+    sherpaonnx::SoInitError error = sherpaonnx::ResolveOcrInit(optionMap, pathMap, &config);
+    sherpa_onnx::ocr::OcrInitializeResult load;
+    if (!error.failed()) {
+      const sherpaonnx::SoRegistryStatus status = OcrEngines().reinit(
+          iid,
+          [&](OcrEngine &engine) {
+            load = engine.Initialize(config);
+            return load.success;
+          },
+          [&] { sherpa_onnx::ocr::OcrRuns().StopAll(iid); });
+      error = sherpaonnx::SoRegistryError(status, "OCR", iid, sherpaonnx::OcrLoadError(load));
+    }
+    if (error.failed()) {
+      RCTLogWarn(@"[SherpaOnnx:ocr] initializeOcr failed: %s", error.message.c_str());
+      SherpaRejectInitFailure(reject, sherpaonnx::kOcrCodes.codeFor(error.kind), error.message, load.providerReport);
+      return;
+    }
+    NSString *family = [NSString stringWithUTF8String:config.modelType.c_str()] ?: @"";
+    auto caps = CapabilitiesForFamily(config.modelType);
+    NSMutableArray *tasks = [NSMutableArray array];
+    for (const auto &task : caps.tasks) {
+      [tasks addObject:[NSString stringWithUTF8String:task.c_str()]];
+    }
+    NSMutableArray *granularities = [NSMutableArray array];
+    for (const auto g : caps.granularities) {
+      [granularities addObject:[NSString stringWithUTF8String:GranularityName(g)]];
+    }
+    resolve(@{
+      @"instanceId" : instanceId ?: @"",
+      @"modelType" : family,
+      @"tasks" : tasks,
+      @"granularities" : granularities,
+      @"supportsCrop" : @(caps.supports_crop),
+      @"producesElements" : @(caps.produces_elements),
+      @"executionProvider" : SherpaExecutionProviderString(load.executionProvider),
+      @"providerAttempts" : SherpaProviderAttempts(load.providerReport),
     });
+  } @catch (NSException *ex) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kOcrCodes.codeFor(sherpaonnx::SoInitErrorKind::kLoad),
+                            [ex.reason UTF8String] ?: "OCR load failed", "");
+  } @catch (...) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kOcrCodes.codeFor(sherpaonnx::SoInitErrorKind::kLoad),
+                            "unexpected native error", "");
+  }
+  });
 }
 
 - (void)ocrRecognize:(NSString *)instanceId
@@ -307,23 +258,23 @@ static OcrGranularity ParseGranularity(NSString *raw) {
     cancelScope = std::make_shared<sherpaonnx::cancel::ScopedCancel>(
         std::string([beginOperationId UTF8String]), sherpaonnx::cancel::Early::kIgnore);
   }
-  // The engine is taken here, on the module queue, in call order: a destroyOcr that follows
-  // only drops the registry's reference and can neither free the engine under the run nor make
-  // this call fail. The run is off the module queue: a page of a large document takes seconds.
-  std::shared_ptr<sherpa_onnx::ocr::OcrEngine> engineRef =
-      OcrEngineRegistry::Instance().Acquire(instanceId ? [instanceId UTF8String] : "");
+  // The run is registered and the engine leased here, on the module queue, in call order: a destroy
+  // that follows resolves at once (it stops the run, which ends cancelled) and a re-init waits for
+  // the run or answers busy. The run itself is off the module queue: a page of a large document
+  // takes seconds. The registration comes before the lease (common/OcrRunTracker.h).
+  const std::string iid = OcrInstanceIdOf(instanceId);
+  auto runScope = std::make_shared<OcrRunScope>(iid, sherpa_onnx::ocr::OcrRuns().Begin(iid));
+  sherpaonnx::SoRegistryStatus leaseStatus = sherpaonnx::SoRegistryStatus::kOk;
+  auto engineLease = std::make_shared<OcrLease>(OcrEngines().acquire(iid, &leaseStatus));
+  if (!*engineLease) {
+    RejectOcr(reject, sherpaonnx::SoRegistryError(leaseStatus, "OCR", iid));
+    return;
+  }
   SherpaOnnxRunInference(@"ocr", instanceId, ^{
-  // The block owns the registration (captured copy): it ends with the run (common/SoCancel.h).
+  // The block owns the registrations (captured copies): they end with the run (common/SoCancel.h).
   @try {
     try {
-      auto *engine = engineRef.get();
-      if (!engine) {
-        reject(kOcrInstanceNotFound,
-               [NSString
-                   stringWithFormat:@"OCR instance not found: %@", instanceId],
-               nil);
-        return;
-      }
+      auto *engine = engineLease->get();
 
       // The output buffer must exist and be empty (same checks as Android).
       std::string textId = textOutBufferId ? [textOutBufferId UTF8String] : "";
@@ -372,10 +323,13 @@ static OcrGranularity ParseGranularity(NSString *raw) {
           ropts.frame_indices.push_back([v intValue]);
         }
       }
-      if (!opId.empty()) {
-        ropts.cancel = [cancelScope]() {
-          return cancelScope != nullptr && cancelScope->IsCancelled();
+      {
+        const auto run = runScope->run;
+        ropts.cancel = [cancelScope, run]() {
+          return (cancelScope != nullptr && cancelScope->IsCancelled()) || run->IsStopped();
         };
+      }
+      if (!opId.empty()) {
         __weak SherpaOnnx *weakSelf = self;
         ropts.progress = [weakSelf, operationId](
                              const sherpa_onnx::ocr::OcrProgressTick &tick) {
@@ -496,7 +450,16 @@ static OcrGranularity ParseGranularity(NSString *raw) {
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject {
     SherpaOnnxRunModelLifecycle(@"ocr", ^{
-  OcrEngineRegistry::Instance().Destroy(instanceId ? [instanceId UTF8String] : "");
+  // Deferred-free: the id is gone at once (a new use is OCR_INSTANCE_NOT_FOUND), its recognize runs
+  // are stopped, and the engine is released when its last running use ends. Never waits, never
+  // busy; an unknown id resolves, a blank id is OCR_INVALID_ARGUMENT.
+  const std::string iid = OcrInstanceIdOf(instanceId);
+  const sherpaonnx::SoRegistryStatus status =
+      OcrEngines().remove(iid, [&] { sherpa_onnx::ocr::OcrRuns().StopAll(iid); });
+  if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
+    RejectOcr(reject, sherpaonnx::SoRegistryError(status, "OCR", iid));
+    return;
+  }
   resolve(nil);
     });
 }
