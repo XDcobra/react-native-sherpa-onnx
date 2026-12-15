@@ -19,7 +19,7 @@ import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.errors.NativeCodedException
-import com.sherpaonnx.lifecycle.ActivePipelineStop
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import com.sherpaonnx.tts.nativeapi.TtsNative
@@ -29,7 +29,6 @@ import com.sherpaonnx.tts.service.TtsBatchGenerationService
 import com.sherpaonnx.tts.service.TtsInitializationService
 import com.sherpaonnx.tts.service.TtsLifecycleService
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /** Thin coordinator that wires TTS services behind module-facing facades. */
@@ -42,25 +41,21 @@ internal class SherpaOnnxTtsCoordinator(
 
   // Instance -> active pipeline tracking (one pipeline per engine instance). The engine itself is
   // owned by the native registry (leases); nothing about an engine is kept here.
-  private val instanceToPipeline = ConcurrentHashMap<String, String>()
+  private val livePipelines = InstancePipelines()
 
   /** The quiesce step of a re-init / destroy: the live pipeline of the instance stops first. */
   private fun stopPipelineForInstance(instanceId: String) {
-    ActivePipelineStop.stopForInstance(
-      instanceId = instanceId,
-      activeByInstance = instanceToPipeline,
-      removeFromRegistry = true,
-    )
+    // Revokes the starts on their way (common/SoStartReservations.h), then stops the pipeline.
+    livePipelines.stopActive(instanceId)
   }
 
   /** True while the live pipeline of the instance runs (updateTtsParams is refused then). */
   private fun isPipelineRunning(instanceId: String): Boolean {
-    val pipelineId = instanceToPipeline[instanceId] ?: return false
-    return StreamingPipelineRegistry.get(pipelineId)?.isRunning == true
+    return livePipelines.isRunning(instanceId)
   }
 
   private fun stopAllPipelines() {
-    instanceToPipeline.keys.toList().forEach { stopPipelineForInstance(it) }
+    livePipelines.stopAll()
   }
 
   private val initializationService = TtsInitializationService(mainHandler, ::stopPipelineForInstance, ::isPipelineRunning)
@@ -123,6 +118,21 @@ internal class SherpaOnnxTtsCoordinator(
     options: ReadableMap,
     promise: Promise
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startTtsOfflineLivePipeline(reservation, instanceId, textInLiveBufferId, audioOutLiveBufferId, options, promise)
+    }
+  }
+
+  private fun startTtsOfflineLivePipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    textInLiveBufferId: String,
+    audioOutLiveBufferId: String,
+    options: ReadableMap,
+    promise: Promise
+  ) {
     try {
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
@@ -157,6 +167,7 @@ internal class SherpaOnnxTtsCoordinator(
         intArrayOf(0, 0, ttsSampleRate),
       ) { lease ->
         startTtsOfflineLiveWorker(
+          reservation,
           instanceId,
           textInLiveBufferId,
           audioOutLiveBufferId,
@@ -173,6 +184,7 @@ internal class SherpaOnnxTtsCoordinator(
 
   /** Busy, voice clone and worker of a TTS live start whose buffers passed the shared check. */
   private fun startTtsOfflineLiveWorker(
+    reservation: InstancePipelines.Reservation,
     instanceId: String,
     textInLiveBufferId: String,
     audioOutLiveBufferId: String,
@@ -183,16 +195,13 @@ internal class SherpaOnnxTtsCoordinator(
   ) {
     try {
       // Busy, after the buffers: a running pipeline of the instance refuses the start.
-      val existingPipelineId = instanceToPipeline[instanceId]
-      if (existingPipelineId != null) {
-        val existingWorker = StreamingPipelineRegistry.get(existingPipelineId)
-        if (existingWorker != null && existingWorker.isRunning) {
-          promise.reject("TTS_PIPELINE_ALREADY_RUNNING", "TTS pipeline already running for instance: $instanceId")
-          return
-        }
-        StreamingPipelineRegistry.remove(existingPipelineId)
-        instanceToPipeline.remove(instanceId)
+      if (livePipelines.isRunning(instanceId)) {
+        promise.reject("TTS_PIPELINE_ALREADY_RUNNING", "TTS pipeline already running for instance: $instanceId")
+        return
       }
+      // A finished pipeline that is still recorded is dropped (replaceActive, not the quiesce step).
+      livePipelines.pipelineOf(instanceId)?.let { StreamingPipelineRegistry.remove(it) }
+      livePipelines.replaceActive(instanceId)
 
       val scalars = TtsGenerationOptionsBridge.scalars(options)
       val extra = TtsGenerationOptionsBridge.extra(options)
@@ -245,19 +254,20 @@ internal class SherpaOnnxTtsCoordinator(
           referenceHold = referenceHold,
         )
 
-        // Tracked before it starts: a pipeline that ends (or is stopped) right away finds its entry
-        // and its completion removes it.
-        instanceToPipeline[instanceId] = worker.pipelineId
-        val pipelineId = try {
-          StreamingPipelineRegistry.registerAndStart(worker) { completion ->
-            instanceToPipeline.remove(instanceId, completion.pipelineId)
-            StreamingPipelineEvents.emitCompleted(reactContext, completion)
-          }
-        } catch (e: Throwable) {
-          instanceToPipeline.remove(instanceId, worker.pipelineId)
-          throw e
+        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+          livePipelines.clear(instanceId, completion.pipelineId)
+          StreamingPipelineEvents.emitCompleted(reactContext, completion)
         }
         holdOwnedByWorker = true  // the worker ends the hold when it is released
+        if (!reservation.commit(pipelineId)) {
+          // A destroy or re-init ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(pipelineId)
+          promise.reject(
+            TtsErrorCodes.INSTANCE_NOT_FOUND,
+            "TTS instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return
+        }
 
         val out = Arguments.createMap()
         out.putString("pipelineId", pipelineId)
