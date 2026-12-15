@@ -213,14 +213,60 @@ describe('alignment init: the bridges only convert', () => {
     expect(ts).toContain('quantization');
   });
 
+  it('matches Kotlin whitespace including non-breaking spaces and excluding NEL', () => {
+    const set = ios.match(
+      /whitespace = \[NSCharacterSet characterSetWithCharactersInString:([^;]+)\];/
+    );
+    const points = [
+      ...set![1]!.matchAll(/\\(?:x([0-9A-F]{2})|u([0-9A-F]{4}))/g),
+    ].map((m) => parseInt(m[1] ?? m[2]!, 16));
+    // JVM whitespace and space characters are the Unicode separators plus these controls.
+    const expected = Array.from({ length: 65536 }, (_, n) => n).filter(
+      (n) =>
+        (n >= 9 && n <= 13) ||
+        (n >= 28 && n <= 31) ||
+        /\p{Z}/u.test(String.fromCharCode(n))
+    );
+    expect(points).toEqual(expected);
+  });
+
+  it('validates trimmed buffer ids after the engine, in audio, text, output order', () => {
+    const iosRun = ios.slice(ios.indexOf('- (void)alignOfflineTextToAudio:'));
+    const androidRun = kotlin.slice(
+      kotlin.indexOf('fun alignOfflineTextToAudio(')
+    );
+    for (const id of [
+      'audioInBufferId',
+      'textInBufferId',
+      'segmentOutBufferId',
+    ]) {
+      expect(iosRun).toContain(
+        `[${id} stringByTrimmingCharactersInSet:whitespace]`
+      );
+      expect(androidRun).toContain(`${id}.trim()`);
+    }
+    for (const run of [iosRun, androidRun]) {
+      const audio = run.indexOf('audioInBufferId is required');
+      const text = run.indexOf('textInBufferId is required');
+      const output = run.indexOf('segmentOutBufferId is required');
+      const engine = run.indexOf(
+        run === iosRun ? 'AcquireAlignmentOrReject(' : 'nativeCheckInstance('
+      );
+      expect(engine).toBeGreaterThanOrEqual(0);
+      expect(audio).toBeGreaterThan(engine);
+      expect(text).toBeGreaterThan(audio);
+      expect(output).toBeGreaterThan(text);
+    }
+  });
+
   it('every use goes through the native lease registry; destroy is deferred-free and never queued behind a run', () => {
     expect(ios).toMatch(/SoReinitGuarded\(\s*AlignmentEngines\(\),/);
     expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bAlignmentEngines\(\),/);
     expect(ios).toContain('AlignmentEngines().acquire(');
-    expect(ios).toContain('AlignmentEngines().removeAll(');
+    expect(ios).toContain('SoShutdownEngines("Alignment", AlignmentEngines())');
     expect(jni).toContain('JniInitializeEngine<');
     expect(jni).toContain('JniUnloadEngine(env, g_alignment');
-    expect(jni).toContain('removeAll()');
+    expect(jni).toContain('JniShutdownAll(ALIGNMENT_JNI_TAG, g_alignment)');
     expect(module).toMatch(
       /runOffModuleThread\("alignment:\$instanceId", promise, "ALIGNMENT_DESTROY_FAILED"/
     );

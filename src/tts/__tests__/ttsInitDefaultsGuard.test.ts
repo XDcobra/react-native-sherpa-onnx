@@ -165,8 +165,8 @@ describe('TTS init and generation: the bridges only convert', () => {
   it('every use goes through the native lease registry; no Kotlin gate, no instance map, no ready flag', () => {
     expect(ios).toMatch(/SoReinitGuarded\(\s*g_tts_engines,/);
     expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bg_tts_engines,/);
-    expect(jni).toContain('g_tts.reinit(');
-    expect(jni).toContain('g_tts.remove(');
+    expect(jni).toMatch(/SoReinitGuarded\(\s*g_tts,/);
+    expect(jni).toContain('JniUnloadEngine(env, g_tts,');
     expect(`${ios}\n${jni}`).not.toMatch(/g_tts(_engines)?\.get\(/);
     expect(kotlin).not.toMatch(
       bannedInstanceState(

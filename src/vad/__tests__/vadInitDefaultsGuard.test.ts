@@ -153,8 +153,8 @@ describe('VAD init: the bridges only convert', () => {
     const jni = read('android/src/main/cpp/jni/vad/sherpa-onnx-vad-jni.cpp');
     expect(ios).toMatch(/SoReinitGuarded\(\s*g_vad_engines,/);
     expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bg_vad_engines,/);
-    expect(jni).toContain('g_vad.reinit(');
-    expect(jni).toContain('g_vad.remove(');
+    expect(jni).toMatch(/SoReinitGuarded\(\s*g_vad,/);
+    expect(jni).toContain('JniUnloadEngine(env, g_vad,');
     // No engine pointer is handed out without a lease.
     expect(`${ios}\n${jni}`).not.toMatch(/g_vad(_engines)?\.get\(/);
     const worker = read(

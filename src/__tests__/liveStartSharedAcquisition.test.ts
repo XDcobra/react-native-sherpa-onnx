@@ -428,7 +428,7 @@ describe('a worker that started is not cleaned up by its starter', () => {
       src.indexOf('private fun watchCompletion(')
     );
     expect(fn).toMatch(
-      /watchCompletion\(worker\)\s*\} catch \(e: Throwable\) \{[\s\S]*?worker\.stop\(\)/
+      /watchCompletion\(worker, registrationEpoch\)\s*\} catch \(e: Throwable\) \{[\s\S]*?worker\.stop\(\)/
     );
   });
 

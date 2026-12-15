@@ -145,9 +145,9 @@ describe('offline STT init: the bridges only convert', () => {
 
   it('every use goes through the native lease registry; no Kotlin gate, no instance map, no ready flag', () => {
     expect(ios).toMatch(/SoReinitGuarded\(\s*g_stt_engines,/);
-    expect(ios).toContain('g_stt_engines.remove(');
-    expect(jni).toContain('g_stt.reinit(');
-    expect(jni).toContain('g_stt.remove(');
+    expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bg_stt_engines,/);
+    expect(jni).toMatch(/SoReinitGuarded\(\s*g_stt,/);
+    expect(jni).toContain('JniUnloadEngine(env, g_stt,');
     expect(`${ios}\n${jni}`).not.toMatch(/g_stt(_engines)?\.get\(/);
     const worker = read(
       'android/src/main/java/com/sherpaonnx/stt/pipeline/SttOfflineLivePipelineWorker.kt'

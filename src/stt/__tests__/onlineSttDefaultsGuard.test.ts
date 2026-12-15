@@ -182,9 +182,9 @@ describe('online STT init defaults: TS docs equal the C++ defaults', () => {
     );
     const ios = read('ios/stt/bridge/SherpaOnnx+OnlineSTT.mm');
     expect(ios).toMatch(/SoReinitGuarded\(\s*g_online_stt_engines,/);
-    expect(ios).toContain('g_online_stt_engines.remove(');
-    expect(jni).toContain('g_online_stt.reinit(');
-    expect(jni).toContain('g_online_stt.remove(');
+    expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bg_online_stt_engines,/);
+    expect(jni).toMatch(/SoReinitGuarded\(\s*g_online_stt,/);
+    expect(jni).toContain('JniUnloadEngine(env, g_online_stt,');
     expect(ios).toContain('ResolveOnlineSttInit(');
     expect(jni).toContain('ResolveOnlineSttInit(');
     expect(`${kotlin}\n${ios}\n${jni}`).not.toMatch(

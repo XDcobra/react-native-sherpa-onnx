@@ -31,7 +31,15 @@ function codeRows(): Set<string> {
     const src = read(file);
     for (const m of src.matchAll(/SoModuleCodes\s+k\w+Codes\s*\{([^}]*)\}/g)) {
       const strings = [...m[1]!.matchAll(/"([A-Z_]+)"/g)].map((s) => s[1]!);
-      if (strings.length === 6) rows.add(strings[5]!);
+      if (
+        strings.length !== 7 ||
+        !strings[6]!.endsWith('_DESTROY_FAILED') ||
+        strings[6] !==
+          strings[5]!.replace(/_INSTANCE_NOT_FOUND$/, '_DESTROY_FAILED')
+      ) {
+        throw new Error(`Incomplete lifecycle code row in ${file}`);
+      }
+      rows.add(strings[5]!);
     }
   }
   return rows;
