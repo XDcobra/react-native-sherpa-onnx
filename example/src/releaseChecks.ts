@@ -55,7 +55,10 @@ import {
   type OfflineAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import { saveAudioAsFile } from 'react-native-sherpa-onnx/audio';
-import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import {
+  createOfflineImageBufferFromFiles,
+  releasePipelineImageBuffer,
+} from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createEmptyLiveTextBuffer,
   createEmptyOfflineTextBuffer,
@@ -127,7 +130,7 @@ import {
   createLanguageId,
   detectLanguageIdModel,
 } from 'react-native-sherpa-onnx/language-identification';
-import { createOcr } from 'react-native-sherpa-onnx/ocr';
+import { createOcr, detectOcrModel } from 'react-native-sherpa-onnx/ocr';
 import {
   createSeparation,
   detectSeparationModel,
@@ -6579,6 +6582,11 @@ type ModuleInitSpec = {
    * `<CODE>_CANCELLED` instead of finishing.
    */
   destroyCancelsRun?: boolean;
+  /**
+   * A re-init stops the run in flight (OCR): the run then ends with `<CODE>_CANCELLED` and the
+   * re-init succeeds at once instead of waiting for it.
+   */
+  reinitCancelsRun?: boolean;
 };
 
 /** The completion reasons of the streaming pipelines, from the completion event. */
@@ -6846,7 +6854,9 @@ async function runningUseRows(
       ok:
         (reinit === 'resolved' ||
           reinit === `${spec.codePrefix}_INSTANCE_BUSY`) &&
-        ran2 === 'resolved' &&
+        (ran2 === 'resolved' ||
+          (spec.reinitCancelsRun === true &&
+            ran2 === `${spec.codePrefix}_CANCELLED`)) &&
         usable === 'resolved',
       reinit,
       ran2,
@@ -7715,6 +7725,199 @@ async function kwsInitChecks(): Promise<CaseResult[]> {
     ok: missing === 'KWS_INVALID_ARGUMENT',
     got: missing,
   });
+  return cases;
+}
+
+/**
+ * The OCR init rules on the bundled ppocr pack: the defaults (4 threads, 960 side), every option,
+ * invalid values, the quantization fallback, the re-init rules, a destroy and a re-init during a
+ * recognize (both cancel the run: `OCR_CANCELLED`), and the early-cancel parity: a cancel sent
+ * before the recognize call is dropped on both platforms, a cancel sent right after it applies.
+ * The recognize rows need `model-checks/in/page.png` (the model checks input); without it they
+ * are skipped.
+ */
+async function ocrInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource('ppocrv6-tiny');
+  const base =
+    Platform.OS === 'android' ? ExternalDirectoryPath : DocumentDirectoryPath;
+  const pagePath = `${base}/model-checks/in/page.png`;
+  const hasPage = await exists(pagePath).catch(() => false);
+  const detected = async () =>
+    (await detectOcrModel(source, { modelType: 'ppocr' })).paths;
+  const pageBuffer = (frames: number) =>
+    createOfflineImageBufferFromFiles(
+      Array.from({ length: frames }, () => ({
+        kind: 'fs' as const,
+        path: pagePath,
+      }))
+    );
+  const recognize = async (
+    native: any,
+    id: string,
+    frames: number,
+    operationId?: string,
+    beforeCall?: () => Promise<unknown>
+  ) => {
+    const image = await pageBuffer(frames);
+    const textOut = await createEmptyOfflineTextBuffer();
+    try {
+      await beforeCall?.();
+      return await native.ocrRecognize(
+        id,
+        image.bufferId,
+        textOut.bufferId,
+        operationId ? { operationId } : {}
+      );
+    } finally {
+      await releasePipelineImageBuffer(image).catch(() => undefined);
+      await releasePipelineTextBuffer(textOut).catch(() => undefined);
+    }
+  };
+  const cases = await moduleInitChecks({
+    prefix: 'ocr',
+    codePrefix: 'OCR',
+    create: (extra) =>
+      createOcr({
+        modelSource: source,
+        modelType: 'ppocr',
+        ...extra,
+      } as Parameters<typeof createOcr>[0]),
+    // The instance check of a native call: a usable engine gets past it (an unknown image then
+    // rejects with its own code, which still proves the engine was found).
+    use: async (native, id) => {
+      const textOut = await createEmptyOfflineTextBuffer();
+      try {
+        await native.ocrRecognize(
+          id,
+          'img_off_init_check_unknown',
+          textOut.bufferId,
+          {}
+        );
+      } catch (e) {
+        const code = codeOf(e);
+        if (
+          code === 'OCR_INSTANCE_NOT_FOUND' ||
+          code === 'OCR_INVALID_ARGUMENT'
+        ) {
+          throw e;
+        }
+      } finally {
+        await releasePipelineTextBuffer(textOut).catch(() => undefined);
+      }
+    },
+    nativeInit: async (native, id, extra, modelPath) => {
+      const paths = await detected();
+      return native.initializeOcr(id, {
+        initMode: 'custom',
+        modelType: 'ppocr',
+        modelPaths: {
+          det: modelPath,
+          rec: paths?.rec ?? modelPath,
+          rec_dict: paths?.rec_dict ?? modelPath,
+        },
+        ...extra,
+      });
+    },
+    modelPath: async () => (await detected())?.det,
+    options: [
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['max_side_len', { ppocr: { maxSideLen: 640 } }],
+      [
+        'orientation_classifier_off',
+        { ppocr: { enableOrientationClassifier: false } },
+      ],
+      [
+        'det_thresholds',
+        {
+          ppocr: {
+            detBoxThresh: 0.3,
+            detBoxScoreThresh: 0.5,
+            detUnclipRatio: 2,
+          },
+        },
+      ],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+      ['max_side_len_below_one_is_the_default', { ppocr: { maxSideLen: 0 } }],
+    ],
+    invalid: [
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      ['max_side_len_not_whole', { ppocr: { maxSideLen: 960.5 } }],
+      [
+        'det_unclip_ratio_infinite',
+        { ppocr: { detUnclipRatio: Number.POSITIVE_INFINITY } },
+      ],
+    ],
+    quantization: { quantization: 'fp16' },
+    destroyCancelsRun: true,
+    reinitCancelsRun: true,
+    ...(hasPage
+      ? { longRun: (native: any, id: string) => recognize(native, id, 24) }
+      : {}),
+  });
+
+  const name = (suffix: string) => `ocr_${suffix}`;
+  if (!hasPage) {
+    cases.push(
+      skippedCase(name('early_cancel'), `no ${pagePath} (model checks input)`)
+    );
+    return cases;
+  }
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  let engine: Awaited<ReturnType<typeof createOcr>> | undefined;
+  try {
+    engine = await createOcr({ modelSource: source, modelType: 'ppocr' });
+    const id = engine.instanceId;
+    // A cancel that came before the call belongs to an older operation of the id: dropped.
+    const droppedOp = `ocr-early-cancel-dropped-${Date.now()}`;
+    const dropped = await outcome(
+      recognize(native, id, 2, droppedOp, () =>
+        native.cancelOcrRecognize(droppedOp)
+      )
+    );
+    cases.push({
+      name: name('cancel_before_the_call_is_dropped_on_both_platforms'),
+      ok: dropped === 'resolved',
+      dropped,
+    });
+    // A cancel sent right after the call finds the registered operation and ends the run.
+    const appliedOp = `ocr-early-cancel-applied-${Date.now()}`;
+    const image = await pageBuffer(24);
+    const textOut = await createEmptyOfflineTextBuffer();
+    let applied: string;
+    try {
+      const running = outcome(
+        native.ocrRecognize(id, image.bufferId, textOut.bufferId, {
+          operationId: appliedOp,
+        })
+      );
+      const cancelled = native.cancelOcrRecognize(appliedOp);
+      applied = await running;
+      await cancelled;
+    } finally {
+      await releasePipelineImageBuffer(image).catch(() => undefined);
+      await releasePipelineTextBuffer(textOut).catch(() => undefined);
+    }
+    cases.push({
+      name: name('cancel_right_after_the_call_ends_the_run'),
+      ok: applied === 'OCR_CANCELLED',
+      applied,
+    });
+  } catch (e) {
+    cases.push({
+      name: name('early_cancel_setup'),
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
   return cases;
 }
 
@@ -9445,6 +9648,23 @@ export async function runReleaseChecks(): Promise<void> {
       // The shared language identification init: defaults, every option, invalid values, quantization and both re-init rules.
       await step('language_id_init', async () => {
         cases.push(...(await languageIdInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'ocr_init') {
+      // The shared OCR init: defaults, every option, invalid values, quantization, both re-init rules, destroy / re-init during a recognize and the early-cancel parity.
+      await step('ocr_init', async () => {
+        cases.push(...(await ocrInitChecks()));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
