@@ -9,6 +9,7 @@ import type { KwsConcreteModelType } from './types';
 export const KwsErrorCode = {
   /** A method was called after `destroy()`. */
   DESTROYED: 'KWS_DESTROYED',
+  /** A blank instance id, an init option that is not usable (a whole number option with a fraction, a non-finite number, a wrong type, a missing model path), or a malformed input. */
   INVALID_ARGUMENT: 'KWS_INVALID_ARGUMENT',
   BUFFER_NOT_FOUND: 'KWS_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'KWS_BUFFER_KIND_MISMATCH',
@@ -38,7 +39,18 @@ export const KwsErrorCode = {
   DESTROY_FAILED: 'KWS_DESTROY_FAILED',
   DETECT_FAILED: 'KWS_DETECT_FAILED',
   INTERNAL_ERROR: 'KWS_INTERNAL_ERROR',
-  PIPELINE_INSTANCE_NOT_FOUND: 'KWS_PIPELINE_INSTANCE_NOT_FOUND',
+  /**
+   * No usable engine for the instance id: never initialized, destroyed, or its re-init failed
+   * (the id stays registered without an engine until an init succeeds or it is destroyed). A
+   * pipeline start or a running pipeline that hits it ends as stopped.
+   */
+  INSTANCE_NOT_FOUND: 'KWS_INSTANCE_NOT_FOUND',
+  /**
+   * An init of the same instance id already runs, or a running use of its engine did not end
+   * within the wait of a re-init: nothing was released or loaded, the engine is still usable. A
+   * destroy is never busy.
+   */
+  INSTANCE_BUSY: 'KWS_INSTANCE_BUSY',
 } as const;
 
 export type KwsCustomPathKey =
