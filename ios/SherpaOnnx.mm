@@ -476,12 +476,10 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
-    NSString *path = [[SherpaOnnxOdrDelivery shared] assetPackModelsPath:packName];
-    if (path.length > 0) {
-        resolve(path);
-    } else {
-        resolve([NSNull null]);
-    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSString *path = [[SherpaOnnxOdrDelivery shared] assetPackModelsPath:packName];
+        resolve(path.length > 0 ? path : (id)[NSNull null]);
+    });
 }
 
 - (void)listApkAssetPaths:(NSString *)assetPrefix
