@@ -1,5 +1,6 @@
 import {
   resolveFileSourceForDetect,
+  resolveFileSourceForModelFile,
   resolveFileSourceForModelInit,
 } from '../resolveModelInput';
 
@@ -51,4 +52,15 @@ describe('resolveModelInput direct file support', () => {
     });
     expect(res).toBe('/path/to/model-dir');
   });
+});
+
+describe('resolveFileSourceForModelFile rejects what is not a FileSource', () => {
+  it.each([['/a/b.fst'], [undefined], [null], [{ kind: 'bogus' }]])(
+    'rejects %p with FILEIO_INVALID_ARGUMENT',
+    async (value) => {
+      await expect(
+        resolveFileSourceForModelFile(value as never)
+      ).rejects.toMatchObject({ code: 'FILEIO_INVALID_ARGUMENT' });
+    }
+  );
 });

@@ -65,7 +65,11 @@ import {
   type DetectedModelEntry,
   type SttDetectModelResult,
 } from '../types/modelDetect';
-import { buildSttInitBridgeOptions } from './sttNativeBridge';
+import { buildSttInitBridgeOptions, sttOption } from './sttNativeBridge';
+import {
+  resolveOptionalFileSourceList,
+  resolveOptionalFileSourcePath,
+} from '../nativeBridge/fileSourceBridgeHelpers';
 import { runOfflineAudioToTextPipeline } from '../pipeline/offlineOrchestrator';
 import {
   joinSegmentTokenInfo,
@@ -684,12 +688,29 @@ export async function createStt(
         map.decodingMethod = config.decodingMethod;
       if (config.maxActivePaths != null)
         map.maxActivePaths = config.maxActivePaths;
-      if (config.hotwordsFile != null) map.hotwordsFile = config.hotwordsFile;
+      if (config.hotwordsFile != null) {
+        map.hotwordsFile = (await resolveOptionalFileSourcePath(
+          config.hotwordsFile,
+          sttOption('hotwordsFile')
+        ))!;
+      }
       if (config.hotwordsScore != null)
         map.hotwordsScore = config.hotwordsScore;
       if (config.blankPenalty != null) map.blankPenalty = config.blankPenalty;
-      if (config.ruleFsts != null) map.ruleFsts = config.ruleFsts;
-      if (config.ruleFars != null) map.ruleFars = config.ruleFars;
+      if (config.ruleFsts != null) {
+        const ruleFsts = await resolveOptionalFileSourceList(
+          config.ruleFsts,
+          sttOption('ruleFsts')
+        );
+        if (ruleFsts !== undefined) map.ruleFsts = ruleFsts;
+      }
+      if (config.ruleFars != null) {
+        const ruleFars = await resolveOptionalFileSourceList(
+          config.ruleFars,
+          sttOption('ruleFars')
+        );
+        if (ruleFars !== undefined) map.ruleFars = ruleFars;
+      }
       return SherpaOnnx.setSttConfig(instanceId, map);
     },
 

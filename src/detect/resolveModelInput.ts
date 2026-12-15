@@ -18,6 +18,7 @@ import {
   type FileSourceAutoTryTarget,
 } from '../fileio/types';
 import { resolveActualModelDir } from '../download/validation';
+import { isFileSource } from '../fileio/isFileSource';
 
 /** Resolved fields that every native detect method needs. */
 export interface ResolvedDetectInput {
@@ -354,6 +355,14 @@ async function resolveConcreteFileSourceForModelFile(
     case 'contentUri':
     case 'securityScoped':
       return materializeUriFileSourceToCache(source);
+
+    default:
+      return createFileIOError(
+        FileIOErrorCode.INVALID_ARGUMENT,
+        `Unknown FileSource kind '${String(
+          (source as { kind?: unknown }).kind
+        )}'`
+      );
   }
 }
 
@@ -616,6 +625,14 @@ export async function resolveFileSourceForModelFile(
   source: FileSource
 ): Promise<string> {
   try {
+    if (!isFileSource(source)) {
+      createFileIOError(
+        FileIOErrorCode.INVALID_ARGUMENT,
+        `Expected a FileSource object with a 'kind', got ${
+          source === null ? 'null' : typeof source
+        }`
+      );
+    }
     if (source.kind === 'auto') {
       return await resolveAutoFileSourceForModelFile(source);
     }

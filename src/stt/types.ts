@@ -489,9 +489,9 @@ export interface SttEngine {
 export interface SttRuntimeConfig {
   decodingMethod?: string;
   maxActivePaths?: number;
-  hotwordsFile?: string;
+  hotwordsFile?: FileSource;
   hotwordsScore?: number;
   blankPenalty?: number;
-  ruleFsts?: string;
-  ruleFars?: string;
+  ruleFsts?: FileSource | readonly FileSource[];
+  ruleFars?: FileSource | readonly FileSource[];
 }

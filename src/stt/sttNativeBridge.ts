@@ -64,6 +64,10 @@ function appendSharedInitBridgeFields(
   };
 }
 
+export function sttOption(key: string) {
+  return { errorCode: 'STT_INVALID_ARGUMENT', key };
+}
+
 async function resolveSharedFilePaths(
   options: Pick<
     SttInitializeOptionsBase,
@@ -76,10 +80,13 @@ async function resolveSharedFilePaths(
   ruleFars?: string;
 }> {
   const [hotwordsFile, bpeVocab, ruleFsts, ruleFars] = await Promise.all([
-    resolveOptionalFileSourcePath(options.hotwordsFile),
-    resolveOptionalFileSourcePath(options.bpeVocab),
-    resolveOptionalFileSourceList(options.ruleFsts),
-    resolveOptionalFileSourceList(options.ruleFars),
+    resolveOptionalFileSourcePath(
+      options.hotwordsFile,
+      sttOption('hotwordsFile')
+    ),
+    resolveOptionalFileSourcePath(options.bpeVocab, sttOption('bpeVocab')),
+    resolveOptionalFileSourceList(options.ruleFsts, sttOption('ruleFsts')),
+    resolveOptionalFileSourceList(options.ruleFars, sttOption('ruleFars')),
   ]);
   return {
     ...(hotwordsFile !== undefined ? { hotwordsFile } : {}),

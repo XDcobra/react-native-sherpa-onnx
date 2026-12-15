@@ -260,4 +260,26 @@ describe('sttNativeBridge', () => {
     expect(bridge.rule1MinTrailingSilenceMs).toBe(2400);
     expect(bridge.rule1MustContainNonSilence).toBe(false);
   });
+
+  it.each(['hotwordsFile', 'ruleFsts', 'ruleFars'])(
+    'rejects a string %s with STT_INVALID_ARGUMENT naming the option (offline and streaming)',
+    async (key) => {
+      const base = {
+        modelSource: { kind: 'fs', path: '/models/m' },
+        modelType: 'transducer',
+        [key]: '/rules/a.fst',
+      };
+      for (const build of [
+        buildSttInitBridgeOptions,
+        buildStreamingSttInitBridgeOptions,
+      ]) {
+        await expect(
+          (build as (o: unknown) => Promise<unknown>)(base)
+        ).rejects.toMatchObject({
+          code: 'STT_INVALID_ARGUMENT',
+          message: expect.stringContaining(key),
+        });
+      }
+    }
+  );
 });
