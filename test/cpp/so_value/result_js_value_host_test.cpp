@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include "result_samples.h"
 
 namespace {
@@ -73,6 +75,94 @@ TEST(PackedResults, OneNodePerVectorRegardlessOfLength) {
     EXPECT_EQ(out.CountNodes(), rate ? 7u : 6u);
     EXPECT_EQ(out.Find("speakersPerFrame")->AsInt32Array(), result.speakersPerFrame);
   }
+}
+
+TEST(PackedResults, SttTimelinesAndGeneratedAudioMoveWithoutCopies) {
+  using namespace sherpaonnx;
+  for (size_t n : {0, 1, 65536}) {
+    SttRecognitionResult result;
+    result.timestampsUs.resize(n, 4294967297LL);
+    result.durationsUs.resize(n, 16777217);
+    const auto* times = result.timestampsUs.data();
+    const auto* durations = result.durationsUs.data();
+    auto offline = BuildSttRecognitionJsValue(std::move(result));
+    EXPECT_EQ(offline.CountNodes(), 8u);
+    EXPECT_EQ(offline.Find("timestampsUs")->AsInt64Array().data(), times);
+    EXPECT_EQ(offline.Find("durationsUs")->AsInt64Array().data(), durations);
+    auto online = BuildOnlineSttResultJsValue({"", {}, std::vector<int64_t>(n), 4294967297LL});
+    EXPECT_EQ(online.CountNodes(), 5u);
+    EXPECT_EQ(online.Find("timestampsUs")->AsInt64Array().size(), n);
+    EXPECT_EQ(online.Find("startTimeUs")->AsInt(), 4294967297LL);
+    TtsWrapper::AudioResult audio{std::vector<float>(n), 22050, {}, {}};
+    const auto* samples = audio.samples.data();
+    auto generated = BuildTtsGeneratedJsValue(std::move(audio));
+    if (n) {
+      EXPECT_EQ(generated.CountNodes(), 3u);
+      EXPECT_EQ(generated.Find("samples")->AsFloat32Array().data(), samples);
+    } else {
+      EXPECT_FALSE(generated.Find("success")->AsBool());
+      EXPECT_EQ(generated.Find("samples"), nullptr);
+    }
+  }
+}
+
+TEST(TtsJsValue, InvalidRateAndBlankDiagnosticsUseDefaults) {
+  auto bad = sherpaonnx::BuildTtsGeneratedJsValue({{1.f}, 0, " ", "\t"});
+  EXPECT_EQ(bad.Find("errorCode")->AsString(), "TTS_EMPTY_OUTPUT");
+  EXPECT_EQ(bad.Find("error")->AsString(), "TTS generated empty audio");
+  EXPECT_EQ(bad.Find("sampleRate"), nullptr);
+  auto info = sherpaonnx::BuildTtsInfoJsValue(0, 0, false, "");
+  EXPECT_EQ(info.Find("modelType")->AsString(), "unknown");
+}
+
+TEST(AlignmentJsValue, OnlyValidRowsCountAndTimesAreFiniteAndOrdered) {
+  using namespace sherpaonnx;
+  const auto nan = std::numeric_limits<double>::quiet_NaN();
+  auto result = BuildAlignmentResultValue(
+      {{{" ", 1, 2}, {"x", -1, nan}, {"y", 2, 1}, {"", 2, 3}}, "estimated"}, "seg_off_1", "word");
+  EXPECT_EQ(result.Find("segmentsWritten")->AsInt(), 2);
+  const auto& rows = result.Find("segmentsToWrite")->AsArray();
+  ASSERT_EQ(rows.size(), 2u);
+  EXPECT_EQ(rows[0].Find("start")->AsDouble(), 0);
+  EXPECT_EQ(rows[0].Find("end")->AsDouble(), 0);
+  EXPECT_EQ(rows[1].Find("end")->AsDouble(), 2);
+  EXPECT_EQ(rows[1].Find("payload")->Find("timingMode")->AsString(), "estimated");
+  auto ctc = BuildForcedCtcResultValue({{}, 0, {nan, 0}});
+  EXPECT_EQ(ctc.Find("diagnostics")->Find("ctcBlankRatio"), nullptr);
+}
+
+TEST(ResultText, UnicodeWhiteSpaceIsBlankAndInvalidUtf8IsText) {
+  using namespace sherpaonnx;
+  EXPECT_FALSE(HasResultText("\t\n\v\f\r \xC2\x85\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+                             "\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000"));
+  for (const auto* blank : {"\u00A0", "\u3000"}) {
+    EXPECT_FALSE(HasResultText(blank));
+    EXPECT_EQ(SpeakerComputeErrorMessage(blank), "Speaker embedding compute failed");
+    EXPECT_EQ(SpeakerComputeErrorCode(blank), "SPEAKER_EMBEDDING_COMPUTE_FAILED");
+    auto feed = BuildDiarizationFeedJsValue({true, blank, blank, {}});
+    EXPECT_EQ(feed.Find("error"), nullptr);
+    EXPECT_EQ(feed.Find("errorCode"), nullptr);
+    auto slice = BuildAlignmentResultValue({{{blank, 0, 1}}, "aligned"});
+    EXPECT_TRUE(slice.Find("subtitles")->AsArray().empty());
+  }
+  for (const auto* text : {"\u200B", "\uFEFF", "\u00A0x\u3000", "😀", "\x80", "\xC0\xA0",
+                           "\xE0\x82\xA0", "\xE3\x80", "\xE3\x80 ", "\xED\xA0\x80"}) {
+    EXPECT_TRUE(HasResultText(text));
+  }
+}
+
+TEST(AlignmentJsValue, UnknownTimingUsesRequestedModeAndKnownModesWin) {
+  using namespace sherpaonnx;
+  for (const auto* requested : {"estimated", "proportional", "accurate"}) {
+    for (const auto* engine : {"", "future-mode"}) {
+      auto written = BuildAlignmentResultValue({{{"a", 0, 1}}, engine}, "seg_off_1", "word", requested);
+      const auto& row = written.Find("segmentsToWrite")->AsArray().at(0);
+      EXPECT_EQ(row.Find("payload")->Find("timingMode")->AsString(), requested);
+    }
+  }
+  EXPECT_EQ(AlignmentTimingMode("aligned", "estimated"), "accurate");
+  EXPECT_EQ(AlignmentTimingMode("accurate", "proportional"), "accurate");
+  EXPECT_EQ(AlignmentTimingMode("estimated", "accurate"), "estimated");
 }
 
 TEST(SpeakerEmbeddingJsValue, BlankComputeDiagnosticsUseDefaults) {

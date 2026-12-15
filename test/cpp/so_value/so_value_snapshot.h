@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -52,18 +53,22 @@ inline std::string DoubleText(double v) {
 
 template <class T>
 std::string PackedSnapshot(const char* kind, const std::vector<T>& items, bool wire = false) {
+  const auto number = [](T item) {
+    if constexpr (std::is_integral_v<T>) return std::to_string(item);
+    return DoubleText(item);
+  };
   // Short result fixtures freeze every JS number. Keep large benchmarks compact by default.
   if (wire) {
     std::string numbers = "[";
     for (const auto item : items) {
       if (numbers.size() > 1) numbers += ",";
       numbers += kind[0] == 'f' ? "d:" : "i:";
-      numbers += DoubleText(item);
+      numbers += number(item);
     }
     return numbers + "]";
   }
   std::string out = std::string(kind) + ":[" + std::to_string(items.size());
-  if (!items.empty()) out += "," + DoubleText(items.front()) + "," + DoubleText(items.back());
+  if (!items.empty()) out += "," + number(items.front()) + "," + number(items.back());
   return out + "]";
 }
 
@@ -84,6 +89,8 @@ inline std::string ExpectedSnapshot(const so::Value& value, bool wire = false) {
       return PackedSnapshot("f32", value.AsFloat32Array(), wire);
     case so::Value::Kind::Int32Array:
       return PackedSnapshot("i32", value.AsInt32Array(), wire);
+    case so::Value::Kind::Int64Array:
+      return PackedSnapshot("i64", value.AsInt64Array(), wire);
     case so::Value::Kind::Array: {
       std::string out = "[";
       bool first = true;

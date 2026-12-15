@@ -15,6 +15,8 @@
 #include "enhancement/EnhancementJsValue.h"
 #include "separation/SeparationJsValue.h"
 #include "stt/SttInitJsValue.h"
+#include "stt/SttResultJsValue.h"
+#include "tts/TtsResultJsValue.h"
 #include "tts/TtsInitJsValue.h"
 #include "audio_tagging/AudioTaggingJsValue.h"
 #include "diarization/DiarizationJsValue.h"
@@ -319,9 +321,46 @@ inline Samples Init() {
   return samples;
 }
 
+inline Samples Stt() {
+  using namespace sherpaonnx;
+  return {
+      {"stt_offline", BuildSttRecognitionJsValue(
+          {"hi", {"hi", ""}, {16777217, 4294967297LL}, "en", "happy", "speech", {125000, 0}})},
+      {"stt_empty", BuildSttRecognitionJsValue({})},
+      {"stt_online", BuildOnlineSttResultJsValue({"a b", {"a", " b"}, {0, 16777217}, 0})},
+      {"stt_online_empty", BuildOnlineSttResultJsValue({})},
+      {"stt_info", BuildOnlineSttInfoJsValue(16000)},
+  };
+}
+
+inline Samples Tts() {
+  using namespace sherpaonnx;
+  return {
+      {"tts_info", BuildTtsInfoJsValue(22050, 0, true, "vits")},
+      {"tts_generated", BuildTtsGeneratedJsValue({{0.5f, 0.f, -0.25f}, 22050, {}, {}})},
+      {"tts_empty", BuildTtsGeneratedJsValue({})},
+      {"tts_cancelled", BuildTtsGeneratedJsValue({{}, 0, "TTS_CANCELLED", "TTS synthesis was cancelled"})},
+  };
+}
+
+inline Samples Alignment() {
+  using namespace sherpaonnx;
+  return {
+      {"align_slice", BuildAlignmentResultValue({{{"one", 0, 0.5}, {"two", 0.5, 1}}, "aligned"})},
+      {"align_empty", BuildAlignmentResultValue({{}, "aligned"})},
+      {"align_ctc", BuildForcedCtcResultValue({{{"word", 1, 3}, {"", 3, 4}}, 1, {0.25, 2}})},
+      {"align_ctc_empty", BuildForcedCtcResultValue({})},
+      {"align_written", BuildAlignmentWrittenJsValue("seg_off_1", 2)},
+      {"align_written_empty", BuildAlignmentWrittenJsValue("seg_off_1", 0)},
+      {"align_segment", BuildAlignmentSegmentJsValue("one", "proportional", "word")},
+      {"align_vad", BuildVadAlignmentSegmentJsValue("A. B.", "sentence", 3, 3, 2, 1)},
+  };
+}
+
 inline Samples All() {
   Samples samples;
-  for (auto make : {Slid, AudioTagging, Vad, Kws, Punctuation, SpeakerEmbedding, Diarization, Detect, Init}) {
+  for (auto make : {Slid, AudioTagging, Vad, Kws, Punctuation, SpeakerEmbedding, Diarization, Detect, Init,
+                    Stt, Tts, Alignment}) {
     for (auto& sample : make()) samples.push_back(std::move(sample));
   }
   return samples;
