@@ -3,17 +3,15 @@ package com.sherpaonnx.slid.facade
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
-import android.os.SystemClock
 import android.util.Log
-import com.facebook.react.bridge.Arguments
+import com.sherpaonnx.bridge.JniWritables
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.audio.pipeline.OfflineRun
-import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.bridge.computePayload
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
-import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.slid.core.LanguageIdDebug
 import com.sherpaonnx.slid.core.LanguageIdErrorCodes
 import com.sherpaonnx.bridge.typedOptionMap
@@ -49,17 +47,7 @@ internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
     samples: FloatArray,
     sampleRate: Int,
   ): String {
-    @Suppress("UNCHECKED_CAST")
-    val raw = nativeCompute(instanceId, samples, sampleRate) as? HashMap<String, Any>
-      ?: throw IllegalStateException("nativeCompute returned null")
-    val success = raw["success"] as? Boolean ?: false
-    if (!success) {
-      ProviderErrors.throwIfProviderFailure(raw)
-      val err = raw["error"] as? String ?: "compute failed"
-      NativeFailures.throwIfOutOfMemory(raw, err)
-      (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
-      throw IllegalStateException(err)
-    }
+    val raw = computePayload(nativeCompute(instanceId, samples, sampleRate))
     return (raw["lang"] as? String)?.trim().orEmpty()
   }
 
@@ -102,10 +90,7 @@ internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
         )
         return
       }
-      val out = Arguments.createMap()
-      out.putBoolean("success", true)
-      ProviderErrors.putExecutionProvider(out, result)
-      promise.resolve(out)
+      promise.resolve(JniWritables.soValueMap(result, LanguageIdErrorCodes.INIT_FAILED))
     } catch (e: Exception) {
       Log.e(LanguageIdErrorCodes.TAG, "Failed to initialize language identification", e)
       promise.reject(
@@ -116,23 +101,13 @@ internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
     }
   }
 
-  /** What one identify call over a buffer (or a range of it) computed. */
-  private class LabelRun(val langs: List<String>, val sampleRate: Int)
-
-  private class IdentifyResult(val lang: String, val frameCount: Int, val sampleRate: Int)
-
-  /**
-   * One native lease for the whole buffer read and compute call (coded failure when the engine is
-   * gone). The range goes to native as the caller gave it: native clamps it once and answers with
-   * the frames it ran on and their sample rate.
-   */
   private fun computeLang(
     instanceId: String,
     bufferId: String,
     startSample: Double?,
     endSample: Double?,
     where: String,
-  ): IdentifyResult {
+  ): Map<String, Any> {
     val opId = LanguageIdDebug.nextOpId()
     LanguageIdDebug.computeEnter(
       slidIdentity = instanceId.hashCode(),
@@ -141,28 +116,13 @@ internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
       detail = "instanceId=$instanceId bufferId=$bufferId start=$startSample end=$endSample",
     )
     try {
-      @Suppress("UNCHECKED_CAST")
-      val raw = nativeComputeFromBuffer(
+      return computePayload(nativeComputeFromBuffer(
         instanceId,
         bufferId,
         startSample != null,
         startSample ?: 0.0,
         endSample ?: 0.0,
-      ) as? HashMap<String, Any>
-        ?: throw IllegalStateException("nativeComputeFromBuffer returned null")
-      val success = raw["success"] as? Boolean ?: false
-      if (!success) {
-        ProviderErrors.throwIfProviderFailure(raw)
-        val err = raw["error"] as? String ?: "compute failed"
-        NativeFailures.throwIfOutOfMemory(raw, err)
-        (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
-        throw IllegalStateException(err)
-      }
-      return IdentifyResult(
-        lang = (raw["lang"] as? String)?.trim().orEmpty(),
-        frameCount = (raw["frameCount"] as? Number)?.toInt() ?: 0,
-        sampleRate = (raw["sampleRate"] as? Number)?.toInt() ?: 0,
-      )
+      ))
     } finally {
       LanguageIdDebug.computeLeave(
         slidIdentity = instanceId.hashCode(),
@@ -182,8 +142,9 @@ internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
     bufferId: String,
     starts: IntArray,
     ends: IntArray,
+    durationsUs: LongArray,
     where: String,
-  ): LabelRun {
+  ): Map<String, Any> {
     val opId = LanguageIdDebug.nextOpId()
     LanguageIdDebug.computeEnter(
       slidIdentity = instanceId.hashCode(),
@@ -192,26 +153,7 @@ internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
       detail = "instanceId=$instanceId bufferId=$bufferId spans=${starts.size}",
     )
     try {
-      @Suppress("UNCHECKED_CAST")
-      val results = nativeComputeSpansFromBuffer(instanceId, bufferId, starts, ends)
-        as? List<HashMap<String, Any>>
-        ?: throw IllegalStateException("nativeComputeSpansFromBuffer returned null")
-      val langs = ArrayList<String>(results.size)
-      var sampleRate = 0
-      for (raw in results) {
-        val success = raw["success"] as? Boolean ?: false
-        if (!success) {
-          ProviderErrors.throwIfProviderFailure(raw)
-          val err = raw["error"] as? String ?: "compute failed"
-          NativeFailures.throwIfOutOfMemory(raw, err)
-          (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
-          throw IllegalStateException(err)
-        }
-        langs.add((raw["lang"] as? String)?.trim().orEmpty())
-        sampleRate = (raw["sampleRate"] as? Number)?.toInt() ?: sampleRate
-      }
-      check(langs.size == starts.size) { "nativeComputeSpansFromBuffer returned ${langs.size} of ${starts.size} spans" }
-      return LabelRun(langs, sampleRate)
+      return computePayload(nativeComputeSpansFromBuffer(instanceId, bufferId, starts, ends, durationsUs))
     } finally {
       LanguageIdDebug.computeLeave(
         slidIdentity = instanceId.hashCode(),
@@ -256,18 +198,8 @@ internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
 
     run {
       try {
-        val t0 = SystemClock.uptimeMillis()
-        val identified = computeLang(instanceId, audioBufferId, startSample, endSample, "offline.identify")
-        val audioDurationUs =
-          com.sherpaonnx.segment.pipeline.SegmentRecord.framesToUs(identified.frameCount.toLong(), identified.sampleRate)
-        // A range without a sample ran nothing: no time either (the same as iOS).
-        val elapsedMs = if (identified.frameCount == 0) 0.0 else (SystemClock.uptimeMillis() - t0).toDouble()
-
-        val result = Arguments.createMap()
-        result.putString("lang", identified.lang)
-        result.putDouble("audioDurationUs", audioDurationUs.toDouble())
-        result.putDouble("elapsedMs", elapsedMs)
-        promise.resolve(result)
+        val payload = computeLang(instanceId, audioBufferId, startSample, endSample, "offline.identify")
+        promise.resolve(JniWritables.soValueMap(payload, LanguageIdErrorCodes.IDENTIFY_FAILED))
       } catch (e: OutOfMemoryError) {
         Log.e(LanguageIdErrorCodes.TAG, "OOM during language identification", e)
         promise.reject(
@@ -367,108 +299,27 @@ internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
         val allSegments = segmentsInEntry.snapshotSegments()
         val speechSpans = allSegments.filter { it.kind == "speech" && it.endSample > it.startSample }
 
-        if (speechSpans.isEmpty()) {
-          segmentsOutEntry.populate(emptyList())
-          val emptyResult = Arguments.createMap()
-          emptyResult.putInt("labeledCount", 0)
-          emptyResult.putString("dominantLanguage", "")
-          emptyResult.putMap("distribution", Arguments.createMap())
-          emptyResult.putArray("switches", Arguments.createArray())
-          emptyResult.putArray("segments", Arguments.createArray())
-          promise.resolve(emptyResult)
-          return@run
-        }
-
-        // One native call labels every span under one lease; native clamps each span to the buffer
-        // (so_clamp_sample_range) and answers the buffer's sample rate.
-        val spanStarts = IntArray(speechSpans.size) { speechSpans[it].startSample }
-        val spanEnds = IntArray(speechSpans.size) { speechSpans[it].endSample }
-        val labelRun = computeLangs(instanceId, audioInId, spanStarts, spanEnds, "offline.label")
-        val langs = labelRun.langs
-        val sampleRate = labelRun.sampleRate
-
-        val records = ArrayList<SegmentRecord>(speechSpans.size)
-        val segmentsArray = Arguments.createArray()
-        val switchesArray = Arguments.createArray()
-        val durationByLang = HashMap<String, Double>()
-        var totalSpeechDurationUs = 0.0
-        var previousLang: String? = null
-
-        for (i in speechSpans.indices) {
-          val span = speechSpans[i]
-          val lang = langs[i]
-
-          val durationUs = if (span.durationUs > 0L) span.durationUs else {
-            SegmentRecord.framesToUs((span.endSample - span.startSample).toLong(), sampleRate)
-          }
-          val startUs = SegmentRecord.framesToUs(span.startSample.toLong(), sampleRate)
-          val endUs = SegmentRecord.framesToUs(span.endSample.toLong(), sampleRate)
-
-          records.add(
-            SegmentRecord(
-              id = span.id,
-              kind = "speech",
-              sourceAudioBufferId = audioInId,
-              startSample = span.startSample,
-              endSample = span.endSample,
-              sampleRate = span.sampleRate,
-              durationUs = durationUs,
-              confidence = span.confidence,
-              payloadJson = "{\"source\":\"languageId\",\"lang\":\"$lang\"}"
-            )
+        val payload = computeLangs(
+          instanceId,
+          audioInId,
+          IntArray(speechSpans.size) { speechSpans[it].startSample },
+          IntArray(speechSpans.size) { speechSpans[it].endSample },
+          LongArray(speechSpans.size) { speechSpans[it].durationUs },
+          "offline.label",
+        )
+        val labels = payload["segments"] as? List<*> ?: error("Missing native language segments")
+        check(labels.size == speechSpans.size) { "Incomplete native language segments" }
+        val records = speechSpans.mapIndexed { i, span ->
+          val row = labels[i] as Map<*, *>
+          val lang = row["lang"] as String
+          span.copy(
+            sourceAudioBufferId = audioInId,
+            durationUs = span.durationUs.takeIf { it > 0L } ?: (row["durationUs"] as Number).toLong(),
+            payloadJson = """{"source":"languageId","lang":"$lang"}""",
           )
-
-          val segMap = Arguments.createMap()
-          segMap.putInt("segmentIndex", i)
-          segMap.putDouble("startUs", startUs.toDouble())
-          segMap.putDouble("endUs", endUs.toDouble())
-          segMap.putDouble("durationUs", durationUs.toDouble())
-          segMap.putString("lang", lang)
-          segmentsArray.pushMap(segMap)
-
-          if (lang.isNotEmpty()) {
-            val dur = durationUs.toDouble()
-            durationByLang[lang] = (durationByLang[lang] ?: 0.0) + dur
-            totalSpeechDurationUs += dur
-
-            if (previousLang == null || lang != previousLang) {
-              val switchMap = Arguments.createMap()
-              switchMap.putDouble("atUs", startUs.toDouble())
-              if (previousLang == null) {
-                switchMap.putNull("from")
-              } else {
-                switchMap.putString("from", previousLang)
-              }
-              switchMap.putString("to", lang)
-              switchMap.putInt("segmentIndex", i)
-              switchesArray.pushMap(switchMap)
-              previousLang = lang
-            }
-          }
         }
-
+        val result = JniWritables.soValueMap(payload, LanguageIdErrorCodes.IDENTIFY_FAILED)
         segmentsOutEntry.populate(records)
-
-        var dominantLanguage = ""
-        var maxDuration = -1.0
-        val distMap = Arguments.createMap()
-        if (totalSpeechDurationUs > 0) {
-          for ((l, dur) in durationByLang) {
-            if (dur > maxDuration) {
-              maxDuration = dur
-              dominantLanguage = l
-            }
-            val fraction = Math.round((dur / totalSpeechDurationUs) * 10000.0) / 10000.0
-            distMap.putDouble(l, fraction)
-          }
-        }
-
-        val result = Arguments.createMap()
-        result.putInt("labeledCount", records.size)
-        result.putString("dominantLanguage", dominantLanguage)
-        result.putMap("distribution", distMap)
-        result.putArray("switches", switchesArray)
-        result.putArray("segments", segmentsArray)
         promise.resolve(result)
       } catch (e: OutOfMemoryError) {
         Log.e(LanguageIdErrorCodes.TAG, "OOM during language identification labeling", e)
@@ -488,6 +339,7 @@ internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
         // A gone instance, or the audio buffer itself (missing, file changed in place, bad range).
         rejectCoded(promise, e)
       } catch (e: Exception) {
+        if (ProviderErrors.rejectIfProviderFailure(promise, e)) return@run
         Log.e(LanguageIdErrorCodes.TAG, "Language identification labeling failed", e)
         promise.reject(
           LanguageIdErrorCodes.IDENTIFY_FAILED,
@@ -539,14 +391,15 @@ internal class SherpaOnnxLanguageIdHelper(moduleInvalidated: AtomicBoolean) {
       endSample: Double,
     ): HashMap<String, Any>?
 
-    /** One lease for all spans: one compute map per span, a failed span ends the list. */
+    /** One lease for all spans. A failed span fails the whole run. */
     @JvmStatic
     private external fun nativeComputeSpansFromBuffer(
       instanceId: String,
       bufferId: String,
       starts: IntArray,
       ends: IntArray,
-    ): List<HashMap<String, Any>>?
+      durationsUs: LongArray,
+    ): HashMap<String, Any>?
 
     @JvmStatic
     private external fun nativeCheckInstance(instanceId: String)

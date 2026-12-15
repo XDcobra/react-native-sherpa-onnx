@@ -1,6 +1,8 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "SoLifecycleGuard.h"
+#include "SoValueObjC.h"
+#include "SlidJsValue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -20,7 +22,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
 #include "init/SoGuardedReinit.h"
@@ -36,6 +37,16 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
   LanguageIdLease lease = SlidEngines().acquire(iid, &status);
   if (!lease) SoRejectInitError(reject, sherpaonnx::kLanguageIdCodes, sherpaonnx::SoRegistryError(status, "language identification", iid));
   return lease;
+}
+
+void RejectLanguageCompute(RCTPromiseRejectBlock reject, const sherpaonnx::SlidComputeResult &computed,
+                           const std::string &provider) {
+  NSString *msg = computed.error.empty()
+      ? @"Language identification compute failed"
+      : [NSString stringWithUTF8String:computed.error.c_str()];
+  SherpaRejectRun(reject,
+                  computed.outOfMemory ? @"LANGUAGE_ID_OUT_OF_MEMORY" : @"LANGUAGE_ID_IDENTIFY_FAILED",
+                  computed.errorCode, msg, provider);
 }
 
 }  // namespace
@@ -96,11 +107,7 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
     SherpaRejectInitFailure(reject, sherpaonnx::kLanguageIdCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  resolve(@{
-    @"success": @YES,
-    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
-  });
+  resolve(SoValueToNSDictionary(sherpaonnx::BuildSlidInitJsValue(load)));
   });
   } catch (...) {
     guard.rejectException();
@@ -164,42 +171,28 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
         return;
       }
       if (rangeEmpty) {
-        resolve(@{
-          @"lang": @"",
-          @"audioDurationUs": @(0.0),
-          @"elapsedMs": @(0.0),
-        });
+        resolve(SoValueToNSDictionary(sherpaonnx::BuildSlidIdentifyJsValue("", 0, 0)));
         return;
       }
       const int sampleRate = pcmView.sampleRate;
 
-      const auto t0 = std::chrono::steady_clock::now();
       const int64_t audioDurationUs =
           seg_frames_to_us(static_cast<int64_t>(pcmView.count), sampleRate);
 
+      const auto t0 = std::chrono::steady_clock::now();
       const auto computed = (*engine)->compute(
           pcmView.data, static_cast<int32_t>(pcmView.count), sampleRate);
+      const auto t1 = std::chrono::steady_clock::now();
       if (!computed.success) {
-        NSString *msg = computed.error.empty()
-            ? @"Language identification compute failed"
-            : [NSString stringWithUTF8String:computed.error.c_str()];
-        SherpaRejectRun(reject,
-                        computed.outOfMemory ? @"LANGUAGE_ID_OUT_OF_MEMORY" : @"LANGUAGE_ID_IDENTIFY_FAILED",
-                        computed.errorCode, msg, (*engine)->executionProvider());
+        RejectLanguageCompute(reject, computed, (*engine)->executionProvider());
         return;
       }
 
-      NSString *langStr = [NSString stringWithUTF8String:computed.lang.c_str()];
-
-      const auto t1 = std::chrono::steady_clock::now();
       const double elapsedMs =
           std::chrono::duration<double, std::milli>(t1 - t0).count();
 
-      resolve(@{
-        @"lang": langStr ?: @"",
-        @"audioDurationUs": @((double)audioDurationUs),
-        @"elapsedMs": @(elapsedMs),
-      });
+      resolve(SoValueToNSDictionary(
+          sherpaonnx::BuildSlidIdentifyJsValue(computed.lang, audioDurationUs, elapsedMs)));
     } @catch (NSException *exception) {
       reject(@"LANGUAGE_ID_IDENTIFY_FAILED",
              [NSString stringWithFormat:@"Language identification failed: %@", exception.reason],
@@ -337,23 +330,14 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
             itOut->second->segments.clear();
           }
         }
-        resolve(@{
-          @"labeledCount": @0,
-          @"dominantLanguage": @"",
-          @"distribution": @{},
-          @"switches": @[],
-          @"segments": @[],
-        });
+        resolve(SoValueToNSDictionary(sherpaonnx::BuildSlidLabelsJsValue({}, inSampleRate)));
         return;
       }
 
       std::vector<SegRecord> records;
       records.reserve(speechSpans.size());
-      NSMutableArray *segmentsArray = [NSMutableArray arrayWithCapacity:speechSpans.size()];
-      NSMutableArray *switchesArray = [NSMutableArray array];
-      std::unordered_map<std::string, double> durationByLang;
-      double totalSpeechDurationUs = 0.0;
-      NSString *previousLang = nil;
+      std::vector<sherpaonnx::SlidLabel> labels;
+      labels.reserve(speechSpans.size());
 
       for (size_t i = 0; i < speechSpans.size(); ++i) {
         const auto &span = speechSpans[i];
@@ -381,54 +365,21 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
           havePcm = pcmView.count > 0 && pcmView.data != nullptr;
         }
 
-        NSString *langStr = @"";
+        std::string lang;
         if (havePcm) {
           const auto computed = (*engine)->compute(
               pcmView.data, static_cast<int32_t>(pcmView.count), inSampleRate);
-          if (!computed.success && computed.outOfMemory) {
-            // A failed allocation is not an unlabeled segment: reject the whole run.
-            reject(@"LANGUAGE_ID_OUT_OF_MEMORY",
-                   [NSString stringWithUTF8String:computed.error.c_str()], nil);
+          if (!computed.success) {
+            RejectLanguageCompute(reject, computed, (*engine)->executionProvider());
             return;
           }
-          if (computed.success && !computed.lang.empty()) {
-            langStr = [NSString stringWithUTF8String:computed.lang.c_str()];
-          }
+          lang = computed.lang;
         }
 
-        const int64_t durationUs = span.durationUs > 0
-            ? span.durationUs
-            : seg_frames_to_us(static_cast<int64_t>(span.endSample) - span.startSample, inSampleRate);
-        const int64_t startUs = seg_frames_to_us(span.startSample, inSampleRate);
-        const int64_t endUs = seg_frames_to_us(span.endSample, inSampleRate);
-
+        labels.push_back({span.startSample, span.endSample, span.durationUs, lang});
         SegRecord r = span;
-        r.payloadJson = std::string("{\"source\":\"languageId\",\"lang\":\"") + [langStr UTF8String] + "\"}";
+        r.payloadJson = std::string("{\"source\":\"languageId\",\"lang\":\"") + lang + "\"}";
         records.push_back(std::move(r));
-
-        [segmentsArray addObject:@{
-          @"segmentIndex": @(i),
-          @"startUs": @((double)startUs),
-          @"endUs": @((double)endUs),
-          @"durationUs": @((double)durationUs),
-          @"lang": langStr,
-        }];
-
-        if ([langStr length] > 0) {
-          std::string lStr = [langStr UTF8String];
-          durationByLang[lStr] += static_cast<double>(durationUs);
-          totalSpeechDurationUs += static_cast<double>(durationUs);
-
-          if (previousLang == nil || ![langStr isEqualToString:previousLang]) {
-            [switchesArray addObject:@{
-              @"atUs": @((double)startUs),
-              @"from": previousLang ?: [NSNull null],
-              @"to": langStr,
-              @"segmentIndex": @(i),
-            }];
-            previousLang = langStr;
-          }
-        }
       }
 
       {
@@ -443,27 +394,7 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
         itOut->second->segments = std::move(records);
       }
 
-      std::string dominantLanguage = "";
-      double maxDuration = -1.0;
-      NSMutableDictionary *distDict = [NSMutableDictionary dictionary];
-      if (totalSpeechDurationUs > 0.0) {
-        for (const auto &pair : durationByLang) {
-          if (pair.second > maxDuration) {
-            maxDuration = pair.second;
-            dominantLanguage = pair.first;
-          }
-          const double fraction = std::round((pair.second / totalSpeechDurationUs) * 10000.0) / 10000.0;
-          [distDict setObject:@(fraction) forKey:[NSString stringWithUTF8String:pair.first.c_str()]];
-        }
-      }
-
-      resolve(@{
-        @"labeledCount": @(speechSpans.size()),
-        @"dominantLanguage": [NSString stringWithUTF8String:dominantLanguage.c_str()],
-        @"distribution": distDict,
-        @"switches": switchesArray,
-        @"segments": segmentsArray,
-      });
+      resolve(SoValueToNSDictionary(sherpaonnx::BuildSlidLabelsJsValue(labels, inSampleRate)));
     } @catch (NSException *exception) {
       reject(@"LANGUAGE_ID_IDENTIFY_FAILED",
              [NSString stringWithFormat:@"Language identification labeling failed: %@", exception.reason],

@@ -124,7 +124,7 @@ export interface LanguageIdResult {
   lang: string;
   /** Length of the evaluated audio, in µs. */
   audioDurationUs: number;
-  /** Inference processing duration in milliseconds. */
+  /** For one-shot offline runs, native inference time only, in milliseconds. */
   elapsedMs: number;
 }
 

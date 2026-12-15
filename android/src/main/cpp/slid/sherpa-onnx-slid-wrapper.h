@@ -4,6 +4,8 @@
 #include "sherpa-onnx-language-id-init-defaults.h"
 #include "sherpa-onnx-model-detect.h"
 
+#include "../ort/ProviderAttemptInfo.h"
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -25,6 +27,8 @@ struct SlidInitializeResult {
    * attempt list ran (the init failed before it). The bridge reads it from here.
    */
   std::string providerReport;
+  // Keep structured attempts for success payloads. Rejections still use the report.
+  std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 struct SlidComputeResult {
