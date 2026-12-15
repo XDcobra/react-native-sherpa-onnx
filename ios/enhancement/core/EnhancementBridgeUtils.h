@@ -21,7 +21,6 @@ namespace sherpaonnx {
 namespace enhancement {
 namespace bridge {
 
-NSDictionary *EnhancementDetectResultToDict(const sherpaonnx::EnhancementDetectResult &result);
 std::string ModelTypeOrAuto(NSString *modelType);
 
 }  // namespace bridge

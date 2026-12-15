@@ -1,5 +1,6 @@
 import type { Spec } from '../../NativeSherpaOnnx';
 import {
+  expectDetectShape,
   expectNativeShape,
   expectSharedResult,
   section,
@@ -51,4 +52,8 @@ it('uses shared builders for VAD init and offline stats', () => {
     'BuildVadRunJsValue'
   );
   expect(source(jni)).not.toMatch(/\bSegmentList\(/);
+});
+
+it('keeps the vad detect fields on a hit and a miss', () => {
+  expectDetectShape('vad', 'silero_vad', 'model', true);
 });

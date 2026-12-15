@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_SEPARATION_WRAPPER_H
 #define SHERPA_ONNX_SEPARATION_WRAPPER_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-separation-init-defaults.h"
@@ -32,6 +33,7 @@ struct SeparationInitializeResult {
      * attempt list ran (the init failed before it). The bridge reads it from here.
      */
     std::string providerReport;
+    std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 struct SeparationStemAudio {

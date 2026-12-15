@@ -1,3 +1,4 @@
+#include "tts/TtsInitJsValue.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-generation-options.h"
@@ -74,86 +75,20 @@ TtsLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
   return lease;
 }
 
-bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key, jint value) {
-  jclass intClass = env->FindClass("java/lang/Integer");
-  if (!intClass) return false;
-  jmethodID valueOf = env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-  jobject boxed = valueOf ? env->CallStaticObjectMethod(intClass, valueOf, value) : nullptr;
-  env->DeleteLocalRef(intClass);
-  if (!boxed) return false;
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
-/** The detected models of an init as a java.util.ArrayList of { type, modelDir } maps. */
-jobject DetectedModelList(JNIEnv* env, const std::vector<sherpaonnx::DetectedModel>& models) {
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  if (!listClass) return nullptr;
-  jmethodID init = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID add = env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  jobject list = (init && add) ? env->NewObject(listClass, init) : nullptr;
-  env->DeleteLocalRef(listClass);
-  if (!list) return nullptr;
-  for (const auto& model : models) {
-    jmethodID mapPut = nullptr;
-    jobject entry = NewHashMap(env, &mapPut);
-    if (!entry) continue;
-    sherpaonnx::PutString(env, entry, mapPut, "type", model.type);
-    sherpaonnx::PutString(env, entry, mapPut, "modelDir", model.modelDir);
-    env->CallBooleanMethod(list, add, entry);
-    env->DeleteLocalRef(entry);
-  }
-  return list;
-}
-
-/** What a successful init or update reports back (read from the engine before it is published). */
-struct LoadedInfo {
-  int32_t sampleRate = 0;
-  int32_t numSpeakers = 0;
-};
-
-jobject InitResultMap(JNIEnv* env, const sherpaonnx::SoInitError& error, const sherpaonnx::TtsInitializeResult& load,
-                      const sherpaonnx::TtsEngineConfig& config, const LoadedInfo& info) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", !error.failed());
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", load.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", load.providerReport);
-  if (error.failed()) {
-    sherpaonnx::PutString(env, map, mapPut, "code", sherpaonnx::kTtsCodes.codeFor(error.kind));
-    sherpaonnx::PutString(env, map, mapPut, "error", error.message);
-    return map;
-  }
-  sherpaonnx::PutBoolean(env, map, mapPut, "acceptsText", load.acceptsText);
-  PutInt(env, map, mapPut, "sampleRate", info.sampleRate);
-  PutInt(env, map, mapPut, "numSpeakers", info.numSpeakers);
-  if (jobject models = DetectedModelList(env, config.detectedModels)) {
-    jstring key = env->NewStringUTF("detectedModels");
-    env->CallObjectMethod(map, mapPut, key, models);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(models);
-  }
-  return map;
-}
-
 /**
  * The registry re-init of a resolved config: busy check, close, `quiesce.run()` stops the live
  * pipeline of the id (no quiesce for an update: the caller refused it while a pipeline runs),
  * drain, release the old engine, then load under the feature load mutex.
  */
 sherpaonnx::SoInitError ReinitEngine(JNIEnv* env, const std::string& id, const sherpaonnx::TtsEngineConfig& config,
-                                     jobject quiesce, sherpaonnx::TtsInitializeResult* load, LoadedInfo* info) {
+                                     jobject quiesce, sherpaonnx::TtsInitializeResult* load, jobject* success) {
   return sherpaonnx::SoReinitGuarded(
       g_tts, "TTS", id,
       [&](sherpaonnx::TtsWrapper& engine) {
         *load = engine.initialize(config);
         if (load->success) {
-          info->sampleRate = engine.getSampleRate();
-          info->numSpeakers = engine.getNumSpeakers();
+          *success = sherpaonnx::JniInitSuccess(env, sherpaonnx::BuildTtsInitJsValue(
+              *load, config, engine.getSampleRate(), engine.getNumSpeakers()));
         }
         return load->success;
       },
@@ -169,38 +104,23 @@ jobject AudioResultToMap(JNIEnv* env,
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   const bool ok = !audio.samples.empty() && audio.sampleRate > 0;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", ok);
+  if (!sherpaonnx::PutBoolean(env, map, mapPut, "success", ok)) {
+    env->DeleteLocalRef(map);
+    return nullptr;
+  }
   if (!ok) {
-    // Fallback for paths that set no reason (should not happen).
     const sherpaonnx::TtsGenerateError fallback = {
         sherpaonnx::kTtsErrorEmptyOutput, "TTS generated empty audio"};
-    sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          audio.errorCode.empty() ? fallback.code : audio.errorCode);
-    sherpaonnx::PutString(env, map, mapPut, "error",
-                          audio.errorMessage.empty() ? fallback.message : audio.errorMessage);
-    return map;
+    const bool complete =
+        sherpaonnx::PutString(env, map, mapPut, "errorCode",
+                              audio.errorCode.empty() ? fallback.code : audio.errorCode) &&
+        sherpaonnx::PutString(env, map, mapPut, "error",
+                              audio.errorMessage.empty() ? fallback.message : audio.errorMessage);
+    return sherpaonnx::FinishMap(env, map, complete);
   }
-  jfloatArray samples =
-      env->NewFloatArray(static_cast<jsize>(audio.samples.size()));
-  if (samples) {
-    env->SetFloatArrayRegion(samples, 0,
-                             static_cast<jsize>(audio.samples.size()),
-                             audio.samples.data());
-    jstring key = env->NewStringUTF("samples");
-    env->CallObjectMethod(map, mapPut, key, samples);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(samples);
-  }
-  jclass intClass = env->FindClass("java/lang/Integer");
-  jmethodID valueOf =
-      env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-  jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, audio.sampleRate);
-  jstring rateKey = env->NewStringUTF("sampleRate");
-  env->CallObjectMethod(map, mapPut, rateKey, boxed);
-  env->DeleteLocalRef(rateKey);
-  env->DeleteLocalRef(boxed);
-  env->DeleteLocalRef(intClass);
-  return map;
+  const bool complete = sherpaonnx::PutFloatArray(env, map, mapPut, "samples", audio.samples) &&
+                        sherpaonnx::PutInt(env, map, mapPut, "sampleRate", audio.sampleRate);
+  return sherpaonnx::FinishMap(env, map, complete);
 }
 
 std::vector<std::vector<int32_t>> ParsePhonemes(JNIEnv* env,
@@ -399,10 +319,11 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitialize(
     jobject modelPaths, jobject quiesce) try {
   const std::string id = JStringToUtf8(env, instanceId);
 
+  if (env->ExceptionCheck()) return nullptr;
   sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
   sherpaonnx::TtsEngineConfig config;
   sherpaonnx::TtsInitializeResult load;
-  LoadedInfo info;
+  jobject success = nullptr;
   if (!error.failed()) {
     sherpaonnx::OptionMap optionMap;
     sherpaonnx::OptionMap pathMap;
@@ -415,13 +336,15 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInitialize(
       error = sherpaonnx::ResolveTtsInit(optionMap, pathMap, &config);
     }
   }
-  if (!error.failed()) error = ReinitEngine(env, id, config, quiesce, &load, &info);
+  if (!error.failed()) error = ReinitEngine(env, id, config, quiesce, &load, &success);
   if (error.failed()) {
     LOGE("nativeInitialize failed id=%s: %s", id.c_str(), error.message.c_str());
   } else {
     LOGI("nativeInitialize ok id=%s type=%s", id.c_str(), sherpaonnx::TtsModelKindToString(config.kind));
   }
-  return InitResultMap(env, error, load, config, info);
+  if (!error.failed()) return success;
+  if (success) env->DeleteLocalRef(success);
+  return sherpaonnx::JniInitFailure(env, sherpaonnx::kTtsCodes, error, load.providerReport);
 } catch (const std::exception& e) {
   return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kTtsCodes, sherpaonnx::IsOutOfMemory(e));
 } catch (...) {
@@ -438,10 +361,11 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeUpdateParams(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject overrides, jboolean pipelineRunning) try {
   const std::string id = JStringToUtf8(env, instanceId);
 
+  if (env->ExceptionCheck()) return nullptr;
   sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
   sherpaonnx::TtsEngineConfig config;
   sherpaonnx::TtsInitializeResult load;
-  LoadedInfo info;
+  jobject success = nullptr;
   if (!error.failed()) {
     sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
     sherpaonnx::TtsEngineConfig current;
@@ -468,11 +392,13 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeUpdateParams(
       }
     }
   }
-  if (!error.failed()) error = ReinitEngine(env, id, config, /*quiesce=*/nullptr, &load, &info);
+  if (!error.failed()) error = ReinitEngine(env, id, config, /*quiesce=*/nullptr, &load, &success);
   if (error.failed()) {
     LOGE("nativeUpdateParams failed id=%s: %s", id.c_str(), error.message.c_str());
   }
-  return InitResultMap(env, error, load, config, info);
+  if (!error.failed()) return success;
+  if (success) env->DeleteLocalRef(success);
+  return sherpaonnx::JniInitFailure(env, sherpaonnx::kTtsCodes, error, load.providerReport);
 } catch (const std::exception& e) {
   return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kTtsCodes, sherpaonnx::IsOutOfMemory(e));
 } catch (...) {
@@ -489,11 +415,12 @@ Java_com_sherpaonnx_tts_nativeapi_TtsNative_nativeInstanceInfo(
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(lease->getSampleRate()));
-  PutInt(env, map, mapPut, "numSpeakers", static_cast<jint>(lease->getNumSpeakers()));
-  sherpaonnx::PutBoolean(env, map, mapPut, "acceptsText", lease->acceptsText());
-  sherpaonnx::PutString(env, map, mapPut, "modelType", sherpaonnx::TtsModelKindToString(lease->getModelKind()));
-  return map;
+  const bool complete =
+      sherpaonnx::PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(lease->getSampleRate())) &&
+      sherpaonnx::PutInt(env, map, mapPut, "numSpeakers", static_cast<jint>(lease->getNumSpeakers())) &&
+      sherpaonnx::PutBoolean(env, map, mapPut, "acceptsText", lease->acceptsText()) &&
+      sherpaonnx::PutString(env, map, mapPut, "modelType", sherpaonnx::TtsModelKindToString(lease->getModelKind()));
+  return sherpaonnx::FinishMap(env, map, complete);
 }
 
 // The generation options of a live pipeline start: the same resolve and model type policy as a

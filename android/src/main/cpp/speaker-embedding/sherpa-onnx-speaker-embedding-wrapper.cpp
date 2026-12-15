@@ -100,6 +100,7 @@ SpeakerEmbeddingInitializeResult SpeakerEmbeddingExtractorWrapper::initialize(
 
   auto st = pImpl->runner.Acquire(opts);
   result.providerReport = pImpl->runner.providerReport();
+  result.providerAttempts = pImpl->runner.providerResult().attempts;
   if (!st.ok) {
     result.error = st.message;
     result.outOfMemory = st.code == speaker_embedding::kErrOutOfMemory;

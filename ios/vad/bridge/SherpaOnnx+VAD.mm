@@ -1,11 +1,10 @@
+#include "common/DetectResultValue.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #include "SoLifecycleGuard.h"
 #include "SoValueObjC.h"
 #include "VadJsValue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
-#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
-#include "sherpa-onnx-model-path-fill.h"
 
 #include "AudioRegistry.h"
 #include "SegmentRegistry.h"
@@ -29,8 +28,6 @@
 #include <algorithm>
 
 #include "sherpa-onnx-model-detect.h"
-#include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
-#include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-vad.h"
 #include <map>
 #import "../../provider/SherpaProviderErrors.h"
@@ -113,46 +110,7 @@ extern "C" void sherpaonnx_vad_invalidate_all(void) {
     sherpaonnx::VadDetectResult result =
         sherpaonnx::DetectVadModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
 
-    NSMutableDictionary *resultDict = [NSMutableDictionary dictionary];
-    resultDict[@"success"] = @(result.ok);
-    resultDict[@"isStreaming"] = @(result.isStreaming);
-    if (!result.error.empty()) {
-      resultDict[@"error"] = [NSString stringWithUTF8String:result.error.c_str()];
-    }
-    resultDict[@"modelType"] = @(sherpaonnx::VadModelKindToString(result.selectedKind));
-
-    NSMutableArray *detectedModels = [NSMutableArray array];
-    for (const auto &model : result.detectedModels) {
-      [detectedModels addObject:@{
-        @"type": [NSString stringWithUTF8String:model.type.c_str()] ?: @"",
-        @"modelDir": [NSString stringWithUTF8String:model.modelDir.c_str()] ?: @""
-      }];
-    }
-    resultDict[@"detectedModels"] = detectedModels;
-
-    if (!result.detectionSources.empty()) {
-      NSMutableArray *sources = [NSMutableArray array];
-      for (const auto source : result.detectionSources) {
-        [sources addObject:[NSString stringWithUTF8String:sherpaonnx::DetectionSourceToLiteral(source)]];
-      }
-      resultDict[@"detectionSources"] = sources;
-    }
-
-    if (!result.derivedLanguages.empty()) {
-      resultDict[@"languages"] =
-          sherpaonnx::detect::bridge::PublicLanguageRowsToNSArray(result.derivedLanguages);
-    }
-
-    if (!result.quantization.empty()) {
-      resultDict[@"quantization"] = [NSString stringWithUTF8String:result.quantization.c_str()];
-    }
-
-    if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
-            sherpaonnx::VadModelPathsToStringMap(result.paths))) {
-      resultDict[@"paths"] = paths;
-    }
-
-    resolve(resultDict);
+    resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
   } @catch (NSException *exception) {
     reject(@"VAD_DETECT_FAILED",
            [NSString stringWithFormat:@"VAD detect failed: %@", exception.reason],
@@ -210,11 +168,13 @@ extern "C" void sherpaonnx_vad_invalidate_all(void) {
   sherpaonnx::VadEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveVadInit(optionMap, pathMap, &config);
   sherpaonnx::VadEngineInitializeResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         g_vad_engines, "VAD", iid,
         [&](sherpaonnx::VadEngineWrapper &engine) {
           load = engine.initialize(config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildVadInitJsValue(load));
           return load.success;
         },
         [&] { StopVadPipelinesForInstance(iid); }, [&] { return sherpaonnx::VadLoadError(load); });
@@ -223,7 +183,7 @@ extern "C" void sherpaonnx_vad_invalidate_all(void) {
     SherpaRejectInitFailure(reject, sherpaonnx::kVadCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  resolve(SoValueToNSDictionary(sherpaonnx::BuildVadInitJsValue(load)));
+  resolve(payload);
     });
   } catch (...) {
     guard.rejectException();

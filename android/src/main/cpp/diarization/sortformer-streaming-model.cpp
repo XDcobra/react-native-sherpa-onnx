@@ -332,9 +332,10 @@ Status SortformerStreamingModel::LoadMetadata(const std::string& model_path,
 
 Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& config) {
   provider_report_.clear();
+  provider_attempts_.clear();
   // The init attempt list (ProviderLadder.h): the caller's providers in order.
   Status last = Status::Ok();
-  const auto ladder = sherpa_onnx::RunProviderLadder(
+  auto ladder = sherpa_onnx::RunProviderLadder(
       config.provider.empty() ? "cpu" : config.provider, "sortformer",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         StreamingDiarizerConfig step_config = config;
@@ -352,6 +353,7 @@ Status SortformerStreamingModel::Initialize(const StreamingDiarizerConfig& confi
       },
           sherpa_onnx::EngineKind::kOwnSession);
   provider_report_ = ladder.ReportJson();
+  provider_attempts_ = std::move(ladder.attempts);
   if (!ladder.ok) {
     // Every attempt failed or was unavailable and the last was not cpu: the provider
     // is the problem, so the code is the provider-failed one, never a model-load error.

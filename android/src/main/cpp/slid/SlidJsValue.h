@@ -10,9 +10,7 @@
 namespace sherpaonnx {
 
 inline so::Value BuildSlidInitJsValue(const SlidInitializeResult& load) {
-  auto out = BuildProviderJsValue(load.executionProvider, load.providerAttempts);
-  out.Set("success", so::Value::Bool(true));
-  return out;
+  return BuildInitSuccessValue(load);
 }
 
 inline so::Value BuildSlidIdentifyJsValue(const std::string& lang, int64_t durationUs, double elapsedMs) {

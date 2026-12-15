@@ -1,5 +1,8 @@
 #include "sherpa-onnx-detect-jni-common.h"
 #include "jni/jni_engine_registry.h"
+#include "jni/jni_result.h"
+#include "SpeakerEmbeddingJsValue.h"
+#include "speaker-embedding-types.h"
 #include "jni/jni_utf8.h"
 #include "sherpa-onnx-speaker-embedding-init.h"
 #include "sherpa-onnx-speaker-embedding-wrapper.h"
@@ -13,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 #include "jni/jni_common.h"
 
@@ -25,7 +29,6 @@ namespace {
 
 using sherpaonnx::kSpeakerEmbeddingCodes;
 using sherpaonnx::kSpeakerEmbeddingManagerCodes;
-using sherpaonnx::PutInt;
 using sherpaonnx::SpeakerEmbeddingExtractorLease;
 using sherpaonnx::SpeakerEmbeddingManagerLease;
 using sherpaonnx::SpeakerEmbeddingExtractors;
@@ -47,38 +50,28 @@ jobject OkMap(JNIEnv* env, bool ok) {
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "ok", ok);
-  return map;
+  return sherpaonnx::FinishMap(env, map, sherpaonnx::PutBoolean(env, map, mapPut, "ok", ok));
 }
 
-/** The embedding of a compute as a result map; a failed one carries its code and message. */
-jobject ComputeResultMap(JNIEnv* env, const std::vector<float>& embedding,
-                         const sherpaonnx::SpeakerEmbeddingExtractorWrapper& extractor,
-                         int sampleRate = 0) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  const bool ok = !embedding.empty();
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", ok);
-  // The rate of the buffer a buffer run read (the caller converts samples to time with it).
-  if (sampleRate > 0) sherpaonnx::PutInt(env, map, mapPut, "sampleRate", sampleRate);
-  if (!ok) {
-    sherpaonnx::PutString(env, map, mapPut, "error",
-                          extractor.lastError().empty() ? "Speaker embedding compute failed" : extractor.lastError());
-    sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          extractor.lastErrorCode().empty() ? "SPEAKER_EMBEDDING_COMPUTE_FAILED"
-                                                            : extractor.lastErrorCode());
-    return map;
+so::Value ComputeFailure(const std::string& code, const std::string& message) {
+  auto out = so::Value::MakeMap();
+  out.Set("success", so::Value::Bool(false));
+  out.Set("error", so::Value::String(sherpaonnx::SpeakerComputeErrorMessage(message)));
+  out.Set("errorCode", so::Value::String(sherpaonnx::SpeakerComputeErrorCode(code)));
+  return out;
+}
+
+// Only a clamped-away range can succeed without a vector from the extractor.
+so::Value ComputeValue(std::vector<float> embedding,
+                       const sherpaonnx::SpeakerEmbeddingExtractorWrapper& extractor,
+                       int sampleRate = 0, bool rangeEmpty = false) {
+  if (embedding.empty() && !rangeEmpty) {
+    return ComputeFailure(extractor.lastErrorCode(), extractor.lastError());
   }
-  jfloatArray embArray = env->NewFloatArray(static_cast<jsize>(embedding.size()));
-  if (embArray) {
-    env->SetFloatArrayRegion(embArray, 0, static_cast<jsize>(embedding.size()), embedding.data());
-    jstring key = env->NewStringUTF("embedding");
-    env->CallObjectMethod(map, mapPut, key, embArray);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(embArray);
-  }
-  return map;
+  auto out = sherpaonnx::BuildSpeakerEmbeddingJsValue(std::move(embedding));
+  out.Set("success", so::Value::Bool(true));
+  if (sampleRate > 0) out.Set("sampleRate", so::Value::Int(sampleRate));
+  return out;
 }
 
 }  // namespace
@@ -103,9 +96,8 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
         return engine.initialize(config);
       },
       [](const Result& r) { return sherpaonnx::SpeakerEmbeddingLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
-        sherpaonnx::PutString(e, map, put, "modelType", r.modelType);
-        if (r.dim > 0) PutInt(e, map, put, "dim", r.dim);
+      [](const Config&, const Result& r) {
+        return sherpaonnx::BuildSpeakerEmbeddingInitJsValue(r);
       });
 }
 
@@ -132,24 +124,19 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   // The instance first (a coded throw), under a lease for the whole call.
   SpeakerEmbeddingExtractorLease extractor = AcquireExtractorOrThrow(env, instanceId);
   if (!extractor) return nullptr;
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
-  if (samples == nullptr || sampleRate <= 0) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", "invalid compute args");
-    sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "SPEAKER_EMBEDDING_INVALID_ARGUMENT");
-    return map;
-  }
-
-  jsize n = env->GetArrayLength(samples);
-  std::vector<float> input(static_cast<size_t>(n));
-  if (n > 0) {
-    env->GetFloatArrayRegion(samples, 0, n, input.data());
-  }
-  return ComputeResultMap(env, extractor->computeFromSamples(input, sampleRate), *extractor);
+  return sherpaonnx::JniResult(env, [&] {
+    if (!samples || sampleRate <= 0) {
+      return ComputeFailure(sherpaonnx::speaker_embedding::kErrInvalidArgument, "invalid compute args");
+    }
+    const jsize n = env->GetArrayLength(samples);
+    if (env->ExceptionCheck()) return so::Value();
+    std::vector<float> input(static_cast<size_t>(n));
+    if (n > 0) {
+      env->GetFloatArrayRegion(samples, 0, n, input.data());
+      if (env->ExceptionCheck()) return so::Value();
+    }
+    return ComputeValue(extractor->computeFromSamples(input, sampleRate), *extractor);
+  });
 }
 
 JNIEXPORT jobject JNICALL
@@ -159,11 +146,13 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   // An empty operation id registers nothing and can never be cancelled.
   sherpaonnx::cancel::ScopedCancel operation(sherpaonnx::JStringToUtf8(env, operationId),
                                              sherpaonnx::cancel::Early::kHonour);
+  if (env->ExceptionCheck()) return nullptr;
   // The run registers before it leases (a destroy / re-init quiesce then sees every run that holds or
   // is about to hold a lease and cancels it: SPEAKER_EMBEDDING_CANCELLED, template v2.5); its stop
   // also cancels the operation's token, which the compute polls.
   const sherpaonnx::so_run::RunGuard run(sherpaonnx::SpeakerEmbeddingRuns(),
                                          sherpaonnx::JStringToUtf8(env, instanceId));
+  if (env->ExceptionCheck()) return nullptr;
   run.Link(operation.token());
   // The instance first (a coded throw), under a lease for the whole run: the buffer view and the compute.
   SpeakerEmbeddingExtractorLease extractor = AcquireExtractorOrThrow(env, instanceId);
@@ -178,31 +167,16 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
                                           startSample, endSample, &view, &rangeEmpty)) {
     return nullptr;
   }
-  if (rangeEmpty) {
-    // A range without a sample: no embedding, no compute (not an error).
-    jmethodID mapPut = nullptr;
-    jobject map = NewHashMap(env, &mapPut);
-    if (!map) return nullptr;
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", true);
-    sherpaonnx::PutBoolean(env, map, mapPut, "rangeEmpty", true);
-    sherpaonnx::PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(view.sampleRate));
-    return map;
-  }
-  if (view.sampleRate <= 0) {
-    jmethodID mapPut = nullptr;
-    jobject map = NewHashMap(env, &mapPut);
-    if (!map) return nullptr;
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", "invalid compute args");
-    sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "SPEAKER_EMBEDDING_INVALID_ARGUMENT");
-    return map;
-  }
-  return ComputeResultMap(
-      env,
-      extractor->computeFromSamples(view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
-                                    view.sampleRate, operation.token().get()),
-      *extractor, static_cast<int>(view.sampleRate));
+  return sherpaonnx::JniResult(env, [&] {
+    if (rangeEmpty) return ComputeValue({}, *extractor, view.sampleRate, true);
+    if (view.sampleRate <= 0) {
+      return ComputeFailure(sherpaonnx::speaker_embedding::kErrInvalidArgument, "invalid compute args");
+    }
+    return ComputeValue(
+        extractor->computeFromSamples(view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
+                                      view.sampleRate, operation.token().get()),
+        *extractor, view.sampleRate);
+  });
 }
 
 // Whether the id has a usable engine in the shared registry (a lease taken and dropped at once).
@@ -251,22 +225,37 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
         return sherpaonnx::LoadSpeakerEmbeddingManager(engine, config);
       },
       [](const Result& r) { return sherpaonnx::SpeakerEmbeddingManagerLoadError(r); },
-      [](JNIEnv*, jobject, jmethodID, const Config&, const Result&) {});
+      [](const Config&, const Result&) {
+        return sherpaonnx::BuildSpeakerManagerInitJsValue();
+      });
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeManagerAdd(
     JNIEnv* env, jclass /* clazz */, jstring managerId, jstring name,
-    jfloatArray embeddings, jint count) {
-  SpeakerEmbeddingManagerLease manager = AcquireManagerOrThrow(env, managerId);
-  if (!manager) return nullptr;
-  const std::string nameStr = sherpaonnx::JStringToUtf8(env, name);
-  jsize n = embeddings != nullptr ? env->GetArrayLength(embeddings) : 0;
-  std::vector<float> flat(static_cast<size_t>(n));
-  if (n > 0) {
-    env->GetFloatArrayRegion(embeddings, 0, n, flat.data());
-  }
-  return OkMap(env, manager->add(nameStr, flat, count));
+    jfloatArray embeddings, jint count, jboolean includeEmbeddings) {
+  return sherpaonnx::JniResult(env, [&] {
+    // All ranges clamped away. Enrollment already checked the manager before computing.
+    if (includeEmbeddings == JNI_TRUE && count == 0) {
+      return sherpaonnx::BuildSpeakerManagerAddJsValue(false, std::vector<float>{});
+    }
+    SpeakerEmbeddingManagerLease manager = AcquireManagerOrThrow(env, managerId);
+    if (!manager) return so::Value();
+    const std::string nameStr = sherpaonnx::JStringToUtf8(env, name);
+    if (env->ExceptionCheck()) return so::Value();
+    const jsize n = embeddings ? env->GetArrayLength(embeddings) : 0;
+    if (env->ExceptionCheck()) return so::Value();
+    std::vector<float> flat(static_cast<size_t>(n));
+    if (n > 0) {
+      env->GetFloatArrayRegion(embeddings, 0, n, flat.data());
+      if (env->ExceptionCheck()) return so::Value();
+    }
+    const bool ok = manager->add(nameStr, flat, count);
+    if (includeEmbeddings == JNI_TRUE) {
+      return sherpaonnx::BuildSpeakerManagerAddJsValue(ok, std::move(flat));
+    }
+    return sherpaonnx::BuildSpeakerManagerAddJsValue(ok, std::nullopt);
+  });
 }
 
 JNIEXPORT jobject JNICALL
@@ -287,12 +276,12 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   std::vector<float> emb(static_cast<size_t>(n));
   if (n > 0) {
     env->GetFloatArrayRegion(embedding, 0, n, emb.data());
+    if (env->ExceptionCheck()) return nullptr;
   }
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  sherpaonnx::PutString(env, map, mapPut, "name", manager->search(emb, threshold));
-  return map;
+  return sherpaonnx::FinishMap(env, map, sherpaonnx::PutString(env, map, mapPut, "name", manager->search(emb, threshold)));
 }
 
 JNIEXPORT jobject JNICALL
@@ -306,6 +295,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   std::vector<float> emb(static_cast<size_t>(n));
   if (n > 0) {
     env->GetFloatArrayRegion(embedding, 0, n, emb.data());
+    if (env->ExceptionCheck()) return nullptr;
   }
   return OkMap(env, manager->verify(nameStr, emb, threshold));
 }
@@ -364,30 +354,11 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
     JNIEnv* env, jclass /* clazz */, jstring managerId, jstring name) {
   SpeakerEmbeddingManagerLease manager = AcquireManagerOrThrow(env, managerId);
   if (!manager) return nullptr;
-  const std::optional<std::vector<float>> embedding =
-      manager->getEmbedding(sherpaonnx::JStringToUtf8(env, name));
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  jstring key = env->NewStringUTF("embedding");
-  if (!key) return map;
-  if (embedding.has_value()) {
-    jfloatArray embArray =
-        env->NewFloatArray(static_cast<jsize>(embedding->size()));
-    if (embArray) {
-      if (!embedding->empty()) {
-        env->SetFloatArrayRegion(embArray, 0,
-                                 static_cast<jsize>(embedding->size()),
-                                 embedding->data());
-      }
-      env->CallObjectMethod(map, mapPut, key, embArray);
-      env->DeleteLocalRef(embArray);
-    }
-  } else {
-    env->CallObjectMethod(map, mapPut, key, nullptr);
-  }
-  env->DeleteLocalRef(key);
-  return map;
+  return sherpaonnx::JniResult(env, [&] {
+    const auto speaker = sherpaonnx::JStringToUtf8(env, name);
+    if (env->ExceptionCheck()) return so::Value();
+    return sherpaonnx::BuildSpeakerEmbeddingJsValue(manager->getEmbedding(speaker));
+  });
 }
 
 // Destroy of a manager, deferred-free like an extractor: `quiesce.run()` stops the speaker

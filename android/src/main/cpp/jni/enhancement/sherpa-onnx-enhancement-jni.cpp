@@ -1,3 +1,4 @@
+#include "enhancement/EnhancementJsValue.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-enhancement-init.h"
 #include "sherpa-onnx-enhancement-wrapper.h"
@@ -76,11 +77,8 @@ jobject InitializeEngine(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& regi
       sherpaonnx::ResolveEnhancementInit,
       [](Engine& engine, const Config& config) { return engine.initialize(config); },
       [](const Result& r) { return sherpaonnx::EnhancementLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
-        sherpaonnx::PutString(e, map, put, "modelType", r.modelType);
-        if (r.sampleRate > 0) PutInt(e, map, put, "sampleRate", r.sampleRate);
-        if (r.frameShiftInSamples > 0) PutInt(e, map, put, "frameShiftInSamples", r.frameShiftInSamples);
-        sherpaonnx::JniPutDetectedModels(e, map, put, r.detectedModels);
+      [](const Config&, const Result& r) {
+        return sherpaonnx::BuildEnhancementInitJsValue(r, std::is_same_v<Engine, sherpaonnx::OnlineEnhancementWrapper>);
       });
 }
 
@@ -89,32 +87,18 @@ jobject AudioResultToJava(JNIEnv* env, const sherpaonnx::EnhancedAudioResult& au
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
   if (!audio.error.empty()) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error", audio.error);
-    if (!audio.errorCode.empty()) {
-      sherpaonnx::PutString(env, map, mapPut, "errorCode", audio.errorCode);
-    }
-    if (audio.outOfMemory) {
-      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-    }
-    return map;
+    const bool complete =
+        sherpaonnx::PutBoolean(env, map, mapPut, "success", false) &&
+        sherpaonnx::PutString(env, map, mapPut, "error", audio.error) &&
+        (audio.errorCode.empty() || sherpaonnx::PutString(env, map, mapPut, "errorCode", audio.errorCode)) &&
+        (!audio.outOfMemory || sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true));
+    return sherpaonnx::FinishMap(env, map, complete);
   }
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", true);
-  if (audio.sampleRate > 0) {
-    PutInt(env, map, mapPut, "sampleRate", audio.sampleRate);
-  }
-  jfloatArray samples = env->NewFloatArray(static_cast<jsize>(audio.samples.size()));
-  if (samples) {
-    if (!audio.samples.empty()) {
-      env->SetFloatArrayRegion(samples, 0, static_cast<jsize>(audio.samples.size()),
-                               audio.samples.data());
-    }
-    jstring key = env->NewStringUTF("samples");
-    env->CallObjectMethod(map, mapPut, key, samples);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(samples);
-  }
-  return map;
+  const bool complete =
+      sherpaonnx::PutBoolean(env, map, mapPut, "success", true) &&
+      (audio.sampleRate <= 0 || PutInt(env, map, mapPut, "sampleRate", audio.sampleRate)) &&
+      sherpaonnx::PutFloatArray(env, map, mapPut, "samples", audio.samples);
+  return sherpaonnx::FinishMap(env, map, complete);
 }
 
 /** The result map of a voice sample: success, or the failure kind and the provider code. */
@@ -122,20 +106,13 @@ jobject VoiceSampleResultToJava(JNIEnv* env, const sherpaonnx::SetVoiceSampleRes
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  if (!result.error.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  }
-  if (!result.errorCode.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
-  }
-  if (result.engineFailed) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "engineFailed", true);
-  }
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  return map;
+  const bool complete =
+      sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success) &&
+      (result.error.empty() || sherpaonnx::PutString(env, map, mapPut, "error", result.error)) &&
+      (result.errorCode.empty() || sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode)) &&
+      (!result.engineFailed || sherpaonnx::PutBoolean(env, map, mapPut, "engineFailed", true)) &&
+      (!result.outOfMemory || sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true));
+  return sherpaonnx::FinishMap(env, map, complete);
 }
 
 }  // namespace

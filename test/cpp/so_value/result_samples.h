@@ -4,9 +4,21 @@
 #include <map>
 #include <string>
 #include <utility>
+#include <type_traits>
+
+#include "kws/sherpa-onnx-kws-engine-wrapper.h"
+#include "stt/sherpa-onnx-online-stt-engine-wrapper.h"
 #include <vector>
 
+#include "common/DetectResultValue.h"
+#include "alignment/AlignmentJsValue.h"
+#include "enhancement/EnhancementJsValue.h"
+#include "separation/SeparationJsValue.h"
+#include "stt/SttInitJsValue.h"
+#include "tts/TtsInitJsValue.h"
 #include "audio_tagging/AudioTaggingJsValue.h"
+#include "diarization/DiarizationJsValue.h"
+#include "speaker-embedding/SpeakerEmbeddingJsValue.h"
 #include "kws/KwsJsValue.h"
 #include "punctuation/PunctuationJsValue.h"
 #include "slid/SlidJsValue.h"
@@ -82,9 +94,234 @@ inline Samples Punctuation() {
   };
 }
 
+inline Samples SpeakerEmbedding() {
+  using namespace sherpaonnx;
+  return {
+      {"speaker_compute", BuildSpeakerEmbeddingJsValue(std::vector<float>{0.125f, -0.5f, 1.f})},
+      {"speaker_empty", BuildSpeakerEmbeddingJsValue(std::vector<float>{})},
+      {"speaker_get", BuildSpeakerEmbeddingJsValue(std::vector<float>{0.25f, -1.f})},
+      {"speaker_missing", BuildSpeakerEmbeddingJsValue(std::nullopt)},
+      {"speaker_get_empty", BuildSpeakerEmbeddingJsValue(std::vector<float>{})},
+      {"speaker_enroll", BuildSpeakerManagerAddJsValue(true, std::vector<float>{0.125f, -0.5f, 0.25f, 1.f})},
+      {"speaker_enroll_failed", BuildSpeakerManagerAddJsValue(false, std::vector<float>{0.125f, -0.5f})},
+      {"speaker_enroll_empty", BuildSpeakerManagerAddJsValue(false, std::vector<float>{})},
+      {"speaker_add", BuildSpeakerManagerAddJsValue(true, std::nullopt)},
+  };
+}
+
+inline Samples Diarization() {
+  using namespace sherpaonnx;
+  DiarizationProcessResult result;
+  result.success = true;
+  result.segments = {{0.25f, 1.5f, 1, -1.f}, {1.5f, 2.f, 0}};
+  result.numSpeakers = 2;
+  result.sampleRate = 16000;
+  result.speakersPerFrame = {0, 2, 1};
+  DiarizationProcessResult empty;
+  empty.success = true;
+  return {
+      {"diar_process", BuildDiarizationProcessJsValue(result)},
+      {"diar_empty", BuildDiarizationProcessJsValue(empty)},
+      {"diar_written", BuildDiarizationProcessJsValue(result, 8000)},
+      {"diar_written_empty", BuildDiarizationProcessJsValue(empty, 8000)},
+      {"diar_feed", BuildDiarizationFeedJsValue({true, "", "", {{0.25f, 1.5f, 1}, {1.5f, 2.f, 0}}})},
+      {"diar_feed_empty", BuildDiarizationFeedJsValue({true, "", "", {}})},
+      {"diar_feed_error", BuildDiarizationFeedJsValue({false, "failed", "DIARIZATION_FAILED", {}})},
+      {"diar_clusters", BuildDiarizationClusterEmbeddingsJsValue({{2, {0.5f, 0.f, -0.25f}}, {0, {}}})},
+      {"diar_clusters_empty", BuildDiarizationClusterEmbeddingsJsValue({})},
+  };
+}
+
+template <class Result>
+void AddDetect(Samples& out, const std::string& name, Result hit, Result miss, const std::string& type) {
+  hit.detectedModels = {{type, "/m"}, {"other", ""}};
+  hit.quantization = "int8";
+  out.emplace_back(name + "_detect", sherpaonnx::BuildDetectResultValue(hit));
+  out.emplace_back(name + "_miss", sherpaonnx::BuildDetectResultValue(miss));
+}
+
+template <class Result>
+void EngineDetect(Samples& out, const std::string& name, Result hit, const std::string& type) {
+  using namespace sherpaonnx;
+  hit.ok = true;
+  hit.detectionSources = {DetectionSource::kFileListing, DetectionSource::kDirName};
+  hit.derivedLanguages = {{"en", "en-US"}};
+  Result miss;
+  miss.error = "missing";
+  if constexpr (std::is_same_v<Result, SttDetectResult>) miss.isHardwareSpecificUnsupported = true;
+  AddDetect(out, name, hit, miss, type);
+}
+
+inline Samples Detect() {
+  using namespace sherpaonnx;
+  Samples out;
+  DiarizationDetectResult diar;
+  diar.selectedKind = DiarizationModelKind::kSortformer;
+  diar.paths.metadata = "/file";
+  diar.isStreaming = true;
+  EngineDetect(out, "diar", diar, "sortformer");
+
+  SeparationDetectResult sep;
+  sep.selectedKind = SeparationModelKind::kUvr;
+  sep.paths.model = "/file";
+  EngineDetect(out, "sep", sep, "uvr");
+
+  SpeakerEmbeddingDetectResult speaker;
+  speaker.selectedKind = SpeakerEmbeddingModelKind::kWespeaker;
+  speaker.paths.model = "/file";
+  EngineDetect(out, "speaker", speaker, "wespeaker");
+
+  LanguageIdDetectResult slid;
+  slid.selectedKind = LanguageIdModelKind::kWhisper;
+  slid.paths.encoder = "/file";
+  EngineDetect(out, "slid", slid, "whisper");
+
+  AudioTaggingDetectResult tag;
+  tag.selectedKind = AudioTaggingModelKind::kCed;
+  tag.paths.labels = "/file";
+  EngineDetect(out, "tag", tag, "ced");
+
+  VadDetectResult vad;
+  vad.selectedKind = VadModelKind::kSileroVad;
+  vad.paths.model = "/file";
+  vad.isStreaming = true;
+  EngineDetect(out, "vad", vad, "silero_vad");
+
+  EnhancementDetectResult enhance;
+  enhance.selectedKind = EnhancementModelKind::kGtcrn;
+  enhance.paths.model = "/file";
+  enhance.isStreaming = true;
+  EngineDetect(out, "enhance", enhance, "gtcrn");
+
+  KwsDetectResult kws;
+  kws.selectedKind = KwsModelKind::kTransducer;
+  kws.paths.keywords = "/file";
+  kws.isStreaming = true;
+  EngineDetect(out, "kws", kws, "transducer");
+
+  PunctuationDetectResult punct;
+  punct.selectedKind = PunctuationModelKind::kCnnBilstm;
+  punct.paths.bpe_vocab = "/file";
+  punct.isStreaming = true;
+  EngineDetect(out, "punct", punct, "cnn_bilstm");
+
+  AlignmentDetectResult align;
+  align.selectedKind = AlignmentModelKind::kWav2Vec2;
+  align.paths.vocab = "/file";
+  EngineDetect(out, "align", align, "wav2vec2");
+
+  SttDetectResult stt;
+  stt.selectedKind = SttModelKind::kTransducer;
+  stt.paths.qnn.encoder = "/file";
+  stt.isStreaming = true;
+  EngineDetect(out, "stt", stt, "transducer");
+
+  TtsDetectResult tts;
+  tts.selectedKind = TtsModelKind::kVits;
+  tts.paths.ttsModel = "/file";
+  tts.numSpeakers = 0;
+  tts.sizeTier = "tiny";
+  tts.lexiconLanguages = {{"/lex", "default"}};
+  EngineDetect(out, "tts", tts, "vits");
+
+  sherpa_onnx::ocr::OcrDetectResult ocr, failed;
+  ocr.ok = ocr.hasDet = ocr.hasRec = true;
+  ocr.family = ocr.modelType = "ppocr";
+  ocr.sizeTier = "tiny";
+  ocr.paths.rec_dict = "/file";
+  ocr.languages = {{"en", "en-US"}};
+  ocr.detectionSources = {"fileListing", "dirName"};
+  failed.errorCode = "OCR_DETECT_FAILED";
+  failed.errorMessage = "missing";
+  AddDetect(out, "ocr", ocr, failed, "ppocr");
+
+  UnifiedModelDetectResult unified, miss;
+  unified.success = unified.matched = unified.isStreaming = true;
+  unified.modelType = "transducer";
+  unified.category = "stt";
+  unified.paths = {{"encoder", "/file"}, {"decoder", ""}};
+  unified.qnn = {{"inputFrames", "30"}, {"empty", ""}};
+  unified.languages = {{"en", "en-US"}};
+  unified.detectionSources = {"fileListing", "dirName"};
+  miss.error = "missing";
+  AddDetect(out, "unified", unified, miss, "transducer");
+  return out;
+}
+
+inline Samples Init() {
+  using namespace sherpaonnx;
+  DiarizationInitializeResult diar;
+  diar.sampleRate = 16000;
+  diar.embeddingDim = 192;  // Native only.
+  diar.providerAttempts = {{"cpu", "segmentation", "created", "", "", 3},
+                           {"cpu", "embedding", "created", "", "", 3}};
+  StreamingDiarizationInitResult stream;
+  stream.sampleRate = 16000;
+  stream.maxSpeakers = 4;
+  stream.feedSamples = 320;
+  stream.strideSamples = 160;
+  stream.latencySeconds = 0.25f;
+  SeparationInitializeResult sep;
+  sep.sampleRate = 44100;
+  sep.numStems = 2;
+  sep.modelType = "uvr";
+  sep.detectedModels = {{"uvr", "/m"}};
+  SpeakerEmbeddingInitializeResult speaker;
+  speaker.dim = 192;
+  speaker.modelType = "wespeaker";
+  AudioTaggingEngineConfig tag;
+  tag.modelType = "ced";
+  tag.topK = 5;
+  EnhancementInitializeResult enhance;
+  enhance.modelType = "gtcrn";
+  enhance.sampleRate = 16000;
+  enhance.frameShiftInSamples = 160;
+  AlignmentEngineConfig align;
+  align.hasModel = true;
+  align.vocabPath = "/v";
+  SttInitializeResult stt{};
+  stt.modelType = "whisper";
+  stt.decodingMethod = "greedy_search";
+  stt.detectedModels = {{"whisper", "/m"}};
+  TtsEngineConfig config;
+  config.detectedModels = {{"vits", "/m"}};
+  TtsInitializeResult tts{};
+  tts.acceptsText = false;
+  Samples samples = {
+      {"diar_init", BuildDiarizationInitJsValue(diar)},
+      {"diar_stream_init", BuildStreamingDiarizationInitJsValue(stream)},
+      {"sep_init", BuildSeparationInitJsValue(sep)},
+      {"sep_empty_init", BuildSeparationInitJsValue({})},
+      {"speaker_init", BuildSpeakerEmbeddingInitJsValue(speaker)},
+      {"speaker_manager_init", BuildSpeakerManagerInitJsValue()},
+      {"tag_init", BuildAudioTaggingInitJsValue({}, tag)},
+      {"enhance_init", BuildEnhancementInitJsValue(enhance, false)},
+      {"enhance_stream_init", BuildEnhancementInitJsValue(enhance, true)},
+      {"kws_init", BuildInitSuccessValue(KwsEngineInitResult{})},
+      {"align_init", BuildAlignmentInitJsValue({}, align, "a")},
+      {"align_empty_init", BuildAlignmentInitJsValue({}, {}, "a")},
+      {"stt_init", BuildSttInitJsValue(stt)},
+      {"stt_stream_init", BuildInitSuccessValue(OnlineSttInitResult{})},
+      {"tts_init", BuildTtsInitJsValue(tts, config, 22050, 0)},
+  };
+  speaker.modelType.clear();
+  enhance.modelType = " \t";
+  tag.modelType = "\n";
+  stt.modelType = " ";
+  stt.decodingMethod.clear();
+  stt.detectedModels.clear();
+  samples.emplace_back("speaker_empty_init", BuildSpeakerEmbeddingInitJsValue(speaker));
+  samples.emplace_back("enhance_blank_init", BuildEnhancementInitJsValue(enhance, false));
+  samples.emplace_back("enhance_stream_blank_init", BuildEnhancementInitJsValue(enhance, true));
+  samples.emplace_back("tag_blank_init", BuildAudioTaggingInitJsValue({}, tag));
+  samples.emplace_back("punct_blank_init", BuildPunctuationInitJsValue({}, "\r", {}));
+  samples.emplace_back("stt_blank_init", BuildSttInitJsValue(stt));
+  return samples;
+}
+
 inline Samples All() {
   Samples samples;
-  for (auto make : {Slid, AudioTagging, Vad, Kws, Punctuation}) {
+  for (auto make : {Slid, AudioTagging, Vad, Kws, Punctuation, SpeakerEmbedding, Diarization, Detect, Init}) {
     for (auto& sample : make()) samples.push_back(std::move(sample));
   }
   return samples;

@@ -14,6 +14,8 @@ import { CATALOG_DERIVATION_REVISION } from '../catalogDerivation';
 const ROOT = join(__dirname, '..', '..', '..');
 const SOURCES = [
   'android/src/main/cpp/jni/model_detect',
+  'android/src/main/cpp/common/DetectResultValue.h',
+  'android/src/main/cpp/common/DetectedModelsJsValue.h',
   'ios/detect',
   'src/download/catalogHints.ts',
   'src/download/catalogDetectCategories.ts',
@@ -42,8 +44,8 @@ function digest(): string {
 }
 
 const EXPECTED = {
-  revision: 14,
-  digest: '071f3db215754a8ab43b43d0f406b33112a6f76c87b2422a534f51efa6a2d6cf',
+  revision: 15,
+  digest: '125c4d0799c7e779def5243cec0544c17527704f959a01603ade5ea57cc5bd77',
 };
 
 describe('catalog derivation revision', () => {

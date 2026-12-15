@@ -14,3 +14,78 @@ kws_empty {"keyword"=s:"","startUs"=i:0,"timestampsUs"=[],"tokens"=[]}
 kws_hit {"keyword"=s:"hello","startUs"=i:4294967296,"timestampsUs"=[i:0,i:4294967300],"tokens"=[s:"he",s:"llo"]}
 punct_offline {"detectedModels"=[],"executionProvider"=s:"cpu","modelType"=s:"ct_transformer","providerAttempts"=[],"success"=b:1}
 punct_online {"detectedModels"=[{"modelDir"=s:"/models","type"=s:"cnn_bilstm"}],"executionProvider"=s:"cpu","modelType"=s:"cnn_bilstm","providerAttempts"=[{"durationMs"=d:2,"message"=s:"unsupported","outcome"=s:"unavailable","provider"=s:"coreml","reason"=s:"platform"},{"durationMs"=d:3,"outcome"=s:"created","provider"=s:"cpu"}],"success"=b:1}
+# b1cfea002 JS numbers in short packed arrays, in full and in order.
+speaker_compute {"embedding"=[d:0.125,d:-0.5,d:1]}
+speaker_empty {"embedding"=[]}
+speaker_get {"embedding"=[d:0.25,d:-1]}
+speaker_missing {"embedding"=null}
+speaker_get_empty {"embedding"=[]}
+diar_process {"numSpeakers"=i:2,"sampleRate"=i:16000,"segments"=[{"confidence"=d:-1,"end"=d:1.5,"speaker"=i:1,"start"=d:0.25},{"end"=d:2,"speaker"=i:0,"start"=d:1.5}],"speakersPerFrame"=[i:0,i:2,i:1],"success"=b:1}
+diar_empty {"numSpeakers"=i:0,"sampleRate"=i:0,"segments"=[],"success"=b:1}
+diar_written {"numSpeakers"=i:2,"sampleRate"=i:16000,"segmentCount"=i:2,"segments"=[],"speakersPerFrame"=[i:0,i:2,i:1],"success"=b:1}
+diar_written_empty {"numSpeakers"=i:0,"sampleRate"=i:8000,"segmentCount"=i:0,"segments"=[],"success"=b:1}
+diar_feed {"segments"=[{"end"=d:1.5,"speaker"=i:1,"start"=d:0.25},{"end"=d:2,"speaker"=i:0,"start"=d:1.5}],"success"=b:1}
+diar_feed_empty {"segments"=[],"success"=b:1}
+diar_feed_error {"error"=s:"failed","errorCode"=s:"DIARIZATION_FAILED","segments"=[],"success"=b:0}
+diar_clusters [{"embedding"=[d:0.5,d:0,d:-0.25],"speaker"=i:2},{"embedding"=[],"speaker"=i:0}]
+diar_clusters_empty []
+# b1cfea002 enrollment flattens accepted ranges in order, even when manager.add returns false.
+speaker_enroll {"embeddings"=[d:0.125,d:-0.5,d:0.25,d:1],"ok"=b:1}
+speaker_enroll_failed {"embeddings"=[d:0.125,d:-0.5],"ok"=b:0}
+speaker_enroll_empty {"embeddings"=[],"ok"=b:0}
+speaker_add {"ok"=b:1}
+# Fixtures for the shared detect builders, checked by review against the b1cfea002 bridge remaps.
+# D-01 adds the TS boolean on TTS, separation, alignment and OCR.
+# Keep iOS language rows and alignment metadata. Omit empty optional arrays on both platforms.
+diar_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"sortformer"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:1,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"sortformer","paths"={"metadata"=s:"/file"},"quantization"=s:"int8","success"=b:1}
+diar_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:0,"modelType"=s:"unknown","success"=b:0}
+sep_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"uvr"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:0,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"uvr","paths"={"model"=s:"/file"},"quantization"=s:"int8","success"=b:1}
+sep_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:0,"modelType"=s:"unknown","success"=b:0}
+speaker_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"wespeaker"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:0,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"wespeaker","paths"={"model"=s:"/file"},"quantization"=s:"int8","success"=b:1}
+speaker_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:0,"modelType"=s:"unknown","success"=b:0}
+slid_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"whisper"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:0,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"whisper","paths"={"encoder"=s:"/file"},"quantization"=s:"int8","success"=b:1}
+slid_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:0,"modelType"=s:"unknown","success"=b:0}
+tag_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"ced"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:0,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"ced","paths"={"labels"=s:"/file"},"quantization"=s:"int8","success"=b:1}
+tag_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:0,"modelType"=s:"unknown","success"=b:0}
+vad_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"silero_vad"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:1,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"silero_vad","paths"={"model"=s:"/file"},"quantization"=s:"int8","success"=b:1}
+vad_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:0,"modelType"=s:"unknown","success"=b:0}
+enhance_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"gtcrn"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:1,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"gtcrn","paths"={"model"=s:"/file"},"quantization"=s:"int8","success"=b:1}
+enhance_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:0,"modelType"=s:"unknown","success"=b:0}
+kws_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"transducer"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:1,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"transducer","paths"={"keywords"=s:"/file"},"quantization"=s:"int8","success"=b:1}
+kws_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:0,"modelType"=s:"unknown","success"=b:0}
+punct_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"cnn_bilstm"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:1,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"cnn_bilstm","paths"={"bpe_vocab"=s:"/file"},"quantization"=s:"int8","success"=b:1}
+punct_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:0,"modelType"=s:"unknown","success"=b:0}
+align_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"wav2vec2"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:0,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"wav2vec2","paths"={"vocab"=s:"/file"},"quantization"=s:"int8","success"=b:1}
+align_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:0,"modelType"=s:"unknown","success"=b:0}
+stt_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"transducer"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isHardwareSpecificUnsupported"=b:0,"isStreaming"=b:1,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"transducer","paths"={"qnnEncoder"=s:"/file"},"quantization"=s:"int8","success"=b:1}
+stt_miss {"detectedModels"=[],"error"=s:"missing","isHardwareSpecificUnsupported"=b:1,"isStreaming"=b:0,"modelType"=s:"unknown","success"=b:0}
+tts_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"vits"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:1,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"lexiconLanguages"=[{"id"=s:"default","path"=s:"/lex"}],"modelType"=s:"vits","numSpeakers"=i:0,"paths"={"ttsModel"=s:"/file"},"quantization"=s:"int8","sizeTier"=s:"tiny","success"=b:1}
+tts_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:1,"modelType"=s:"unknown","success"=b:0}
+ocr_detect {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"ppocr"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"family"=s:"ppocr","hasCls"=b:0,"hasDet"=b:1,"hasRec"=b:1,"hasRecYml"=b:0,"isStreaming"=b:0,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"modelType"=s:"ppocr","paths"={"rec_dict"=s:"/file"},"quantization"=s:"int8","sizeTier"=s:"tiny","success"=b:1}
+ocr_miss {"detectedModels"=[],"error"=s:"missing","errorCode"=s:"OCR_DETECT_FAILED","errorMessage"=s:"missing","hasCls"=b:0,"hasDet"=b:0,"hasRec"=b:0,"hasRecYml"=b:0,"isStreaming"=b:0,"success"=b:0}
+unified_detect {"category"=s:"stt","detectedModels"=[{"modelDir"=s:"/m","type"=s:"transducer"},{"modelDir"=s:"","type"=s:"other"}],"detectionSources"=[s:"fileListing",s:"dirName"],"isStreaming"=b:1,"languages"=[{"id"=s:"en-US","iso6391Hint"=s:"en"}],"matched"=b:1,"modelType"=s:"transducer","paths"={"encoder"=s:"/file"},"qnn"={"inputFrames"=s:"30"},"quantization"=s:"int8","success"=b:1}
+unified_miss {"detectedModels"=[],"error"=s:"missing","isStreaming"=b:0,"matched"=b:0,"success"=b:0}
+# Shared init fixtures reviewed against the b1cfea002 remaps. Blank model types become "unknown".
+# Keep zero separation counts, empty model lists and the Android STT decoding string.
+# Alignment drops the private success flag. Manager has no provider fields.
+diar_init {"executionProvider"=s:"cpu","providerAttempts"=[{"durationMs"=d:3,"model"=s:"segmentation","outcome"=s:"created","provider"=s:"cpu"},{"durationMs"=d:3,"model"=s:"embedding","outcome"=s:"created","provider"=s:"cpu"}],"sampleRate"=i:16000,"success"=b:1}
+diar_stream_init {"executionProvider"=s:"cpu","feedSamples"=i:320,"latencySeconds"=d:0.25,"maxSpeakers"=i:4,"providerAttempts"=[],"sampleRate"=i:16000,"strideSamples"=i:160,"success"=b:1}
+sep_init {"detectedModels"=[{"modelDir"=s:"/m","type"=s:"uvr"}],"executionProvider"=s:"cpu","modelType"=s:"uvr","numStems"=i:2,"providerAttempts"=[],"sampleRate"=i:44100,"success"=b:1}
+sep_empty_init {"detectedModels"=[],"executionProvider"=s:"cpu","modelType"=s:"unknown","numStems"=i:0,"providerAttempts"=[],"sampleRate"=i:0,"success"=b:1}
+speaker_init {"dim"=i:192,"executionProvider"=s:"cpu","modelType"=s:"wespeaker","providerAttempts"=[],"success"=b:1}
+speaker_manager_init {"success"=b:1}
+tag_init {"executionProvider"=s:"cpu","modelType"=s:"ced","providerAttempts"=[],"success"=b:1,"topK"=i:5}
+enhance_init {"detectedModels"=[],"executionProvider"=s:"cpu","modelType"=s:"gtcrn","providerAttempts"=[],"sampleRate"=i:16000,"success"=b:1}
+enhance_stream_init {"executionProvider"=s:"cpu","frameShiftInSamples"=i:160,"modelType"=s:"gtcrn","providerAttempts"=[],"sampleRate"=i:16000,"success"=b:1}
+kws_init {"executionProvider"=s:"cpu","providerAttempts"=[],"success"=b:1}
+align_init {"executionProvider"=s:"cpu","hasModel"=b:1,"instanceId"=s:"a","providerAttempts"=[],"vocabPath"=s:"/v"}
+align_empty_init {"hasModel"=b:0,"instanceId"=s:"a"}
+stt_init {"decodingMethod"=s:"greedy_search","detectedModels"=[{"modelDir"=s:"/m","type"=s:"whisper"}],"executionProvider"=s:"cpu","modelType"=s:"whisper","providerAttempts"=[],"success"=b:1}
+stt_stream_init {"executionProvider"=s:"cpu","providerAttempts"=[],"success"=b:1}
+tts_init {"acceptsText"=b:0,"detectedModels"=[{"modelDir"=s:"/m","type"=s:"vits"}],"executionProvider"=s:"cpu","numSpeakers"=i:0,"providerAttempts"=[],"sampleRate"=i:22050,"success"=b:1}
+speaker_empty_init {"dim"=i:192,"executionProvider"=s:"cpu","modelType"=s:"unknown","providerAttempts"=[],"success"=b:1}
+enhance_blank_init {"detectedModels"=[],"executionProvider"=s:"cpu","modelType"=s:"unknown","providerAttempts"=[],"sampleRate"=i:16000,"success"=b:1}
+enhance_stream_blank_init {"executionProvider"=s:"cpu","frameShiftInSamples"=i:160,"modelType"=s:"unknown","providerAttempts"=[],"sampleRate"=i:16000,"success"=b:1}
+tag_blank_init {"executionProvider"=s:"cpu","modelType"=s:"unknown","providerAttempts"=[],"success"=b:1,"topK"=i:5}
+punct_blank_init {"detectedModels"=[],"executionProvider"=s:"cpu","modelType"=s:"unknown","providerAttempts"=[],"success"=b:1}
+stt_blank_init {"decodingMethod"=s:"","detectedModels"=[],"executionProvider"=s:"cpu","modelType"=s:"unknown","providerAttempts"=[],"success"=b:1}

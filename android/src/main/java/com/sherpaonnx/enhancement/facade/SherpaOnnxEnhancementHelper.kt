@@ -1,5 +1,6 @@
 package com.sherpaonnx.enhancement.facade
 
+import com.sherpaonnx.bridge.JniWritables
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
@@ -20,7 +21,6 @@ import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.enhancement.core.EnhancementErrorCodes
-import com.sherpaonnx.enhancement.core.EnhancementResultMapper
 import com.sherpaonnx.enhancement.core.NativeEnhanceAudio
 import com.sherpaonnx.enhancement.pipeline.EnhancementOfflineLivePipelineWorker
 import com.sherpaonnx.enhancement.pipeline.EnhancementPipelineWorker
@@ -78,7 +78,7 @@ internal class SherpaOnnxEnhancementHelper(
         promise.reject(EnhancementErrorCodes.ENHANCEMENT_DETECT_FAILED, "Enhancement model detection returned null")
         return
       }
-      promise.resolve(EnhancementResultMapper.detectResultToWritable(result))
+      promise.resolve(JniWritables.soValueMap(result, EnhancementErrorCodes.ENHANCEMENT_DETECT_FAILED))
     } catch (e: Exception) {
       Log.e(EnhancementErrorCodes.TAG, "Enhancement detection failed", e)
       promise.reject(
@@ -137,22 +137,7 @@ internal class SherpaOnnxEnhancementHelper(
         )
         return
       }
-      val out = Arguments.createMap()
-      out.putBoolean("success", true)
-      ProviderErrors.putExecutionProvider(out, result)
-      out.putString("modelType", (result["modelType"] as? String) ?: "unknown")
-      out.putInt("sampleRate", (result["sampleRate"] as? Number)?.toInt() ?: 0)
-      if (online) {
-        out.putInt("frameShiftInSamples", (result["frameShiftInSamples"] as? Number)?.toInt() ?: 0)
-      } else {
-        out.putArray(
-          "detectedModels",
-          EnhancementResultMapper.detectedModelsToWritableArray(
-            result["detectedModels"] as? ArrayList<*>
-          ),
-        )
-      }
-      promise.resolve(out)
+      promise.resolve(JniWritables.soValueMap(result, EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED))
     } catch (e: Exception) {
       Log.e(EnhancementErrorCodes.TAG, "Failed to initialize enhancement", e)
       promise.reject(

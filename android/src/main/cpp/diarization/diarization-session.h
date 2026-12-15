@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_DIARIZATION_SESSION_H
 #define SHERPA_ONNX_DIARIZATION_SESSION_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "agglomerative-clustering.h"
 #include "diarization-types.h"
 #include "pyannote-segmentation-model.h"
@@ -89,6 +90,7 @@ class DiarizationSession {
    * The attempts of the last Initialize, of both models in the order they ran, each
    * with its `model` (`segmentation`, `embedding`); "" when no attempt list ran.
    */
+  const auto& providerAttempts() const { return provider_attempts_; }
   const std::string& providerReport() const { return provider_report_; }
 
   int32_t sampleRate() const;
@@ -136,6 +138,7 @@ class DiarizationSession {
   int32_t working_sample_rate_ = 0;
   std::string execution_provider_ = "cpu";
   std::string provider_report_;
+  std::vector<sherpa_onnx::ProviderAttemptInfo> provider_attempts_;
 };
 
 }  // namespace sherpaonnx::diarization

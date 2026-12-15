@@ -26,34 +26,8 @@
 #import "../../provider/SherpaProviderErrors.h"
 #include "init/SoGuardedReinit.h"
 #include "SoObjC.h"
-
-namespace {
-
-NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult &result) {
-  NSMutableArray *segments = [NSMutableArray arrayWithCapacity:result.segments.size()];
-  for (const auto &seg : result.segments) {
-    [segments addObject:@{
-      @"start": @(seg.start),
-      @"end": @(seg.end),
-      @"speaker": @(seg.speaker),
-    }];
-  }
-
-  NSMutableDictionary *out = [@{
-    @"success": @(result.success),
-    @"segments": segments,
-  } mutableCopy];
-
-  if (!result.error.empty()) {
-    out[@"error"] = [NSString stringWithUTF8String:result.error.c_str()];
-  }
-  if (!result.errorCode.empty()) {
-    out[@"errorCode"] = [NSString stringWithUTF8String:result.errorCode.c_str()];
-  }
-  return out;
-}
-
-} // namespace
+#include "DiarizationJsValue.h"
+#include "SoValueObjC.h"
 
 namespace {
 
@@ -100,11 +74,13 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
   sherpaonnx::StreamingDiarizationEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveStreamingDiarizationInit(optionMap, &config);
   sherpaonnx::StreamingDiarizationInitResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         DiarizationStreamingEngines(), "streaming diarization", iid,
         [&](sherpaonnx::StreamingDiarizationWrapper &engine) {
           load = engine.initialize(config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildStreamingDiarizationInitJsValue(load));
           return load.success;
         },
         [&] { DiarizationLivePipelines().stopActive(iid); }, [&] { return sherpaonnx::StreamingDiarizationLoadError(load); });
@@ -114,16 +90,7 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
     SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  resolve(@{
-    @"success": @YES,
-    @"sampleRate": @(load.sampleRate),
-    @"maxSpeakers": @(load.maxSpeakers),
-    @"feedSamples": @(load.feedSamples),
-    @"strideSamples": @(load.strideSamples),
-    @"latencySeconds": @(load.latencySeconds),
-    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
-  });
+  resolve(payload);
   });
   } catch (...) {
     guard.rejectException();
@@ -286,7 +253,14 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
   }
 
   dispatch_async(SherpaOnnxInstanceQueue(@"streamingDiarization", instanceId), ^{
-    resolve(FeedResultToDict((*engine)->feed(pcmKeep->data, pcmKeep->count)));
+    @try {
+      resolve(SoValueToNSDictionary(
+          sherpaonnx::BuildDiarizationFeedJsValue((*engine)->feed(pcmKeep->data, pcmKeep->count))));
+    } @catch (NSException *e) {
+      reject(@"DIARIZATION_FAILED", [NSString stringWithFormat:@"Diarization feed failed: %@", e.reason], nil);
+    } @catch (...) {
+      reject(@"DIARIZATION_FAILED", @"Diarization feed failed", nil);
+    }
   });
 }
 
@@ -298,7 +272,13 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
   auto engine = std::make_shared<StreamingDiarizationLease>(std::move(lease));
 
   dispatch_async(SherpaOnnxInstanceQueue(@"streamingDiarization", instanceId), ^{
-    resolve(FeedResultToDict((*engine)->flush()));
+    @try {
+      resolve(SoValueToNSDictionary(sherpaonnx::BuildDiarizationFeedJsValue((*engine)->flush())));
+    } @catch (NSException *e) {
+      reject(@"DIARIZATION_FAILED", [NSString stringWithFormat:@"Diarization flush failed: %@", e.reason], nil);
+    } @catch (...) {
+      reject(@"DIARIZATION_FAILED", @"Diarization flush failed", nil);
+    }
   });
 }
 

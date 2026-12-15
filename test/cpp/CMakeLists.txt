@@ -693,9 +693,11 @@ add_test(NAME live_event_js_value_host_test COMMAND $<TARGET_FILE:live_event_js_
 
 # Result builders and both platform converters share the pre-migration wire fixtures.
 add_library(result_fixtures INTERFACE)
+target_sources(result_fixtures INTERFACE "${MODEL_DETECT_DIR}/common/sherpa-onnx-model-path-fill.cpp")
 target_include_directories(result_fixtures INTERFACE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/sherpa-onnx" "${MODEL_DETECT_DIR}/stt"
   "${CMAKE_CURRENT_SOURCE_DIR}/so_value" "${JNI_DIR}/.." "${JNI_DIR}/../common"
-  "${MODEL_DETECT_DIR}/common")
+  "${MODEL_DETECT_DIR}/common" "${JNI_DIR}/../speaker-embedding")
 target_compile_definitions(result_fixtures INTERFACE
   RESULT_GOLDEN_FILE="${CMAKE_CURRENT_SOURCE_DIR}/so_value/result_goldens.txt")
 add_executable(result_js_value_host_test "so_value/result_js_value_host_test.cpp")
@@ -713,7 +715,7 @@ if(JNI_FOUND)
     target_include_directories(bench_so_value_packed PRIVATE
       "${JNI_DIR}/.." "${JNI_DIR}/../common" ${JNI_INCLUDE_DIRS})
     target_compile_options(bench_so_value_packed PRIVATE -O2)
-    target_link_libraries(bench_so_value_packed PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} ${JAVA_JVM_LIBRARY})
+    target_link_libraries(bench_so_value_packed PRIVATE result_fixtures ${SPEAKER_EMBEDDING_GTEST_LIBS} ${JAVA_JVM_LIBRARY})
     add_test(NAME bench_so_value_packed COMMAND bench_so_value_packed)
   endif()
   add_executable(jni_so_value_host_test

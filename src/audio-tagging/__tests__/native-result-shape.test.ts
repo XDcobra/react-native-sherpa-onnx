@@ -1,5 +1,6 @@
 import type { Spec } from '../../NativeSherpaOnnx';
 import {
+  expectDetectShape,
   expectNativeShape,
   expectSharedResult,
   section,
@@ -43,4 +44,28 @@ it('builds events once and removes the JNI success flag', () => {
     ),
     'BuildAudioTaggingJsValue'
   );
+});
+
+it('keeps the audio-tagging detect fields on a hit and a miss', () => {
+  expectDetectShape('tag', 'ced', 'labels', false);
+});
+
+it('keeps the audio-tagging init fields', () => {
+  expectNativeShape('tag_init', {
+    success: true,
+    executionProvider: 'cpu',
+    providerAttempts: [],
+    modelType: 'ced',
+    topK: 5,
+  });
+});
+
+it('reports unknown for a blank init model type', () => {
+  expectNativeShape('tag_blank_init', {
+    success: true,
+    executionProvider: 'cpu',
+    providerAttempts: [],
+    modelType: 'unknown',
+    topK: 5,
+  });
 });

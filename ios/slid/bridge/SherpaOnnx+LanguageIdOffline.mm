@@ -93,11 +93,13 @@ void RejectLanguageCompute(RCTPromiseRejectBlock reject, const sherpaonnx::SlidC
   sherpaonnx::LanguageIdEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveLanguageIdInit(optionMap, pathMap, &config);
   sherpaonnx::SlidInitializeResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         SlidEngines(), "language identification", iid,
         [&](sherpaonnx::SpokenLanguageIdWrapper &engine) {
           load = engine.initialize(config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildSlidInitJsValue(load));
           return load.success;
         },
         [&] { SlidLivePipelines().stopActive(iid); }, [&] { return sherpaonnx::LanguageIdLoadError(load); });
@@ -107,7 +109,7 @@ void RejectLanguageCompute(RCTPromiseRejectBlock reject, const sherpaonnx::SlidC
     SherpaRejectInitFailure(reject, sherpaonnx::kLanguageIdCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  resolve(SoValueToNSDictionary(sherpaonnx::BuildSlidInitJsValue(load)));
+  resolve(payload);
   });
   } catch (...) {
     guard.rejectException();

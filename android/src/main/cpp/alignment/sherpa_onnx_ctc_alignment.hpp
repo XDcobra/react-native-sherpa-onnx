@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "../ort/ProviderAttemptInfo.h"
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -81,6 +82,7 @@ struct ProviderInfo {
    * failure; "" when the creation failed before it reached the attempt list.
    */
   std::string report;
+  std::vector<sherpa_onnx::ProviderAttemptInfo> attempts;
 };
 
 /**

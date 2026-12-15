@@ -1,3 +1,5 @@
+#include "common/DetectResultValue.h"
+#include "SoValueObjC.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
@@ -31,11 +33,13 @@ namespace {
 
     auto result =
         sherpaonnx::DetectLanguageIdModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
-    resolve(sherpaonnx::language_id::bridge::LanguageIdDetectResultToDict(result));
+    resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
   } @catch (NSException *exception) {
     reject(@"LANGUAGE_ID_DETECT_FAILED",
            [NSString stringWithFormat:@"Language ID detect failed: %@", exception.reason],
            nil);
+  } @catch (...) {
+    reject(@"LANGUAGE_ID_DETECT_FAILED", @"Native detection failed", nil);
   }
   });
 }

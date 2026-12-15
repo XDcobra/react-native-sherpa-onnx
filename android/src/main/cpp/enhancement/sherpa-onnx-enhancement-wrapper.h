@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_ENHANCEMENT_WRAPPER_H
 #define SHERPA_ONNX_ENHANCEMENT_WRAPPER_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-enhancement-init-defaults.h"
 #include "sherpa-onnx-model-detect.h"
@@ -31,6 +32,7 @@ struct EnhancementInitializeResult {
      * attempt list ran (the init failed before it). The bridge reads it from here.
      */
     std::string providerReport;
+    std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 struct EnhancedAudioResult {

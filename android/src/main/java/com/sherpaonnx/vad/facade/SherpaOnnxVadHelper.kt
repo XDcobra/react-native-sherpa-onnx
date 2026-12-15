@@ -1,6 +1,5 @@
 package com.sherpaonnx.vad.facade
 
-import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
@@ -34,7 +33,7 @@ import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.vad.core.VadErrorCodes
 import com.sherpaonnx.vad.core.VadOfflineResult
-import com.sherpaonnx.vad.core.vadInitPayload
+import com.sherpaonnx.bridge.initPayloadWithoutSuccess
 import com.sherpaonnx.vad.core.VadInstanceConfig
 import com.sherpaonnx.vad.core.toSegmentSample
 import com.sherpaonnx.vad.core.VadRuntime
@@ -211,45 +210,7 @@ class SherpaOnnxVadHelper internal constructor(
         promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD model detection returned null")
         return
       }
-      val map = Arguments.createMap()
-      map.putBoolean("success", result["success"] as? Boolean ?: false)
-      val error = result["error"] as? String
-      if (!error.isNullOrBlank()) map.putString("error", error)
-      val mt = result["modelType"] as? String
-      if (!mt.isNullOrBlank()) map.putString("modelType", mt)
-      map.putBoolean("isStreaming", result["isStreaming"] as? Boolean ?: false)
-      val models = Arguments.createArray()
-      @Suppress("UNCHECKED_CAST")
-      val detected = result["detectedModels"] as? ArrayList<HashMap<String, String>> ?: arrayListOf()
-      for (entry in detected) {
-        val m = Arguments.createMap()
-        m.putString("type", entry["type"] ?: "")
-        m.putString("modelDir", entry["modelDir"] ?: "")
-        models.pushMap(m)
-      }
-      map.putArray("detectedModels", models)
-      val languages = result["languages"] as? ArrayList<*>
-      if (!languages.isNullOrEmpty()) {
-        val arr = Arguments.createArray()
-        for (entry in languages) {
-          val value = entry as? String
-          if (!value.isNullOrBlank()) arr.pushString(value)
-        }
-        map.putArray("languages", arr)
-      }
-      val quantizationOut = result["quantization"] as? String
-      if (!quantizationOut.isNullOrBlank()) map.putString("quantization", quantizationOut)
-      val detectionSources = result["detectionSources"] as? ArrayList<*>
-      if (!detectionSources.isNullOrEmpty()) {
-        val arr = Arguments.createArray()
-        for (entry in detectionSources) {
-          val value = entry as? String
-          if (!value.isNullOrBlank()) arr.pushString(value)
-        }
-        map.putArray("detectionSources", arr)
-      }
-      DetectPaths.putInto(map, result)
-      promise.resolve(map)
+      promise.resolve(JniWritables.soValueMap(result, VadErrorCodes.INTERNAL_ERROR))
     } catch (e: Exception) {
       promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD model detection failed: ${e.message}", e)
     }
@@ -278,7 +239,7 @@ class SherpaOnnxVadHelper internal constructor(
       return
     }
     try {
-      promise.resolve(JniWritables.soValueMap(vadInitPayload(result), VadErrorCodes.INTERNAL_ERROR))
+      promise.resolve(JniWritables.soValueMap(initPayloadWithoutSuccess(result), VadErrorCodes.INTERNAL_ERROR))
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
     }

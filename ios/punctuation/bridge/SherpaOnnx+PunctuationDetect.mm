@@ -1,3 +1,5 @@
+#include "common/DetectResultValue.h"
+#include "SoValueObjC.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
@@ -29,11 +31,13 @@ namespace {
     std::string modelTypeStr = sherpaonnx::punctuation::bridge::ModelTypeOrAuto(modelType);
 
     auto result = sherpaonnx::DetectPunctuationModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
-    resolve(sherpaonnx::punctuation::bridge::PunctuationDetectResultToDict(result));
+    resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
   } @catch (NSException *exception) {
     reject(@"PUNCTUATION_DETECT_FAILED",
            [NSString stringWithFormat:@"Punctuation detect failed: %@", exception.reason],
            nil);
+  } @catch (...) {
+    reject(@"PUNCTUATION_DETECT_FAILED", @"Native detection failed", nil);
   }
   });
 }

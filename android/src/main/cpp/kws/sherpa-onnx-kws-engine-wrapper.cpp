@@ -73,7 +73,7 @@ KwsEngineInitResult KwsEngineWrapper::initialize(const KwsEngineConfig& resolved
   config.keywords_file = keywordsFile.c_str();
 
   const std::string& requestedProvider = resolved.provider;
-  const auto ladder = sherpa_onnx::RunProviderLadder(
+  auto ladder = sherpa_onnx::RunProviderLadder(
       requestedProvider, "keyword spotting",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.model_config.provider = step.engine_provider.c_str();
@@ -92,6 +92,7 @@ KwsEngineInitResult KwsEngineWrapper::initialize(const KwsEngineConfig& resolved
       },
           sherpa_onnx::EngineKind::kSherpa);
   result.providerReport = ladder.ReportJson();
+  result.providerAttempts = std::move(ladder.attempts);
   if (!ladder.ok) {
     spotter_ = nullptr;
     result.error = ladder.error;

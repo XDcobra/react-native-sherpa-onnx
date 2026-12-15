@@ -1,3 +1,5 @@
+#include "SoValueObjC.h"
+#include "common/ProviderJsValue.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #include "SoLifecycleGuard.h"
@@ -109,11 +111,13 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
   sherpaonnx::KwsEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveKwsInit(optionMap, {}, &config);
   sherpaonnx::KwsEngineInitResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         KwsEngines(), "keyword spotting", iid,
         [&](sherpaonnx::KwsEngineWrapper &engine) {
           load = engine.initialize(config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildInitSuccessValue(load));
           return load.success;
         },
         [&] { KwsPipelines().stopActive(iid); }, [&] { return sherpaonnx::KwsLoadError(load.outOfMemory, load.providerFailed, load.error); });
@@ -124,11 +128,7 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
     return;
   }
   RCTLogInfo(@"[SherpaOnnx:kws] initialized instanceId=%@", instanceId);
-  resolve(@{
-    @"success" : @YES,
-    @"executionProvider" : SherpaExecutionProviderString(load.executionProvider),
-    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
-  });
+  resolve(payload);
   });
   } catch (...) {
     guard.rejectException();

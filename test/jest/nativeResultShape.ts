@@ -20,7 +20,7 @@ export function expectNativeShape(name: string, fixture: unknown) {
   expect(fixture).toStrictEqual(JSON.parse(json));
 }
 
-// Bound guards to migrated methods. Detect, live events and other results in
+// Bound guards to migrated methods. Live events and other results in
 // these files have separate contracts.
 export function section(file: string, start: string, end: string) {
   const text = source(file);
@@ -47,4 +47,38 @@ export function expectSharedResult(
   expect(jni).not.toMatch(
     /NewHashMap\(|Put(?:Tag|Compute)Result\(|JniPutDetectedModels\(/
   );
+}
+
+// Both converters check the shared builders against fixtures reviewed with the old remaps.
+// D-01 makes the public streaming boolean explicit on native misses too.
+export function expectDetectShape(
+  name: string,
+  modelType: string,
+  path: string,
+  isStreaming: boolean,
+  hitFields: Record<string, unknown> = {},
+  missFields: Record<string, unknown> = {}
+) {
+  expectNativeShape(name + '_detect', {
+    success: true,
+    isStreaming,
+    modelType,
+    detectedModels: [
+      { type: modelType, modelDir: '/m' },
+      { type: 'other', modelDir: '' },
+    ],
+    paths: { [path]: '/file' },
+    detectionSources: ['fileListing', 'dirName'],
+    languages: [{ iso6391Hint: 'en', id: 'en-US' }],
+    quantization: 'int8',
+    ...hitFields,
+  });
+  expectNativeShape(name + '_miss', {
+    success: false,
+    isStreaming: name === 'tts',
+    detectedModels: [],
+    error: 'missing',
+    ...(name === 'ocr' || name === 'unified' ? {} : { modelType: 'unknown' }),
+    ...missFields,
+  });
 }

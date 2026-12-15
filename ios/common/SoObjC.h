@@ -2,8 +2,7 @@
  * SoObjC.h
  *
  * Small NSString / NSDictionary <-> C++ string helpers shared by the iOS bridges (header only).
- * StringMapFromDictionary trims values and drops empty ones. The map -> NSDictionary direction for detect
- * results lives in detect/native/sherpa-onnx-paths-dict-bridge.h; typed option maps in SoOptionMap.h.
+ * StringMapFromDictionary trims values and drops empty ones. For typed options see SoOptionMap.h.
  */
 
 #pragma once

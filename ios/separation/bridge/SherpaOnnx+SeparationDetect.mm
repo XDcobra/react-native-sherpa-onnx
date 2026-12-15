@@ -1,61 +1,15 @@
+#include "common/DetectResultValue.h"
+#include "SoValueObjC.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
 #include "sherpa-onnx-model-detect.h"
-#import "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
-#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
-#include "sherpa-onnx-model-path-fill.h"
 
 #include <optional>
 #include <string>
 #include "SoObjC.h"
 
 namespace {
-
-NSDictionary *SeparationDetectResultToDict(const sherpaonnx::SeparationDetectResult &result) {
-  NSMutableArray *detectedModelsArray = [NSMutableArray array];
-  for (const auto &model : result.detectedModels) {
-    [detectedModelsArray addObject:@{
-      @"type": [NSString stringWithUTF8String:model.type.c_str()] ?: @"",
-      @"modelDir": [NSString stringWithUTF8String:model.modelDir.c_str()] ?: @""
-    }];
-  }
-
-  NSMutableDictionary *dict = [@{
-    @"success": @(result.ok),
-    @"detectedModels": detectedModelsArray,
-    @"modelType": @(sherpaonnx::SeparationModelKindToString(result.selectedKind)),
-  } mutableCopy];
-
-  if (!result.detectionSources.empty()) {
-    NSMutableArray *sources = [NSMutableArray array];
-    for (const auto source : result.detectionSources) {
-      [sources addObject:[NSString stringWithUTF8String:sherpaonnx::DetectionSourceToLiteral(source)] ?: @""];
-    }
-    dict[@"detectionSources"] = sources;
-  }
-
-  if (!result.derivedLanguages.empty()) {
-    dict[@"languages"] =
-        sherpaonnx::detect::bridge::PublicLanguageRowsToNSArray(result.derivedLanguages);
-  }
-
-  if (!result.quantization.empty()) {
-    dict[@"quantization"] = [NSString stringWithUTF8String:result.quantization.c_str()] ?: @"";
-  }
-
-  if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
-          sherpaonnx::SeparationModelPathsToStringMap(result.paths))) {
-    dict[@"paths"] = paths;
-  }
-
-  if (!result.ok && !result.error.empty()) {
-    dict[@"error"] = [NSString stringWithUTF8String:result.error.c_str()]
-        ?: @"Separation model detection failed";
-  }
-
-  return dict;
-}
 
 std::string ModelTypeOrAuto(NSString *modelType) {
   if (modelType == nil || [modelType length] == 0) {
@@ -84,11 +38,13 @@ std::string ModelTypeOrAuto(NSString *modelType) {
     std::string modelTypeStr = ModelTypeOrAuto(modelType);
 
     auto result = sherpaonnx::DetectSeparationModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
-    resolve(SeparationDetectResultToDict(result));
+    resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
   } @catch (NSException *exception) {
     reject(@"SEPARATION_DETECT_FAILED",
            [NSString stringWithFormat:@"Separation detect failed: %@", exception.reason],
            nil);
+  } @catch (...) {
+    reject(@"SEPARATION_DETECT_FAILED", @"Native detection failed", nil);
   }
   });
 }

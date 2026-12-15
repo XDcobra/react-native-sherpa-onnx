@@ -20,6 +20,7 @@
 #include "jni/jni_common.h"
 #include "jni/jni_native_guard.h"
 #include "jni/jni_option_map.h"
+#include "jni/jni_put.h"
 #include "jni/jni_init_value.h"
 #include "jni/jni_utf8.h"
 #include "ort/NativeRunGuard.h"
@@ -50,6 +51,7 @@ template <class Engine>
 SoEngineLease<Engine> JniAcquireOrThrow(JNIEnv* env, SoEngineRegistry<Engine>& registry,
                                         const SoModuleCodes& codes, const char* module, jstring instanceId) {
   const std::string id = JStringToUtf8(env, instanceId);
+  if (env->ExceptionCheck()) return {};
   SoRegistryStatus status = SoRegistryStatus::kOk;
   SoEngineLease<Engine> lease = registry.acquire(id, &status);
   if (!lease) JniThrowIfInitFailed(env, codes, SoRegistryError(status, module, id));
@@ -63,19 +65,31 @@ inline jobject JniInitExceptionResult(JNIEnv* env, const SoModuleCodes& codes, b
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   if (!map) return nullptr;
-  PutBoolean(env, map, put, "success", false);
   auto putAscii = [&](const char* key, const char* value) {
-    if (env->ExceptionCheck()) return;
-    jstring k = env->NewStringUTF(key);
-    if (!k) return;
-    jstring v = env->NewStringUTF(value);
-    if (v) env->CallObjectMethod(map, put, k, v);
-    env->DeleteLocalRef(k);
-    if (v) env->DeleteLocalRef(v);
+    if (env->ExceptionCheck()) return false;
+    jstring text = env->NewStringUTF(value);
+    return text && PutLocal(env, map, put, key, text);
   };
-  putAscii("code", oom ? codes.outOfMemory : codes.initFailed);
-  putAscii("error", oom ? "Out of memory during initialization" : "Native initialization failed");
-  return map;
+  if (PutBoolean(env, map, put, "success", false) &&
+      putAscii("code", oom ? codes.outOfMemory : codes.initFailed) &&
+      putAscii("error", oom ? "Out of memory during initialization" : "Native initialization failed")) {
+    return map;
+  }
+  env->DeleteLocalRef(map);
+  return nullptr;
+}
+
+// Failure reports remain private. Kotlin uses the original JSON for provider-specific rejections.
+inline jobject JniInitFailure(JNIEnv* env, const SoModuleCodes& codes, const SoInitError& error,
+                              const std::string& report) {
+  if (env->ExceptionCheck()) return nullptr;
+  auto out = so::Value::MakeMap();
+  out.Set("success", so::Value::Bool(false));
+  out.Set("code", so::Value::String(codes.codeFor(error.kind)));
+  if (!error.message.empty()) out.Set("error", so::Value::String(error.message));
+  if (!report.empty()) out.Set("providerReport", so::Value::String(report));
+  auto map = SoValueToJObject(env, out);
+  return map ? map : JniInitExceptionResult(env, codes, false);
 }
 
 /**
@@ -85,8 +99,8 @@ inline jobject JniInitExceptionResult(JNIEnv* env, const SoModuleCodes& codes, b
  * `quiesce.run()` stops the live pipeline, drain, release, load; common/init/SoEngineRegistry.h)
  * with `load(engine, config) -> Result` (Result: success, executionProvider, providerReport) and
  * `loadError(result)` for a failed load. Returns the result map: success and the provider fields, on
- * failure `code` (the module's code row) and `error`, on success what `describe(env, map, put,
- * config, result)` adds (the model facts), or a complete success payload from describe(config, result).
+ * failure `code` (the module's code row) and `error`. The describe callback builds the success
+ * value from config and result, optionally also taking the validated instance id.
  */
 template <class Config, class Result, class Engine, class Resolve, class Load, class LoadError, class Describe>
 jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, const SoModuleCodes& codes,
@@ -95,6 +109,7 @@ jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, con
                             LoadError&& loadError, Describe&& describe) try {
   const std::string id = JStringToUtf8(env, instanceId);
 
+  if (env->ExceptionCheck()) return nullptr;
   SoInitError error = SoCheckInstanceId(id);
   Config config;
   Result result;
@@ -110,7 +125,9 @@ jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, con
       error = resolve(optionMap, pathMap, &config);
     }
   }
-  constexpr bool buildsValue = std::is_invocable_r_v<so::Value, Describe, const Config&, const Result&>;
+  // Alignment also returns the validated instance id.
+  constexpr bool withId =
+      std::is_invocable_r_v<so::Value, Describe, const Config&, const Result&, const std::string&>;
   jobject success = nullptr;
   if (!error.failed()) {
     // No C++ exception crosses the JNI boundary: bad_alloc -> OUT_OF_MEMORY, other -> INIT_FAILED.
@@ -118,7 +135,9 @@ jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, con
         registry, module, id,
         [&](Engine& engine) {
           result = load(engine, config);
-          if constexpr (buildsValue) {
+          if constexpr (withId) {
+            if (result.success) success = JniInitSuccess(env, describe(config, result, id));
+          } else {
             if (result.success) success = JniInitSuccess(env, describe(config, result));
           }
           return result.success;
@@ -132,40 +151,14 @@ jobject JniInitializeEngine(JNIEnv* env, SoEngineRegistry<Engine>& registry, con
     __android_log_print(ANDROID_LOG_INFO, logTag, "nativeInitialize ok id=%s", id.c_str());
   }
 
-  if constexpr (buildsValue) {
-    if (!error.failed()) return success;
-    // A concurrent destroy may have invalidated the candidate after conversion.
-    if (success) env->DeleteLocalRef(success);
-  }
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  PutBoolean(env, map, mapPut, "success", !error.failed());
-  PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  PutString(env, map, mapPut, "providerReport", result.providerReport);
-  if (error.failed()) {
-    PutString(env, map, mapPut, "code", codes.codeFor(error.kind));
-    PutString(env, map, mapPut, "error", error.message);
-    return map;
-  }
-  if constexpr (!buildsValue) describe(env, map, mapPut, config, result);
-  return map;
+  if (!error.failed()) return success;
+  // A concurrent destroy may have invalidated the candidate after conversion.
+  if (success) env->DeleteLocalRef(success);
+  return JniInitFailure(env, codes, error, result.providerReport);
 } catch (const std::exception& e) {
   return JniInitExceptionResult(env, codes, IsOutOfMemory(e));
 } catch (...) {
   return JniInitExceptionResult(env, codes, false);
-}
-
-/** Puts the detected models of an init as the `detectedModels` list of a result map. */
-template <class Models>
-void JniPutDetectedModels(JNIEnv* env, jobject map, jmethodID mapPut, const Models& models) {
-  if (jobject list = BuildDetectedModelsList(env, models)) {
-    jstring key = env->NewStringUTF("detectedModels");
-    env->CallObjectMethod(map, mapPut, key, list);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(list);
-  }
 }
 
 // Last resort when converting the id or the exception text itself failed. The module codes

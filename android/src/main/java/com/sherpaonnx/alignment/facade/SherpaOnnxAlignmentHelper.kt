@@ -1,5 +1,7 @@
 package com.sherpaonnx.alignment.facade
 
+import com.sherpaonnx.bridge.JniWritables
+import com.sherpaonnx.bridge.initPayloadWithoutSuccess
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
@@ -67,15 +69,7 @@ internal class SherpaOnnxAlignmentHelper {
         )
         return
       }
-      val hasModel = result["hasModel"] as? Boolean ?: false
-      val out = Arguments.createMap()
-      out.putString("instanceId", instanceId)
-      out.putBoolean("hasModel", hasModel)
-      if (hasModel) {
-        (result["vocabPath"] as? String)?.takeIf { it.isNotEmpty() }?.let { out.putString("vocabPath", it) }
-        ProviderErrors.putExecutionProvider(out, result)
-      }
-      promise.resolve(out)
+      promise.resolve(JniWritables.soValueMap(initPayloadWithoutSuccess(result), AlignmentErrorCodes.ERR_INIT_FAILED))
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
     } catch (e: Exception) {

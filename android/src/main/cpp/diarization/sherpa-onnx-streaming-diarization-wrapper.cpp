@@ -124,6 +124,7 @@ StreamingDiarizationInitResult StreamingDiarizationWrapper::initialize(
   auto model = sherpaonnx::diarization::CreateStreamingDiarizer("sortformer");
   auto st = model->Initialize(config);
   result.providerReport = model->ProviderReport();
+  result.providerAttempts = model->ProviderAttempts();
   if (!st.ok) {
     result.success = false;
     result.error = st.message;

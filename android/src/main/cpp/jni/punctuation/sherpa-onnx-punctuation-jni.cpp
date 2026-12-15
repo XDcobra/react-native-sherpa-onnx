@@ -60,17 +60,14 @@ jobject RunResultMap(JNIEnv* env, const sherpaonnx::PunctuationAddResult& result
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  if (!result.errorCode.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
-  }
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  sherpaonnx::PutString(env, map, mapPut, "text", result.text);
-  if (lang != nullptr) sherpaonnx::PutString(env, map, mapPut, "lang", lang);
-  return map;
+  const bool complete =
+      sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success) &&
+      (result.errorCode.empty() || sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode)) &&
+      sherpaonnx::PutString(env, map, mapPut, "error", result.error) &&
+      (!result.outOfMemory || sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true)) &&
+      sherpaonnx::PutString(env, map, mapPut, "text", result.text) &&
+      (!lang || sherpaonnx::PutString(env, map, mapPut, "lang", lang));
+  return sherpaonnx::FinishMap(env, map, complete);
 }
 
 std::string JavaToLowercaseUtf8(JNIEnv* env, const std::string& utf8) {

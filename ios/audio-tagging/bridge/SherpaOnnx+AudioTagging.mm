@@ -84,11 +84,13 @@ AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromise
   sherpaonnx::AudioTaggingEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveAudioTaggingInit(optionMap, pathMap, &config);
   sherpaonnx::AudioTaggingInitializeResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         AudioTaggingEngines(), "audio tagging", iid,
         [&](sherpaonnx::AudioTaggingWrapper &engine) {
           load = engine.initialize(config);
+          if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildAudioTaggingInitJsValue(load, config));
           return load.success;
         },
         [&] { AudioTaggingLivePipelines().stopActive(iid); }, [&] { return sherpaonnx::AudioTaggingLoadError(load); });
@@ -98,13 +100,7 @@ AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromise
     SherpaRejectInitFailure(reject, sherpaonnx::kAudioTaggingCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  resolve(@{
-    @"success": @YES,
-    @"modelType": [NSString stringWithUTF8String:config.modelType.c_str()] ?: @"unknown",
-    @"topK": @(config.topK),
-    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
-  });
+  resolve(payload);
   });
   } catch (...) {
     guard.rejectException();

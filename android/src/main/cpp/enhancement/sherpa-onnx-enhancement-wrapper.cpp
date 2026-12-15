@@ -326,7 +326,7 @@ EnhancementInitializeResult EnhancementWrapper::initialize(const EnhancementEngi
         pImpl->owned
     );
     const SherpaOnnxOfflineSpeechDenoiser* created = nullptr;
-    const auto ladder = sherpa_onnx::RunProviderLadder(
+    auto ladder = sherpa_onnx::RunProviderLadder(
         engineConfig.provider, "offline enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
@@ -346,6 +346,7 @@ EnhancementInitializeResult EnhancementWrapper::initialize(const EnhancementEngi
         },
             sherpa_onnx::EngineKind::kSherpa);
     result.providerReport = ladder.ReportJson();
+    result.providerAttempts = std::move(ladder.attempts);
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;
@@ -496,7 +497,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(const Enhanceme
         pImpl->owned
     );
     const SherpaOnnxOnlineSpeechDenoiser* created = nullptr;
-    const auto ladder = sherpa_onnx::RunProviderLadder(
+    auto ladder = sherpa_onnx::RunProviderLadder(
         engineConfig.provider, "online enhancement",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             pImpl->owned.provider = step.engine_provider;
@@ -516,6 +517,7 @@ EnhancementInitializeResult OnlineEnhancementWrapper::initialize(const Enhanceme
         },
             sherpa_onnx::EngineKind::kSherpa);
     result.providerReport = ladder.ReportJson();
+    result.providerAttempts = std::move(ladder.attempts);
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;

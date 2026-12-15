@@ -143,7 +143,7 @@ Two API layers — same native detectors, different JS payloads.
 | --- | --- | --- |
 | **Import** | `react-native-sherpa-onnx/detect` | Feature package (`/stt`, `/tts`, …) |
 | **Input** | `FileSource` or `{ assetName }` | `FileSource` |
-| **Output** | Compact: `category`, `modelType`, `languages`, `quantization`, `isStreaming` | Full: `success`, `error`, `detectedModels`, `paths`, `detectionSources` |
+| **Output** | Compact: `category`, `modelType`, `languages`, `quantization`, `isStreaming` | `success`, `isStreaming`, `detectedModels` and optional `modelType`, `error`, `paths`, `detectionSources` and model metadata |
 | **Validates required files** | No (category/type only) | **Yes** |
 | **Best for** | Model library UX, batch scans, HF catalog hints | Before `create*` / per-call init when you know the feature |
 

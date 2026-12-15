@@ -1,3 +1,5 @@
+#include "common/DetectResultValue.h"
+#include "SoValueObjC.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
@@ -31,11 +33,13 @@ namespace {
 
     auto result =
         sherpaonnx::DetectDiarizationModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr);
-    resolve(sherpaonnx::diarization::bridge::DiarizationDetectResultToDict(result));
+    resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
   } @catch (NSException *exception) {
     reject(@"DIARIZATION_DETECT_FAILED",
            [NSString stringWithFormat:@"Diarization detect failed: %@", exception.reason],
            nil);
+  } @catch (...) {
+    reject(@"DIARIZATION_DETECT_FAILED", @"Native detection failed", nil);
   }
   });
 }

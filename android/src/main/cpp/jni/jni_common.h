@@ -86,18 +86,22 @@ inline std::map<std::string, std::string> JavaHashMapToStringMap(JNIEnv* env, jo
 
 /** A new java.util.HashMap; outPut receives its `put` method id. Null on failure. */
 inline jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
+  if (env->ExceptionCheck()) return nullptr;
   jclass mapClass = env->FindClass("java/util/HashMap");
   if (!mapClass) return nullptr;
   jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID put = env->GetMethodID(mapClass, "put",
-                                   "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
+  jmethodID put = init ? env->GetMethodID(mapClass, "put",
+      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;") : nullptr;
   if (!init || !put) {
     env->DeleteLocalRef(mapClass);
     return nullptr;
   }
   jobject map = env->NewObject(mapClass, init);
   env->DeleteLocalRef(mapClass);
-  if (!map) return nullptr;
+  if (env->ExceptionCheck() || !map) {
+    if (map) env->DeleteLocalRef(map);
+    return nullptr;
+  }
   if (outPut) *outPut = put;
   return map;
 }

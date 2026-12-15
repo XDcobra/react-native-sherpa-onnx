@@ -1,3 +1,6 @@
+#include "alignment/AlignmentJsValue.h"
+#include "common/DetectResultValue.h"
+#include "SoValueObjC.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #include "SoLifecycleGuard.h"
@@ -15,9 +18,6 @@
 #include "../../../android/src/main/cpp/alignment/sherpa_onnx_alignment_engine.hpp"
 #include "../../../android/src/main/cpp/alignment/sherpa_onnx_ctc_alignment.hpp"
 #include "../../../android/src/main/cpp/jni/model_detect/common/sherpa-onnx-model-detect.h"
-#include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
-#import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
-#include "sherpa-onnx-model-path-fill.h"
 
 #include <atomic>
 #import <React/RCTLog.h>
@@ -34,49 +34,6 @@
 #include "SoObjC.h"
 
 namespace {
-
-static NSDictionary *alignmentDetectResultToDict(
-    const sherpaonnx::AlignmentDetectResult &result) {
-  NSMutableArray *detectedModelsArray = [NSMutableArray array];
-  for (const auto &model : result.detectedModels) {
-    [detectedModelsArray addObject:@{
-      @"type": [NSString stringWithUTF8String:model.type.c_str()] ?: @"",
-      @"modelDir": [NSString stringWithUTF8String:model.modelDir.c_str()] ?: @""
-    }];
-  }
-
-  NSMutableDictionary *dict = [@{
-    @"success": @(result.ok),
-    @"detectedModels": detectedModelsArray,
-    @"modelType": @(sherpaonnx::AlignmentModelKindToString(result.selectedKind)),
-  } mutableCopy];
-  if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
-          sherpaonnx::AlignmentModelPathsToStringMap(result.paths))) {
-    dict[@"paths"] = paths;
-  }
-  if (!result.ok && !result.error.empty()) {
-    dict[@"error"] = [NSString stringWithUTF8String:result.error.c_str()] ?: @"Alignment model detection failed";
-  }
-
-  if (!result.detectionSources.empty()) {
-    NSMutableArray *sources = [NSMutableArray arrayWithCapacity:result.detectionSources.size()];
-    for (auto s : result.detectionSources) {
-      [sources addObject:[NSString stringWithUTF8String:sherpaonnx::DetectionSourceToLiteral(s)]];
-    }
-    dict[@"detectionSources"] = sources;
-  }
-
-  if (!result.derivedLanguages.empty()) {
-    dict[@"languages"] =
-        sherpaonnx::detect::bridge::PublicLanguageRowsToNSArray(result.derivedLanguages);
-  }
-
-  if (!result.quantization.empty()) {
-    dict[@"quantization"] = [NSString stringWithUTF8String:result.quantization.c_str()] ?: @"";
-  }
-
-  return dict;
-}
 
 static NSString *const kAlignmentErrCode = @"ALIGNMENT_FAILED";
 static NSString *const kAlignmentErrBufferNotFound = @"ALIGNMENT_BUFFER_NOT_FOUND";
@@ -243,7 +200,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     std::string quantStr =
         (quantization != nil && [quantization length] > 0) ? [quantization UTF8String] : "";
     auto result = sherpaonnx::DetectAlignmentModel(modelDirStr, modelTypeStr, quantStr);
-    resolve(alignmentDetectResultToDict(result));
+    resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
   } @catch (NSException *exception) {
     reject(@"ALIGNMENT_DETECT_FAILED",
            [NSString stringWithFormat:@"Alignment detect failed: %@",
@@ -296,11 +253,13 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     sherpaonnx::AlignmentEngineConfig config;
     sherpaonnx::SoInitError error = sherpaonnx::ResolveAlignmentInit(optionMap, pathMap, &config);
     sherpaonnx::AlignmentInitializeResult load;
+    NSDictionary *payload = nil;
     if (!error.failed()) {
       error = sherpaonnx::SoReinitGuarded(
         AlignmentEngines(), "alignment", iid,
         [&](sherpaonnx::AlignmentEngine &engine) {
             load = engine.Initialize(config);
+            if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildAlignmentInitJsValue(load, config, iid));
             return load.success;
           },
         sherpaonnx::SoNoQuiesce(), [&] { return sherpaonnx::AlignmentLoadError(load); });
@@ -311,18 +270,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                               load.providerReport);
       return;
     }
-    NSMutableDictionary *out = [@{
-      @"instanceId": instanceId ?: @"",
-      @"hasModel": @(config.hasModel),
-    } mutableCopy];
-    if (config.hasModel) {
-      if (!config.vocabPath.empty()) {
-        out[@"vocabPath"] = [NSString stringWithUTF8String:config.vocabPath.c_str()] ?: @"";
-      }
-      out[@"executionProvider"] = SherpaExecutionProviderString(load.executionProvider);
-      out[@"providerAttempts"] = SherpaProviderAttempts(load.providerReport);
-    }
-    resolve(out);
+    resolve(payload);
   } @catch (NSException *ex) {
     SherpaRejectInitFailure(reject, sherpaonnx::kAlignmentCodes.codeFor(sherpaonnx::SoInitErrorKind::kLoad),
                             [ex.reason UTF8String] ?: "alignment load failed", "");

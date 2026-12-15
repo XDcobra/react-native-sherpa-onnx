@@ -3,7 +3,16 @@
 #include "common/SoValue.h"
 #include "sherpa-onnx-audio-tagging-wrapper.h"
 
+#include "common/ProviderJsValue.h"
+
 namespace sherpaonnx {
+
+inline so::Value BuildAudioTaggingInitJsValue(const AudioTaggingInitializeResult& load,
+                                               const AudioTaggingEngineConfig& config) {
+  auto out = BuildInitSuccessValue(load, config.modelType);
+  out.Set("topK", so::Value::Int(config.topK));
+  return out;
+}
 
 inline so::Value BuildAudioTaggingJsValue(const std::vector<AudioTaggingEvent>& events,
                                           int32_t topK, int64_t durationUs, double elapsedMs) {

@@ -2,6 +2,7 @@
  * JNI bridge for shared alignment engine (proportional / estimated / accurate).
  */
 
+#include "alignment/AlignmentJsValue.h"
 #include <jni.h>
 
 #include <cstring>
@@ -23,6 +24,7 @@
 #include "CodedSplit.h"
 #include "jni/jni_coded.h"
 #include "jni/jni_native_guard.h"
+#include "jni/jni_result.h"
 #include "jni/jni_utf8.h"
 #include "jni/offline_pcm_view.h"
 #include "TextRegistry.h"
@@ -48,50 +50,6 @@ AlignmentLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
   return sherpaonnx::JniAcquireOrThrow(env, g_alignment, kAlignmentCodes, "alignment", instanceId);
 }
 
-bool PutDouble(JNIEnv* env, jobject map, jmethodID putId, const char* key, double value) {
-  // Thread-safe one-time initialization of the cached Double class ref and valueOf ID.
-  static std::once_flag initFlag;
-  static jclass doubleClassGlobal = nullptr;
-  static jmethodID valueOfId = nullptr;
-  static bool initOk = false;
-
-  std::call_once(initFlag, [&env]() {
-    jclass local = env->FindClass("java/lang/Double");
-    if (!local) {
-      return;
-    }
-    doubleClassGlobal = static_cast<jclass>(env->NewGlobalRef(local));
-    env->DeleteLocalRef(local);
-    if (!doubleClassGlobal) {
-      return;
-    }
-    valueOfId = env->GetStaticMethodID(doubleClassGlobal, "valueOf", "(D)Ljava/lang/Double;");
-    if (!valueOfId) {
-      env->DeleteGlobalRef(doubleClassGlobal);
-      doubleClassGlobal = nullptr;
-      return;
-    }
-    initOk = true;
-  });
-
-  if (!initOk || !doubleClassGlobal || !valueOfId) {
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(doubleClassGlobal, valueOfId, static_cast<jdouble>(value));
-  if (!boxed) {
-    return false;
-  }
-  jstring jkey = env->NewStringUTF(key);
-  if (!jkey) {
-    env->DeleteLocalRef(boxed);
-    return false;
-  }
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
 std::vector<int32_t> JIntArrayToVector(JNIEnv* env, jintArray array) {
   if (array == nullptr) {
     return {};
@@ -102,187 +60,13 @@ std::vector<int32_t> JIntArrayToVector(JNIEnv* env, jintArray array) {
   }
   std::vector<jint> tmp(static_cast<size_t>(n));
   env->GetIntArrayRegion(array, 0, n, tmp.data());
+  if (env->ExceptionCheck()) return {};
   std::vector<int32_t> out;
   out.reserve(static_cast<size_t>(n));
   for (jint v : tmp) {
     out.push_back(static_cast<int32_t>(v));
   }
   return out;
-}
-
-jobject BuildSubtitleList(
-    JNIEnv* env,
-    const std::vector<sherpa_onnx::alignment::SubtitleItem>& items) {
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  if (!listClass) {
-    return nullptr;
-  }
-  jmethodID listInit = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID listAdd = env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  if (!listInit || !listAdd) {
-    env->DeleteLocalRef(listClass);
-    return nullptr;
-  }
-  jobject list = env->NewObject(listClass, listInit);
-  env->DeleteLocalRef(listClass);
-  if (!list) {
-    return nullptr;
-  }
-
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) {
-    env->DeleteLocalRef(list);
-    return nullptr;
-  }
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut = env->GetMethodID(mapClass, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!mapInit || !mapPut) {
-    env->DeleteLocalRef(mapClass);
-    env->DeleteLocalRef(list);
-    return nullptr;
-  }
-
-  for (const auto& it : items) {
-    jobject row = env->NewObject(mapClass, mapInit);
-    if (!row) {
-      continue;
-    }
-    sherpaonnx::PutString(env, row, mapPut, "text", it.text);
-    PutDouble(env, row, mapPut, "start", it.start_s);
-    PutDouble(env, row, mapPut, "end", it.end_s);
-    env->CallBooleanMethod(list, listAdd, row);
-    env->DeleteLocalRef(row);
-  }
-  env->DeleteLocalRef(mapClass);
-  return list;
-}
-
-jobject AlignmentResultToJavaHashMap(
-    JNIEnv* env,
-    const sherpa_onnx::alignment::AlignmentResult& result) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) {
-    return nullptr;
-  }
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut = env->GetMethodID(mapClass, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!mapInit || !mapPut) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jobject map = env->NewObject(mapClass, mapInit);
-  env->DeleteLocalRef(mapClass);
-  if (!map) {
-    return nullptr;
-  }
-
-  jobject subtitles = BuildSubtitleList(env, result.subtitles);
-  if (subtitles) {
-    jstring key = env->NewStringUTF("subtitles");
-    if (key) {
-      env->CallObjectMethod(map, mapPut, key, subtitles);
-      env->DeleteLocalRef(key);
-    }
-    env->DeleteLocalRef(subtitles);
-  }
-
-  sherpaonnx::PutString(env, map, mapPut, "timingMode", result.timing_mode);
-  return map;
-}
-
-jobject ForcedCtcResultToJavaHashMap(
-    JNIEnv* env,
-    const sherpa_onnx::alignment::ForcedCtcResult& result) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) {
-    return nullptr;
-  }
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut = env->GetMethodID(mapClass, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!mapInit || !mapPut) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-
-  jobject map = env->NewObject(mapClass, mapInit);
-  if (!map) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  jmethodID listInit = listClass ? env->GetMethodID(listClass, "<init>", "()V") : nullptr;
-  jmethodID listAdd = listClass ? env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z") : nullptr;
-  jobject tokens = (listClass && listInit) ? env->NewObject(listClass, listInit) : nullptr;
-
-  if (tokens && mapClass && mapPut) {
-    for (const auto& token : result.tokens) {
-      jobject row = env->NewObject(mapClass, mapInit);
-      if (!row) {
-        continue;
-      }
-      sherpaonnx::PutString(env, row, mapPut, "text", token.text);
-      PutDouble(env, row, mapPut, "startMs", token.start_ms);
-      PutDouble(env, row, mapPut, "endMs", token.end_ms);
-      if (listAdd) {
-        env->CallBooleanMethod(tokens, listAdd, row);
-      }
-      env->DeleteLocalRef(row);
-    }
-  }
-
-  if (tokens) {
-    jstring tokensKey = env->NewStringUTF("tokens");
-    if (tokensKey) {
-      env->CallObjectMethod(map, mapPut, tokensKey, tokens);
-      env->DeleteLocalRef(tokensKey);
-    }
-    env->DeleteLocalRef(tokens);
-  }
-
-  jclass integerClass = env->FindClass("java/lang/Integer");
-  jmethodID integerValueOf =
-      integerClass ? env->GetStaticMethodID(integerClass, "valueOf", "(I)Ljava/lang/Integer;") : nullptr;
-  if (integerClass && integerValueOf) {
-    jobject boxed = env->CallStaticObjectMethod(
-        integerClass,
-        integerValueOf,
-        static_cast<jint>(result.consumed_token_count));
-    if (boxed) {
-      jstring key = env->NewStringUTF("consumedTokenCount");
-      if (key) {
-        env->CallObjectMethod(map, mapPut, key, boxed);
-        env->DeleteLocalRef(key);
-      }
-      env->DeleteLocalRef(boxed);
-    }
-  }
-  if (integerClass) {
-    env->DeleteLocalRef(integerClass);
-  }
-
-  jobject diagnostics = env->NewObject(mapClass, mapInit);
-  if (diagnostics) {
-    PutDouble(env, diagnostics, mapPut, "ctcBlankRatio", result.diagnostics.ctc_blank_ratio);
-    PutDouble(
-        env,
-        diagnostics,
-        mapPut,
-        "framesProcessed",
-        static_cast<double>(result.diagnostics.frames_processed));
-    jstring key = env->NewStringUTF("diagnostics");
-    if (key) {
-      env->CallObjectMethod(map, mapPut, key, diagnostics);
-      env->DeleteLocalRef(key);
-    }
-    env->DeleteLocalRef(diagnostics);
-  }
-
-  if (listClass) {
-    env->DeleteLocalRef(listClass);
-  }
-  env->DeleteLocalRef(mapClass);
-  return map;
 }
 
 // The one crossing of a failed alignment run: NativeCodedException with code and message apart.
@@ -314,8 +98,9 @@ void ThrowAlignmentFailure(JNIEnv* env, const char* fallbackCode, const std::str
 // whole buffer being empty is ALIGNMENT_BUFFER_EMPTY.
 void AcquireAlignAudio(JNIEnv* env, jstring bufferId, jint startSample, jint endSampleExclusive,
                        PaOfflineSampleView* view) {
-  const SoError err = so_acquire_offline_input(so_offline_run::kAlignment,
-                                               sherpaonnx::JStringToUtf8(env, bufferId),
+  const auto id = JStringToUtf8(env, bufferId);
+  if (env->ExceptionCheck()) return;
+  const SoError err = so_acquire_offline_input(so_offline_run::kAlignment, id,
                                                static_cast<int>(startSample),
                                                static_cast<int>(endSampleExclusive), view);
   if (!err) return;
@@ -328,6 +113,7 @@ void AcquireAlignAudio(JNIEnv* env, jstring bufferId, jint startSample, jint end
 
 std::string ResolveAlignText(JNIEnv* env, jstring jText, jstring jTextBufferId) {
   const std::string textId = JStringToUtf8(env, jTextBufferId);
+  if (env->ExceptionCheck()) return {};
   if (!textId.empty()) {
     TxtOfflineTextView view;
     std::string errCode;
@@ -366,9 +152,8 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeInitialize(
       sherpaonnx::ResolveAlignmentInit,
       [](sherpaonnx::AlignmentEngine& engine, const Config& config) { return engine.Initialize(config); },
       [](const Result& r) { return sherpaonnx::AlignmentLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config& config, const Result&) {
-        sherpaonnx::PutBoolean(e, map, put, "hasModel", config.hasModel);
-        sherpaonnx::PutString(e, map, put, "vocabPath", config.vocabPath);
+      [](const Config& config, const Result& r, const std::string& id) {
+        return sherpaonnx::BuildAlignmentInitJsValue(r, config, id);
       });
 }
 
@@ -407,13 +192,15 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignPropor
   if (!engine) return nullptr;
   try {
     const std::string text = ResolveAlignText(env, jText, jTextBufferId);
+    if (env->ExceptionCheck()) return nullptr;
     const std::string granularity = JStringToUtf8(env, jGranularity);
+    if (env->ExceptionCheck()) return nullptr;
     auto result = sherpa_onnx::alignment::AlignProportional(
         text,
         static_cast<int32_t>(jTotalSamples),
         static_cast<int32_t>(jSampleRate),
         granularity);
-    return AlignmentResultToJavaHashMap(env, result);
+    return sherpaonnx::JniResult(env, [&] { return sherpaonnx::BuildAlignmentResultValue(result); });
   } catch (const std::bad_alloc&) {
     sherpaonnx::JniThrowCoded(env, "ALIGNMENT_OUT_OF_MEMORY", "proportional alignment out of memory");
     return nullptr;
@@ -437,15 +224,18 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignEstima
   if (!engine) return nullptr;
   try {
     const std::string text = ResolveAlignText(env, jText, jTextBufferId);
+    if (env->ExceptionCheck()) return nullptr;
     const std::string granularity = JStringToUtf8(env, jGranularity);
+    if (env->ExceptionCheck()) return nullptr;
     const std::vector<int32_t> counts = JIntArrayToVector(env, jSegmentSampleCounts);
+    if (env->ExceptionCheck()) return nullptr;
 
     auto result = sherpa_onnx::alignment::AlignEstimated(
         text,
         counts,
         static_cast<int32_t>(jSampleRate),
         granularity);
-    return AlignmentResultToJavaHashMap(env, result);
+    return sherpaonnx::JniResult(env, [&] { return sherpaonnx::BuildAlignmentResultValue(result); });
   } catch (const std::bad_alloc&) {
     sherpaonnx::JniThrowCoded(env, "ALIGNMENT_OUT_OF_MEMORY", "estimated alignment out of memory");
     return nullptr;
@@ -475,18 +265,21 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     // ALIGNMENT_MODEL_MISSING when the engine was created without a model.
     auto& session = engine->RequireSession();
     const std::string granularity = JStringToUtf8(env, jGranularity);
+    if (env->ExceptionCheck()) return nullptr;
 
     // The audio first, then the text (the one order of the offline runs).
     PaOfflineSampleView view;
     AcquireAlignAudio(env, jBufferId, jStartSample, jEndSampleExclusive, &view);
+    if (env->ExceptionCheck()) return nullptr;
     const std::string text = ResolveAlignText(env, jText, jTextBufferId);
+    if (env->ExceptionCheck()) return nullptr;
     if (jSampleRate > 0 && view.sampleRate != static_cast<int>(jSampleRate)) {
       throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "sampleRate mismatch for pcm slice.");
     }
 
     auto result = sherpa_onnx::alignment::AlignAccurateFromPcm(
         session, text, view.data, view.count, view.sampleRate, granularity);
-    return AlignmentResultToJavaHashMap(env, result);
+    return sherpaonnx::JniResult(env, [&] { return sherpaonnx::BuildAlignmentResultValue(result); });
   } catch (const std::bad_alloc&) {
     // Nothing is allocated in here; the exception follows after the chain.
   } catch (const SoCodedError& e) {
@@ -515,18 +308,22 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     }
     auto& session = engine->RequireSession();
     const std::string windowText = JStringToUtf8(env, jWindowText);
+    if (env->ExceptionCheck()) return nullptr;
     const std::string granularity = JStringToUtf8(env, jGranularity);
+    if (env->ExceptionCheck()) return nullptr;
     const std::string language = JStringToUtf8(env, jLanguage);
+    if (env->ExceptionCheck()) return nullptr;
 
     PaOfflineSampleView view;
     AcquireAlignAudio(env, jBufferId, jStartSample, jEndSampleExclusive, &view);
+    if (env->ExceptionCheck()) return nullptr;
     if (jSampleRate > 0 && view.sampleRate != static_cast<int>(jSampleRate)) {
       throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "sampleRate mismatch for pcm slice.");
     }
 
     auto result = sherpa_onnx::alignment::AlignAccurateForcedCtcFromPcm(
         session, windowText, view.data, view.count, view.sampleRate, granularity, language);
-    return ForcedCtcResultToJavaHashMap(env, result);
+    return sherpaonnx::JniResult(env, [&] { return sherpaonnx::BuildForcedCtcResultValue(result); });
   } catch (const std::bad_alloc&) {
     // Nothing is allocated in here; the exception follows after the chain.
   } catch (const SoCodedError& e) {

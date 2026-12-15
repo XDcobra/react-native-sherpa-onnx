@@ -1,6 +1,5 @@
 package com.sherpaonnx.ocr.facade
 
-import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -8,8 +7,6 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
-import com.facebook.react.bridge.WritableMap
-import com.sherpaonnx.SherpaOnnxModule
 import com.sherpaonnx.bridge.JniWritables
 import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.livePipeline.rejectCoded
@@ -101,7 +98,7 @@ class SherpaOnnxOcrHelper(
           promise.reject(OcrErrorCodes.DETECT_FAILED, "detectOcrModel returned null")
           return
         }
-      promise.resolve(detectMapToWritable(raw))
+      promise.resolve(JniWritables.soValueMap(raw, OcrErrorCodes.DETECT_FAILED))
     } catch (e: Exception) {
       Log.e(TAG, "detectOcrModel failed", e)
       promise.reject(OcrErrorCodes.DETECT_FAILED, e.message, e)
@@ -371,63 +368,4 @@ class SherpaOnnxOcrHelper(
     return out
   }
 
-  private fun detectMapToWritable(raw: HashMap<String, Any>): WritableMap {
-    val map = Arguments.createMap()
-    map.putBoolean("success", raw["success"] as? Boolean ?: false)
-    val modelType = raw["modelType"] as? String
-    if (!modelType.isNullOrBlank()) map.putString("modelType", modelType)
-    val family = raw["family"] as? String
-    if (!family.isNullOrBlank()) map.putString("family", family)
-    map.putBoolean("hasDet", raw["hasDet"] as? Boolean ?: false)
-    map.putBoolean("hasRec", raw["hasRec"] as? Boolean ?: false)
-    map.putBoolean("hasCls", raw["hasCls"] as? Boolean ?: false)
-    map.putBoolean("hasRecYml", raw["hasRecYml"] as? Boolean ?: false)
-    val quantization = raw["quantization"] as? String
-    if (!quantization.isNullOrBlank()) map.putString("quantization", quantization)
-    val sizeTier = raw["sizeTier"] as? String
-    if (!sizeTier.isNullOrBlank()) map.putString("sizeTier", sizeTier)
-    val errCode = raw["errorCode"] as? String
-    if (!errCode.isNullOrBlank()) map.putString("errorCode", errCode)
-    val errMsg = raw["errorMessage"] as? String ?: raw["error"] as? String
-    if (!errMsg.isNullOrBlank()) {
-      map.putString("errorMessage", errMsg)
-      map.putString("error", errMsg)
-    }
-
-    DetectPaths.putInto(map, raw)
-
-    val sourcesArr = Arguments.createArray()
-    @Suppress("UNCHECKED_CAST")
-    val sources = raw["detectionSources"] as? ArrayList<*>
-    sources?.forEach { entry ->
-      val s = entry as? String
-      if (!s.isNullOrBlank()) sourcesArr.pushString(s)
-    }
-    if (sourcesArr.size() > 0) {
-      map.putArray("detectionSources", sourcesArr)
-    }
-
-    val modelsArr = Arguments.createArray()
-    @Suppress("UNCHECKED_CAST")
-    val models = raw["detectedModels"] as? ArrayList<*>
-    models?.forEach { entry ->
-      @Suppress("UNCHECKED_CAST")
-      val m = entry as? HashMap<String, Any> ?: return@forEach
-      val row = Arguments.createMap()
-      val type = m["type"] as? String
-      val dir = m["modelDir"] as? String
-      if (!type.isNullOrBlank()) row.putString("type", type)
-      if (!dir.isNullOrBlank()) row.putString("modelDir", dir)
-      modelsArr.pushMap(row)
-    }
-    map.putArray("detectedModels", modelsArr)
-
-    SherpaOnnxModule.publicLanguageRowsToWritableArray(
-      raw["languages"] as? ArrayList<*>
-    )?.let { rows ->
-      map.putArray("languages", rows)
-    }
-
-    return map
-  }
 }

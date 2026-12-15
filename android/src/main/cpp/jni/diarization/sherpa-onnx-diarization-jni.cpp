@@ -6,6 +6,8 @@
 #include "init/SoEngineRegistry.h"
 #include "OptionMap.h"
 #include "jni/jni_engine_registry.h"
+#include "jni/jni_result.h"
+#include "DiarizationJsValue.h"
 #include "jni/offline_pcm_view.h"
 
 #include <android/log.h>
@@ -14,9 +16,8 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <string>
-#include <unordered_map>
+#include <utility>
 #include <vector>
 #include "jni/jni_common.h"
 #include "jni/jni_utf8.h"
@@ -50,204 +51,6 @@ StreamingLease AcquireStreamingOrThrow(JNIEnv* env, jstring instanceId) {
                                        instanceId);
 }
 
-bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key, jint value) {
-  jclass intClass = env->FindClass("java/lang/Integer");
-  if (!intClass) return false;
-  jmethodID valueOf = env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-  if (!valueOf) {
-    env->DeleteLocalRef(intClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, value);
-  env->DeleteLocalRef(intClass);
-  if (!boxed) return false;
-  jstring jkey = env->NewStringUTF(key);
-  if (!jkey) {
-    env->DeleteLocalRef(boxed);
-    return false;
-  }
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
-bool PutFloat(JNIEnv* env, jobject map, jmethodID putId, const char* key, jfloat value) {
-  jclass floatClass = env->FindClass("java/lang/Float");
-  if (!floatClass) return false;
-  jmethodID valueOf = env->GetStaticMethodID(floatClass, "valueOf", "(F)Ljava/lang/Float;");
-  if (!valueOf) {
-    env->DeleteLocalRef(floatClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(floatClass, valueOf, value);
-  env->DeleteLocalRef(floatClass);
-  if (!boxed) return false;
-  jstring jkey = env->NewStringUTF(key);
-  if (!jkey) {
-    env->DeleteLocalRef(boxed);
-    return false;
-  }
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
-jobject DiarizationProcessResultToJava(
-    JNIEnv* env,
-    const sherpaonnx::DiarizationProcessResult& result,
-    int inputSampleRate = 0
-) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
-  PutInt(env, map, mapPut, "numSpeakers", result.numSpeakers);
-  if (result.sampleRate > 0) {
-    PutInt(env, map, mapPut, "sampleRate", result.sampleRate);
-  }
-  // The rate of the buffer a buffer run read (the segment samples are in it).
-  if (inputSampleRate > 0) {
-    PutInt(env, map, mapPut, "inputSampleRate", inputSampleRate);
-  }
-
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!listClass || !mapClass) {
-    if (listClass) env->DeleteLocalRef(listClass);
-    if (mapClass) env->DeleteLocalRef(mapClass);
-    return map;
-  }
-  jmethodID listInit = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID listAdd = env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID segPut =
-      env->GetMethodID(mapClass, "put",
-                       "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!listInit || !listAdd || !mapInit || !segPut) {
-    env->DeleteLocalRef(listClass);
-    env->DeleteLocalRef(mapClass);
-    return map;
-  }
-
-  jobject segments = env->NewObject(listClass, listInit);
-  if (segments) {
-    for (const auto& seg : result.segments) {
-      jobject segMap = env->NewObject(mapClass, mapInit);
-      if (!segMap) continue;
-      PutFloat(env, segMap, segPut, "start", seg.start);
-      PutFloat(env, segMap, segPut, "end", seg.end);
-      PutInt(env, segMap, segPut, "speaker", seg.speaker);
-      // Omit unavailable sentinel (-2) so JS can treat missing as undefined.
-      if (seg.confidence > -1.5f) {
-        PutFloat(env, segMap, segPut, "confidence", seg.confidence);
-      }
-      env->CallBooleanMethod(segments, listAdd, segMap);
-      env->DeleteLocalRef(segMap);
-    }
-    jstring keySegments = env->NewStringUTF("segments");
-    env->CallObjectMethod(map, mapPut, keySegments, segments);
-    env->DeleteLocalRef(keySegments);
-    env->DeleteLocalRef(segments);
-  }
-
-  if (!result.speakersPerFrame.empty()) {
-    jobject spf = env->NewObject(listClass, listInit);
-    if (spf) {
-      jclass intClass = env->FindClass("java/lang/Integer");
-      jmethodID intValueOf =
-          intClass ? env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;")
-                   : nullptr;
-      if (intClass && intValueOf) {
-        for (int32_t v : result.speakersPerFrame) {
-          jobject boxed = env->CallStaticObjectMethod(intClass, intValueOf, static_cast<jint>(v));
-          if (boxed) {
-            env->CallBooleanMethod(spf, listAdd, boxed);
-            env->DeleteLocalRef(boxed);
-          }
-        }
-        env->DeleteLocalRef(intClass);
-      }
-      jstring keySpf = env->NewStringUTF("speakersPerFrame");
-      env->CallObjectMethod(map, mapPut, keySpf, spf);
-      env->DeleteLocalRef(keySpf);
-      env->DeleteLocalRef(spf);
-    }
-  }
-
-  env->DeleteLocalRef(listClass);
-  env->DeleteLocalRef(mapClass);
-  return map;
-}
-
-
-jobject SegmentListToArrayList(
-    JNIEnv* env,
-    const std::vector<sherpaonnx::StreamingDiarizationSegmentDto>& segments) {
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!listClass || !mapClass) {
-    if (listClass) env->DeleteLocalRef(listClass);
-    if (mapClass) env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jmethodID listInit = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID listAdd = env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut =
-      env->GetMethodID(mapClass, "put",
-                       "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-
-  jobject list = env->NewObject(listClass, listInit);
-  env->DeleteLocalRef(listClass);
-  if (!list) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-
-  for (const auto& s : segments) {
-    jobject m = env->NewObject(mapClass, mapInit);
-    if (!m) continue;
-    PutFloat(env, m, mapPut, "start", s.start);
-    PutFloat(env, m, mapPut, "end", s.end);
-    PutInt(env, m, mapPut, "speaker", s.speaker);
-    env->CallBooleanMethod(list, listAdd, m);
-    env->DeleteLocalRef(m);
-  }
-  env->DeleteLocalRef(mapClass);
-  return list;
-}
-
-jobject StreamingFeedResultToHashMap(
-    JNIEnv* env,
-    const sherpaonnx::StreamingDiarizationFeedResult& result) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map || !mapPut) return nullptr;
-
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  if (!result.error.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  }
-  if (!result.errorCode.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
-  }
-
-  jobject list = SegmentListToArrayList(env, result.segments);
-  if (list) {
-    jstring key = env->NewStringUTF("segments");
-    env->CallObjectMethod(map, mapPut, key, list);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(list);
-  }
-
-  return map;
-}
-
 }  // namespace
 
 extern "C" {
@@ -269,9 +72,8 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitial
       },
       [](sherpaonnx::DiarizationWrapper& engine, const Config& config) { return engine.initialize(config); },
       [](const Result& r) { return sherpaonnx::DiarizationLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
-        if (r.sampleRate > 0) PutInt(e, map, put, "sampleRate", r.sampleRate);
-        if (r.embeddingDim > 0) PutInt(e, map, put, "embeddingDim", r.embeddingDim);
+      [](const Config&, const Result& r) {
+        return sherpaonnx::BuildDiarizationInitJsValue(r);
       });
 }
 
@@ -291,6 +93,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
   // to hold a lease and cancels it), then the instance (blank id, no usable engine: coded) is
   // leased for the whole run: the buffer read and the process call.
   const std::string runId = sherpaonnx::JStringToUtf8(env, instanceId);
+  if (env->ExceptionCheck()) return nullptr;
   sherpaonnx::so_run::RunGuard run(sherpaonnx::DiarizationRuns(), runId);
   OfflineLease wrapper = AcquireOfflineOrThrow(env, instanceId);
   if (!wrapper) return nullptr;
@@ -309,6 +112,10 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
   jmethodID onProgressMethod = nullptr;
   if (progressCallback != nullptr) {
     jclass cls = env->GetObjectClass(progressCallback);
+    if (env->ExceptionCheck()) {
+      if (cls) env->DeleteLocalRef(cls);
+      return nullptr;
+    }
     if (cls != nullptr) {
       onProgressMethod = env->GetMethodID(cls, "onProgress", "(FLjava/lang/String;II)V");
       env->DeleteLocalRef(cls);
@@ -319,21 +126,29 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
   }
   if (onProgressMethod != nullptr) {
     onProgress = [env, progressCallback, onProgressMethod](const sherpaonnx::DiarizationProgressDto& p) {
-      jstring phase = env->NewStringUTF(p.phase.c_str());
+      if (env->ExceptionCheck()) return;
+      jstring phase = sherpaonnx::NewJStringUtf8(env, p.phase);
+      if (env->ExceptionCheck() || !phase) {
+        if (phase) env->DeleteLocalRef(phase);
+        return;
+      }
       env->CallVoidMethod(progressCallback, onProgressMethod, p.fraction, phase, static_cast<jint>(p.current),
                           static_cast<jint>(p.total));
       if (env->ExceptionCheck()) {
         env->ExceptionClear();
       }
-      if (phase != nullptr) {
-        env->DeleteLocalRef(phase);
-      }
+      env->DeleteLocalRef(phase);
     };
   }
-  sherpaonnx::DiarizationProcessResult result =
-      wrapper->processMonoSamples(view.data, n, view.sampleRate, includeOverlap == JNI_TRUE, onProgress,
-                                  [&run] { return run.IsStopped(); });
-  return DiarizationProcessResultToJava(env, result, static_cast<int>(view.sampleRate));
+  return sherpaonnx::JniResult(env, [&] {
+    auto result = wrapper->processMonoSamples(view.data, n, view.sampleRate, includeOverlap == JNI_TRUE,
+                                               onProgress, [&run] { return run.IsStopped(); });
+    // Android populates the output buffer in Kotlin. The public timeline remains empty.
+    auto records = sherpaonnx::BuildDiarizationSegmentsJsValue(result.segments);
+    auto out = sherpaonnx::BuildDiarizationProcessJsValue(std::move(result), view.sampleRate);
+    out.Set("segmentsToWrite", std::move(records));
+    return out;
+  });
 }
 
 JNIEXPORT jobject JNICALL
@@ -344,8 +159,10 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeReclust
   if (!wrapper) return nullptr;
   LOGI("nativeReclusterDiarization: numClusters=%d threshold=%f computeConfidence=%d", numClusters, threshold,
        computeConfidence == JNI_TRUE ? 1 : 0);
-  return DiarizationProcessResultToJava(
-      env, wrapper->recluster(numClusters, threshold, computeConfidence == JNI_TRUE));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDiarizationProcessJsValue(
+        wrapper->recluster(numClusters, threshold, computeConfidence == JNI_TRUE));
+  });
 }
 
 JNIEXPORT jobject JNICALL
@@ -353,51 +170,9 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeGetClus
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   OfflineLease wrapper = AcquireOfflineOrThrow(env, instanceId);
   if (!wrapper) return nullptr;
-  const std::vector<sherpaonnx::DiarizationClusterEmbeddingDto> embeddings = wrapper->getClusterEmbeddings();
-
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!listClass || !mapClass) {
-    if (listClass) env->DeleteLocalRef(listClass);
-    if (mapClass) env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jmethodID listInit = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID listAdd = env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut = env->GetMethodID(mapClass, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!listInit || !listAdd || !mapInit || !mapPut) {
-    env->DeleteLocalRef(listClass);
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-
-  jobject list = env->NewObject(listClass, listInit);
-  env->DeleteLocalRef(listClass);
-  if (!list) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-
-  for (const auto& entry : embeddings) {
-    jobject map = env->NewObject(mapClass, mapInit);
-    if (!map) continue;
-    PutInt(env, map, mapPut, "speaker", entry.speaker);
-    jfloatArray embArray = env->NewFloatArray(static_cast<jsize>(entry.embedding.size()));
-    if (embArray) {
-      if (!entry.embedding.empty()) {
-        env->SetFloatArrayRegion(embArray, 0, static_cast<jsize>(entry.embedding.size()), entry.embedding.data());
-      }
-      jstring keyEmb = env->NewStringUTF("embedding");
-      env->CallObjectMethod(map, mapPut, keyEmb, embArray);
-      env->DeleteLocalRef(keyEmb);
-      env->DeleteLocalRef(embArray);
-    }
-    env->CallBooleanMethod(list, listAdd, map);
-    env->DeleteLocalRef(map);
-  }
-  env->DeleteLocalRef(mapClass);
-  return list;
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDiarizationClusterEmbeddingsJsValue(wrapper->getClusterEmbeddings());
+  });
 }
 
 // Cancels the offline runs of the instance (the quiesce step of a re-init or a destroy runs it
@@ -436,12 +211,8 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitial
       },
       [](sherpaonnx::StreamingDiarizationWrapper& engine, const Config& config) { return engine.initialize(config); },
       [](const Result& r) { return sherpaonnx::StreamingDiarizationLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
-        PutInt(e, map, put, "sampleRate", r.sampleRate);
-        PutInt(e, map, put, "maxSpeakers", r.maxSpeakers);
-        PutInt(e, map, put, "feedSamples", r.feedSamples);
-        PutInt(e, map, put, "strideSamples", r.strideSamples);
-        PutFloat(e, map, put, "latencySeconds", r.latencySeconds);
+      [](const Config&, const Result& r) {
+        return sherpaonnx::BuildStreamingDiarizationInitJsValue(r);
       });
 }
 
@@ -456,8 +227,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeStreami
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-  PutInt(env, map, mapPut, "sampleRate", wrapper->getSampleRate());
-  return map;
+  return sherpaonnx::FinishMap(env, map, sherpaonnx::PutInt(env, map, mapPut, "sampleRate", wrapper->getSampleRate()));
 }
 
 JNIEXPORT jobject JNICALL
@@ -466,15 +236,16 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
   StreamingLease wrapper = AcquireStreamingOrThrow(env, instanceId);
   if (!wrapper) return nullptr;
 
-  jsize count = samples ? env->GetArrayLength(samples) : 0;
-  std::vector<float> buf;
-  if (count > 0) {
-    buf.resize(static_cast<size_t>(count));
-    env->GetFloatArrayRegion(samples, 0, count, buf.data());
-  }
-
-  auto res = wrapper->feed(buf.empty() ? nullptr : buf.data(), buf.size());
-  return StreamingFeedResultToHashMap(env, res);
+  return sherpaonnx::JniResult(env, [&] {
+    const jsize count = samples ? env->GetArrayLength(samples) : 0;
+    if (env->ExceptionCheck()) return so::Value();
+    std::vector<float> buf(static_cast<size_t>(count));
+    if (count > 0) {
+      env->GetFloatArrayRegion(samples, 0, count, buf.data());
+      if (env->ExceptionCheck()) return so::Value();
+    }
+    return sherpaonnx::BuildDiarizationFeedJsValue(wrapper->feed(buf.empty() ? nullptr : buf.data(), buf.size()));
+  });
 }
 
 JNIEXPORT jobject JNICALL
@@ -489,8 +260,9 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
     return nullptr;
   }
 
-  auto res = wrapper->feed(view.count > 0 ? view.data : nullptr, view.count);
-  return StreamingFeedResultToHashMap(env, res);
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDiarizationFeedJsValue(wrapper->feed(view.count > 0 ? view.data : nullptr, view.count));
+  });
 }
 
 JNIEXPORT jobject JNICALL
@@ -498,7 +270,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFlushSt
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   StreamingLease wrapper = AcquireStreamingOrThrow(env, instanceId);
   if (!wrapper) return nullptr;
-  return StreamingFeedResultToHashMap(env, wrapper->flush());
+  return sherpaonnx::JniResult(env, [&] { return sherpaonnx::BuildDiarizationFeedJsValue(wrapper->flush()); });
 }
 
 JNIEXPORT void JNICALL

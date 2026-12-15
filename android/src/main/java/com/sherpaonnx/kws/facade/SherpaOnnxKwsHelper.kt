@@ -1,5 +1,6 @@
 package com.sherpaonnx.kws.facade
 
+import com.sherpaonnx.bridge.JniWritables
 import com.sherpaonnx.errors.ProviderErrors
 import android.os.Handler
 import android.os.Looper
@@ -80,12 +81,7 @@ internal class SherpaOnnxKwsHelper(
         return
       }
       Log.i(TAG, "$PREFIX initialized instanceId=$instanceId options=${initOptions.keys.sorted()}")
-      promise.resolve(
-        Arguments.createMap().apply {
-          putBoolean("success", true)
-          ProviderErrors.putExecutionProvider(this, result)
-        },
-      )
+      promise.resolve(JniWritables.soValueMap(result, KwsErrorCodes.INIT_FAILED))
     } catch (e: Exception) {
       Log.e(TAG, "$PREFIX initialize failed instanceId=$instanceId: ${e.message}", e)
       promise.reject(KwsErrorCodes.INIT_FAILED, "Keyword spotting init failed: ${e.message}", e)

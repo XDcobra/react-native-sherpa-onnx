@@ -2,9 +2,11 @@
  * SherpaOnnx+STT.mm
  *
  * Purpose: STT (speech-to-text) TurboModule methods: initializeStt, releaseStt, runStt, and related.
- * Uses sherpa-onnx-stt-wrapper for native recognition and sherpa-onnx-model-detect for model detection.
  */
 
+#include "stt/SttInitJsValue.h"
+#include "common/DetectResultValue.h"
+#include "SoValueObjC.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #include "SoLifecycleGuard.h"
@@ -28,10 +30,7 @@
 #include "sherpa-onnx-stt-model-options.h"
 #include "init/SoEngineRegistry.h"
 #include "sherpa-onnx-stt-native-guard.h"
-#include "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
-#include "../../detect/native/sherpa-onnx-public-language-row-bridge.h"
 #include "sherpa-onnx-model-detect.h"
-#include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx/c-api/cxx-api.h"
 #include <atomic>
 #include <chrono>
@@ -167,12 +166,14 @@ extern "C" void sherpaonnx_stt_invalidate_all(void) {
   sherpaonnx::SttEngineConfig config;
   sherpaonnx::SoInitError error = sherpaonnx::ResolveSttInit(optionMap, pathMap, optionBlocks, &config);
   sherpaonnx::SttInitializeResult load;
+  NSDictionary *payload = nil;
   if (!error.failed()) {
     @try {
       error = sherpaonnx::SoReinitGuarded(
         g_stt_engines, "STT", iid,
         [&](sherpaonnx::SttWrapper &engine) {
             load = engine.initialize(config);
+            if (load.success) payload = SoValueToNSDictionary(sherpaonnx::BuildSttInitJsValue(load));
             return load.success;
           },
         [&] { SttOfflineLivePipelines().stopActive(iid); }, [&] { return sherpaonnx::SttLoadError(load); });
@@ -180,6 +181,8 @@ extern "C" void sherpaonnx_stt_invalidate_all(void) {
       error = sherpaonnx::SoInitError::Of(sherpaonnx::SoInitErrorKind::kLoad, "",
                                           std::string("Exception during initialization: ") +
                                               [(exception.reason ?: @"") UTF8String]);
+    } @catch (...) {
+      error = sherpaonnx::SoInitError::Of(sherpaonnx::SoInitErrorKind::kLoad, "", "Native initialization failed");
     }
   }
   if (error.failed()) {
@@ -188,25 +191,7 @@ extern "C" void sherpaonnx_stt_invalidate_all(void) {
     return;
   }
   RCTLogInfo(@"Sherpa-onnx initialized successfully");
-  NSMutableDictionary *resultDict = [NSMutableDictionary dictionary];
-  resultDict[@"success"] = @YES;
-  NSMutableArray *detectedModelsArray = [NSMutableArray array];
-  for (const auto &model : load.detectedModels) {
-    [detectedModelsArray addObject:@{
-      @"type": [NSString stringWithUTF8String:model.type.c_str()] ?: @"",
-      @"modelDir": [NSString stringWithUTF8String:model.modelDir.c_str()] ?: @"",
-    }];
-  }
-  resultDict[@"detectedModels"] = detectedModelsArray;
-  if (!load.modelType.empty()) {
-    resultDict[@"modelType"] = [NSString stringWithUTF8String:load.modelType.c_str()];
-  }
-  if (!load.decodingMethod.empty()) {
-    resultDict[@"decodingMethod"] = [NSString stringWithUTF8String:load.decodingMethod.c_str()];
-  }
-  resultDict[@"executionProvider"] = SherpaExecutionProviderString(load.executionProvider);
-  resultDict[@"providerAttempts"] = SherpaProviderAttempts(load.providerReport);
-  resolve(resultDict);
+  resolve(payload);
   });
   } catch (...) {
     guard.rejectException();
@@ -240,41 +225,7 @@ extern "C" void sherpaonnx_stt_invalidate_all(void) {
         sherpaonnx::SttDetectResult result =
             sherpaonnx::DetectSttModel(modelDirOpt, assetNameOpt, modelTypeStr, quantStr, debugVal);
 
-        NSMutableDictionary *resultDict = [NSMutableDictionary dictionary];
-        resultDict[@"success"] = @(result.ok);
-        resultDict[@"isStreaming"] = @(result.isStreaming);
-        resultDict[@"isHardwareSpecificUnsupported"] = @(result.isHardwareSpecificUnsupported);
-        if (!result.error.empty()) {
-            resultDict[@"error"] = [NSString stringWithUTF8String:result.error.c_str()];
-        }
-        NSMutableArray *detectedModelsArray = [NSMutableArray array];
-        for (const auto& model : result.detectedModels) {
-            NSMutableDictionary *modelDict = [NSMutableDictionary dictionary];
-            modelDict[@"type"] = [NSString stringWithUTF8String:model.type.c_str()];
-            modelDict[@"modelDir"] = [NSString stringWithUTF8String:model.modelDir.c_str()];
-            [detectedModelsArray addObject:modelDict];
-        }
-        resultDict[@"detectedModels"] = detectedModelsArray;
-        resultDict[@"modelType"] = @(sherpaonnx::SttModelKindToString(result.selectedKind));
-        if (!result.derivedLanguages.empty()) {
-            resultDict[@"languages"] =
-                sherpaonnx::detect::bridge::PublicLanguageRowsToNSArray(result.derivedLanguages);
-        }
-        if (!result.quantization.empty()) {
-            resultDict[@"quantization"] = [NSString stringWithUTF8String:result.quantization.c_str()];
-        }
-        if (!result.detectionSources.empty()) {
-            NSMutableArray *sources = [NSMutableArray array];
-            for (const auto s : result.detectionSources) {
-                [sources addObject:[NSString stringWithUTF8String:sherpaonnx::DetectionSourceToLiteral(s)]];
-            }
-            resultDict[@"detectionSources"] = sources;
-        }
-        if (NSDictionary *paths = sherpaonnx::detect::bridge::PathsMapToNSDictionary(
-                sherpaonnx::SttModelPathsToStringMap(result.paths))) {
-            resultDict[@"paths"] = paths;
-        }
-        resolve(resultDict);
+        resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"STT model detection failed: %@", exception.reason];
         NSLog(@"%@", errorMsg);

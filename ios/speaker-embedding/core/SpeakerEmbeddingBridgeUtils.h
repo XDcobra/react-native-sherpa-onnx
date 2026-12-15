@@ -11,11 +11,6 @@ namespace sherpaonnx {
 namespace speaker_embedding {
 namespace bridge {
 
-
-NSDictionary *SpeakerEmbeddingDetectResultToDict(
-    const sherpaonnx::SpeakerEmbeddingDetectResult &result
-);
-
 std::string ModelTypeOrAuto(NSString *modelType);
 
 }  // namespace bridge

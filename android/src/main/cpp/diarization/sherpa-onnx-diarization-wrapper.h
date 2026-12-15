@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_DIARIZATION_WRAPPER_H
 #define SHERPA_ONNX_DIARIZATION_WRAPPER_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "SoRunTracker.h"
 #include "sherpa-onnx-diarization-init-defaults.h"
 
@@ -33,6 +34,7 @@ struct DiarizationInitializeResult {
    * (`segmentation`, `embedding`); "" when none ran.
    */
   std::string providerReport;
+  std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 struct DiarizationSegmentDto {

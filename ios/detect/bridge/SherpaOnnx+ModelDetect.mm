@@ -1,7 +1,8 @@
+#include "common/DetectResultValue.h"
+#include "SoValueObjC.h"
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 
-#include "../native/sherpa-onnx-unified-detect-bridge.h"
 #include "../native/sherpa-onnx-validate-custom-bridge.h"
 #include "sherpa-onnx-model-detect-unified.h"
 #include "sherpa-onnx-validate-custom.h"
@@ -53,11 +54,13 @@ std::vector<sherpaonnx::UnifiedModelDetectInput> InputsFromNSArray(NSArray *inpu
         std::string quantStr =
             (quantization != nil && [quantization length] > 0) ? [quantization UTF8String] : "";
         auto result = sherpaonnx::DetectModel(modelDirOpt, assetNameOpt, quantStr);
-        resolve(sherpaonnx::detect::bridge::UnifiedDetectResultToDict(result));
+        resolve(SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result)));
     } @catch (NSException *exception) {
         reject(@"DETECT_FAILED",
                [NSString stringWithFormat:@"Unified model detect failed: %@", exception.reason],
                nil);
+    } @catch (...) {
+        reject(@"DETECT_FAILED", @"Native detection failed", nil);
     }
   });
 }
@@ -72,13 +75,15 @@ std::vector<sherpaonnx::UnifiedModelDetectInput> InputsFromNSArray(NSArray *inpu
         auto results = sherpaonnx::DetectModelsBatch(nativeInputs);
         NSMutableArray *out = [NSMutableArray arrayWithCapacity:results.size()];
         for (const auto &result : results) {
-            [out addObject:sherpaonnx::detect::bridge::UnifiedDetectResultToDict(result)];
+            [out addObject:SoValueToNSDictionary(sherpaonnx::BuildDetectResultValue(result))];
         }
         resolve(out);
     } @catch (NSException *exception) {
         reject(@"DETECT_FAILED",
                [NSString stringWithFormat:@"Unified batch model detect failed: %@", exception.reason],
                nil);
+    } @catch (...) {
+        reject(@"DETECT_FAILED", @"Native detection failed", nil);
     }
   });
 }

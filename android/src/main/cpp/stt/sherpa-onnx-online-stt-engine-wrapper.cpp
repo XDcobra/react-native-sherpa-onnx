@@ -242,7 +242,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
 
   const OnlineSttModelKind onlineKind = ParseOnlineSttModelType(modelType);
   const bool qnnSet = !qnn.Empty();
-  const auto ladder = sherpa_onnx::RunProviderLadder(
+  auto ladder = sherpa_onnx::RunProviderLadder(
       provider, "streaming stt",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.model_config.provider = step.engine_provider;
@@ -273,6 +273,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
       sherpa_onnx::EngineTraits(sherpa_onnx::EngineKind::kSherpa, OnlineSttHasQnnPath(onlineKind),
                                 SttQnnModelFacts(OnlineSttQnnRoles(onlineKind), qnn)));
   result.providerReport = ladder.ReportJson();
+  result.providerAttempts = std::move(ladder.attempts);
   if (!ladder.ok) {
     if (ladder.out_of_memory) {
       // An allocation failure (std::bad_alloc, or one ONNX Runtime caught and

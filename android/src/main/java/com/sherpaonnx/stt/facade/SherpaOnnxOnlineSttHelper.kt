@@ -1,5 +1,6 @@
 package com.sherpaonnx.stt.facade
 
+import com.sherpaonnx.bridge.JniWritables
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -118,13 +119,7 @@ internal class SherpaOnnxOnlineSttHelper(
         return
       }
       Log.i(logTag, "[SherpaOnnx:init] online-stt Create ok")
-      promise.resolve(
-        Arguments.createMap().apply {
-          putBoolean("success", true)
-          ProviderErrors.putExecutionProvider(this, raw)
-          ProviderErrors.putProviderAttempts(this, ProviderErrors.reportOf(raw))
-        },
-      )
+      promise.resolve(JniWritables.soValueMap(raw, SttErrorCodes.INIT_FAILED))
     } catch (e: OutOfMemoryError) {
       Log.e(logTag, "[SherpaOnnx:init] online-stt Create OOM ${e.message}", e)
       promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Not enough memory to load the speech-to-text model", e)

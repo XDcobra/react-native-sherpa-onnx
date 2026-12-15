@@ -31,7 +31,9 @@ std::string Snapshot(id o) {
   if ([o isKindOfClass:[NSNumber class]]) {
     NSNumber *n = o;
     if (CFGetTypeID((__bridge CFTypeRef)n) == CFBooleanGetTypeID()) return [n boolValue] ? "b:1" : "b:0";
-    if (strcmp([n objCType], "d") == 0) return "d:" + so_test::DoubleText([n doubleValue]);
+    if (strcmp([n objCType], "d") == 0 || strcmp([n objCType], "f") == 0) {
+      return "d:" + so_test::DoubleText([n doubleValue]);
+    }
     return "i:" + std::to_string([n longLongValue]);
   }
   if ([o isKindOfClass:[NSArray class]]) {

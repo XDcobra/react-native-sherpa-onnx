@@ -5,6 +5,12 @@ import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.errors.NativeCodedException
 
+/** VAD and alignment use success for JNI control only. */
+internal fun initPayloadWithoutSuccess(raw: HashMap<String, Any>): Map<String, Any> {
+  check(raw.remove("success") == true) { "Expected a successful native init" }
+  return raw
+}
+
 /**
  * JNI maps and lists to React writables. Lists always preserve null positions. Unsupported
  * types fail the conversion with a [NativeCodedException] carrying the module's error code.
@@ -19,6 +25,11 @@ internal open class WritableConverter(
   // The JNI converter omits absent keys. Every remaining null is an explicit JS null.
   fun soValueMap(raw: Map<*, *>, internalCode: String): WritableMap =
     map(raw, internalCode, keepNulls = true)
+
+  fun soValueMapArray(rows: List<Map<*, *>>, internalCode: String): WritableArray =
+    newArray().apply {
+      for (row in rows) pushMap(soValueMap(row, internalCode))
+    }
 
   // Preserve null omission for hand-built PDF and document structure maps.
   fun map(raw: Map<*, *>, internalCode: String): WritableMap =

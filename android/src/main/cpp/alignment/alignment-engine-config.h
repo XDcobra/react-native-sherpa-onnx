@@ -9,10 +9,12 @@
 #ifndef SHERPA_ONNX_ALIGNMENT_ENGINE_CONFIG_H
 #define SHERPA_ONNX_ALIGNMENT_ENGINE_CONFIG_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "sherpa-onnx-alignment-init-defaults.h"
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace sherpaonnx {
 
@@ -67,6 +69,7 @@ struct AlignmentInitializeResult {
   std::string error;
   /** The attempt report of this init (ProviderLadderResult::ReportJson); "" before the attempt list. */
   std::string providerReport;
+  std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 }  // namespace sherpaonnx

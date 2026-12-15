@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_KWS_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_KWS_ENGINE_WRAPPER_H
 
+#include "../ort/ProviderAttemptInfo.h"
 #include "KwsEngineStreamResult.h"
 #include "sherpa-onnx-kws-init.h"
 
@@ -33,6 +34,7 @@ struct KwsEngineInitResult {
    * attempt list ran (the init failed before it). The bridge reads it from here.
    */
   std::string providerReport;
+  std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 /**

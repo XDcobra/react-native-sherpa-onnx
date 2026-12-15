@@ -126,6 +126,7 @@ DiarizationInitializeResult DiarizationWrapper::initialize(const DiarizationEngi
   result.providerFailed = !st.ok && (st.code == diarization::kErrProviderFailed ||
                                       st.code == "SPEAKER_EMBEDDING_PROVIDER_FAILED");
   result.providerReport = pImpl->session.providerReport();
+  result.providerAttempts = pImpl->session.providerAttempts();
   if (st.ok) {
     result.sampleRate = pImpl->session.sampleRate();
     result.executionProvider = pImpl->session.executionProvider();
