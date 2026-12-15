@@ -113,6 +113,7 @@ import {
 import {
   createPunctuation,
   createStreamingPunctuation,
+  detectPunctuationModel,
 } from 'react-native-sherpa-onnx/punctuation';
 import { createAudioTagging } from 'react-native-sherpa-onnx/audio-tagging';
 import { createSpeakerIdentification } from 'react-native-sherpa-onnx/speaker-identification';
@@ -6464,6 +6465,269 @@ async function vadInitChecks(): Promise<CaseResult[]> {
 }
 
 /**
+ * What the shared init checks of a module drive (punctuation, enhancement, separation, speaker
+ * embedding): the bundled model, the public init options and a use of an instance by id.
+ */
+type ModuleInitSpec = {
+  /** Case-name prefix (`punctuation_offline`). */
+  prefix: string;
+  /** The module code prefix (`PUNCTUATION`). */
+  code: string;
+  /** Creates an engine through the public API; `extra` is merged over the bundled model source. */
+  create: (
+    extra: Record<string, unknown>
+  ) => Promise<{ instanceId: string; destroy(): Promise<void> }>;
+  /** A use of the instance by id through the native module; resolves on a usable engine. */
+  use: (native: any, id: string) => Promise<unknown>;
+  /** A native re-init of the id with a custom model path (`extra` is merged over the options). */
+  nativeInit: (
+    native: any,
+    id: string,
+    extra: Record<string, unknown>,
+    modelPath: string
+  ) => Promise<unknown>;
+  /** The path of the bundled model file the custom re-init loads. */
+  modelPath: () => Promise<string | undefined>;
+  /** Public init options, each loads once. */
+  options: Array<[string, Record<string, unknown>]>;
+  /** Options that are not usable: `<CODE>_INVALID_ARGUMENT`. */
+  invalid: Array<[string, Record<string, unknown>]>;
+  /** The quantization option of an auto init whose pack has no such file: it is honoured. */
+  quantization: Record<string, unknown>;
+};
+
+/**
+ * The init rules every migrated module shares, on one bundled model: an init with no option and
+ * with each public option loads; an option that is not usable rejects with `<MOD>_INVALID_ARGUMENT`;
+ * quantization is honoured on an auto init; a re-init with an invalid option keeps the old engine;
+ * a re-init whose load fails leaves the id without an engine (every use `<MOD>_INSTANCE_NOT_FOUND`)
+ * and a later init works; a blank id is `<MOD>_INVALID_ARGUMENT`, an unknown one
+ * `<MOD>_INSTANCE_NOT_FOUND`; a destroy that comes during a use resolves at once (never
+ * `<MOD>_INSTANCE_BUSY`) and every later use is `<MOD>_INSTANCE_NOT_FOUND`. Same codes on both
+ * platforms.
+ */
+async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const name = (suffix: string) => `${spec.prefix}_${suffix}`;
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  const attempt = async (extra: Record<string, unknown>) => {
+    let engine: Awaited<ReturnType<ModuleInitSpec['create']>> | undefined;
+    try {
+      engine = await spec.create(extra);
+      return { code: 'resolved', message: '' };
+    } catch (e) {
+      return {
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      };
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  const loads = async (caseName: string, extra: Record<string, unknown>) => {
+    const r = await attempt(extra);
+    cases.push({ name: caseName, ok: r.code === 'resolved', ...r });
+  };
+
+  await loads(name('init_defaults_loads'), {});
+  for (const [option, extra] of spec.options) {
+    await loads(name(`init_option_${option}_loads`), extra);
+  }
+  for (const [option, extra] of spec.invalid) {
+    const r = await attempt(extra);
+    cases.push({
+      name: name(`init_${option}_rejects`),
+      ok: r.code === `${spec.code}_INVALID_ARGUMENT`,
+      got: r.code,
+      message: r.message,
+    });
+  }
+  const quantization = await attempt(spec.quantization);
+  cases.push({
+    name: name('init_quantization_is_honoured_on_auto_init'),
+    ok: quantization.code === `${spec.code}_INIT_FAILED`,
+    got: quantization.code,
+    message: quantization.message,
+  });
+
+  let engine: Awaited<ReturnType<ModuleInitSpec['create']>> | undefined;
+  try {
+    const modelPath = await spec.modelPath();
+    engine = await spec.create({});
+    const id = engine.instanceId;
+    if (!modelPath) {
+      cases.push(
+        skippedCase(name('reinit'), 'no model path of the bundled pack')
+      );
+      return cases;
+    }
+    const invalidReinit = await outcome(
+      spec.nativeInit(native, id, { numThreads: 1.5 }, modelPath)
+    );
+    const keptAfterInvalid = await outcome(spec.use(native, id));
+    cases.push({
+      name: name('reinit_with_an_invalid_option_keeps_the_old_engine'),
+      ok:
+        invalidReinit === `${spec.code}_INVALID_ARGUMENT` &&
+        keptAfterInvalid === 'resolved',
+      invalidReinit,
+      keptAfterInvalid,
+    });
+
+    const failed = await outcome(
+      spec.nativeInit(native, id, {}, '/nonexistent/init-check/model.onnx')
+    );
+    const afterFailed = await outcome(spec.use(native, id));
+    cases.push({
+      name: name('failed_reinit_leaves_the_instance_without_an_engine'),
+      ok:
+        failed === `${spec.code}_INIT_FAILED` &&
+        afterFailed === `${spec.code}_INSTANCE_NOT_FOUND`,
+      failed,
+      afterFailed,
+    });
+    const again = await outcome(spec.nativeInit(native, id, {}, modelPath));
+    const usable = await outcome(spec.use(native, id));
+    cases.push({
+      name: name('reinit_after_a_failed_one_loads_again'),
+      ok: again === 'resolved' && usable === 'resolved',
+      again,
+      usable,
+    });
+    const blank = await outcome(spec.use(native, '  '));
+    const unknown = await outcome(
+      spec.use(native, `${spec.prefix}-never-created`)
+    );
+    cases.push({
+      name: name('instance_codes_blank_is_invalid_unknown_is_not_found'),
+      ok:
+        blank === `${spec.code}_INVALID_ARGUMENT` &&
+        unknown === `${spec.code}_INSTANCE_NOT_FOUND`,
+      blank,
+      unknown,
+    });
+
+    // A destroy during a use resolves at once and is never busy; later uses find no engine.
+    const running = outcome(spec.use(native, id));
+    const destroyed = await outcome(engine.destroy());
+    await running;
+    const after = await outcome(spec.use(native, id));
+    cases.push({
+      name: name('destroy_during_a_use_resolves_and_later_uses_find_no_engine'),
+      ok:
+        destroyed === 'resolved' && after === `${spec.code}_INSTANCE_NOT_FOUND`,
+      destroyed,
+      after,
+    });
+    engine = undefined;
+  } catch (e) {
+    cases.push({
+      name: name('reinit_setup'),
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/** The punctuation init rules (offline CT-Transformer and streaming CNN-BiLSTM) on the bundled packs. */
+async function punctuationInitChecks(): Promise<CaseResult[]> {
+  const offlineSource = getBundledModelFileSource(
+    'sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8'
+  );
+  const onlineSource = getBundledModelFileSource(
+    'sherpa-onnx-online-punct-en-2024-08-06'
+  );
+  const common: Array<[string, Record<string, unknown>]> = [
+    ['num_threads', { numThreads: 2 }],
+    ['provider_cpu', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+  ];
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['num_threads_wrong_type', { numThreads: 'two' }],
+  ];
+  const outText = async (run: (outId: string) => Promise<unknown>) => {
+    const out = await createEmptyOfflineTextBuffer();
+    try {
+      return await run(out.bufferId);
+    } finally {
+      await releasePipelineTextBuffer(out).catch(() => undefined);
+    }
+  };
+  const cases: CaseResult[] = [];
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'punctuation_offline',
+      code: 'PUNCTUATION',
+      create: (extra) =>
+        createPunctuation({
+          modelSource: offlineSource,
+          ...extra,
+        } as Parameters<typeof createPunctuation>[0]),
+      use: (native, id) =>
+        outText((outId) =>
+          native.punctuateOfflineString(id, 'how are you', outId, undefined)
+        ),
+      nativeInit: (native, id, extra, modelPath) =>
+        native.initializePunctuation(id, {
+          initMode: 'custom',
+          modelType: 'ct_transformer',
+          modelPaths: { ct_transformer: modelPath },
+          ...extra,
+        }),
+      modelPath: async () =>
+        (
+          await detectPunctuationModel(offlineSource, { modelType: 'auto' })
+        ).paths?.ct_transformer,
+      options: common,
+      invalid,
+      quantization: { quantization: 'fp16' },
+    }))
+  );
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'punctuation_streaming',
+      code: 'PUNCTUATION',
+      create: (extra) =>
+        createStreamingPunctuation({
+          modelSource: onlineSource,
+          ...extra,
+        } as Parameters<typeof createStreamingPunctuation>[0]),
+      use: (native, id) =>
+        native.processStreamingPunctuationChunk(id, 'how are you', undefined),
+      nativeInit: (native, id, extra, modelPath) =>
+        native.initializeStreamingPunctuation(id, {
+          initMode: 'custom',
+          modelType: 'cnn_bilstm',
+          modelPaths: {
+            cnn_bilstm: modelPath,
+            bpe_vocab: modelPath.replace(/[^/]+$/, 'bpe.vocab'),
+          },
+          ...extra,
+        }),
+      modelPath: async () =>
+        (
+          await detectPunctuationModel(onlineSource, { modelType: 'auto' })
+        ).paths?.cnn_bilstm,
+      options: common,
+      invalid,
+      quantization: { quantization: 'fp16' },
+    }))
+  );
+  return cases;
+}
+
+/**
  * Control calls on a streaming pipeline that already completed (a stop that raced the
  * completion): stop, status and flush resolve, reset rejects with PIPELINE_NOT_RUNNING on both
  * platforms; an id that never existed still answers PIPELINE_NOT_FOUND.
@@ -7968,6 +8232,23 @@ export async function runReleaseChecks(): Promise<void> {
       console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
+    if (only === 'punctuation_init') {
+      // The shared punctuation init (offline + streaming): defaults, every option, invalid values, quantization and both re-init rules.
+      await step('punctuation_init', async () => {
+        cases.push(...(await punctuationInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'vad_init') {
       // The shared VAD init: defaults, every option, invalid values and the failed re-init.
       await step('vad_init', async () => {
@@ -8131,6 +8412,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('vad_init', async () => {
       cases.push(...(await vadInitChecks()));
+    });
+    await step('punctuation_init', async () => {
+      cases.push(...(await punctuationInitChecks()));
     });
     await step('pipeline_control_after_complete', async () => {
       cases.push(...(await pipelineControlAfterCompleteChecks()));
