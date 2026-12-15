@@ -68,6 +68,7 @@ import type {
 } from './types';
 import { sdkError } from '../sdkError';
 import { samplesToUs } from '../pipeline/time';
+import { dispatchSafely } from '../utils/dispatchSafely';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -436,7 +437,7 @@ function ensureLiveEventSubscriptions(): void {
         if (!event) return;
 
         for (const cb of callbacks) {
-          cb(event);
+          dispatchSafely(cb, event);
         }
       }
     );
@@ -463,7 +464,7 @@ function ensureLiveEventSubscriptions(): void {
           const callbacks = errorCallbacks.get(targetLiveBufferId);
           if (!callbacks || callbacks.size === 0) return;
           for (const cb of callbacks) {
-            cb(event);
+            dispatchSafely(cb, event);
           }
           return;
         }
@@ -471,7 +472,7 @@ function ensureLiveEventSubscriptions(): void {
         // If liveBufferId is missing, broadcast to all registered error listeners.
         for (const callbacks of errorCallbacks.values()) {
           for (const cb of callbacks) {
-            cb(event);
+            dispatchSafely(cb, event);
           }
         }
       }
@@ -578,7 +579,7 @@ function ensureLiveEventSubscriptions(): void {
         };
 
         for (const cb of callbacks) {
-          cb(event);
+          dispatchSafely(cb, event);
         }
       }
     );

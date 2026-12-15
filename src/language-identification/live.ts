@@ -35,23 +35,19 @@ import {
   isLiveTextSource,
   isLiveSegmentSource,
 } from '../livePipeline/sources';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 function assertLiveOptions(options: LanguageIdLivePipelineOptions): void {
-  if (options?.onSegment != null && typeof options.onSegment !== 'function') {
-    throw sdkError(
-      LanguageIdErrorCode.INVALID_ARGUMENT,
-      `options.onSegment must be a function`
-    );
-  }
-  if (
-    options?.onLanguageChanged != null &&
-    typeof options.onLanguageChanged !== 'function'
-  ) {
-    throw sdkError(
-      LanguageIdErrorCode.INVALID_ARGUMENT,
-      `options.onLanguageChanged must be a function`
-    );
-  }
+  assertCallbackOption(
+    options?.onSegment,
+    LanguageIdErrorCode.INVALID_ARGUMENT,
+    'options.onSegment'
+  );
+  assertCallbackOption(
+    options?.onLanguageChanged,
+    LanguageIdErrorCode.INVALID_ARGUMENT,
+    'options.onLanguageChanged'
+  );
 }
 
 function mapTextSegmentToLanguageIdEvent(

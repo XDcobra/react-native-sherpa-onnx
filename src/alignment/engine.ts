@@ -29,6 +29,7 @@ import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import { sdkError } from '../sdkError';
 import { isValidFileSource } from '../fileio/isFileSource';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 const MODES = new Set(['proportional', 'estimated', 'accurate', 'vad']);
 const GRANULARITIES = new Set(['sentence', 'word', 'character']);
@@ -231,15 +232,11 @@ function validateAlignTextToAudioOptions(
     );
   }
 
-  if (
-    options.onProgress !== undefined &&
-    typeof options.onProgress !== 'function'
-  ) {
-    throw sdkError(
-      'ALIGNMENT_OPTIONS_INVALID',
-      'options.onProgress must be a function when provided.'
-    );
-  }
+  assertCallbackOption(
+    options.onProgress,
+    'ALIGNMENT_OPTIONS_INVALID',
+    'options.onProgress'
+  );
 
   validateGranularity(mode, options.granularity);
 

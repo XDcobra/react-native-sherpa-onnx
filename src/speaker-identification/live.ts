@@ -38,6 +38,7 @@ import {
   isLiveAudioSource,
   isLiveSegmentSource,
 } from '../livePipeline/sources';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 const DEFAULT_THRESHOLD = 0.5;
 
@@ -51,12 +52,11 @@ function resolveThreshold(
 function assertLiveLabelOptions(
   options: SpeakerIdentificationLiveLabelOptions
 ): void {
-  if (options?.onLabeled != null && typeof options.onLabeled !== 'function') {
-    throw sdkError(
-      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
-      'options.onLabeled must be a function'
-    );
-  }
+  assertCallbackOption(
+    options?.onLabeled,
+    'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+    'options.onLabeled'
+  );
 }
 
 function mapAppendedEventToLabeled(

@@ -33,6 +33,7 @@ import { buildDiarizationInitBridgeOptions } from './diarizationNativeBridge';
 import { sdkError } from '../sdkError';
 import { diarizationSpansToUs } from './spans';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 export type {
   DetectedModelEntry,
@@ -315,15 +316,11 @@ export async function createDiarization(
 
     async diarize(audioIn, segmentOut, diarizeOptions) {
       guard();
-      if (
-        diarizeOptions?.onProgress != null &&
-        typeof diarizeOptions.onProgress !== 'function'
-      ) {
-        throw sdkError(
-          DiarizationErrorCode.INVALID_ARGUMENT,
-          `options.onProgress must be a function`
-        );
-      }
+      assertCallbackOption(
+        diarizeOptions?.onProgress,
+        DiarizationErrorCode.INVALID_ARGUMENT,
+        'options.onProgress'
+      );
 
       const startedAtMs = Date.now();
       const audioInBufferId = resolveOfflineRunAudioBufferId(audioIn);

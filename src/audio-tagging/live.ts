@@ -41,14 +41,14 @@ import {
   isLiveTextSource,
   isLiveSegmentSource,
 } from '../livePipeline/sources';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 function assertLiveOptions(options: AudioTaggingLivePipelineOptions): void {
-  if (options?.onSegment != null && typeof options.onSegment !== 'function') {
-    throw sdkError(
-      AudioTaggingErrorCode.INVALID_ARGUMENT,
-      `options.onSegment must be a function`
-    );
-  }
+  assertCallbackOption(
+    options?.onSegment,
+    AudioTaggingErrorCode.INVALID_ARGUMENT,
+    'options.onSegment'
+  );
 }
 
 /** Read nested `meta.events` arrays (JSON-tree LiveText contract). */

@@ -38,6 +38,7 @@ import type {
   SegmentBufferSpoolingMode,
 } from './types';
 import { sdkError } from '../sdkError';
+import { dispatchSafely } from '../utils/dispatchSafely';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -679,11 +680,7 @@ function dispatchLiveSegmentNotify(
   lastSegmentIndexByBuffer.set(event.segmentBufferId, event.segmentIndex);
 
   for (const cb of cbs) {
-    try {
-      cb(event);
-    } catch {
-      /* swallow callback errors */
-    }
+    dispatchSafely(cb, event);
   }
 }
 
