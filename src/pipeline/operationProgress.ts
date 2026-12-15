@@ -110,6 +110,11 @@ export type WithNativeOperationOptions<TProgress, TResult> = {
   throwIfAborted?: boolean;
   /** Extra codes a native cancel rejects with, besides `cancelledCode`. */
   nativeCancelCodes?: readonly string[];
+  /**
+   * When `signal` is aborted by the time `run` rejects, reject with the `AbortError` whatever
+   * the native error was (for engines whose cancel surfaces as a generic failure).
+   */
+  abortedSignalWins?: boolean;
 };
 
 function isAbortError(err: unknown): boolean {
@@ -154,6 +159,9 @@ export async function withNativeOperation<TProgress, TResult>(
     }
     return await pending;
   } catch (err) {
+    if (opts.abortedSignalWins && signal?.aborted && !isAbortError(err)) {
+      throw sdkAbortError(cancelledCode, undefined, err);
+    }
     const code = (err as { code?: unknown } | null)?.code;
     if (
       !isAbortError(err) &&
