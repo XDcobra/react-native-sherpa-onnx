@@ -84,6 +84,8 @@ Pod::Spec.new do |s|
     "android/src/main/cpp/segmentbuffer/*.{h,cpp}",
     # Shared buffer access + coded errors for pipeline starts (common/BufAccess.h).
     "android/src/main/cpp/common/*.{h,cpp}",
+    # Shared JS payload builders of the live text / segment events (so::Value).
+    "android/src/main/cpp/common/events/*.{h,cpp}",
     # Shared init core: scalar rules, option table, re-init registry (header-only).
     "android/src/main/cpp/common/init/*.h",
     # Shared ImageBuffer core (decode + registry; JNI excluded below).
@@ -333,6 +335,7 @@ Pod::Spec.new do |s|
     "\"#{pod_root}/android/src/main/cpp/textbuffer\"",
     "\"#{pod_root}/android/src/main/cpp/segmentbuffer\"",
     "\"#{pod_root}/android/src/main/cpp/common\"",
+    "\"#{pod_root}/android/src/main/cpp/common/events\"",
     "\"#{pod_root}/third_party/onnxruntime/include/onnxruntime/core/session\"",
     "\"#{pod_root}/android/src/main/cpp/jni/model_detect/punctuation\"",
     "\"#{pod_root}/android/src/main/cpp/jni/model_detect/vad\"",
