@@ -424,7 +424,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 
 ### Core punctuation types (`react-native-sherpa-onnx/punctuation`)
 
-With segmented punctuation, `overlapChars` supplies up to that many UTF-16 units from the previous segment as context. The pipeline strips the matching output prefix, allowing for casing, spacing and inserted punctuation, before it joins the segments.
+With segmented punctuation, `overlapChars` supplies up to that many UTF-16 units from the previous segment as context. The pipeline strips the matching output prefix, allowing for casing, spacing and inserted punctuation, before it joins the segments. If the preceding output has no final punctuation, the pipeline keeps a boundary mark inserted by the next pass. If the model rewrites the context, the pipeline removes an exact repeat of the preceding output only when the remaining words match the new input. If the context still cannot be matched, it warns and keeps the full output to avoid cutting new text.
 
 | Type | Description |
 | --- | --- |

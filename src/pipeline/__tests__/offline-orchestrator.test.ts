@@ -374,11 +374,63 @@ describe('offline orchestrator', () => {
     },
     { second: 'TAIL, next.', split: 4, overlapChars: 4, output: 'Tail. next.' },
     { second: 'TAIL, next.', split: 5, overlapChars: 5, output: 'Tail. next.' },
-    { second: ' Next.', split: 4, overlapChars: 4, output: 'Tail. Next.' },
+    {
+      second: ' Next.',
+      split: 4,
+      overlapChars: 4,
+      output: 'Tail. Next.',
+      warn: true,
+    },
+    {
+      first: 'Tale.',
+      second: 'Tale. Next.',
+      split: 4,
+      overlapChars: 4,
+      output: 'Tale. Next.',
+    },
+    {
+      second: 'rewritten next.',
+      split: 4,
+      overlapChars: 4,
+      output: 'Tail. rewritten next.',
+      warn: true,
+    },
+    {
+      first: 'Tail',
+      second: 'TAIL. Next.',
+      split: 4,
+      overlapChars: 4,
+      output: 'Tail. Next.',
+    },
+    {
+      first: 'Tail ',
+      second: 'TAIL. Next.',
+      split: 5,
+      overlapChars: 5,
+      output: 'Tail. Next.',
+    },
+    {
+      input: '🌍世界再见',
+      first: '🌍世界',
+      second: '世界。再见！',
+      split: 4,
+      overlapChars: 3,
+      output: '🌍世界。再见！',
+      supplied: '世界再见',
+    },
   ])(
     'strips punctuation context from joined text ($overlapChars, $second)',
-    async ({ second, split, overlapChars, output }) => {
-      const input = 'tail next';
+    async ({
+      first = 'Tail.',
+      second,
+      split,
+      overlapChars,
+      output,
+      input = 'tail next',
+      supplied = input,
+      warn = false,
+    }) => {
+      const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
       segment.getSegments.mockResolvedValue([
         {
           segmentId: 'left',
@@ -398,7 +450,7 @@ describe('offline orchestrator', () => {
         },
       ]);
       text.getOfflineTextBufferTextSlice
-        .mockResolvedValueOnce('Tail.')
+        .mockResolvedValueOnce(first)
         .mockResolvedValueOnce(second);
 
       const result = await runPunctuationPipeline('txt_in', 'punct', {
@@ -406,11 +458,14 @@ describe('offline orchestrator', () => {
         segmentation: { mode: 'auto' },
       });
 
+      const warningCount = warning.mock.calls.length;
+      warning.mockRestore();
+      expect(warningCount).toBe(warn ? 1 : 0);
       expect(result.status).toBe('complete');
       expect(SherpaOnnx.punctuateOfflineTextBuffers).toHaveBeenCalledTimes(2);
       expect(text.createOfflineTextBufferFromText).toHaveBeenNthCalledWith(
         2,
-        input
+        supplied
       );
       expect(text.createOfflineTextBufferFromText).toHaveBeenLastCalledWith(
         output

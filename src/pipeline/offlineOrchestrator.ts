@@ -465,7 +465,11 @@ async function resolveOfflineTextSegmentInput(
 
   if (options.overlapChars > 0 && options.segmentIndex > 0) {
     const prevText = options.previousSegment?.text ?? '';
-    const tail = prevText.slice(-options.overlapChars);
+    // A UTF-16 limit can fall between the halves of a supplementary character.
+    const start = Math.max(0, prevText.length - options.overlapChars);
+    const tail = prevText.slice(
+      /[\uDC00-\uDFFF]/.test(prevText[start] ?? '') ? start + 1 : start
+    );
     if (materialized != null) {
       return { text: tail + materialized, overlapLength: tail.length };
     }
@@ -498,7 +502,34 @@ function stripTextOverlap(
 
   // Punctuation can add marks and change spacing or casing. Only cut an
   // output prefix if its contents match the context we actually supplied.
-  const context = input.slice(0, length);
+  const context = input.slice(0, length).trimEnd();
+  const previous = previousOutput ?? '';
+  const unmatched = () => {
+    // A consumer may rewrite the context the same way on both passes.
+    // Only remove a repeated result if the entire new text is accounted for.
+    const left = previous.trimEnd();
+    if (left && output.startsWith(left)) {
+      const rest = output.slice(left.length);
+      const content = (text: string) =>
+        text.replace(/[\s\p{P}]/gu, '').toLowerCase();
+      const current = content(input.slice(length));
+      if (current && content(rest) === current) {
+        return /\s$/u.test(previous) ? rest.trimStart() : rest;
+      }
+    }
+    // Otherwise a consumer can rewrite or omit context. Never guess how much to cut.
+    console.warn(
+      'Could not match text overlap, preserving the consumer output'
+    );
+    const hadSpace =
+      /\s$/u.test(input.slice(0, length)) || /^\s/u.test(input.slice(length));
+    return hadSpace &&
+      previous &&
+      !/\s$/u.test(previous) &&
+      /^[^\s\p{P}]/u.test(output)
+      ? ' ' + output
+      : output;
+  };
   const expected = context[Symbol.iterator]();
   let next = expected.next();
   let end = 0;
@@ -519,35 +550,24 @@ function stripTextOverlap(
     ) {
       next = expected.next();
     } else if (!punctuation.test(char) && !whitespace.test(char)) {
-      return output;
+      return unmatched();
     }
     end += char.length;
   }
-  while (!next.done && whitespace.test(next.value)) {
-    next = expected.next();
-  }
-  if (!next.done) return output;
+  if (!next.done) return unmatched();
 
-  // Marks inserted immediately after the context belong to the left segment.
-  // Keep any punctuation already present at the start of the current segment.
+  // The second pass can see the words on both sides of the boundary. Keep
+  // its inserted marks unless the previous output already supplied a mark.
+  const inserted = /^\p{P}+/u.exec(output.slice(end))?.[0] ?? '';
   if (
-    !whitespace.test(context.slice(-1)) &&
-    !punctuation.test(input[length] ?? '')
+    inserted &&
+    !/^\p{P}/u.test(input.slice(length)) &&
+    /\p{P}\s*$/u.test(previous)
   ) {
-    while (punctuation.test(output[end] ?? '')) end += 1;
+    end += inserted.length;
   }
-  // Tokenization can fold the boundary space into the overlap. Keep one
-  // separator when the two resulting chunks would otherwise touch.
-  if (
-    previousOutput &&
-    !whitespace.test(previousOutput.slice(-1)) &&
-    whitespace.test(output[end - 1] ?? '') &&
-    end < output.length &&
-    !whitespace.test(output[end] ?? '')
-  ) {
-    end -= 1;
-  }
-  return output.slice(end);
+  const rest = output.slice(end);
+  return /\s$/u.test(previous) ? rest.trimStart() : rest;
 }
 
 type SegmentTimeRange = { startUs: number; endUs: number };
@@ -1569,14 +1589,17 @@ export async function runOfflineTextPipeline(
                     outInfo.utf16Length
                   )
                 : '';
-            chunks.push(
-              stripTextOverlap(
-                outText,
-                segText,
-                overlapLength,
-                chunks[chunks.length - 1]
-              )
+            const previous = chunks[chunks.length - 1];
+            const chunk = stripTextOverlap(
+              outText,
+              segText,
+              overlapLength,
+              previous
             );
+            if (overlapLength && previous && /^\p{P}/u.test(chunk)) {
+              chunks[chunks.length - 1] = previous.trimEnd();
+            }
+            chunks.push(chunk);
             session.addCompletedSegment();
             completed = true;
           }

@@ -49,7 +49,7 @@ SoInitError ResolveModel(const SoInitRequest& envelope, PunctuationModelKind exp
     const PunctuationDetectResult detect =
         DetectPunctuationModel(envelope.modelDir, std::nullopt, expectedName, envelope.quantization.value_or(""));
     if (!detect.ok) {
-      return so_init::DetectFailed(*envelope.modelDir, detect.error, "" + expectedName + " punctuation model");
+      return so_init::DetectFailed(*envelope.modelDir, detect.error, expectedName + " punctuation model");
     }
     // The online engine needs the streaming layout; the offline one a CT-Transformer.
     if (detect.selectedKind != expected ||
