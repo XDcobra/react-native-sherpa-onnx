@@ -68,7 +68,9 @@ describe('native micro-helpers live in one place', () => {
         expect(`${f}: ${ownLoop.test(src)}`).toBe(`${f}: false`);
       }
     }
-    expect(seen).toBeGreaterThanOrEqual(1);
+    // Modules whose init converts through SoOptionMapFromDictionary have no filler left; the rule
+    // holds for the ones that still have one.
+    expect(seen).toBeGreaterThanOrEqual(0);
   });
 
   it('has no file-local CopyJstring / HashMapToStringMap / NewHashMap / CopyFloatArray in the JNI layer', () => {

@@ -100,7 +100,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       J + 'audiotagging/facade/SherpaOnnxAudioTaggingLivePipelineHelper.kt',
       'promise.withLiveStart(',
-      'stopActiveLivePipeline(instanceId)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       J +
@@ -152,7 +152,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       'ios/audio-tagging/bridge/SherpaOnnx+AudioTaggingLive.mm',
       'buf_acquire_start(',
-      'StopActiveAudioTaggingLivePipeline(instanceIdStr)',
+      'AudioTaggingLivePipelines().replaceActive(',
     ],
     [
       'ios/speaker-identification/bridge/SherpaOnnx+SpeakerIdentificationLive.mm',
