@@ -5932,8 +5932,10 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
       unknown,
     });
 
-    // A synthesis holds the engine: a re-init during it waits (or is busy) and nothing is freed under it.
-    // The re-init and the destroy start at the first progress event of the synthesis, not after a clock.
+    // A synthesis with an operationId has a cancel hook (template v2.5): a re-init or a destroy during it
+    // cancels it (it rejects TTS_CANCELLED, never finishes), the re-init then succeeds at once and
+    // nothing is freed under the run. The re-init and the destroy start at the first progress event of
+    // the synthesis, not after a clock.
     const sampleRate = await engine.getSampleRate();
     const longText = 'The quick brown fox jumps over the lazy dog. '.repeat(40);
     const idOf = (buffer: unknown) => (buffer as any).bufferId ?? buffer;
@@ -5984,25 +5986,20 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
     );
     const afterReinit = await outcome(native.getTtsSampleRate(id));
     cases.push({
-      name: 'tts_reinit_during_a_synthesis_waits_or_is_busy',
+      name: 'tts_reinit_during_a_synthesis_cancels_it_and_succeeds',
       ok:
         reinitRun.started &&
-        reinitRun.synthesis.code === 'resolved' &&
-        afterReinit === 'resolved' &&
-        (reinitRun.action?.code === 'TTS_INSTANCE_BUSY' ||
-          (reinitRun.action?.code === 'resolved' &&
-            reinitRun.action.at >= reinitRun.synthesisSettledAt)),
+        reinitRun.synthesis.code === 'TTS_CANCELLED' &&
+        reinitRun.action?.code === 'resolved' &&
+        afterReinit === 'resolved',
       started: reinitRun.started,
       synthesis: reinitRun.synthesis.code,
       reinit: reinitRun.action?.code,
-      reinitAfterSynthesis:
-        reinitRun.action !== undefined &&
-        reinitRun.action.at >= reinitRun.synthesisSettledAt,
       after: afterReinit,
     });
 
-    // A destroy during a synthesis resolves at once; the synthesis finishes on the engine it holds;
-    // a later use of the id is TTS_INSTANCE_NOT_FOUND.
+    // A destroy during a synthesis resolves at once and cancels it (TTS_CANCELLED, deterministic); the
+    // engine is freed when the cancelled run ends; a later use of the id is TTS_INSTANCE_NOT_FOUND.
     const doomed = await createTts({
       modelSource: source,
       modelType: 'vits',
@@ -6016,12 +6013,12 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
         native.getTtsSampleRate(doomed.instanceId)
       );
       cases.push({
-        name: 'tts_destroy_during_a_synthesis_resolves_at_once_and_the_synthesis_finishes',
+        name: 'tts_destroy_during_a_synthesis_resolves_at_once_and_cancels_it',
         ok:
           destroyRun.started &&
           destroyRun.action?.code === 'resolved' &&
           destroyRun.action.at <= destroyRun.synthesisSettledAt &&
-          destroyRun.synthesis.code === 'resolved' &&
+          destroyRun.synthesis.code === 'TTS_CANCELLED' &&
           laterUse === 'TTS_INSTANCE_NOT_FOUND',
         started: destroyRun.started,
         destroy: destroyRun.action?.code,
@@ -6578,15 +6575,12 @@ type ModuleInitSpec = {
   /** The module's engine also owns a speaker embedding manager (speaker identification). */
   hasManager?: boolean;
   /**
-   * A destroy cancels the run in flight (offline diarization): the run then ends with
-   * `<CODE>_CANCELLED` instead of finishing.
+   * The module's run has a cancel hook (template v2.5: offline diarization, OCR). A destroy and a
+   * re-init during it cancel it: the run ends with `<CODE>_CANCELLED`, deterministically (never
+   * "finishes or is cancelled"), and the re-init succeeds at once instead of waiting for it. Without
+   * a hook the run finishes on its lease and a re-init waits for it or answers busy.
    */
-  destroyCancelsRun?: boolean;
-  /**
-   * A re-init stops the run in flight (OCR): the run then ends with `<CODE>_CANCELLED` and the
-   * re-init succeeds at once instead of waiting for it.
-   */
-  reinitCancelsRun?: boolean;
+  cancellableRun?: boolean;
 };
 
 /** The completion reasons of the streaming pipelines, from the completion event. */
@@ -6824,14 +6818,20 @@ async function runningUseRows(
     const ran = await running;
     const after = await outcome(spec.use(native, id));
     cases.push({
-      name: name('destroy_during_a_run_resolves_at_once_and_the_run_finishes'),
+      name: name(
+        spec.cancellableRun === true
+          ? 'destroy_during_a_run_resolves_at_once_and_cancels_the_run'
+          : 'destroy_during_a_run_resolves_at_once_and_the_run_finishes'
+      ),
       ok:
         !runEndedBeforeDestroy &&
         destroyed === 'resolved' &&
         destroyMs < 2000 &&
-        (ran === 'resolved' ||
-          (spec.destroyCancelsRun === true &&
-            ran === `${spec.codePrefix}_CANCELLED`)) &&
+        // Deterministic: a cancellable run is cancelled, any other run finishes on its lease.
+        ran ===
+          (spec.cancellableRun === true
+            ? `${spec.codePrefix}_CANCELLED`
+            : 'resolved') &&
         endedAt >= startedDestroy &&
         after === `${spec.codePrefix}_INSTANCE_NOT_FOUND`,
       runEndedBeforeDestroy,
@@ -6850,14 +6850,20 @@ async function runningUseRows(
     const ran2 = await running2;
     const usable = await outcome(spec.use(native, id2));
     cases.push({
-      name: name('reinit_during_a_run_waits_then_succeeds_or_is_busy'),
+      name: name(
+        spec.cancellableRun === true
+          ? 'reinit_during_a_run_cancels_it_and_succeeds'
+          : 'reinit_during_a_run_waits_then_succeeds_or_is_busy'
+      ),
       ok:
-        (reinit === 'resolved' ||
-          reinit === `${spec.codePrefix}_INSTANCE_BUSY`) &&
-        (ran2 === 'resolved' ||
-          (spec.reinitCancelsRun === true &&
-            ran2 === `${spec.codePrefix}_CANCELLED`)) &&
-        usable === 'resolved',
+        spec.cancellableRun === true
+          ? reinit === 'resolved' &&
+            ran2 === `${spec.codePrefix}_CANCELLED` &&
+            usable === 'resolved'
+          : (reinit === 'resolved' ||
+              reinit === `${spec.codePrefix}_INSTANCE_BUSY`) &&
+            ran2 === 'resolved' &&
+            usable === 'resolved',
       reinit,
       ran2,
       usable,
@@ -7523,8 +7529,8 @@ async function diarizationInitChecks(): Promise<CaseResult[]> {
     quantizationHit: {
       segmentation: { modelSource: segSource, quantization: 'fp32' },
     },
-    // A long diarize run on noise; a destroy cancels it, a re-init waits for it.
-    destroyCancelsRun: true,
+    // A long diarize run on noise; a destroy and a re-init cancel it (DIARIZATION_CANCELLED).
+    cancellableRun: true,
     longRun: async (native, id) => {
       const input = noiseBuffer(16000, 60);
       const out = await createEmptyOfflineSegmentBuffer();
@@ -7849,8 +7855,7 @@ async function ocrInitChecks(): Promise<CaseResult[]> {
       ],
     ],
     quantization: { quantization: 'fp16' },
-    destroyCancelsRun: true,
-    reinitCancelsRun: true,
+    cancellableRun: true,
     ...(hasPage
       ? { longRun: (native: any, id: string) => recognize(native, id, 24) }
       : {}),
