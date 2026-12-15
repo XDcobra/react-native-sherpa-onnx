@@ -67,6 +67,7 @@ import type {
   ChunkedForcedCtcNativeResult,
   ChunkedForcedCtcNativeToken,
 } from './types';
+import { samplesToUs } from '../../pipeline/time';
 
 function asOfflineTextBufferInfo(
   info: unknown,
@@ -503,7 +504,7 @@ export async function runAccurateChunkedForcedCtc(
           : 0;
       const anchorDurationUs =
         anchor.sampleRate > 0
-          ? Math.round((anchorFrameCount * 1_000_000) / anchor.sampleRate)
+          ? samplesToUs(anchorFrameCount, anchor.sampleRate)
           : 0;
 
       // Retry the same VAD anchor after skipping tag/digit-only text windows so
@@ -677,9 +678,7 @@ export async function runAccurateChunkedForcedCtc(
             );
             const durationUs =
               anchor.sampleRate > 0
-                ? Math.round(
-                    ((endSample - startSample) * 1_000_000) / anchor.sampleRate
-                  )
+                ? samplesToUs(endSample - startSample, anchor.sampleRate)
                 : 0;
 
             const appended = await appendLiveSegment(
@@ -727,10 +726,7 @@ export async function runAccurateChunkedForcedCtc(
           const fallbackEnd = anchor.endSample;
           const fallbackDurationUs =
             anchor.sampleRate > 0
-              ? Math.round(
-                  ((fallbackEnd - fallbackStart) * 1_000_000) /
-                    anchor.sampleRate
-                )
+              ? samplesToUs(fallbackEnd - fallbackStart, anchor.sampleRate)
               : 0;
 
           const appended = await appendLiveSegment(

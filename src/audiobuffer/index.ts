@@ -67,6 +67,7 @@ import type {
   DecodeProgressEvent,
 } from './types';
 import { sdkError } from '../sdkError';
+import { samplesToUs } from '../pipeline/time';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -806,9 +807,7 @@ async function commitFinalizeSegmentIfNeeded(
     setAssociatedAudioSegmentBuffer(liveBufferId, segmentBufferId);
   }
 
-  const durationUs = Math.round(
-    ((endSample - startSample) * 1_000_000) / info.sampleRate
-  );
+  const durationUs = samplesToUs(endSample - startSample, info.sampleRate);
   await getNative().appendLiveSegment(
     segmentBufferId,
     'speech',

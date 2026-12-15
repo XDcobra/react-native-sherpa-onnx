@@ -82,6 +82,7 @@ import {
   sdkInitError,
 } from '../provider';
 import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
+import { samplesToUs } from '../pipeline/time';
 
 const nextSttInstanceId = createInstanceIdFactory('stt');
 
@@ -313,7 +314,7 @@ async function readOfflineAudioDurationUs(
     if (info.kind !== 'offlinePcmBuffer' || info.sampleRate <= 0) {
       return undefined;
     }
-    return Math.round((info.numSamples * 1_000_000) / info.sampleRate);
+    return samplesToUs(info.numSamples, info.sampleRate);
   } catch {
     return undefined;
   }

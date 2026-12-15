@@ -71,6 +71,7 @@ import {
 import { toSegmentReason, toSegmentSource } from './utils';
 import { sdkError } from '../sdkError';
 import { encodeProviderRequest } from '../provider';
+import { samplesToUs } from '../pipeline/time';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -986,9 +987,7 @@ export async function commitSegment(
   }
 
   const sampleRate = audioInfo.sampleRate;
-  const durationUs = Math.round(
-    ((endSample - startSample) * 1_000_000) / sampleRate
-  );
+  const durationUs = samplesToUs(endSample - startSample, sampleRate);
   const appendResult = await appendLiveSegment(segRef.segmentBufferId, {
     kind: 'speech',
     sourceAudioBufferId: liveAudioBufferId,

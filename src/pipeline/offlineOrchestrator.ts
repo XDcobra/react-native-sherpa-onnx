@@ -49,6 +49,7 @@ import {
 import { AudioTimelineWriter } from './audioTimeline';
 import type { AudioTimelineFill } from './audioTimeline';
 import { sdkError } from '../sdkError';
+import { framesToUs, usToFrames } from './time';
 
 export {
   OrchestrationErrorCode,
@@ -497,11 +498,6 @@ async function resolveOfflineTextSegmentInput(
 
 type SegmentTimeRange = { startUs: number; endUs: number };
 
-/** Frames at `sampleRate` -> µs (whole µs). */
-function framesToUs(frames: number, sampleRate: number): number {
-  return sampleRate > 0 ? Math.round((frames * 1_000_000) / sampleRate) : 0;
-}
-
 function reportProgress(
   session: OrchestrationSession,
   config: OrchestrationConfig,
@@ -837,7 +833,7 @@ function normalizePreserveTiming(
   }
   return {
     fill,
-    crossfadeFrames: Math.round((crossfadeUs * sampleRate) / 1_000_000),
+    crossfadeFrames: usToFrames(crossfadeUs, sampleRate),
   };
 }
 

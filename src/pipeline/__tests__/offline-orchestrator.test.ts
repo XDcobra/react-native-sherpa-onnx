@@ -1415,7 +1415,7 @@ describe('offline orchestrator', () => {
       segmentIndex: index,
       sourceAudioBufferId: 'off_input',
       sampleRate: 16000,
-      durationUs: Math.round(((end - start) * 1e6) / 16000),
+      durationUs: Math.floor(((end - start) * 1e6) / 16000),
     });
 
     const textSegment = (index: number, segText: string) => ({
@@ -1658,7 +1658,7 @@ describe('offline orchestrator', () => {
 
     it('reports segment start and end in µs for audio input', async () => {
       setupAudioInput();
-      // 16001 frames at 16 kHz = 1 000 062.5 µs: not a whole ms.
+      // 16001 frames at 16 kHz = 1 000 062.5 µs: floors to the whole µs, as native does.
       segment.getSegments.mockResolvedValue([
         speechSegment(0, 0, 16001),
         speechSegment(1, 16001, 40000),
@@ -1676,12 +1676,12 @@ describe('offline orchestrator', () => {
         expect.objectContaining({
           currentSegment: 0,
           currentSegmentStartUs: 0,
-          currentSegmentEndUs: 1_000_063,
-          currentSegmentDurationUs: 1_000_063,
+          currentSegmentEndUs: 1_000_062,
+          currentSegmentDurationUs: 1_000_062,
         }),
         expect.objectContaining({
           currentSegment: 1,
-          currentSegmentStartUs: 1_000_063,
+          currentSegmentStartUs: 1_000_062,
           currentSegmentEndUs: 2_500_000,
         }),
         expect.objectContaining({

@@ -16,6 +16,7 @@ import type {
   ReaderTextSlice,
 } from './types';
 import { sdkError } from '../sdkError';
+import { samplesToUs } from '../pipeline/time';
 
 /** One spoken sentence or word, mapped onto the reader. */
 export type ReadAloudUnit = {
@@ -290,11 +291,6 @@ function applyAlignedWords(
       }
     }
   }
-}
-
-/** Whole µs of a sample position (floor), as the native buffers compute them. */
-function samplesToUs(samples: number, rate: number): number {
-  return Math.floor((samples * 1_000_000) / rate);
 }
 
 /** Last unit that started at or before `us` and has not ended; null in gaps / outside. */

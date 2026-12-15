@@ -61,6 +61,7 @@ import type { FileSource } from '../fileio/types';
 import { isDetectionSource } from './types';
 import { sdkError } from '../sdkError';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
+import { samplesToUs } from '../pipeline/time';
 
 const nextVadInstanceId = createInstanceIdFactory('vad');
 const SEGMENT_PAGE_SIZE = 4096;
@@ -656,8 +657,7 @@ export async function createStreamingVad(
               1,
               Math.trunc(speechSegment.sampleRate)
             );
-            const toUs = (frames: number) =>
-              Math.round((frames * 1_000_000) / sampleRate);
+            const toUs = (frames: number) => samplesToUs(frames, sampleRate);
             let currentSegmentDurationUs = 0;
             if (
               typeof speechSegment.durationUs === 'number' &&
@@ -752,12 +752,11 @@ export async function createStreamingVad(
                       : {}),
                   });
                   if (onSegment) {
-                    const startUs = Math.round(
-                      (absStartSample * 1_000_000) / segmentSampleRate
+                    const startUs = samplesToUs(
+                      absStartSample,
+                      segmentSampleRate
                     );
-                    const endUs = Math.round(
-                      (absEndSample * 1_000_000) / segmentSampleRate
-                    );
+                    const endUs = samplesToUs(absEndSample, segmentSampleRate);
                     try {
                       onSegment({
                         segmentIndex: segmentsWritten,
