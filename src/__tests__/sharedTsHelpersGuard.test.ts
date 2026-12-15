@@ -88,6 +88,12 @@ describe('shared TS helpers (no local copies)', () => {
     ).toEqual([]);
     expect(
       offenders(
+        /\$\{\w*[pP]refix\w*\}_\$\{Date\.now\(\)\}/,
+        (rel) => rel === 'pipeline/operationProgress.ts'
+      )
+    ).toEqual([]);
+    expect(
+      offenders(
         /\b\w*(?:OpCounter|opIdCounter|OperationCounter)\b/,
         (rel) => rel === 'pipeline/operationProgress.ts'
       )
@@ -96,7 +102,7 @@ describe('shared TS helpers (no local copies)', () => {
 
   it('issues native cancels only through withNativeOperation / cancelNativeOperation', () => {
     const cancelCall =
-      /\.(?:cancelDecode|cancelFileIO|cancelAudioSave|cancelOcrRecognize|cancelOfflineImageBufferCreate|cancelTtsSynthesis|cancelDiarization|cancelAudioPeaks|cancelSpeakerEmbedding)\(/;
+      /\.(?:cancelDecode|cancelFileIO|cancelAudioSave|cancelOcrRecognize|cancelOfflineImageBufferCreate|cancelTtsSynthesis|cancelDiarization|cancelAudioPeaks|cancelSpeakerEmbedding|cancelExtraction)\(/;
     const bad: string[] = [];
     for (const rel of sources()) {
       if (rel === 'NativeSherpaOnnx.ts') continue;
@@ -104,7 +110,12 @@ describe('shared TS helpers (no local copies)', () => {
       lines.forEach((line, i) => {
         if (!cancelCall.test(line)) return;
         const context = `${lines[i - 1] ?? ''}\n${line}`;
-        if (!/\bcancel:|cancelNativeOperation\(/.test(context)) {
+        // An awaited cancel inside a try (pause of an extraction) cannot leak a rejection either.
+        if (
+          !/\bcancel:|cancelNativeOperation\(|await \S*\.cancelExtraction\(/.test(
+            context
+          )
+        ) {
           bad.push(`${rel}:${i + 1}`);
         }
       });
