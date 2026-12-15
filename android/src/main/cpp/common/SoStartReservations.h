@@ -172,6 +172,11 @@ class SoPipelineTracker {
   /**
    * The first step of a quiesce (destroy / re-init): revokes the starts that are on their way,
    * then returns the tracked pipeline to stop (empty when none). The order is the rule.
+   *
+   * The returned id can be stale: a pipeline that ended on its own (end of input, an error) stays
+   * tracked until its completion handler untracks it, so a quiesce in that window gets the id of a
+   * pipeline that is already gone. Stopping an id that is no longer registered is a no-op, and
+   * pipeline ids are never reused, so a stale id can never stop a different (later) pipeline.
    */
   std::string quiesceTarget(const std::string& instanceId) {
     reservations_.revoke(instanceId);

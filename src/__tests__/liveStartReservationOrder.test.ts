@@ -137,6 +137,30 @@ const KOTLIN: KotlinSite[] = [
 
 const strip = (src: string) => src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '');
 
+/**
+ * Every live start of the SDK is discovered, not listed by hand: each iOS `- (void)start...Pipeline:`
+ * and each Kotlin module `override fun start...Pipeline(` must be covered by IOS / KOTLIN above, or be
+ * excluded here with its reason. A new live start that nobody added to the guard fails the discovery
+ * test below. (Today every discovered start is covered; the exclusions are the kinds that never run on
+ * an engine instance: a microphone capture, a file ingest, a video tap, a download.)
+ */
+const EXCLUDED_STARTS: Record<string, string> = {};
+
+function walk(dir: string, ext: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(path.join(root, dir), {
+    withFileTypes: true,
+  })) {
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'build') continue;
+      walk(rel, ext, out);
+    } else if (entry.name.endsWith(ext)) {
+      out.push(rel);
+    }
+  }
+  return out;
+}
+
 /** A lease of an engine or of the start buffers (the things a closing slot refuses). */
 const LEASE =
   /\.acquire\(|\bAcquire\w*OrReject\(|buf_acquire_start\(|withLiveStart\(|\bnativeCheck\w*\(|requireInstance\(|hasExtractor\(|hasManager\(/;
@@ -147,6 +171,40 @@ function iosBody(src: string, selector: string): string {
   const next = src.indexOf('\n- (void)', at + 1);
   return strip(src.slice(at, next < 0 ? undefined : next));
 }
+
+describe('every live start is covered by the reservation guard', () => {
+  it('discovers each iOS and Kotlin start\\w*Pipeline entry point', () => {
+    const iosFound = new Set<string>();
+    for (const file of walk('ios', '.mm')) {
+      for (const m of read(file).matchAll(/^- \(void\)(start\w*Pipeline):/gm)) {
+        iosFound.add(m[1]!);
+      }
+    }
+    const kotlinFound = new Set<string>();
+    for (const m of read(`${J}/SherpaOnnxModule.kt`).matchAll(
+      /override fun (start\w*Pipeline)\(/g
+    )) {
+      kotlinFound.add(m[1]!);
+    }
+    const iosCovered = new Set(IOS.map((s) => s.selector));
+    const kotlinCovered = new Set(KOTLIN.map((s) => s.fn));
+    const excluded = new Set(Object.keys(EXCLUDED_STARTS));
+    const missingIos = [...iosFound].filter(
+      (n) => !iosCovered.has(n) && !excluded.has(n)
+    );
+    const missingKotlin = [...kotlinFound].filter(
+      (n) => !kotlinCovered.has(n) && !excluded.has(n)
+    );
+    expect(missingIos).toEqual([]);
+    expect(missingKotlin).toEqual([]);
+    // The lists only name starts that exist.
+    expect([...iosCovered].filter((n) => !iosFound.has(n))).toEqual([]);
+    expect([...kotlinCovered].filter((n) => !kotlinFound.has(n))).toEqual([]);
+    for (const reason of Object.values(EXCLUDED_STARTS)) {
+      expect(reason.length).toBeGreaterThan(0);
+    }
+  });
+});
 
 describe('live pipeline starts reserve before they lease and commit instead of tracking', () => {
   it.each(IOS)('iOS $file $selector', ({ file, selector }) => {
@@ -167,8 +225,9 @@ describe('live pipeline starts reserve before they lease and commit instead of t
   it.each(KOTLIN)('Kotlin $file $fn', ({ file, fn, commitFn }) => {
     const src = strip(read(file));
     // The public function reserves and hands the reservation to the private one.
+    // `reserve` is the FIRST statement of the public function: nothing (no lease, no check) runs before it.
     const wrapper = new RegExp(
-      `fun ${fn}\\([^)]*\\) \\{\\s*(?:[^{}]*?)\\w+\\.reserve\\(instanceId\\)\\.use \\{ reservation ->\\s*${fn}\\(\\s*reservation,`
+      `fun ${fn}\\([^)]*\\) \\{\\s*\\w+\\.reserve\\(instanceId\\)\\.use \\{ reservation ->\\s*${fn}\\(\\s*reservation,`
     );
     expect(src).toMatch(wrapper);
     const implAt = src.search(
@@ -188,6 +247,11 @@ describe('live pipeline starts reserve before they lease and commit instead of t
     expect(body).toMatch(/reservation\.commit\(/);
     expect(body).not.toMatch(/livePipelines\.track\(|onlinePipelines\.track\(/);
     expect(body).not.toMatch(/\.stopActive\(/);
+    // A commit that fails (a quiesce ran since the reservation) stops the start's own worker and
+    // rejects the module's INSTANCE_NOT_FOUND code (the instance code rule).
+    const falseCommit =
+      /(?:if \(!reservation\.commit\([^)]*\)\) \{|if \(revoked\) \{)[^}]*?StreamingPipelineRegistry\.stop\([^}]*?promise\.reject\(\s*[\w.]*NOT_FOUND\b/;
+    expect(body).toMatch(falseCommit);
   });
 
   it('the quiesce step revokes the reservations, the replace step does not', () => {

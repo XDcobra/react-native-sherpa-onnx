@@ -86,9 +86,9 @@ extern "C" {
 
 // One call for the whole init (jni/jni_engine_registry.h): the options (the model paths are
 // options of this module) are resolved first (a failure leaves the old engine untouched), then the
-// registry re-inits the id and `quiesce.run()` stops the live pipeline. Returns success with the
-// spotter's input rate, or `code` (the KWS code row) and `error`, with the provider fields either
-// way.
+// registry re-inits the id and `quiesce.run()` stops the live pipeline. Returns success, or `code`
+// (the KWS code row) and `error`, with the provider fields either way. The init result carries no
+// model fact: the spotter's input rate is read through nativeInstanceInfo, under its own lease.
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInitialize(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject quiesce) {
@@ -99,7 +99,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInitialize(
       sherpaonnx::ResolveKwsInit,
       [](sherpaonnx::KwsEngineWrapper& engine, const Config& config) { return engine.initialize(config); },
       [](const Result& r) { return sherpaonnx::KwsLoadError(r.outOfMemory, r.providerFailed, r.error); },
-      // The spotter's input rate: a pipeline start checks its live audio input against it.
+      // No model fact to add (the input rate comes from nativeInstanceInfo).
       [](JNIEnv*, jobject, jmethodID, const Config&, const Result&) {});
 }
 
