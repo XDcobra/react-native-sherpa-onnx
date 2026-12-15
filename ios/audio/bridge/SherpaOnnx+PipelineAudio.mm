@@ -211,7 +211,7 @@ static bool pa_parseVisualizationOptions(
 ) {
   NSString *kind = options[@"kind"];
   if (kind != nil && ![kind isEqualToString:@"spectrum_bars"]) {
-    if (errCode) *errCode = @"AUDIO_VISUALIZATION_INVALID_OPTIONS";
+    if (errCode) *errCode = @"AUDIO_INVALID_ARGUMENT";
     if (errMsg) *errMsg = @"kind must be 'spectrum_bars'";
     return false;
   }
@@ -223,7 +223,7 @@ static bool pa_parseVisualizationOptions(
     } else if ([timeAggregate isEqualToString:@"mean"]) {
       out.aggregateMode = sherpa::AudioVisualizationAggregateMode::MEAN;
     } else {
-      if (errCode) *errCode = @"AUDIO_VISUALIZATION_INVALID_OPTIONS";
+      if (errCode) *errCode = @"AUDIO_INVALID_ARGUMENT";
       if (errMsg) *errMsg = @"timeAggregate must be 'max_hold' or 'mean'";
       return false;
     }
@@ -258,7 +258,7 @@ static bool pa_parseVisualizationOptions(
   if (hasFrameCount) {
     out.frameCount = [frameCount intValue];
     if (out.frameCount < 8 || out.frameCount > 512) {
-      if (errCode) *errCode = @"AUDIO_VISUALIZATION_INVALID_OPTIONS";
+      if (errCode) *errCode = @"AUDIO_INVALID_ARGUMENT";
       if (errMsg) *errMsg = @"frameCount must be between 8 and 512";
       return false;
     }
@@ -266,7 +266,7 @@ static bool pa_parseVisualizationOptions(
   } else if (hasFrameDuration) {
     out.frameDurationUs = [frameDurationUs doubleValue];
     if (out.frameDurationUs < 50000.0 || out.frameDurationUs > 10000000.0) {
-      if (errCode) *errCode = @"AUDIO_VISUALIZATION_INVALID_OPTIONS";
+      if (errCode) *errCode = @"AUDIO_INVALID_ARGUMENT";
       if (errMsg) *errMsg = @"frameDurationUs must be between 50000 and 10000000";
       return false;
     }
@@ -294,7 +294,7 @@ static bool pa_parseVisualizationOptions(
     } else if (raw >= 4000 && raw <= 96000) {
       out.analysisSampleRateHz = raw;
     } else {
-      if (errCode) *errCode = @"AUDIO_VISUALIZATION_INVALID_OPTIONS";
+      if (errCode) *errCode = @"AUDIO_INVALID_ARGUMENT";
       if (errMsg) *errMsg = @"analysisSampleRateHz must be 0 or between 4000 and 96000";
       return false;
     }
@@ -1037,7 +1037,7 @@ static void pa_pruneFinishedIngestsLocked()
   }
 
   if (!options || ![options isKindOfClass:[NSDictionary class]]) {
-    reject(@"AUDIO_VISUALIZATION_INVALID_OPTIONS", @"options object is required", nil);
+    reject(@"AUDIO_INVALID_ARGUMENT", @"options object is required", nil);
     return;
   }
 
@@ -1051,7 +1051,7 @@ static void pa_pruneFinishedIngestsLocked()
   NSString *optionsErrCode = nil;
   NSString *optionsErrMsg = nil;
   if (!pa_parseVisualizationOptions(options, parsedOptions, &optionsErrCode, &optionsErrMsg)) {
-    reject(optionsErrCode ?: @"AUDIO_VISUALIZATION_INVALID_OPTIONS", optionsErrMsg ?: @"Invalid visualization options", nil);
+    reject(optionsErrCode ?: @"AUDIO_INVALID_ARGUMENT", optionsErrMsg ?: @"Invalid visualization options", nil);
     return;
   }
 
@@ -1228,13 +1228,13 @@ static void pa_pruneFinishedIngestsLocked()
 {
   if (![profile isKindOfClass:[NSDictionary class]] ||
       ![persist isKindOfClass:[NSDictionary class]]) {
-    reject(@"AUDIO_VISUALIZATION_INVALID_OPTIONS", @"profile and persist are required", nil);
+    reject(@"AUDIO_INVALID_ARGUMENT", @"profile and persist are required", nil);
     return;
   }
 
   NSDictionary *destination = persist[@"destination"];
   if (![destination isKindOfClass:[NSDictionary class]]) {
-    reject(@"AUDIO_VISUALIZATION_INVALID_OPTIONS", @"persist.destination is required", nil);
+    reject(@"AUDIO_INVALID_ARGUMENT", @"persist.destination is required", nil);
     return;
   }
 
