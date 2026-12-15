@@ -29,6 +29,7 @@ export interface ForegroundDownloadTask {
 }
 
 type TaskHandlers = {
+  expectedBytes?: number;
   begin?: (data: {
     expectedBytes?: number;
     headers?: Record<string, string>;
@@ -67,7 +68,12 @@ function ensureGlobalListeners(): void {
       if (!id) {
         return;
       }
-      handlersByTaskId.get(id)?.begin?.({
+      const handlers = handlersByTaskId.get(id);
+      if (!handlers) {
+        return;
+      }
+      handlers.expectedBytes = event.expectedBytes;
+      handlers.begin?.({
         expectedBytes: event.expectedBytes,
         headers: event.headers,
       });
@@ -101,12 +107,22 @@ function ensureGlobalListeners(): void {
         return;
       }
       const handlers = handlersByTaskId.get(id);
+      handlersByTaskId.delete(id);
+      const bytesDownloaded = event.bytesDownloaded ?? 0;
+      const bytesTotal = event.bytesTotal ?? 0;
+      const expected = bytesTotal > 0 ? bytesTotal : handlers?.expectedBytes;
+      if (expected && expected > 0 && bytesDownloaded !== expected) {
+        handlers?.error?.({
+          error: `Downloaded ${bytesDownloaded} bytes, expected ${expected}`,
+          errorCode: -1,
+        });
+        return;
+      }
       handlers?.done?.({
         location: event.location,
-        bytesDownloaded: event.bytesDownloaded ?? 0,
-        bytesTotal: event.bytesTotal ?? 0,
+        bytesDownloaded,
+        bytesTotal,
       });
-      handlersByTaskId.delete(id);
     }
   );
 
@@ -118,11 +134,11 @@ function ensureGlobalListeners(): void {
         return;
       }
       const handlers = handlersByTaskId.get(id);
+      handlersByTaskId.delete(id);
       handlers?.error?.({
         error: event.error,
         errorCode: event.errorCode,
       });
-      handlersByTaskId.delete(id);
     }
   );
 }
