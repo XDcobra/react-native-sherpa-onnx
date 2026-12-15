@@ -182,9 +182,10 @@ TEST(EnhancementInitResolve, AutoInitDetectsAndPassesTheQuantization) {
   ASSERT_FALSE(e.failed()) << e.message;
   EXPECT_NE(c.paths.enrollModel.find("fp16"), std::string::npos) << c.paths.enrollModel;
   EXPECT_NE(c.paths.chunkModel.find("fp16"), std::string::npos) << c.paths.chunkModel;
+  // A quantization the pack does not have falls back per file (a complete set, not a failure).
   e = ResolveEnhancementInit(Opts({{"modelDir", S(dir.str().c_str())}, {"quantization", S("int8")}}), {}, &c);
-  EXPECT_EQ(e.kind, SoInitErrorKind::kDetect);
-  EXPECT_STREQ(kEnhancementCodes.codeFor(e.kind), "ENHANCEMENT_INIT_FAILED");
+  ASSERT_FALSE(e.failed()) << e.message;
+  EXPECT_FALSE(c.paths.chunkModel.empty());
 }
 
 TEST(EnhancementInitResolve, AutoInitRules) {

@@ -224,9 +224,10 @@ TEST(PunctuationInitResolve, AutoInitDetectsAndPassesTheQuantization) {
   e = ResolvePunctuationOfflineInit(Opts({{"modelDir", S(dir.str().c_str())}, {"quantization", S(" fp16 ")}}), {}, &c);
   ASSERT_FALSE(e.failed()) << e.message;
   EXPECT_NE(c.ctTransformerPath.find("fp16"), std::string::npos) << c.ctTransformerPath;
+  // A quantization the pack does not have falls back per file (a complete set, not a failure).
   e = ResolvePunctuationOfflineInit(Opts({{"modelDir", S(dir.str().c_str())}, {"quantization", S("int8")}}), {}, &c);
-  EXPECT_EQ(e.kind, SoInitErrorKind::kDetect);
-  EXPECT_STREQ(kPunctuationCodes.codeFor(e.kind), "PUNCTUATION_INIT_FAILED");
+  ASSERT_FALSE(e.failed()) << e.message;
+  EXPECT_FALSE(c.ctTransformerPath.empty());
 }
 
 TEST(PunctuationInitResolve, AutoInitRules) {

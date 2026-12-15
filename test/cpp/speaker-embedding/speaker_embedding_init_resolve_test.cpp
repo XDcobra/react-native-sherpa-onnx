@@ -182,9 +182,10 @@ TEST(SpeakerEmbeddingInitResolve, AutoInitDetectsAndPassesTheQuantization) {
   e = ResolveSpeakerEmbeddingInit(Opts({{"modelDir", S(dir.str().c_str())}, {"quantization", S(" int8 ")}}), {}, &c);
   ASSERT_FALSE(e.failed()) << e.message;
   EXPECT_NE(c.paths.model.find("int8"), std::string::npos) << c.paths.model;
+  // A quantization the pack does not have falls back per file (a complete set, not a failure).
   e = ResolveSpeakerEmbeddingInit(Opts({{"modelDir", S(dir.str().c_str())}, {"quantization", S("fp16")}}), {}, &c);
-  EXPECT_EQ(e.kind, SoInitErrorKind::kDetect);
-  EXPECT_STREQ(kSpeakerEmbeddingCodes.codeFor(e.kind), "SPEAKER_EMBEDDING_INIT_FAILED");
+  ASSERT_FALSE(e.failed()) << e.message;
+  EXPECT_FALSE(c.paths.model.empty());
 }
 
 TEST(SpeakerEmbeddingInitResolve, AutoInitRules) {
