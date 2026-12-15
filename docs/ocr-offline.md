@@ -492,7 +492,7 @@ const page = await ocr.recognize(image, textOut, {
 | `OcrDbDetectorOptions` | Shared `detBoxThresh?` / `detBoxScoreThresh?` / `detUnclipRatio?` for ppocr and doctr (the `doctr` bag) |
 | `OcrPpocrOptions` / `OcrVlmOptions` / `OcrPaddleocrVlOptions` | Family init bags (`paddleocrVl.maxPixels` is a cap; task is recognize-time only) |
 | `OcrRecognizeOptionsOf<F>` | `frames?`, `granularity?`, `crop?`, `onProgress?`, `progressMinIntervalMs?` (default 200), `signal?`, plus `instruction?` and `raw?` (`'accepted'` \| `'full'`) on instruction families |
-| `OcrRecognizeResult` | Discriminated on `modelType`. VLM families share `raw`/`content`/`elements`/`instruction`/`complete`/`stopReason`. `raw` is the decoded model stream even when our parsers fail (`content`/`elements` then empty). No public `markdown` / `doctags`. `complete` is `true` only on a natural stop (not `maxNewTokens`) |
+| `OcrRecognizeResult` | Discriminated on `modelType`. VLM families share `raw`/`content`/`elements`/`instruction`/`complete`/`stopReason`. `raw` is the decoded model stream even when our parsers fail (`content`/`elements` then empty). No public `markdown` / `doctags`. `complete` is `true` only on a natural stop (not `maxNewTokens`). The native payload is shaped once in shared C++ and converted generically on both platforms, so the keys are identical; it carries no spans (they stay in the text buffer) |
 | `OcrContent` | `{ format: 'markdown' \| 'plain' \| 'latex' \| 'code', value }` (`code` also has `language`) |
 | `OcrElement` | `{ kind, frameIndex, quad, utf16Start, utf16End, headingLevel, checked }` |
 | `OCR_CAPABILITIES` | Per-family `tasks`, `granularities`, `supportsCrop`, `producesElements` |
