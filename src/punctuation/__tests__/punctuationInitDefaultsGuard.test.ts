@@ -226,10 +226,14 @@ describe('punctuation init: the bridges only convert', () => {
   });
 
   it('every use goes through the native lease registry; no Kotlin gate, no Kotlin instance map', () => {
-    expect(iosOffline).toContain('g_punct_offline_engines.reinit(');
-    expect(iosOffline).toContain('g_punct_offline_engines.remove(');
-    expect(iosOnline).toContain('g_punct_online_engines.reinit(');
-    expect(iosOnline).toContain('g_punct_online_engines.remove(');
+    expect(iosOffline).toMatch(/SoReinitGuarded\(\s*g_punct_offline_engines,/);
+    expect(iosOffline).toMatch(
+      /SoRemoveOrReject\([^;]*?\bg_punct_offline_engines,/
+    );
+    expect(iosOnline).toMatch(/SoReinitGuarded\(\s*g_punct_online_engines,/);
+    expect(iosOnline).toMatch(
+      /SoRemoveOrReject\([^;]*?\bg_punct_online_engines,/
+    );
     expect(jni).toContain('JniInitializeEngine<');
     expect(jni).toContain('JniUnloadEngine(env, g_punct_offline');
     expect(jni).toContain('JniUnloadEngine(env, g_punct_online');

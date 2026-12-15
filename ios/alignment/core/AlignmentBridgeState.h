@@ -21,8 +21,4 @@ inline sherpaonnx::SoEngineRegistry<sherpaonnx::AlignmentEngine> &AlignmentEngin
   return engines;
 }
 
-inline std::string AlignmentInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
-
 #endif

@@ -21,22 +21,17 @@
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoObjC.h"
+#include "init/SoGuardedReinit.h"
 
 namespace {
 
 using DiarizationLease = sherpaonnx::SoEngineLease<sherpaonnx::DiarizationWrapper>;
 
-/** Rejects with the code of `error` (the diarization code row of the shared C++). */
-void RejectDiarization(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
-  reject([NSString stringWithUTF8String:sherpaonnx::kDiarizationCodes.codeFor(error.kind)],
-         [NSString stringWithUTF8String:error.message.c_str()], nil);
-}
-
 /** The lease of `iid`, or none after rejecting DIARIZATION_INVALID_ARGUMENT / DIARIZATION_INSTANCE_NOT_FOUND. */
 DiarizationLease AcquireDiarizationOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   DiarizationLease lease = DiarizationOfflineEngines().acquire(iid, &status);
-  if (!lease) RejectDiarization(reject, sherpaonnx::SoRegistryError(status, "diarization", iid));
+  if (!lease) SoRejectInitError(reject, sherpaonnx::kDiarizationCodes, sherpaonnx::SoRegistryError(status, "diarization", iid));
   return lease;
 }
 
@@ -116,7 +111,7 @@ NSDictionary *ProcessResultToDictWritten(
                        reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  const std::string iid = DiarizationInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(invalid.kind), invalid.message, "");
     return;
@@ -126,28 +121,20 @@ NSDictionary *ProcessResultToDictWritten(
   // the public option names (the rows of diarization/sherpa-onnx-diarization-offline-init.h,
   // guarded by jest against the codegen spec); an option the caller did not set is not in the map.
   sherpaonnx::OptionMap optionMap;
-  const auto putString = [&](const char *key, NSString *value) {
-    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
-  };
-  const auto putNumber = [&](const char *key, std::optional<double> value) {
-    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
-  };
-  putString("segmentationModel", options.segmentationModel());
-  putString("embeddingModel", options.embeddingModel());
-  putNumber("windowShiftRatio", options.windowShiftRatio());
-  putNumber("numClusters", options.numClusters());
-  putNumber("threshold", options.threshold());
+  SoPut(optionMap, "segmentationModel", options.segmentationModel());
+  SoPut(optionMap, "embeddingModel", options.embeddingModel());
+  SoPut(optionMap, "windowShiftRatio", options.windowShiftRatio());
+  SoPut(optionMap, "numClusters", options.numClusters());
+  SoPut(optionMap, "threshold", options.threshold());
   if (const auto computeConfidence = options.computeConfidence(); computeConfidence.has_value()) {
     optionMap["computeConfidence"] = sherpaonnx::OptionValue::Bool(*computeConfidence);
   }
-  putNumber("minDurationOnMs", options.minDurationOnMs());
-  putNumber("minDurationOffMs", options.minDurationOffMs());
-  putNumber("minActiveRatio", options.minActiveRatio());
-  putNumber("numThreads", options.numThreads());
-  putString("provider", options.provider());
-  if (const auto debug = options.debug(); debug.has_value()) {
-    optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
-  }
+  SoPut(optionMap, "minDurationOnMs", options.minDurationOnMs());
+  SoPut(optionMap, "minDurationOffMs", options.minDurationOffMs());
+  SoPut(optionMap, "minActiveRatio", options.minActiveRatio());
+  SoPut(optionMap, "numThreads", options.numThreads());
+  SoPut(optionMap, "provider", options.provider());
+  SoPut(optionMap, "debug", options.debug());
 
   SherpaOnnxRunModelLifecycle(@"diarization", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
@@ -156,15 +143,14 @@ NSDictionary *ProcessResultToDictWritten(
   sherpaonnx::SoInitError error = sherpaonnx::ResolveDiarizationInit(optionMap, &config);
   sherpaonnx::DiarizationInitializeResult load;
   if (!error.failed()) {
-    const sherpaonnx::SoRegistryStatus status = DiarizationOfflineEngines().reinit(
-        iid,
+    error = sherpaonnx::SoReinitGuarded(
+        DiarizationOfflineEngines(), "diarization", iid,
         [&](sherpaonnx::DiarizationWrapper &engine) {
           load = engine.initialize(config);
           return load.success;
         },
         // The quiesce cancels the offline runs of the id (they reject DIARIZATION_CANCELLED).
-        [iid] { sherpaonnx::DiarizationRuns().StopAll(iid); });
-    error = sherpaonnx::SoRegistryError(status, "diarization", iid, sherpaonnx::DiarizationLoadError(load));
+        [iid] { sherpaonnx::DiarizationRuns().StopAll(iid); }, [&] { return sherpaonnx::DiarizationLoadError(load); });
   }
   if (error.failed()) {
     RCTLogWarn(@"[SherpaOnnxDiarization] initializeDiarization failed: %s", error.message.c_str());
@@ -193,7 +179,7 @@ NSDictionary *ProcessResultToDictWritten(
   // The instance first (blank id, no usable engine: coded), then the arguments. Leased here, on
   // the module queue, in call order: a re-init that follows waits for the run (or answers busy), a
   // destroy resolves at once and the engine is released when the run ends.
-  const std::string instanceIdStr = DiarizationInstanceIdOf(instanceId);
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
   // The run registers before it leases (a destroy / re-init quiesce then sees every run that holds
   // or is about to hold a lease and cancels it: DIARIZATION_CANCELLED); it ends with the run block.
   auto runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(sherpaonnx::DiarizationRuns(), instanceIdStr);
@@ -368,7 +354,7 @@ NSDictionary *ProcessResultToDictWritten(
                       reject:(RCTPromiseRejectBlock)reject
 {
   // The instance first (blank id, no usable engine: coded), leased on the module queue in call order.
-  DiarizationLease lease = AcquireDiarizationOrReject(DiarizationInstanceIdOf(instanceId), reject);
+  DiarizationLease lease = AcquireDiarizationOrReject(InstanceIdOf(instanceId), reject);
   if (!lease) return;
   auto engine = std::make_shared<DiarizationLease>(std::move(lease));
 
@@ -404,7 +390,7 @@ NSDictionary *ProcessResultToDictWritten(
                                 resolve:(RCTPromiseResolveBlock)resolve
                                  reject:(RCTPromiseRejectBlock)reject
 {
-  DiarizationLease lease = AcquireDiarizationOrReject(DiarizationInstanceIdOf(instanceId), reject);
+  DiarizationLease lease = AcquireDiarizationOrReject(InstanceIdOf(instanceId), reject);
   if (!lease) return;
   auto engine = std::make_shared<DiarizationLease>(std::move(lease));
 
@@ -445,7 +431,7 @@ NSDictionary *ProcessResultToDictWritten(
 {
   // Cancels the offline runs of the id (they reject DIARIZATION_CANCELLED); a no-op for an id
   // nothing runs on.
-  sherpaonnx::DiarizationRuns().StopAll(DiarizationInstanceIdOf(instanceId));
+  sherpaonnx::DiarizationRuns().StopAll(InstanceIdOf(instanceId));
   resolve(nil);
 }
 
@@ -457,10 +443,14 @@ NSDictionary *ProcessResultToDictWritten(
   // Deferred-free: the id is gone at once (a new use is DIARIZATION_INSTANCE_NOT_FOUND), the quiesce
   // cancels the offline runs of the id (DIARIZATION_CANCELLED), and the engine is released when its last running use ends. Never waits,
   // never busy; an unknown id resolves, a blank id is DIARIZATION_INVALID_ARGUMENT.
-  const std::string iid = DiarizationInstanceIdOf(instanceId);
-  const sherpaonnx::SoRegistryStatus status = DiarizationOfflineEngines().remove(iid, [iid] { sherpaonnx::DiarizationRuns().StopAll(iid); });
+  const std::string iid = InstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"DIARIZATION_DESTROY_FAILED", DiarizationOfflineEngines(), iid,
+                        [iid] { sherpaonnx::DiarizationRuns().StopAll(iid); }, &status)) {
+    return;
+  }
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
-    RejectDiarization(reject, sherpaonnx::SoRegistryError(status, "diarization", iid));
+    SoRejectInitError(reject, sherpaonnx::kDiarizationCodes, sherpaonnx::SoRegistryError(status, "diarization", iid));
     return;
   }
   resolve(nil);

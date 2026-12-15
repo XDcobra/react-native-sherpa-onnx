@@ -184,8 +184,8 @@ describe('ocr init: the bridges only convert', () => {
   });
 
   it('every use goes through the native lease registry; destroy is deferred-free and never queued behind a run', () => {
-    expect(ios).toContain('OcrEngines().reinit(');
-    expect(ios).toContain('OcrEngines().remove(');
+    expect(ios).toMatch(/SoReinitGuarded\(\s*OcrEngines\(\),/);
+    expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bOcrEngines\(\),/);
     expect(ios).toContain('OcrEngines().acquire(');
     expect(jni).toContain('JniInitializeEngine<');
     expect(jni).toContain('JniUnloadEngine(env, g_ocr');

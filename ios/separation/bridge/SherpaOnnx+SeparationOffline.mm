@@ -28,6 +28,7 @@
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoObjC.h"
+#include "init/SoGuardedReinit.h"
 
 namespace {
 
@@ -42,21 +43,11 @@ SoInstancePipelines &SeparationLivePipelines() {
   return pipelines;
 }
 
-std::string SeparationInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
-
-/** Rejects with the code of `error` (the separation code row of the shared C++). */
-void RejectSeparation(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
-  reject([NSString stringWithUTF8String:sherpaonnx::kSeparationCodes.codeFor(error.kind)],
-         [NSString stringWithUTF8String:error.message.c_str()], nil);
-}
-
 /** The lease of `iid`, or none after rejecting SEPARATION_INVALID_ARGUMENT / SEPARATION_INSTANCE_NOT_FOUND. */
 SeparationLease AcquireSeparationOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   SeparationLease lease = g_separation_engines.acquire(iid, &status);
-  if (!lease) RejectSeparation(reject, sherpaonnx::SoRegistryError(status, "separation", iid));
+  if (!lease) SoRejectInitError(reject, sherpaonnx::kSeparationCodes, sherpaonnx::SoRegistryError(status, "separation", iid));
   return lease;
 }
 
@@ -76,7 +67,7 @@ static NSString *const kOfflineSeparationOomMessage =
                       reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  const std::string iid = SeparationInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSeparationCodes.codeFor(invalid.kind), invalid.message, "");
     return;
@@ -86,28 +77,18 @@ static NSString *const kOfflineSeparationOomMessage =
   // the public option names (the envelope plus the rows of separation/sherpa-onnx-separation-init.h,
   // guarded by jest against the codegen spec); an option the caller did not set is not in the map.
   sherpaonnx::OptionMap optionMap;
-  const auto putString = [&](const char *key, NSString *value) {
-    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
-  };
-  const auto putNumber = [&](const char *key, std::optional<double> value) {
-    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
-  };
-  putString("initMode", options.initMode());
-  putString("modelDir", options.modelDir());
-  putString("modelType", options.modelType());
-  putString("quantization", options.quantization());
-  putNumber("numThreads", options.numThreads());
-  putString("provider", options.provider());
-  if (const auto debug = options.debug(); debug.has_value()) {
-    optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
-  }
+  SoPut(optionMap, "initMode", options.initMode());
+  SoPut(optionMap, "modelDir", options.modelDir());
+  SoPut(optionMap, "modelType", options.modelType());
+  SoPut(optionMap, "quantization", options.quantization());
+  SoPut(optionMap, "numThreads", options.numThreads());
+  SoPut(optionMap, "provider", options.provider());
+  SoPut(optionMap, "debug", options.debug());
   sherpaonnx::OptionMap pathMap;
   std::string pathError;
-  id pathsRaw = options.modelPaths();
-  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
-      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &pathError)) {
+  if (!SoModelPathsFromObject(options.modelPaths(), &pathMap, &pathError)) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSeparationCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
-                            "modelPaths: " + pathError, "");
+                            pathError, "");
     return;
   }
 
@@ -118,14 +99,13 @@ static NSString *const kOfflineSeparationOomMessage =
   sherpaonnx::SoInitError error = sherpaonnx::ResolveSeparationInit(optionMap, pathMap, &config);
   sherpaonnx::SeparationInitializeResult load;
   if (!error.failed()) {
-    const sherpaonnx::SoRegistryStatus status = g_separation_engines.reinit(
-        iid,
+    error = sherpaonnx::SoReinitGuarded(
+        g_separation_engines, "separation", iid,
         [&](sherpaonnx::SeparationWrapper &engine) {
           load = engine.initialize(config);
           return load.success;
         },
-        [&] { SeparationLivePipelines().stopActive(iid); });
-    error = sherpaonnx::SoRegistryError(status, "separation", iid, sherpaonnx::SeparationLoadError(load));
+        [&] { SeparationLivePipelines().stopActive(iid); }, [&] { return sherpaonnx::SeparationLoadError(load); });
   }
   if (error.failed()) {
     RCTLogWarn(@"[SherpaOnnxSeparation] initializeSeparation failed: %s", error.message.c_str());
@@ -161,7 +141,7 @@ static NSString *const kOfflineSeparationOomMessage =
   // The instance first (blank id, no usable engine: coded), then the arguments. Leased here, on the
   // module queue, in call order: a re-init that follows waits for the run (or answers busy), a
   // destroy resolves at once and the engine is released when the run ends.
-  const std::string instanceIdStr = SeparationInstanceIdOf(instanceId);
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
   SeparationLease lease = AcquireSeparationOrReject(instanceIdStr, reject);
   if (!lease) return;
   if (audioInBufferId == nil || [audioInBufferId length] == 0) {
@@ -309,7 +289,7 @@ static NSString *const kOfflineSeparationOomMessage =
                         resolve:(RCTPromiseResolveBlock)resolve
                          reject:(RCTPromiseRejectBlock)reject
 {
-  SeparationLease lease = AcquireSeparationOrReject(SeparationInstanceIdOf(instanceId), reject);
+  SeparationLease lease = AcquireSeparationOrReject(InstanceIdOf(instanceId), reject);
   if (!lease) return;
   resolve(@(lease->getSampleRate()));
 }
@@ -318,7 +298,7 @@ static NSString *const kOfflineSeparationOomMessage =
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
-  SeparationLease lease = AcquireSeparationOrReject(SeparationInstanceIdOf(instanceId), reject);
+  SeparationLease lease = AcquireSeparationOrReject(InstanceIdOf(instanceId), reject);
   if (!lease) return;
   resolve(@(lease->getNumStems()));
 }
@@ -341,7 +321,7 @@ static NSString *const kOfflineSeparationOomMessage =
   // step) and the engine is released when it ended.
   // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
   // it can never miss the pipeline (common/SoStartReservations.h).
-  const std::string instanceIdStr = SeparationInstanceIdOf(instanceId);
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
   auto reservation = SeparationLivePipelines().reserve(instanceIdStr);
   SeparationLease engine = AcquireSeparationOrReject(instanceIdStr, reject);
   if (!engine) return;
@@ -451,7 +431,7 @@ static NSString *const kOfflineSeparationOomMessage =
   if (!reservation.commit(pipelineId)) {
     // A destroy or re-init of the id ran since the start began and may have missed the worker.
     so_stop_pipeline_for_replace(pipelineId, worker);
-    RejectSeparation(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "separation", instanceIdStr));
+    SoRejectInitError(reject, sherpaonnx::kSeparationCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "separation", instanceIdStr));
     return;
   }
 
@@ -467,11 +447,14 @@ static NSString *const kOfflineSeparationOomMessage =
   // Deferred-free: the id is gone at once (a new use is SEPARATION_INSTANCE_NOT_FOUND), the live
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is SEPARATION_INVALID_ARGUMENT.
-  const std::string iid = SeparationInstanceIdOf(instanceId);
-  const sherpaonnx::SoRegistryStatus status =
-      g_separation_engines.remove(iid, [&] { SeparationLivePipelines().stopActive(iid); });
+  const std::string iid = InstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"SEPARATION_DESTROY_FAILED", g_separation_engines, iid,
+                        [&] { SeparationLivePipelines().stopActive(iid); }, &status)) {
+    return;
+  }
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
-    RejectSeparation(reject, sherpaonnx::SoRegistryError(status, "separation", iid));
+    SoRejectInitError(reject, sherpaonnx::kSeparationCodes, sherpaonnx::SoRegistryError(status, "separation", iid));
     return;
   }
   resolve(nil);

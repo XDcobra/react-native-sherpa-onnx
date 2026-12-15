@@ -16,12 +16,9 @@
 #include <string>
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoObjC.h"
+#include "init/SoGuardedReinit.h"
 
 namespace {
-
-std::string EnhancementInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
 
 /**
  * The codegen options struct only lives for the duration of the call, so it is converted into
@@ -33,27 +30,17 @@ std::string EnhancementInstanceIdOf(NSString *instanceId) {
 bool EnhancementOptionMaps(const JS::NativeSherpaOnnx::EnhancementInitBridgeOptions &options,
                            sherpaonnx::OptionMap *optionMap, sherpaonnx::OptionMap *pathMap,
                            RCTPromiseRejectBlock reject) {
-  const auto putString = [&](const char *key, NSString *value) {
-    if (value != nil) (*optionMap)[key] = sherpaonnx::OptionValue::String([value UTF8String]);
-  };
-  const auto putNumber = [&](const char *key, std::optional<double> value) {
-    if (value.has_value()) (*optionMap)[key] = sherpaonnx::OptionValue::Number(*value);
-  };
-  putString("initMode", options.initMode());
-  putString("modelDir", options.modelDir());
-  putString("modelType", options.modelType());
-  putString("quantization", options.quantization());
-  putNumber("numThreads", options.numThreads());
-  putString("provider", options.provider());
-  if (const auto debug = options.debug(); debug.has_value()) {
-    (*optionMap)["debug"] = sherpaonnx::OptionValue::Bool(*debug);
-  }
+  SoPut(*optionMap, "initMode", options.initMode());
+  SoPut(*optionMap, "modelDir", options.modelDir());
+  SoPut(*optionMap, "modelType", options.modelType());
+  SoPut(*optionMap, "quantization", options.quantization());
+  SoPut(*optionMap, "numThreads", options.numThreads());
+  SoPut(*optionMap, "provider", options.provider());
+  SoPut(*optionMap, "debug", options.debug());
   std::string pathError;
-  id pathsRaw = options.modelPaths();
-  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
-      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, pathMap, &pathError)) {
+  if (!SoModelPathsFromObject(options.modelPaths(), pathMap, &pathError)) {
     SherpaRejectInitFailure(reject, sherpaonnx::kEnhancementCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
-                            "modelPaths: " + pathError, "");
+                            pathError, "");
     return false;
   }
   return true;
@@ -73,14 +60,13 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
   sherpaonnx::SoInitError error = sherpaonnx::ResolveEnhancementInit(optionMap, pathMap, &config);
   sherpaonnx::EnhancementInitializeResult load;
   if (!error.failed()) {
-    const sherpaonnx::SoRegistryStatus status = registry.reinit(
-        iid,
+    error = sherpaonnx::SoReinitGuarded(
+        registry, "enhancement", iid,
         [&](Engine &engine) {
           load = engine.initialize(config);
           return load.success;
         },
-        [&] { pipelines.stopActive(iid); });
-    error = sherpaonnx::SoRegistryError(status, "enhancement", iid, sherpaonnx::EnhancementLoadError(load));
+        [&] { pipelines.stopActive(iid); }, [&] { return sherpaonnx::EnhancementLoadError(load); });
   }
   if (error.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kEnhancementCodes.codeFor(error.kind), error.message, load.providerReport);
@@ -132,7 +118,7 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
                        reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  const std::string iid = EnhancementInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kEnhancementCodes.codeFor(invalid.kind), invalid.message, "");
     return;
@@ -165,7 +151,7 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
                              reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  const std::string iid = EnhancementInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kEnhancementCodes.codeFor(invalid.kind), invalid.message, "");
     return;

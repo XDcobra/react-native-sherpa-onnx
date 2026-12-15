@@ -34,8 +34,4 @@ inline SoInstancePipelines &DiarizationLivePipelines() {
   return pipelines;
 }
 
-inline std::string DiarizationInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
-
 #endif

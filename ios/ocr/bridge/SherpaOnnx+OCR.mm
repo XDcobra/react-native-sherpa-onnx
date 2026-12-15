@@ -32,6 +32,8 @@
 #include "SoCancel.h"
 #include "SoObjC.h"
 #include "SoValueObjC.h"
+#include "init/SoGuardedReinit.h"
+#include "SoReject.h"
 
 using sherpa_onnx::image::ImageRegistry;
 using sherpa_onnx::ocr::CapabilitiesForFamily;
@@ -75,12 +77,6 @@ static OcrGranularity ParseGranularity(NSString *raw) {
 }
 
 using OcrLease = sherpaonnx::SoEngineLease<sherpa_onnx::ocr::OcrEngine>;
-
-/** Rejects with the code of `error` (the OCR code row of the shared C++). */
-static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
-  reject([NSString stringWithUTF8String:sherpaonnx::kOcrCodes.codeFor(error.kind)],
-         [NSString stringWithUTF8String:error.message.c_str()], nil);
-}
 
 }  // namespace
 
@@ -173,7 +169,7 @@ static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErro
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject {
   reject = SherpaInitReject(reject);
-  const std::string iid = OcrInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kOcrCodes.codeFor(invalid.kind), invalid.message, "");
     return;
@@ -189,11 +185,9 @@ static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErro
     return;
   }
   sherpaonnx::OptionMap pathMap;
-  id pathsRaw = options[@"modelPaths"];
-  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
-      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &convertError)) {
+  if (!SoModelPathsFromObject(options[@"modelPaths"], &pathMap, &convertError)) {
     SherpaRejectInitFailure(reject, sherpaonnx::kOcrCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
-                            "modelPaths: " + convertError, "");
+                            convertError, "");
     return;
   }
 
@@ -205,14 +199,13 @@ static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErro
     sherpaonnx::SoInitError error = sherpaonnx::ResolveOcrInit(optionMap, pathMap, &config);
     sherpa_onnx::ocr::OcrInitializeResult load;
     if (!error.failed()) {
-      const sherpaonnx::SoRegistryStatus status = OcrEngines().reinit(
-          iid,
-          [&](OcrEngine &engine) {
+      error = sherpaonnx::SoReinitGuarded(
+        OcrEngines(), "OCR", iid,
+        [&](OcrEngine &engine) {
             load = engine.Initialize(config);
             return load.success;
           },
-          [&] { sherpa_onnx::ocr::OcrRuns().StopAll(iid); });
-      error = sherpaonnx::SoRegistryError(status, "OCR", iid, sherpaonnx::OcrLoadError(load));
+        [&] { sherpa_onnx::ocr::OcrRuns().StopAll(iid); }, [&] { return sherpaonnx::OcrLoadError(load); });
     }
     if (error.failed()) {
       RCTLogWarn(@"[SherpaOnnx:ocr] initializeOcr failed: %s", error.message.c_str());
@@ -266,7 +259,7 @@ static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErro
   // that follows resolves at once (it stops the run, which ends cancelled) and a re-init waits for
   // the run or answers busy. The run itself is off the module queue: a page of a large document
   // takes seconds. The registration comes before the lease (common/OcrRunTracker.h).
-  const std::string iid = OcrInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   auto runScope = std::make_shared<OcrRunScope>(
       iid, sherpa_onnx::ocr::OcrRuns().Begin(
                iid, ([beginOperationId isKindOfClass:[NSString class]] ? std::string([beginOperationId UTF8String])
@@ -274,7 +267,7 @@ static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErro
   sherpaonnx::SoRegistryStatus leaseStatus = sherpaonnx::SoRegistryStatus::kOk;
   auto engineLease = std::make_shared<OcrLease>(OcrEngines().acquire(iid, &leaseStatus));
   if (!*engineLease) {
-    RejectOcr(reject, sherpaonnx::SoRegistryError(leaseStatus, "OCR", iid));
+    SoRejectInitError(reject, sherpaonnx::kOcrCodes, sherpaonnx::SoRegistryError(leaseStatus, "OCR", iid));
     return;
   }
   // A recognize that waits in the instance queue is ended at once when a destroy / re-init quiesce
@@ -420,11 +413,14 @@ static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErro
   // Deferred-free: the id is gone at once (a new use is OCR_INSTANCE_NOT_FOUND), its recognize runs
   // are stopped, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is OCR_INVALID_ARGUMENT.
-  const std::string iid = OcrInstanceIdOf(instanceId);
-  const sherpaonnx::SoRegistryStatus status =
-      OcrEngines().remove(iid, [&] { sherpa_onnx::ocr::OcrRuns().StopAll(iid); });
+  const std::string iid = InstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"OCR_DESTROY_FAILED", OcrEngines(), iid,
+                        [&] { sherpa_onnx::ocr::OcrRuns().StopAll(iid); }, &status)) {
+    return;
+  }
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
-    RejectOcr(reject, sherpaonnx::SoRegistryError(status, "OCR", iid));
+    SoRejectInitError(reject, sherpaonnx::kOcrCodes, sherpaonnx::SoRegistryError(status, "OCR", iid));
     return;
   }
   resolve(nil);

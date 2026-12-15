@@ -254,10 +254,18 @@ describe('diarization init: the bridges only convert', () => {
   });
 
   it('every use goes through the native lease registries; the embedding model stays on the shared runner cache', () => {
-    expect(iosOffline).toContain('DiarizationOfflineEngines().reinit(');
-    expect(iosOffline).toContain('DiarizationOfflineEngines().remove(');
-    expect(iosStreaming).toContain('DiarizationStreamingEngines().reinit(');
-    expect(iosStreaming).toContain('DiarizationStreamingEngines().remove(');
+    expect(iosOffline).toMatch(
+      /SoReinitGuarded\(\s*DiarizationOfflineEngines\(\),/
+    );
+    expect(iosOffline).toMatch(
+      /SoRemoveOrReject\([^;]*?\bDiarizationOfflineEngines\(\),/
+    );
+    expect(iosStreaming).toMatch(
+      /SoReinitGuarded\(\s*DiarizationStreamingEngines\(\),/
+    );
+    expect(iosStreaming).toMatch(
+      /SoRemoveOrReject\([^;]*?\bDiarizationStreamingEngines\(\),/
+    );
     expect(jni.match(/JniInitializeEngine</g)?.length).toBe(2);
     expect(jni).toContain('JniUnloadEngine(env, g_diar_offline');
     expect(jni).toContain('JniUnloadEngine(env, g_diar_streaming');

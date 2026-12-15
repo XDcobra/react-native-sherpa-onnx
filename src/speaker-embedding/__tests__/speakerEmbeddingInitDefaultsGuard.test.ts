@@ -163,10 +163,18 @@ describe('speaker embedding init: the bridges only convert', () => {
   it('both platforms and the speaker identification live start use the one shared registry', () => {
     expect(registry).toContain('SpeakerEmbeddingExtractors()');
     expect(registry).toContain('SpeakerEmbeddingManagers()');
-    expect(ios).toContain('SpeakerEmbeddingExtractors().reinit(');
-    expect(ios).toContain('SpeakerEmbeddingManagers().reinit(');
-    expect(ios).toContain('SpeakerEmbeddingExtractors().remove(');
-    expect(ios).toContain('SpeakerEmbeddingManagers().remove(');
+    expect(ios).toMatch(
+      /SoReinitGuarded\(\s*sherpaonnx::SpeakerEmbeddingExtractors\(\),/
+    );
+    expect(ios).toMatch(
+      /SoReinitGuarded\(\s*sherpaonnx::SpeakerEmbeddingManagers\(\),/
+    );
+    expect(ios).toMatch(
+      /SoRemoveOrReject\([^;]*?\bsherpaonnx::SpeakerEmbeddingExtractors\(\),/
+    );
+    expect(ios).toMatch(
+      /SoRemoveOrReject\([^;]*?\bsherpaonnx::SpeakerEmbeddingManagers\(\),/
+    );
     expect(jni).toContain('JniInitializeEngine<');
     expect(jni).toContain('JniUnloadEngine(env, SpeakerEmbeddingExtractors()');
     expect(jni).toContain('JniUnloadEngine(env, SpeakerEmbeddingManagers()');

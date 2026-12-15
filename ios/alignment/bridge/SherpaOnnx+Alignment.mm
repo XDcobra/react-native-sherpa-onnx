@@ -29,6 +29,8 @@
 #include <string>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "init/SoGuardedReinit.h"
+#include "SoObjC.h"
 
 namespace {
 
@@ -109,13 +111,12 @@ using AlignmentLease = sherpaonnx::SoEngineLease<sherpaonnx::AlignmentEngine>;
 // destroyed, or its re-init failed). The engine may have no model: the accurate paths ask for the
 // session through RequireSession() (ALIGNMENT_MODEL_MISSING).
 static AlignmentLease AcquireAlignmentOrReject(NSString *instanceId, RCTPromiseRejectBlock reject) {
-  const std::string iid = AlignmentInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   AlignmentLease lease = AlignmentEngines().acquire(iid, &status);
   if (!lease) {
     const sherpaonnx::SoInitError error = sherpaonnx::SoRegistryError(status, "alignment", iid);
-    reject([NSString stringWithUTF8String:sherpaonnx::kAlignmentCodes.codeFor(error.kind)],
-           [NSString stringWithUTF8String:error.message.c_str()], nil);
+    SoRejectInitError(reject, sherpaonnx::kAlignmentCodes, error);
   }
   return lease;
 }
@@ -262,7 +263,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                      reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  const std::string iid = AlignmentInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kAlignmentCodes.codeFor(invalid.kind), invalid.message, "");
     return;
@@ -278,11 +279,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     return;
   }
   sherpaonnx::OptionMap pathMap;
-  id pathsRaw = options[@"modelPaths"];
-  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
-      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &convertError)) {
+  if (!SoModelPathsFromObject(options[@"modelPaths"], &pathMap, &convertError)) {
     SherpaRejectInitFailure(reject, sherpaonnx::kAlignmentCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
-                            "modelPaths: " + convertError, "");
+                            convertError, "");
     return;
   }
 
@@ -295,12 +294,13 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
     sherpaonnx::SoInitError error = sherpaonnx::ResolveAlignmentInit(optionMap, pathMap, &config);
     sherpaonnx::AlignmentInitializeResult load;
     if (!error.failed()) {
-      const sherpaonnx::SoRegistryStatus status = AlignmentEngines().reinit(
-          iid, [&](sherpaonnx::AlignmentEngine &engine) {
+      error = sherpaonnx::SoReinitGuarded(
+        AlignmentEngines(), "alignment", iid,
+        [&](sherpaonnx::AlignmentEngine &engine) {
             load = engine.Initialize(config);
             return load.success;
-          });
-      error = sherpaonnx::SoRegistryError(status, "alignment", iid, sherpaonnx::AlignmentLoadError(load));
+          },
+        sherpaonnx::SoNoQuiesce(), [&] { return sherpaonnx::AlignmentLoadError(load); });
     }
     if (error.failed()) {
       RCTLogWarn(@"[SherpaOnnx:alignment] initializeAlignment failed: %s", error.message.c_str());
@@ -339,12 +339,15 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                   reject:(RCTPromiseRejectBlock)reject
 {
   SherpaOnnxRunModelLifecycle(@"alignment", ^{
-    const std::string iid = AlignmentInstanceIdOf(instanceId);
-    const sherpaonnx::SoRegistryStatus status = AlignmentEngines().remove(iid);
+    const std::string iid = InstanceIdOf(instanceId);
+    sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"ALIGNMENT_DESTROY_FAILED", AlignmentEngines(), iid,
+                        sherpaonnx::SoNoQuiesce(), &status)) {
+    return;
+  }
     if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
       const sherpaonnx::SoInitError error = sherpaonnx::SoRegistryError(status, "alignment", iid);
-      reject([NSString stringWithUTF8String:sherpaonnx::kAlignmentCodes.codeFor(error.kind)],
-             [NSString stringWithUTF8String:error.message.c_str()], nil);
+      SoRejectInitError(reject, sherpaonnx::kAlignmentCodes, error);
       return;
     }
     resolve(nil);

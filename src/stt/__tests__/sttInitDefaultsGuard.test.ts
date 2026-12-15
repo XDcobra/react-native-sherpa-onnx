@@ -144,7 +144,7 @@ describe('offline STT init: the bridges only convert', () => {
   });
 
   it('every use goes through the native lease registry; no Kotlin gate, no instance map, no ready flag', () => {
-    expect(ios).toContain('g_stt_engines.reinit(');
+    expect(ios).toMatch(/SoReinitGuarded\(\s*g_stt_engines,/);
     expect(ios).toContain('g_stt_engines.remove(');
     expect(jni).toContain('g_stt.reinit(');
     expect(jni).toContain('g_stt.remove(');

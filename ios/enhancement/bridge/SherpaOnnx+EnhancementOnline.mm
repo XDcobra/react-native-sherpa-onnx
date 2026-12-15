@@ -18,20 +18,11 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include "SoObjC.h"
 
 namespace {
 
 using OnlineLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineEnhancementWrapper>;
-
-std::string EnhancementInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
-
-/** Rejects with the code of `error` (the enhancement code row of the shared C++). */
-void RejectEnhancement(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
-  reject([NSString stringWithUTF8String:sherpaonnx::kEnhancementCodes.codeFor(error.kind)],
-         [NSString stringWithUTF8String:error.message.c_str()], nil);
-}
 
 }  // namespace
 
@@ -45,11 +36,14 @@ void RejectEnhancement(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErr
   // Deferred-free: the id is gone at once (a new use is ENHANCEMENT_INSTANCE_NOT_FOUND), the
   // streaming pipeline stops, and the engine is released when its last running use ends. Never
   // waits, never busy; an unknown id resolves, a blank id is ENHANCEMENT_INVALID_ARGUMENT.
-  const std::string iid = EnhancementInstanceIdOf(instanceId);
-  const sherpaonnx::SoRegistryStatus status = sherpaonnx::enhancement::bridge::g_online_enhancement_engines.remove(
-      iid, [&] { sherpaonnx::enhancement::bridge::EnhancementOnlinePipelines().stopActive(iid); });
+  const std::string iid = InstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"ENHANCEMENT_DESTROY_FAILED", sherpaonnx::enhancement::bridge::g_online_enhancement_engines, iid,
+                        [&] { sherpaonnx::enhancement::bridge::EnhancementOnlinePipelines().stopActive(iid); }, &status)) {
+    return;
+  }
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
-    RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", iid));
+    SoRejectInitError(reject, sherpaonnx::kEnhancementCodes, sherpaonnx::SoRegistryError(status, "enhancement", iid));
     return;
   }
   resolve(nil);
@@ -66,14 +60,14 @@ void RejectEnhancement(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErr
   // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run
   // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
   // step) and the engine is released when it ended.
-  const std::string instanceIdStr = EnhancementInstanceIdOf(instanceId);
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
   // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
   // it can never miss the pipeline (common/SoStartReservations.h).
   auto reservation = sherpaonnx::enhancement::bridge::EnhancementOnlinePipelines().reserve(instanceIdStr);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   OnlineLease wrapper = sherpaonnx::enhancement::bridge::g_online_enhancement_engines.acquire(instanceIdStr, &status);
   if (!wrapper) {
-    RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", instanceIdStr));
+    SoRejectInitError(reject, sherpaonnx::kEnhancementCodes, sherpaonnx::SoRegistryError(status, "enhancement", instanceIdStr));
     return;
   }
   if (inputBufferId == nil || [inputBufferId length] == 0 ||
@@ -119,7 +113,7 @@ void RejectEnhancement(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErr
   if (!reservation.commit(pid)) {
     // A destroy or re-init of the id ran since the start began and may have missed the worker.
     so_stop_pipeline_for_replace(pid, worker);
-    RejectEnhancement(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "enhancement", instanceIdStr));
+    SoRejectInitError(reject, sherpaonnx::kEnhancementCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "enhancement", instanceIdStr));
     return;
   }
 

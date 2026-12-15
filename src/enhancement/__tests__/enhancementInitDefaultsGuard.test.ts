@@ -180,9 +180,13 @@ describe('enhancement init: the bridges only convert', () => {
   });
 
   it('every use goes through the native lease registry; no Kotlin gate, no Kotlin instance map', () => {
-    expect(iosInit).toContain('registry.reinit(');
-    expect(iosOffline).toContain('g_enhancement_engines.remove(');
-    expect(iosOnline).toContain('g_online_enhancement_engines.remove(');
+    expect(iosInit).toMatch(/SoReinitGuarded\(\s*registry,/);
+    expect(iosOffline).toMatch(
+      /SoRemoveOrReject\([^;]*?\bg_enhancement_engines,/
+    );
+    expect(iosOnline).toMatch(
+      /SoRemoveOrReject\([^;]*?\bg_online_enhancement_engines,/
+    );
     expect(jni).toContain('g_offline');
     expect(jni).toContain('JniUnloadEngine(env, g_offline');
     expect(jni).toContain('JniUnloadEngine(env, g_online');

@@ -11,6 +11,8 @@
 #include "engine/TtsEngineStore.h"
 
 #include <string>
+#include "SoObjC.h"
+#include "SoReject.h"
 
 @implementation SherpaOnnx (TTSLifecycle)
 
@@ -18,7 +20,7 @@
             resolve:(RCTPromiseResolveBlock)resolve
             reject:(RCTPromiseRejectBlock)reject
 {
-    TtsLease lease = AcquireTtsOrReject(TtsInstanceIdOf(instanceId), reject);
+    TtsLease lease = AcquireTtsOrReject(InstanceIdOf(instanceId), reject);
     if (!lease) return;
     resolve(@(lease->getSampleRate()));
 }
@@ -27,7 +29,7 @@
              resolve:(RCTPromiseResolveBlock)resolve
              reject:(RCTPromiseRejectBlock)reject
 {
-    TtsLease lease = AcquireTtsOrReject(TtsInstanceIdOf(instanceId), reject);
+    TtsLease lease = AcquireTtsOrReject(InstanceIdOf(instanceId), reject);
     if (!lease) return;
     resolve(@(lease->getNumSpeakers()));
 }
@@ -40,13 +42,16 @@
      resolve:(RCTPromiseResolveBlock)resolve
      reject:(RCTPromiseRejectBlock)reject
 {
-    const std::string iid = TtsInstanceIdOf(instanceId);
+    const std::string iid = InstanceIdOf(instanceId);
     SherpaOnnxRunModelLifecycle(@"tts", ^{
-        const sherpaonnx::SoRegistryStatus status =
-            g_tts_engines.remove(iid, [&] {
+        sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"TTS_DESTROY_FAILED", g_tts_engines, iid,
+                        [&] {
                 TtsLivePipelines().stopActive(iid);
                 sherpaonnx::TtsRuns().StopAll(iid);
-            });
+            }, &status)) {
+    return;
+  }
         if (status == sherpaonnx::SoRegistryStatus::kOk) {
             RCTLogInfo(@"TTS instance %@ released", instanceId);
         }
@@ -54,7 +59,7 @@
             resolve(nil);
             return;
         }
-        RejectTtsError(reject, sherpaonnx::SoRegistryError(status, "TTS", iid));
+        SoRejectInitError(reject, sherpaonnx::kTtsCodes, sherpaonnx::SoRegistryError(status, "TTS", iid));
     });
 }
 

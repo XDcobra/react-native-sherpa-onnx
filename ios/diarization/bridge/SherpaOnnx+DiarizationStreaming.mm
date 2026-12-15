@@ -24,6 +24,8 @@
 #include <string>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "init/SoGuardedReinit.h"
+#include "SoObjC.h"
 
 namespace {
 
@@ -57,18 +59,12 @@ namespace {
 
 using StreamingDiarizationLease = sherpaonnx::SoEngineLease<sherpaonnx::StreamingDiarizationWrapper>;
 
-/** Rejects with the code of `error` (the diarization code row of the shared C++). */
-void RejectStreamingDiarization(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
-  reject([NSString stringWithUTF8String:sherpaonnx::kDiarizationCodes.codeFor(error.kind)],
-         [NSString stringWithUTF8String:error.message.c_str()], nil);
-}
-
 /** The lease of `iid`, or none after rejecting DIARIZATION_INVALID_ARGUMENT / DIARIZATION_INSTANCE_NOT_FOUND. */
 StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string &iid,
                                                               RCTPromiseRejectBlock reject) {
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   StreamingDiarizationLease lease = DiarizationStreamingEngines().acquire(iid, &status);
-  if (!lease) RejectStreamingDiarization(reject, sherpaonnx::SoRegistryError(status, "streaming diarization", iid));
+  if (!lease) SoRejectInitError(reject, sherpaonnx::kDiarizationCodes, sherpaonnx::SoRegistryError(status, "streaming diarization", iid));
   return lease;
 }
 
@@ -81,7 +77,7 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject {
   reject = SherpaInitReject(reject);
-  const std::string iid = DiarizationInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(invalid.kind), invalid.message, "");
     return;
@@ -103,15 +99,13 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
   sherpaonnx::SoInitError error = sherpaonnx::ResolveStreamingDiarizationInit(optionMap, &config);
   sherpaonnx::StreamingDiarizationInitResult load;
   if (!error.failed()) {
-    const sherpaonnx::SoRegistryStatus status = DiarizationStreamingEngines().reinit(
-        iid,
+    error = sherpaonnx::SoReinitGuarded(
+        DiarizationStreamingEngines(), "streaming diarization", iid,
         [&](sherpaonnx::StreamingDiarizationWrapper &engine) {
           load = engine.initialize(config);
           return load.success;
         },
-        [&] { DiarizationLivePipelines().stopActive(iid); });
-    error = sherpaonnx::SoRegistryError(status, "streaming diarization", iid,
-                                        sherpaonnx::StreamingDiarizationLoadError(load));
+        [&] { DiarizationLivePipelines().stopActive(iid); }, [&] { return sherpaonnx::StreamingDiarizationLoadError(load); });
   }
   if (error.failed()) {
     RCTLogWarn(@"[SherpaOnnxDiarization] initializeStreamingDiarization failed: %s", error.message.c_str());
@@ -140,7 +134,7 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
   SherpaOnnxRunPipelineStartOnInstance(@"streamingDiarization", instanceId, @"DIARIZATION_FAILED", reject, ^{
   // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
   // it can never miss the pipeline (common/SoStartReservations.h).
-  const std::string instId = DiarizationInstanceIdOf(instanceId);
+  const std::string instId = InstanceIdOf(instanceId);
   auto reservation = DiarizationLivePipelines().reserve(instId);
   // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run
   // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
@@ -245,7 +239,7 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
     if (!reservation.commit(pipelineId)) {
       // A destroy or re-init of the id ran since the start began and may have missed the worker.
       so_stop_pipeline_for_replace(pipelineId, worker);
-      RejectStreamingDiarization(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound,
+      SoRejectInitError(reject, sherpaonnx::kDiarizationCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound,
                                                                     "streaming diarization", instId));
       return;
     }
@@ -264,7 +258,7 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject {
   // The instance first (blank id, no usable engine: coded), leased on the module queue in call order.
-  StreamingDiarizationLease lease = AcquireStreamingDiarizationOrReject(DiarizationInstanceIdOf(instanceId), reject);
+  StreamingDiarizationLease lease = AcquireStreamingDiarizationOrReject(InstanceIdOf(instanceId), reject);
   if (!lease) return;
   auto engine = std::make_shared<StreamingDiarizationLease>(std::move(lease));
 
@@ -294,7 +288,7 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
 - (void)flushStreamingDiarization:(NSString *)instanceId
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject {
-  StreamingDiarizationLease lease = AcquireStreamingDiarizationOrReject(DiarizationInstanceIdOf(instanceId), reject);
+  StreamingDiarizationLease lease = AcquireStreamingDiarizationOrReject(InstanceIdOf(instanceId), reject);
   if (!lease) return;
   auto engine = std::make_shared<StreamingDiarizationLease>(std::move(lease));
 
@@ -306,7 +300,7 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
 - (void)resetStreamingDiarization:(NSString *)instanceId
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject {
-  StreamingDiarizationLease lease = AcquireStreamingDiarizationOrReject(DiarizationInstanceIdOf(instanceId), reject);
+  StreamingDiarizationLease lease = AcquireStreamingDiarizationOrReject(InstanceIdOf(instanceId), reject);
   if (!lease) return;
   lease->reset();
   resolve(nil);
@@ -319,11 +313,14 @@ StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string 
   // Deferred-free: the id is gone at once (a new use is DIARIZATION_INSTANCE_NOT_FOUND), the live
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is DIARIZATION_INVALID_ARGUMENT.
-  const std::string iid = DiarizationInstanceIdOf(instanceId);
-  const sherpaonnx::SoRegistryStatus status =
-      DiarizationStreamingEngines().remove(iid, [&] { DiarizationLivePipelines().stopActive(iid); });
+  const std::string iid = InstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"DIARIZATION_DESTROY_FAILED", DiarizationStreamingEngines(), iid,
+                        [&] { DiarizationLivePipelines().stopActive(iid); }, &status)) {
+    return;
+  }
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
-    RejectStreamingDiarization(reject, sherpaonnx::SoRegistryError(status, "streaming diarization", iid));
+    SoRejectInitError(reject, sherpaonnx::kDiarizationCodes, sherpaonnx::SoRegistryError(status, "streaming diarization", iid));
     return;
   }
   resolve(nil);
