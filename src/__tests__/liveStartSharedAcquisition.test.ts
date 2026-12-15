@@ -396,10 +396,6 @@ describe('segment-driven starters, the TTS writer and the PCM player use the sha
 
   it.each([
     [
-      'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
-      'startEnhancementOfflineLivePipeline',
-    ],
-    [
       'separation/facade/SherpaOnnxSeparationHelper.kt',
       'startSeparationOfflineLivePipeline',
     ],

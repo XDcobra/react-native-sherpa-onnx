@@ -229,8 +229,9 @@ describe('punctuation init: the bridges only convert', () => {
     expect(iosOffline).toContain('g_punct_offline_engines.remove(');
     expect(iosOnline).toContain('g_punct_online_engines.reinit(');
     expect(iosOnline).toContain('g_punct_online_engines.remove(');
-    expect(jni).toContain('registry.reinit(');
-    expect(jni).toContain('registry.remove(');
+    expect(jni).toContain('JniInitializeEngine<');
+    expect(jni).toContain('JniUnloadEngine(env, g_punct_offline');
+    expect(jni).toContain('JniUnloadEngine(env, g_punct_online');
     expect(`${iosOffline}\n${iosOnline}\n${jni}`).not.toMatch(
       /g_punct_(offline|online)(_engines)?\.get\(/
     );

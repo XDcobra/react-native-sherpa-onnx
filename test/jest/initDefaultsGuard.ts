@@ -126,8 +126,12 @@ export type InitBridgeKeysSpec = {
   codegenSpec: { path: string; typeName: string };
   /** Repo path of the C++ header with the option rows and the name of the row table. */
   rows: { path: string; tableName: string };
-  /** Repo path of the iOS bridge and the selector of the init method that builds the put-list. */
-  ios: { path: string; method: string };
+  /**
+   * Repo path of the iOS bridge and the selector of the init method that builds the put-list.
+   * `helper`: the start of a file-local converter function (`bool EnhancementOptionMaps(`) that
+   * builds the put-list for several init methods; its keys count as the method's.
+   */
+  ios: { path: string; method: string; helper?: string };
   /**
    * Keys of the options type that are neither envelope nor row keys: a nested option block the
    * feature parses itself (STT `modelOptions`). They must be in the codegen type and the iOS
@@ -191,10 +195,19 @@ export function expectInitBridgeKeysMatch(spec: InitBridgeKeysSpec): void {
     methodAt < 0
       ? ''
       : ios.slice(methodAt, methodEnd < 0 ? undefined : methodEnd);
+  const helperAt = spec.ios.helper ? ios.indexOf(spec.ios.helper) : -1;
+  const helperEnd = helperAt < 0 ? -1 : ios.indexOf('\n}\n', helperAt);
+  const helper =
+    helperAt < 0
+      ? ''
+      : ios.slice(helperAt, helperEnd < 0 ? undefined : helperEnd);
+  if (spec.ios.helper && helperAt < 0)
+    problems.push(`${spec.ios.path}: no converter ${spec.ios.helper}`);
+  const converter = `${method}\n${helper}`;
   const iosKeys = sorted([
-    ...[...method.matchAll(/put\w*\("(\w+)"/g)].map((m) => m[1]!),
-    ...[...method.matchAll(/optionMap\["(\w+)"\]/g)].map((m) => m[1]!),
-    ...[...method.matchAll(/options\.(\w+)\(\)/g)].map((m) => m[1]!),
+    ...[...converter.matchAll(/put\w*\("(\w+)"/g)].map((m) => m[1]!),
+    ...[...converter.matchAll(/[Oo]ptionMap\)?\["(\w+)"\]/g)].map((m) => m[1]!),
+    ...[...converter.matchAll(/options\.(\w+)\(\)/g)].map((m) => m[1]!),
   ]);
 
   if (envelope.length === 0)

@@ -80,12 +80,12 @@ describe('busy policy of the pipeline starters', () => {
     [
       J + 'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
       'ENHANCEMENT_ONLINE_START,',
-      'ActivePipelineStop.stopForReplace(instanceId, activeOnlinePipelineByInstance)',
+      'onlinePipelines.stopActive(instanceId)',
     ],
     [
       J + 'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
       'ENHANCEMENT_OFFLINE_LIVE_START,',
-      'stopActiveLivePipeline(instanceId)',
+      'livePipelines.stopActive(instanceId)',
     ],
     [
       J + 'separation/facade/SherpaOnnxSeparationHelper.kt',
@@ -137,7 +137,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       'ios/enhancement/bridge/SherpaOnnx+EnhancementOffline.mm',
       'buf_acquire_start(so_start_codes::kEnhancement',
-      'StopActive',
+      'EnhancementOfflinePipelines().stopActive(',
     ],
     [
       'ios/separation/bridge/SherpaOnnx+SeparationOffline.mm',
