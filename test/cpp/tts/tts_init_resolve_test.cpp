@@ -8,6 +8,7 @@
 #include "sherpa-onnx-tts-codes.h"
 #include "sherpa-onnx-tts-init-defaults.h"
 #include "sherpa-onnx-tts-init.h"
+#include "sherpa-onnx-model-path-fill.h"
 
 #include <gtest/gtest.h>
 
@@ -119,6 +120,27 @@ const std::vector<Family>& Families() {
 }
 
 }  // namespace
+
+// The init level silenceScale of the request is what the resolved engine config carries into the
+// upstream OfflineTtsConfig (FillOfflineTtsConfig reads TtsEngineConfig::silenceScale), on a custom
+// and an auto init, through the typed option map both platforms build.
+TEST(TtsInitResolve, SilenceScaleReachesTheEngineConfig) {
+  const Family& f = Families().front();
+  OptionMap options = Custom(f.type);
+  options["silenceScale"] = OptionValue::Number(3.0);
+  TtsEngineConfig custom;
+  SoInitError e = ResolveTtsInit(options, f.customPaths, &custom);
+  ASSERT_FALSE(e.failed()) << e.message;
+  EXPECT_FLOAT_EQ(custom.silenceScale, 3.0f);
+
+  ModelDir dir(f.dirName, f.files);
+  OptionMap autoOptions = Auto(dir);
+  autoOptions["silenceScale"] = OptionValue::Number(0.5);
+  TtsEngineConfig autoCfg;
+  e = ResolveTtsInit(autoOptions, {}, &autoCfg);
+  ASSERT_FALSE(e.failed()) << e.message;
+  EXPECT_FLOAT_EQ(autoCfg.silenceScale, 0.5f);
+}
 
 // The defaults, per model family, through a custom and an auto init.
 TEST(TtsInitResolve, DefaultsPerFamily) {
@@ -495,4 +517,33 @@ TEST(TtsInitResolve, ParamsUpdateKeepsTheRequest) {
   e = ResolveTtsParamsUpdate(base, Opts({{"lengthScale", N(-1)}}), &next);
   ASSERT_TRUE(e.failed());
   EXPECT_EQ(e.key, "lengthScale");
+}
+
+// A custom init built from the paths a detect returned resolves to the same engine as the auto
+// init of the folder (same paths, same acceptsText). Opt-in with a real folder:
+// SHERPA_TTS_DIR=<model folder> (e.g. the bundled vits-piper-en_US-lessac-low).
+TEST(TtsHost, CustomInitFromDetectedPathsMatchesTheAutoInit) {
+  const std::string dir = (std::getenv("SHERPA_TTS_DIR") ? std::getenv("SHERPA_TTS_DIR") : "");
+  if (dir.empty()) GTEST_SKIP() << "Set SHERPA_TTS_DIR to a TTS model folder";
+  sherpaonnx::OptionMap autoOptions;
+  autoOptions["initMode"] = sherpaonnx::OptionValue::String("auto");
+  autoOptions["modelDir"] = sherpaonnx::OptionValue::String(dir);
+  autoOptions["modelType"] = sherpaonnx::OptionValue::String("vits");
+  sherpaonnx::TtsEngineConfig autoConfig;
+  ASSERT_FALSE(sherpaonnx::ResolveTtsInit(autoOptions, {}, &autoConfig).failed());
+
+  const sherpaonnx::TtsDetectResult detect = sherpaonnx::DetectTtsModel(dir, std::nullopt, "vits", "");
+  ASSERT_TRUE(detect.ok) << detect.error;
+  sherpaonnx::OptionMap customOptions;
+  customOptions["initMode"] = sherpaonnx::OptionValue::String("custom");
+  customOptions["modelType"] = sherpaonnx::OptionValue::String("vits");
+  sherpaonnx::OptionMap paths;
+  for (const auto& [key, value] : sherpaonnx::TtsModelPathsToStringMap(detect.paths)) {
+    paths[key] = sherpaonnx::OptionValue::String(value);
+  }
+  sherpaonnx::TtsEngineConfig customConfig;
+  ASSERT_FALSE(sherpaonnx::ResolveTtsInit(customOptions, paths, &customConfig).failed());
+  EXPECT_EQ(customConfig.paths.ttsModel, autoConfig.paths.ttsModel);
+  EXPECT_EQ(customConfig.paths.lexicon, autoConfig.paths.lexicon);
+  EXPECT_EQ(customConfig.acceptsText, autoConfig.acceptsText) << customConfig.acceptsTextReadError;
 }

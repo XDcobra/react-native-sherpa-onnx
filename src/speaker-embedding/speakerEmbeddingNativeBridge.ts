@@ -1,3 +1,7 @@
+import {
+  assertInitBridgeShape,
+  SPEAKER_EMBEDDING_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import type {
   SpeakerEmbeddingAutoInitializeOptions,
   SpeakerEmbeddingCustomInitializeOptions,
@@ -27,7 +31,7 @@ function appendSharedInitBridgeFields(
   };
 }
 
-export async function buildSpeakerEmbeddingInitBridgeOptions(
+async function buildSpeakerEmbeddingInitBridgeOptionsUnchecked(
   options: SpeakerEmbeddingInitializeOptions
 ): Promise<SpeakerEmbeddingInitBridgeOptions> {
   const sharedFields = appendSharedInitBridgeFields(options);
@@ -57,6 +61,17 @@ export async function buildSpeakerEmbeddingInitBridgeOptions(
       : {}),
     ...sharedFields,
   };
+}
+
+export async function buildSpeakerEmbeddingInitBridgeOptions(
+  ...args: Parameters<typeof buildSpeakerEmbeddingInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildSpeakerEmbeddingInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildSpeakerEmbeddingInitBridgeOptionsUnchecked(...args),
+    SPEAKER_EMBEDDING_INIT_SHAPE,
+    'SPEAKER_EMBEDDING_INVALID_ARGUMENT',
+    'speaker embedding init'
+  );
 }
 
 /** Cache key identity derived from resolved bridge options. */

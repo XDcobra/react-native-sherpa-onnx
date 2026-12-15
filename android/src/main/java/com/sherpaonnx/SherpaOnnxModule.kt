@@ -1075,6 +1075,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         if (!quantization.isNullOrBlank()) {
           resultMap.putString("quantization", quantization)
         }
+        DetectPaths.putInto(resultMap, result)
         promise.resolve(resultMap)
       } catch (e: Exception) {
         android.util.Log.e(NAME, "STT_DETECT_FAILED: STT model detection failed: ${e.message}", e)

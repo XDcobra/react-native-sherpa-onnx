@@ -295,7 +295,7 @@ TEST(TtsHost, InitSilenceScaleReachesTheGenerationConfigPath) {
   if (!FileExists(paths.ttsModel) || !FileExists(paths.tokens)) {
     GTEST_SKIP() << "Missing SHERPA_TTS_MODEL / SHERPA_TTS_TOKENS";
   }
-  const std::string text = "Hello there. How are you today. I am fine thank you. See you soon.";
+  const std::string text = "Hello there. How are you today. I am fine thank you. See you soon. Have a nice day. Goodbye for now.";
   auto lengthWith = [&](float silenceScale) {
     sherpaonnx::TtsWrapper tts;
     sherpaonnx::TtsEngineConfig config = ConfigOf(sherpaonnx::TtsModelKind::kVits, paths);
@@ -316,6 +316,34 @@ TEST(TtsHost, InitSilenceScaleReachesTheGenerationConfigPath) {
   const size_t longer = lengthWith(3.0f);
   const size_t shorter = lengthWith(0.2f);
   EXPECT_GT(longer, shorter + 8000) << longer << " vs " << shorter;
+
+  // The plain path (no options), what a call without extra / numSteps / silenceScale runs, and the
+  // streaming run with a progress callback (what the Android batch call uses).
+  auto plainLengthWith = [&](float silenceScale, bool streaming) {
+    sherpaonnx::TtsWrapper tts;
+    sherpaonnx::TtsEngineConfig config = ConfigOf(sherpaonnx::TtsModelKind::kVits, paths);
+    config.numThreads = 1;
+    config.silenceScale = silenceScale;
+    const auto init = tts.initialize(config);
+    EXPECT_TRUE(init.success) << init.error;
+    size_t n = 0;
+    if (streaming) {
+      sherpaonnx::TtsWrapper::AudioResult finalAudio;
+      EXPECT_TRUE(tts.generateStream(text, 0, 1.0f, [](const float*, int32_t, float) -> int32_t { return 1; },
+                                     std::optional<sherpaonnx::VoiceCloneOptions>{}, &finalAudio));
+      n = finalAudio.samples.size();
+    } else {
+      n = tts.generate(text, 0, 1.0f).samples.size();
+    }
+    tts.release();
+    return n;
+  };
+  for (const bool streaming : {false, true}) {
+    const size_t plainLonger = plainLengthWith(3.0f, streaming);
+    const size_t plainShorter = plainLengthWith(0.2f, streaming);
+    EXPECT_GT(plainLonger, plainShorter + 8000)
+        << (streaming ? "streaming " : "plain ") << plainLonger << " vs " << plainShorter;
+  }
 }
 
 // The registry with the real model (opt-in like the tests above; for a piper pack set

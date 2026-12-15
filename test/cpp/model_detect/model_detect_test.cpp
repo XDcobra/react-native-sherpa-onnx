@@ -2713,11 +2713,41 @@ TEST(UnifiedModelDetectTest, QuantizationSelectionInFileList) {
     EXPECT_EQ(resFp32.paths.whisperEncoder, "/models/whisper/tiny-encoder.onnx");
     EXPECT_EQ(resFp32.paths.whisperDecoder, "/models/whisper/tiny-decoder.onnx");
 
-    // Test missing quantization preference error
+    // A variant that no file of a role has falls back to the largest file of that role.
     auto resFp16 = sherpaonnx::DetectSttModelFromFileList(
         files, "/models/whisper", "whisper", std::string("fp16"));
-    EXPECT_FALSE(resFp16.ok);
-    EXPECT_NE(resFp16.error, "");
+    EXPECT_TRUE(resFp16.ok) << resFp16.error;
+    EXPECT_EQ(resFp16.paths.whisperEncoder, "/models/whisper/tiny-encoder.onnx");
+    EXPECT_EQ(resFp16.paths.whisperDecoder, "/models/whisper/tiny-decoder.onnx");
+}
+
+// Mixed pack (streaming-zipformer-en-20M): encoder fp32 + int8, decoder fp32 only, joiner int8 only.
+// The preference applies per role and falls back to the other variant, so both preferences still
+// form a complete transducer set.
+TEST(UnifiedModelDetectTest, QuantizationFallsBackPerFileInAMixedPack) {
+    const std::string dir = "/models/zip20m";
+    std::vector<sherpaonnx::model_detect::FileEntry> files = {
+        {dir + "/encoder-epoch-99-avg-1.onnx", "encoder-epoch-99-avg-1.onnx", "encoder-epoch-99-avg-1.onnx", 2000},
+        {dir + "/encoder-epoch-99-avg-1.int8.onnx", "encoder-epoch-99-avg-1.int8.onnx", "encoder-epoch-99-avg-1.int8.onnx", 500},
+        {dir + "/decoder-epoch-99-avg-1.onnx", "decoder-epoch-99-avg-1.onnx", "decoder-epoch-99-avg-1.onnx", 800},
+        {dir + "/joiner-epoch-99-avg-1.int8.onnx", "joiner-epoch-99-avg-1.int8.onnx", "joiner-epoch-99-avg-1.int8.onnx", 300},
+        {dir + "/tokens.txt", "tokens.txt", "tokens.txt", 100},
+    };
+
+    auto resInt8 = sherpaonnx::DetectSttModelFromFileList(files, dir, "transducer", std::string("int8"));
+    EXPECT_TRUE(resInt8.ok) << resInt8.error;
+    EXPECT_EQ(resInt8.paths.encoder, dir + "/encoder-epoch-99-avg-1.int8.onnx");
+    EXPECT_EQ(resInt8.paths.decoder, dir + "/decoder-epoch-99-avg-1.onnx");
+    EXPECT_EQ(resInt8.paths.joiner, dir + "/joiner-epoch-99-avg-1.int8.onnx");
+
+    auto resFp32 = sherpaonnx::DetectSttModelFromFileList(files, dir, "transducer", std::string("fp32"));
+    EXPECT_TRUE(resFp32.ok) << resFp32.error;
+    EXPECT_EQ(resFp32.paths.encoder, dir + "/encoder-epoch-99-avg-1.onnx");
+    EXPECT_EQ(resFp32.paths.decoder, dir + "/decoder-epoch-99-avg-1.onnx");
+    EXPECT_EQ(resFp32.paths.joiner, dir + "/joiner-epoch-99-avg-1.int8.onnx");
+
+    auto resAuto = sherpaonnx::DetectSttModelFromFileList(files, dir, "auto", std::string("int8"));
+    EXPECT_TRUE(resAuto.ok) << resAuto.error;
 }
 
 // Models that work on the sound get no language codes from their names:

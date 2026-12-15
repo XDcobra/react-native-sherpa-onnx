@@ -385,7 +385,13 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         LOGI("TTS: Generating speech for text: %s (sid=%d, speed=%.2f)",
              text.c_str(), sid, speed);
 
-        auto audio = pImpl->tts.value().Generate(text, sid, speed);
+        // The (text, sid, speed) overload of the engine builds a default GenerationConfig and so
+        // ignores OfflineTtsConfig.silence_scale: the init level goes in explicitly.
+        sherpa_onnx::cxx::GenerationConfig gc;
+        gc.speed = speed;
+        gc.sid = sid;
+        gc.silence_scale = pImpl->config.silenceScale;
+        auto audio = pImpl->tts.value().Generate(text, gc);
 
         result.samples = std::move(audio.samples);
         result.sampleRate = audio.sample_rate;
@@ -443,6 +449,7 @@ TtsWrapper::AudioResult TtsWrapper::generate(
         sherpa_onnx::cxx::GenerationConfig gc;
         gc.speed = speed;
         gc.sid = sid;
+        gc.silence_scale = pImpl->config.silenceScale;
         gc.num_steps = numSteps;
 
         auto audio = pImpl->tts.value().Generate(text, gc);
@@ -648,10 +655,15 @@ bool TtsWrapper::generateStream(
             return (*cb)(samples, numSamples, progress);
         };
 
+        // Same as the non-streaming run: the (text, sid, speed, callback) overload ignores the init
+        // level of silenceScale, the explicit GenerationConfig carries it.
+        sherpa_onnx::cxx::GenerationConfig gc;
+        gc.speed = speed;
+        gc.sid = sid;
+        gc.silence_scale = pImpl->config.silenceScale;
         auto generated = pImpl->tts.value().Generate(
             text,
-            sid,
-            speed,
+            gc,
             callbackCopy ? shim : nullptr,
             callbackCopy ? &callbackCopy : nullptr
         );
@@ -709,6 +721,7 @@ bool TtsWrapper::generateStream(
         sherpa_onnx::cxx::GenerationConfig gc;
         gc.speed = speed;
         gc.sid = sid;
+        gc.silence_scale = pImpl->config.silenceScale;
         gc.num_steps = numSteps;
 
         auto generated = pImpl->tts.value().Generate(

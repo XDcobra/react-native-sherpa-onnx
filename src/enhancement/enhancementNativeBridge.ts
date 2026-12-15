@@ -1,3 +1,7 @@
+import {
+  assertInitBridgeShape,
+  ENHANCEMENT_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import type {
   EnhancementAutoInitializeOptions,
   EnhancementCustomInitializeOptions,
@@ -27,7 +31,7 @@ function appendSharedInitBridgeFields(
   };
 }
 
-export async function buildEnhancementInitBridgeOptions(
+async function buildEnhancementInitBridgeOptionsUnchecked(
   options: EnhancementInitializeOptions
 ): Promise<EnhancementInitBridgeOptions> {
   const sharedFields = appendSharedInitBridgeFields(options);
@@ -57,4 +61,15 @@ export async function buildEnhancementInitBridgeOptions(
       : {}),
     ...sharedFields,
   };
+}
+
+export async function buildEnhancementInitBridgeOptions(
+  ...args: Parameters<typeof buildEnhancementInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildEnhancementInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildEnhancementInitBridgeOptionsUnchecked(...args),
+    ENHANCEMENT_INIT_SHAPE,
+    'ENHANCEMENT_INVALID_ARGUMENT',
+    'enhancement init'
+  );
 }

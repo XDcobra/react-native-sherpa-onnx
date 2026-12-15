@@ -1,3 +1,7 @@
+import {
+  assertInitBridgeShape,
+  OCR_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import { sdkError } from '../sdkError';
 import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import { encodeProviderRequest, type ProviderRequest } from '../provider';
@@ -94,7 +98,7 @@ function appendOcrScalarBridgeFields(
   };
 }
 
-export async function buildOcrInitBridgeOptions(
+async function buildOcrInitBridgeOptionsUnchecked(
   options: OcrInitializeOptions
 ): Promise<OcrInitBridgeOptions> {
   if (options.initMode === 'custom') {
@@ -125,4 +129,15 @@ export async function buildOcrInitBridgeOptions(
       ? { quantization: options.quantization }
       : {}),
   };
+}
+
+export async function buildOcrInitBridgeOptions(
+  ...args: Parameters<typeof buildOcrInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildOcrInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildOcrInitBridgeOptionsUnchecked(...args),
+    OCR_INIT_SHAPE,
+    'OCR_INVALID_ARGUMENT',
+    'OCR init'
+  );
 }

@@ -1,3 +1,7 @@
+import {
+  assertInitBridgeShape,
+  PUNCTUATION_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import type {
   PunctuationAutoInitializeOptions,
   PunctuationCustomInitializeOptions,
@@ -37,7 +41,7 @@ function appendSharedInitBridgeFields(
   };
 }
 
-export async function buildPunctuationInitBridgeOptions(
+async function buildPunctuationInitBridgeOptionsUnchecked(
   options: PunctuationInitializeOptions
 ): Promise<PunctuationInitBridgeOptions> {
   const sharedFields = appendSharedInitBridgeFields(options);
@@ -69,7 +73,18 @@ export async function buildPunctuationInitBridgeOptions(
   };
 }
 
-export async function buildStreamingPunctuationInitBridgeOptions(
+export async function buildPunctuationInitBridgeOptions(
+  ...args: Parameters<typeof buildPunctuationInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildPunctuationInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildPunctuationInitBridgeOptionsUnchecked(...args),
+    PUNCTUATION_INIT_SHAPE,
+    'PUNCTUATION_INVALID_ARGUMENT',
+    'punctuation init'
+  );
+}
+
+async function buildStreamingPunctuationInitBridgeOptionsUnchecked(
   options: StreamingPunctuationInitializeOptions
 ): Promise<PunctuationInitBridgeOptions> {
   const sharedFields = appendSharedInitBridgeFields(options);
@@ -100,4 +115,17 @@ export async function buildStreamingPunctuationInitBridgeOptions(
       : {}),
     ...sharedFields,
   };
+}
+
+export async function buildStreamingPunctuationInitBridgeOptions(
+  ...args: Parameters<
+    typeof buildStreamingPunctuationInitBridgeOptionsUnchecked
+  >
+): ReturnType<typeof buildStreamingPunctuationInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildStreamingPunctuationInitBridgeOptionsUnchecked(...args),
+    PUNCTUATION_INIT_SHAPE,
+    'PUNCTUATION_INVALID_ARGUMENT',
+    'streaming punctuation init'
+  );
 }

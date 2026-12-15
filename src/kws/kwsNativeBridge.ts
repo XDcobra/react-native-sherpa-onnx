@@ -1,3 +1,7 @@
+import {
+  assertInitBridgeShape,
+  KWS_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import type { KwsInitBridgeOptions } from '../NativeSherpaOnnx';
 import { encodeProviderRequest, sdkInitError } from '../provider';
 import type { KwsInitializeOptions } from './types';
@@ -10,7 +14,7 @@ export type KwsDetectedPaths = {
   keywords?: string;
 };
 
-export function buildKwsInitBridgeOptions(
+function buildKwsInitBridgeOptionsUnchecked(
   detectedPaths: KwsDetectedPaths,
   options: Pick<
     KwsInitializeOptions,
@@ -72,4 +76,15 @@ export function buildKwsInitBridgeOptions(
       : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
   };
+}
+
+export function buildKwsInitBridgeOptions(
+  ...args: Parameters<typeof buildKwsInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildKwsInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    buildKwsInitBridgeOptionsUnchecked(...args),
+    KWS_INIT_SHAPE,
+    'KWS_INVALID_ARGUMENT',
+    'KWS init'
+  );
 }

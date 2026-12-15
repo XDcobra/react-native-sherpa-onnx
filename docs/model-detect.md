@@ -19,6 +19,7 @@ Inspect model folders, validate required files, and choose how to pass paths to 
 - [Unified vs feature-specific detection](#unified-vs-feature-specific-detection)
 - [Init modes: auto vs custom](#init-modes-auto-vs-custom)
 - [Custom path validation](#custom-path-validation)
+- [Quantization preference](#quantization-preference)
 - [Required files per feature](#required-files-per-feature)
 - [Unified detector order](#unified-detector-order)
 - [QNN and ModelCategory](#qnn-and-modelcategory)
@@ -294,6 +295,10 @@ Segmentation `speech_vad_model` custom policy reuses **`vad`** category and key 
 Validation checks **non-empty resolved path strings** — not ONNX correctness or on-disk existence at validate time.
 
 ---
+
+## Quantization preference
+
+`quantization` (`'int8'`, `'fp32'`, `'fp16'`, ...) is a preference, applied **per file**. For each model role (encoder, decoder, joiner, acoustic model, ...) detection takes the largest file of the requested variant; if that role has no such file it falls back to the largest file of any other variant. A mixed pack (for example a decoder that only ships fp32 and a joiner that only ships int8) therefore still forms a complete set under either preference. Without a preference the largest file of each role wins. The variant of the chosen files is reported in `quantization`.
 
 ## Required files per feature
 
