@@ -293,15 +293,8 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
   if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kDiarization, bufferId, -1, -1, &view)) {
     return nullptr;
   }
-  if (view.count == 0 || view.data == nullptr || view.sampleRate <= 0) {
-    // An empty input, as the start check and iOS report it.
-    sherpaonnx::DiarizationProcessResult bad;
-    bad.success = false;
-    bad.errorCode = "DIARIZATION_FAILED";
-    bad.error = "Input offline audio buffer is empty";
-    return DiarizationProcessResultToJava(env, bad);
-  }
-
+  // An empty input (no samples, no data, no rate) never gets here: the acquire above answers it
+  // with the module's DIARIZATION_BUFFER_EMPTY, as the start check and iOS do.
   const int32_t n = static_cast<int32_t>(view.count);
   LOGI("nativeProcessDiarizationFromBuffer: n=%d sampleRate=%d", n, view.sampleRate);
   // Progress runs on this thread (the process call is synchronous), so `env`
