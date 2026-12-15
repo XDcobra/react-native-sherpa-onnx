@@ -367,7 +367,7 @@ await sid.importEnrollments(restored, { replaceExisting: true });
 
 ### `sid.destroy()`
 
-Releases the named-speaker manager and drops the extractor ref-count. Do not call any method after this. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `SPEAKER_EMBEDDING_DESTROYED` in JS), the live pipeline of the engine ends as `stopped`, an embedding that carries an `operationId` is cancelled (`SPEAKER_EMBEDDING_CANCELLED`), one without finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
+Releases the named-speaker manager and drops the extractor ref-count. Do not call any method after this. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND`; a method of the destroyed SID object throws `SPEAKER_IDENTIFICATION_DESTROYED` in JS), the live pipeline of the engine ends as `stopped`, an embedding that carries an `operationId` is cancelled (`SPEAKER_EMBEDDING_CANCELLED`), one without finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -496,8 +496,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `AUDIO_BUFFER_SOURCE_MODIFIED` | The file an offline buffer maps was changed in place before the run read it (both platforms). |
 | `SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH` | A non-offline audio buffer was passed to offline extract. |
 | `SPEAKER_EMBEDDING_BUFFER_EMPTY` | Offline audio buffer (or extracted range) has no samples. |
-| `SPEAKER_EMBEDDING_INVALID_ARGUMENT` | Invalid `customConfig` / init arguments on the JS custom-path resolver; native: a missing `instanceId`, `managerId` or audio buffer id. |
-| `SPEAKER_EMBEDDING_DESTROYED` | A method was called after `destroy()`. |
+| `SPEAKER_IDENTIFICATION_DESTROYED` | A method of the SID object was called after its own `destroy()` (thrown in JS, no native call). |
 | `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` | Invalid names, spans or options, or `onProgress` / `onLabeled` / `onVerified` provided but not a function. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `SPEAKER_IDENTIFICATION_ENROLL_INVALID_RESULT` | Export listed a speaker but native `GetEmbedding` returned no usable vector. |
@@ -511,8 +510,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `SPEAKER_EMBEDDING_CANCELLED` | The embedding computation was cancelled with `cancelSpeakerEmbedding`. |
 | `SPEAKER_EMBEDDING_DESTROY_FAILED` | The native release (`destroy`) failed unexpectedly (Android only: the iOS release always resolves). |
 | `SPEAKER_EMBEDDING_INTERNAL_ERROR` | An unexpected native failure. |
-| `SPEAKER_EMBEDDING_INVALID_ARGUMENT` | A blank extractor or manager id, an init option that is not usable (wrong type, not whole, not finite, unknown `modelType` or `initMode`, required custom paths missing), or a manager `dim` that is not a whole number of at least 1. |
-| `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND` | No usable extractor or manager for the id: never initialized, destroyed natively, or (extractor) its re-init failed. A method of an engine object after its own `destroy()` throws `SPEAKER_EMBEDDING_DESTROYED` in JS instead (no native call). |
+| `SPEAKER_EMBEDDING_INVALID_ARGUMENT` | A blank extractor or manager id, an init option that is not usable (wrong type, not whole, not finite, unknown `modelType` or `initMode`, required custom paths missing; invalid `customConfig` on the JS custom-path resolver; a missing `instanceId`, `managerId` or audio buffer id), or a manager `dim` that is not a whole number of at least 1. |
+| `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND` | No usable extractor or manager for the id: never initialized, destroyed natively, or (extractor) its re-init failed. A method of the SID object after its own `destroy()` throws `SPEAKER_IDENTIFICATION_DESTROYED` in JS instead (no native call). |
 | `SPEAKER_EMBEDDING_INSTANCE_BUSY` | An init of the same extractor id (or a create of the same manager id) already runs, or a running use of its engine (or the release of a destroyed instance's engine) did not end within 10 s, for an init of any kind, a first one too; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 
 JS-side SID guards (message match, not always a native `code`): empty speaker name, name-list length mismatch / empty list entries, no audio buffers for `enroll`, no speech spans for `enrollOfflineSegments` / `verifyOfflineSegments`, enroll/import when the name already exists, enrollment bundle validation, and calls after `destroy()`.
