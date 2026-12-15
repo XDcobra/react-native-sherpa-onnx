@@ -17,7 +17,7 @@ import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.PipelineNotFoundException
 import com.sherpaonnx.audio.pipeline.PipelineNotRunningException
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
-import com.sherpaonnx.lifecycle.ActivePipelineStop
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
@@ -48,7 +48,7 @@ class SherpaOnnxVadHelper(
     quantization: String?
   ) -> HashMap<String, Any>?
 ) {
-  private val instancePipeline = ConcurrentHashMap<String, String>()
+  private val livePipelines = InstancePipelines()
   private val workers = ConcurrentHashMap<String, VadPipelineWorker>()
 
   companion object {
@@ -171,22 +171,15 @@ class SherpaOnnxVadHelper(
     }
     workers.remove(pipelineId)
     var removedInstanceId: String? = null
-    instancePipeline.entries.removeIf { entry ->
-      val match = entry.value == pipelineId
-      if (match) {
-        removedInstanceId = entry.key
-      }
-      match
-    }
+    removedInstanceId = livePipelines.clearPipeline(pipelineId)
     return removedInstanceId
   }
 
   private fun stopAndRemovePipelineForInstance(instanceId: String): String? {
-    val pipelineId = ActivePipelineStop.stopForInstance(
-      instanceId = instanceId,
-      activeByInstance = instancePipeline,
-      removeFromRegistry = true,
-    ) ?: return null
+    // The quiesce step: revokes the starts on their way, then stops the tracked pipeline.
+    val pipelineId = livePipelines.pipelineOf(instanceId)
+    livePipelines.stopActive(instanceId)
+    if (pipelineId == null) return null
     try {
       workers[pipelineId]?.stop()
     } catch (_: Exception) {
@@ -278,6 +271,21 @@ class SherpaOnnxVadHelper(
   }
 
   fun startVadPipeline(instanceId: String, audioInBufferId: String, segmentOutBufferId: String, options: ReadableMap?, promise: Promise) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startVadPipeline(reservation, instanceId, audioInBufferId, segmentOutBufferId, options, promise)
+    }
+  }
+
+  private fun startVadPipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    audioInBufferId: String,
+    segmentOutBufferId: String,
+    options: ReadableMap?,
+    promise: Promise,
+  ) {
     val cfg = try {
       instanceConfig(instanceId)
     } catch (e: NativeCodedException) {
@@ -303,8 +311,8 @@ class SherpaOnnxVadHelper(
       // Busy, after the buffers: the shared replace path (stop -> wait until the registry dropped
       // it, which records its end as `stopped`). An old pipeline that still runs after the wait
       // keeps the engine: the new start is refused instead of running next to it.
-      val oldPid = instancePipeline[instanceId]
-      if (!ActivePipelineStop.stopForReplace(instanceId, instancePipeline)) {
+      val oldPid = livePipelines.pipelineOf(instanceId)
+      if (!livePipelines.replaceActive(instanceId)) {
         promise.reject(
           VadErrorCodes.PIPELINE_ALREADY_RUNNING,
           "VAD pipeline already running for instance: $instanceId (the previous one did not stop in time)",
@@ -323,23 +331,28 @@ class SherpaOnnxVadHelper(
         emitEvent = { type, payload -> emitVadEvent(instanceId, workerRef?.pipelineId ?: "", type, payload) }
       )
       workerRef = worker
-      // Tracked before it starts: a pipeline that ends (or is stopped) right away finds its entries
-      // and its completion removes them.
-      instancePipeline[instanceId] = worker.pipelineId
       workers[worker.pipelineId] = worker
       val pipelineId =
         try {
           StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
-            instancePipeline.remove(instanceId, completion.pipelineId)
+            livePipelines.clear(instanceId, completion.pipelineId)
             workers.remove(completion.pipelineId)
             StreamingPipelineEvents.emitCompleted(context, completion)
           }
         } catch (e: Throwable) {
           // A worker that did not start leaves no pipeline behind for the instance.
-          instancePipeline.remove(instanceId, worker.pipelineId)
           workers.remove(worker.pipelineId, worker)
           throw e
         }
+      if (!reservation.commit(pipelineId)) {
+        // A destroy or re-init ran since the start began and may have missed the worker.
+        StreamingPipelineRegistry.stop(pipelineId)
+        promise.reject(
+          VadErrorCodes.INSTANCE_NOT_FOUND,
+          "VAD instance was destroyed or re-initialized while the pipeline started: $instanceId",
+        )
+        return@withLiveStart
+      }
       val map = Arguments.createMap()
       map.putString("pipelineId", pipelineId)
       promise.resolve(map)
@@ -526,7 +539,7 @@ class SherpaOnnxVadHelper(
   }
   fun stopVadPipeline(pipelineId: String, promise: Promise) {
     val knownByWorker = workers.containsKey(pipelineId)
-    val knownByInstance = instancePipeline.containsValue(pipelineId)
+    val knownByInstance = livePipelines.isTracked(pipelineId)
     val knownByRegistry = StreamingPipelineRegistry.getStatus(pipelineId) != null
     if (!knownByWorker && !knownByInstance && !knownByRegistry) {
       promise.reject(VadErrorCodes.PIPELINE_NOT_FOUND, "VAD pipeline not found: $pipelineId")
@@ -555,7 +568,7 @@ class SherpaOnnxVadHelper(
       // The instance first (the same answer as the iOS bridge for a blank, unknown, destroyed or
       // uninitialized id); a running pipeline answers from its own state, else the engine (leased).
       nativeInstanceInfo(instanceId)
-      val pipelineId = instancePipeline[instanceId]
+      val pipelineId = livePipelines.pipelineOf(instanceId)
       val worker = if (pipelineId == null) null else workers[pipelineId]
       promise.resolve(worker?.isSpeechDetectedNow() ?: nativeIsSpeechDetected(instanceId))
     } catch (e: NativeCodedException) {
@@ -577,10 +590,9 @@ class SherpaOnnxVadHelper(
 
   fun shutdown() {
     val pipelineIds = mutableSetOf<String>()
-    pipelineIds.addAll(instancePipeline.values)
     pipelineIds.addAll(workers.keys)
     pipelineIds.forEach { stopAndRemovePipelineInternal(it) }
-    instancePipeline.clear()
+    livePipelines.stopAll()
     workers.clear()
     nativeShutdownAll()
   }
@@ -590,7 +602,7 @@ class SherpaOnnxVadHelper(
       val body = Arguments.createMap().apply {
         putString("type", type)
         putString("instanceId", instanceId)
-        val effectivePipelineId = pipelineId.ifBlank { instancePipeline[instanceId] ?: "" }
+        val effectivePipelineId = pipelineId.ifBlank { livePipelines.pipelineOf(instanceId) ?: "" }
         putString("pipelineId", effectivePipelineId)
         putDouble("ts", System.currentTimeMillis().toDouble())
         payload.forEach { (k, v) ->

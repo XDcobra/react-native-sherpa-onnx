@@ -225,9 +225,7 @@ describe('live pipeline starters require recording buffers', () => {
     const androidCheck = android.indexOf('promise.withLiveStart(');
     expect(androidCheck).toBeGreaterThan(0);
     expect(
-      android.indexOf(
-        'ActivePipelineStop.stopForReplace(instanceId, instancePipeline)'
-      )
+      android.indexOf('livePipelines.replaceActive(instanceId)')
     ).toBeGreaterThan(androidCheck);
     const ios = read('ios/vad/bridge/SherpaOnnx+VAD.mm');
     const iosCheck = ios.indexOf('buf_acquire_start(so_start_codes::kVad');

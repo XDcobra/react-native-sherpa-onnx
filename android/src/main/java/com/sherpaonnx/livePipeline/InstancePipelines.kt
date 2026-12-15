@@ -81,6 +81,23 @@ internal class InstancePipelines {
     active.remove(instanceId, pipelineId)
   }
 
+  /** The pipeline [instanceId] currently tracks, if any. */
+  fun pipelineOf(instanceId: String): String? = active[instanceId]
+
+  /** True when some instance tracks [pipelineId]. */
+  fun isTracked(pipelineId: String): Boolean = active.containsValue(pipelineId)
+
+  /** Forgets [pipelineId] whichever instance tracks it; returns that instance id. */
+  fun clearPipeline(pipelineId: String): String? {
+    var removed: String? = null
+    active.entries.removeIf { entry ->
+      val match = entry.value == pipelineId
+      if (match) removed = entry.key
+      match
+    }
+    return removed
+  }
+
   /** True while the pipeline of [instanceId] is registered and running. */
   fun isRunning(instanceId: String): Boolean {
     val pipelineId = active[instanceId] ?: return false

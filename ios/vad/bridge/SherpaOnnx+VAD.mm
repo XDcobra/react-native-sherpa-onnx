@@ -60,6 +60,12 @@ VadLease AcquireVadOrReject(const std::string &iid, RCTPromiseRejectBlock reject
   return lease;
 }
 
+/** The live pipeline of each VAD instance and the start reservations (common/SoStartReservations.h). */
+SoInstancePipelines &VadPipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
+
 struct VadPipelineState {
   std::string instanceId;
   std::shared_ptr<VadPipelineWorker> worker;
@@ -111,6 +117,9 @@ void RejectFinishedVadControl(
 // Stops (joins) and records the live pipelines of an instance, then detaches them: a concurrent
 // pipeline control call still finds the pipeline until its worker is stopped.
 void StopVadPipelinesForInstance(const std::string &iid) {
+  // The quiesce step first: it revokes the starts that are on their way (they stop their own
+  // worker) and stops the pipeline the tracker knows.
+  VadPipelines().stopActive(iid);
   std::vector<std::string> pipelineIdsToStop;
   std::vector<std::shared_ptr<VadPipelineWorker>> workersToStop;
   {
@@ -306,6 +315,9 @@ void StopVadPipelinesForInstance(const std::string &iid) {
 {
   SherpaOnnxRunPipelineStart(@"vad", @"VAD_FAILED", reject, ^{
   std::string iid = VadInstanceIdOf(instanceId);
+  // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+  // it can never miss the pipeline (common/SoStartReservations.h).
+  auto reservation = VadPipelines().reserve(iid);
   // The instance first: its engine, leased for the whole run of the pipeline.
   VadLease engine = AcquireVadOrReject(iid, reject);
   if (!engine) return;
@@ -354,7 +366,8 @@ void StopVadPipelinesForInstance(const std::string &iid) {
   // Stop and record first, then detach: a destroy that runs meanwhile still finds the pipeline
   // and waits for its stop instead of unloading the detector under the running worker. The
   // replaced pipeline completes with reason `stopped`.
-  if (staleWorker && !so_stop_pipeline_for_replace(staleWorker->pipelineId, staleWorker)) {
+  if (!VadPipelines().replaceActive(iid) ||
+      (staleWorker && !so_stop_pipeline_for_replace(staleWorker->pipelineId, staleWorker))) {
     reject(@"VAD_PIPELINE_ALREADY_RUNNING",
            [NSString stringWithFormat:@"VAD pipeline already running for instance: %@ (the previous one did not stop in time)",
                                       instanceId],
@@ -430,6 +443,16 @@ void StopVadPipelinesForInstance(const std::string &iid) {
     // Registered like every streaming pipeline: the generic control calls find it and its end
     // is reported as `streamingPipelineCompleted` (reason `stopped` after a stop or a replace).
     so_register_and_start_streaming_pipeline(self, worker->pipelineId, worker);
+    if (!reservation.commit(worker->pipelineId)) {
+      // A destroy or re-init of the id ran since the start began and may have missed the worker.
+      so_stop_pipeline_for_replace(worker->pipelineId, worker);
+      {
+        std::lock_guard<std::mutex> lock(g_vad_mutex);
+        DetachPipelineLocked(worker->pipelineId, nullptr);
+      }
+      RejectVad(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "VAD", iid));
+      return;
+    }
   } catch (...) {
     // A worker that did not start leaves no pipeline behind for the instance.
     std::lock_guard<std::mutex> lock(g_vad_mutex);
