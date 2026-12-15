@@ -458,10 +458,8 @@ function assertValidSegmentInput(segment: SegmentInput): {
   }
   return {
     kind,
-    payload:
-      segment.payload === undefined
-        ? undefined
-        : assertSpeechPayload(segment.payload, 'segment.payload'),
+    // Native rejects a speech segment without a payload source; fail here with the same code.
+    payload: assertSpeechPayload(segment.payload, 'segment.payload'),
   };
 }
 

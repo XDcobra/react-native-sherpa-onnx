@@ -986,6 +986,7 @@ export async function commitSegment(
     endSample,
     sampleRate,
     durationUs,
+    payload: { source: 'manual' },
   });
 
   const total = await getLiveSegmentBufferSegmentCount(segRef.segmentBufferId);
