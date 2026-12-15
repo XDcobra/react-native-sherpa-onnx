@@ -67,6 +67,13 @@ void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 using fake_engine::S;
 using fake_engine::Throw;
 
+namespace sherpaonnx::speaker_embedding {
+thread_local std::promise<void>* waitingForExtractor = nullptr;
+void OnPendingExtractorWait() {
+  if (waitingForExtractor) waitingForExtractor->set_value();
+}
+}  // namespace sherpaonnx::speaker_embedding
+
 namespace {
 
 /** The resolved config these tests use: score 1, threshold 0.25, 1 trailing blank, 4 paths, 1 thread. */
@@ -2029,7 +2036,7 @@ TEST_F(NativeRunExceptionTest, SpeakerEmbeddingLoadsOtherKeysWhileSharingOneCrea
   auto loading = std::async(std::launch::async, [&] { return first.Acquire(a); });
   EXPECT_EQ(entered.get_future().wait_for(5s), std::future_status::ready);
   auto same = std::async(std::launch::async, [&] {
-    joining.set_value();
+    waitingForExtractor = &joining;
     return second.Acquire(a);
   });
   EXPECT_EQ(joining.get_future().wait_for(5s), std::future_status::ready);

@@ -29,6 +29,9 @@
 #endif
 
 namespace sherpaonnx::speaker_embedding {
+#ifdef SHERPAONNX_EMBEDDING_WAIT_HOST_TEST
+void OnPendingExtractorWait();
+#endif
 namespace {
 
 struct SharedExtractor {
@@ -106,7 +109,14 @@ ExtractorPtr AcquireExtractor(const RegistryKey& key, bool* cache_hit) {
       entry.loading = creator->get_future().share();
     }
   }
-  if (!creator) return pending.get();
+  if (!creator) {
+#ifdef SHERPAONNX_EMBEDDING_WAIT_HOST_TEST
+    if (pending.wait_for(std::chrono::seconds(0)) == std::future_status::timeout) {
+      OnPendingExtractorWait();
+    }
+#endif
+    return pending.get();
+  }
 
   *cache_hit = false;
   ExtractorPtr created;
