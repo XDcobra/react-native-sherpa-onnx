@@ -178,6 +178,18 @@ const sep = await createSeparation({
 });
 ```
 
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+
+An option value that is not usable rejects with `SEPARATION_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, or a value of the wrong type. So does a `modelType` other than `spleeter` or `uvr` (or `'auto'`), a custom init without `modelType` or `customConfig` (or with required paths missing in it), and an `initMode` other than `'auto'` / `'custom'`. With `initMode: 'auto'`, `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `SEPARATION_INIT_FAILED`, `SEPARATION_PROVIDER_FAILED` or `SEPARATION_OUT_OF_MEMORY`.
+
+Initializing an instance id that already exists (native module level) first resolves the new options completely; an invalid option or a model that is not found rejects and leaves the running engine untouched. Then it stops the live pipeline of the id, waits for running uses of the engine to end, releases the engine and only then loads the new one, so two copies of the model never coexist. When the load fails the id stays registered but has no engine: every call on it rejects with `SEPARATION_INSTANCE_NOT_FOUND`, the same on both platforms, until an init succeeds or the instance is destroyed. A second init of the same id while one runs rejects with `SEPARATION_INSTANCE_BUSY`; so does an init whose wait for a running use times out (nothing is released then).
+
 ### `sep.separate(audioIn, audioOuts, options?)`
 
 Runs batch source separation: reads mono PCM from **`audioIn`**, writes one mono-downmixed stem into each empty output buffer. `audioOuts.length` must equal **`getNumStems()`** (typically `2`); all outputs must be empty `off_*` buffers.
@@ -226,7 +238,7 @@ const n = await sep.getNumStems();
 
 ### `sep.destroy()`
 
-Releases the native separation instance and unloads model weights from memory.
+Releases the native separation instance and unloads model weights from memory. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `SEPARATION_INSTANCE_NOT_FOUND`), the live pipeline of the engine ends as `stopped`, a separation that is already running finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -344,7 +356,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | Error code | Explanation |
 | --- | --- |
 | `SEPARATION_DETECT_FAILED` | Model detection failed or returned no usable result. |
-| `SEPARATION_INIT_FAILED` | Engine initialization failed (invalid model path/type or native init failure). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `SEPARATION_INIT_FAILED` | The model could not be found, detected or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `SEPARATION_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `SEPARATION_FAILED` | Generic runtime failure during separation. |
@@ -355,9 +367,11 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `SEPARATION_STEM_COUNT_MISMATCH` | `audioOuts.length !== getNumStems()`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `SEPARATION_OUT_OF_MEMORY` | Not enough memory for offline separation. Prefer `segmentation.mode: 'auto'` for long inputs. See [segmentation-engine.md](./segmentation-engine.md) · [memory-and-models.md](./memory-and-models.md). |
-| `SEPARATION_INVALID_ARGUMENT` | TypeScript-side validation (e.g. wrong stem count, unsupported offline segmentation mode); native: a missing `instanceId`, or no engine with that id (not created or already destroyed). |
+| `SEPARATION_INVALID_ARGUMENT` | TypeScript-side validation (e.g. wrong stem count, unsupported offline segmentation mode); native: a blank `instanceId`, or an init option that is not usable (wrong type, not whole, not finite, unknown `modelType` or `initMode`, required custom paths missing). |
+| `SEPARATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed, or its re-init failed. |
+| `SEPARATION_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (a separation) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `SEPARATION_DESTROYED` | A method was called after `destroy()`. |
-| `SEPARATION_DESTROY_FAILED` | The native release (`destroy`) failed (Android only: the iOS release always resolves). |
+| `SEPARATION_DESTROY_FAILED` | The native release (`destroy`) failed unexpectedly (Android only: the iOS release always resolves). |
 
 Live-overload start codes (`SEPARATION_BUFFER_NOT_FOUND`, `SEPARATION_BUFFER_KIND_MISMATCH`, `SEPARATION_BUFFER_NOT_RECORDING`, `SEPARATION_SAMPLE_RATE_MISMATCH`, `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED`): [separation-live.md](separation-live.md#error-codes).
 
