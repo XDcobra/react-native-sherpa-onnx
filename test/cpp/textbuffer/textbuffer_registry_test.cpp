@@ -32,6 +32,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <regex>
 #include <string>
@@ -49,6 +50,8 @@ std::atomic<int> g_seg_text_write_n{0};
 std::atomic<int> g_seg_finalized_n{0};
 std::atomic<int> g_seg_released_n{0};
 std::string g_seg_last_text_id;
+// Runs inside seg_engine_on_text_write (the engine's nested write of a remainder), outside any lock.
+std::function<void(const std::string &)> g_seg_text_write_hook;
 
 void ResetSegHooks() {
   std::lock_guard<std::mutex> lock(g_seg_hook_mu);
@@ -56,6 +59,7 @@ void ResetSegHooks() {
   g_seg_finalized_n = 0;
   g_seg_released_n = 0;
   g_seg_last_text_id.clear();
+  g_seg_text_write_hook = nullptr;
 }
 
 /** TXT2 journal record type counts (PartialSet=1, PartialAppend=2, …). */
@@ -127,9 +131,14 @@ class TextRegistryFixture : public ::testing::Test {
 
 // Strong overrides of weak TextRegistry stubs — assert C write/finalize/release notify.
 void seg_engine_on_text_write(const std::string &liveBufferId) {
-  std::lock_guard<std::mutex> lock(g_seg_hook_mu);
-  g_seg_text_write_n.fetch_add(1);
-  g_seg_last_text_id = liveBufferId;
+  std::function<void(const std::string &)> hook;
+  {
+    std::lock_guard<std::mutex> lock(g_seg_hook_mu);
+    g_seg_text_write_n.fetch_add(1);
+    g_seg_last_text_id = liveBufferId;
+    hook = g_seg_text_write_hook;
+  }
+  if (hook) hook(liveBufferId);
 }
 
 void seg_engine_on_buffer_finalized(const std::string & /*bufferId*/) {
@@ -726,6 +735,57 @@ TEST_F(TextRegistryFixture, PartialThrottle_BurstWithinIntervalEmitsOnce) {
   std::this_thread::sleep_for(std::chrono::milliseconds(80));
   ASSERT_TRUE(txt_live_append_text(live, "d", &err)) << err;
   EXPECT_EQ(g_partial_calls, 2);
+  txt_set_partial_emit_fn(nullptr);
+}
+
+// A partial never goes backwards: the engine notify of writePartial can commit a segment and write
+// the remainder (a nested writePartial that dispatches a newer revision); the outer snapshot is
+// then dropped, so the last delivered partial has the newest revision and length.
+namespace {
+std::vector<std::pair<int, int64_t>> g_partial_seen;
+void RecordPartial(const std::string &, const char *, int utf16Length, int64_t revision) {
+  g_partial_seen.emplace_back(utf16Length, revision);
+}
+}  // namespace
+
+TEST_F(TextRegistryFixture, PartialEmit_NestedWriteInEngineNotifyNeverGoesBackwards) {
+  g_partial_seen.clear();
+  txt_set_partial_emit_fn(&RecordPartial);
+  std::string id;
+  std::string err;
+  ASSERT_TRUE(txt_create_live(1024, 100, true, 0, "off", "", true, 0, &id, &err)) << err;
+  auto live = txt_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  bool nested = false;
+  g_seg_text_write_hook = [&](const std::string &) {
+    if (nested) return;
+    nested = true;
+    std::string nestedErr;
+    // The engine commits the first part and writes the remainder.
+    EXPECT_TRUE(txt_live_write_partial(live, "tail", &nestedErr)) << nestedErr;
+  };
+  ASSERT_TRUE(txt_live_write_partial(live, "0123456789", &err)) << err;
+  g_seg_text_write_hook = nullptr;
+  ASSERT_FALSE(g_partial_seen.empty());
+  for (size_t i = 1; i < g_partial_seen.size(); ++i) {
+    EXPECT_GT(g_partial_seen[i].second, g_partial_seen[i - 1].second);
+  }
+  EXPECT_EQ(g_partial_seen.back().first, 4);
+  EXPECT_EQ(g_partial_seen.back().second, (int64_t)live->revision.load());
+  // The same for append.
+  g_partial_seen.clear();
+  nested = false;
+  g_seg_text_write_hook = [&](const std::string &) {
+    if (nested) return;
+    nested = true;
+    std::string nestedErr;
+    EXPECT_TRUE(txt_live_write_partial(live, "z", &nestedErr)) << nestedErr;
+  };
+  ASSERT_TRUE(txt_live_append_text(live, "abc", &err)) << err;
+  g_seg_text_write_hook = nullptr;
+  ASSERT_FALSE(g_partial_seen.empty());
+  EXPECT_EQ(g_partial_seen.back().first, 1);
+  EXPECT_EQ(g_partial_seen.back().second, (int64_t)live->revision.load());
   txt_set_partial_emit_fn(nullptr);
 }
 

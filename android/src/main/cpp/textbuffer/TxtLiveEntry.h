@@ -699,7 +699,10 @@ struct TxtLiveEntry {
 		}
 		// Outside stateMutex: the engine reads and commits the partial.
 		seg_engine_on_text_write(bid);
-		if (shouldEmitPartial) {
+		// The engine notify may commit a segment and write the remainder (a nested partial that
+		// already dispatched a newer revision); a partial must never go backwards, so the
+		// outer snapshot is dropped when the revision moved.
+		if (shouldEmitPartial && (int64_t)revision.load() == revSnap) {
 			txt_dispatch_pipeline_live_text_partial(bid, "replace", utf16LenSnap, revSnap, minIntervalMs);
 		}
 	}
@@ -744,7 +747,10 @@ struct TxtLiveEntry {
 			maybeWriteSnapshotToSpool(spoolSnap, true);
 		}
 		seg_engine_on_text_write(bid);
-		if (shouldEmitPartial) {
+		// The engine notify may commit a segment and write the remainder (a nested partial that
+		// already dispatched a newer revision); a partial must never go backwards, so the
+		// outer snapshot is dropped when the revision moved.
+		if (shouldEmitPartial && (int64_t)revision.load() == revSnap) {
 			txt_dispatch_pipeline_live_text_partial(bid, "append", utf16LenSnap, revSnap, minIntervalMs);
 		}
 	}
