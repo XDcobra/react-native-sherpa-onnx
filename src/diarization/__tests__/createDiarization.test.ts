@@ -238,11 +238,10 @@ describe('createDiarization', () => {
     const controller = new AbortController();
     native.diarizeOffline.mockImplementation(async () => {
       controller.abort();
-      return {
-        success: false,
-        errorCode: 'DIARIZATION_CANCELLED',
-        sampleRate: 16000,
-      };
+      // A cancelled run rejects with its code (both platforms), it never resolves success: false.
+      throw Object.assign(new Error('DIARIZATION_CANCELLED: cancelled'), {
+        code: 'DIARIZATION_CANCELLED',
+      });
     });
     await expect(
       engine.diarize('off_audio', 'seg_off_out', { signal: controller.signal })

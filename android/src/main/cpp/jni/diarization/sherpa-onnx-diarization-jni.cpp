@@ -281,8 +281,11 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcessDiarizationFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId, jboolean includeOverlap,
     jobject progressCallback) {
-  // The instance first (blank id, no usable engine: coded), under a lease for the whole run: the
-  // buffer read and the process call.
+  // The run registers first (a destroy / re-init quiesce then sees every run that holds or is about
+  // to hold a lease and cancels it), then the instance (blank id, no usable engine: coded) is
+  // leased for the whole run: the buffer read and the process call.
+  const std::string runId = sherpaonnx::JStringToUtf8(env, instanceId);
+  sherpaonnx::so_run::RunGuard run(sherpaonnx::DiarizationRuns(), runId);
   OfflineLease wrapper = AcquireOfflineOrThrow(env, instanceId);
   if (!wrapper) return nullptr;
   PaOfflineSampleView view;
@@ -329,7 +332,8 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcess
     };
   }
   sherpaonnx::DiarizationProcessResult result =
-      wrapper->processMonoSamples(view.data, n, view.sampleRate, includeOverlap == JNI_TRUE, onProgress);
+      wrapper->processMonoSamples(view.data, n, view.sampleRate, includeOverlap == JNI_TRUE, onProgress,
+                                  [&run] { return run.IsStopped(); });
   return DiarizationProcessResultToJava(env, result);
 }
 
@@ -397,17 +401,15 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeGetClus
   return list;
 }
 
-// Cancels the run on the instance (a no-op for an id without a usable engine: nothing runs).
+// Cancels the offline runs of the instance (the quiesce step of a re-init or a destroy runs it
+// through the `quiesce` Runnable, and cancelDiarization calls it): the runs end with
+// DIARIZATION_CANCELLED. A no-op for an id nothing runs on.
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeCancelDiarization(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
   const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  OfflineLease wrapper = g_diar_offline.acquire(id, &status);
-  if (wrapper) {
-    LOGI("nativeCancelDiarization: instanceId=%s", id.c_str());
-    wrapper->cancel();
-  }
+  LOGI("nativeCancelDiarization: instanceId=%s", id.c_str());
+  sherpaonnx::DiarizationRuns().StopAll(id);
 }
 
 // Destroy, deferred-free: the id is gone at once (a new use is DIARIZATION_INSTANCE_NOT_FOUND),
@@ -519,6 +521,7 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeUnloadS
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
+  sherpaonnx::DiarizationRuns().StopEverything();
   const size_t offline = g_diar_offline.removeAll();
   const size_t streaming = g_diar_streaming.removeAll();
   LOGI("nativeShutdownAll offline=%zu streaming=%zu", offline, streaming);

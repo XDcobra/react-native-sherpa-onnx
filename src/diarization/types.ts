@@ -161,7 +161,7 @@ export interface DiarizeOptions {
 }
 
 export interface DiarizeResult {
-  status: 'complete' | 'cancelled';
+  status: 'complete';
   numSpeakers: number;
   segmentCount: number;
   sampleRate: number;
@@ -245,7 +245,7 @@ export interface DiarizationEngine {
   /**
    * Cluster speakers in offline audio and write spans into `segmentOut`.
    * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — buffers or options are invalid.
-   * @throws {Error} `DIARIZATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before or during the call. A cancel without the signal (`cancelDiarization`) resolves with `status: 'cancelled'`.
+   * @throws {Error} `DIARIZATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before or during the call. A cancel without the signal (`cancelDiarization`, a `destroy()` or a re-init of the instance during the run) rejects with `DIARIZATION_CANCELLED` too.
    * @throws {Error} `DIARIZATION_FAILED` — native diarize failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — audio or segment buffer is unknown.
    * @throws {Error} `DIARIZATION_INSTANCE_NOT_FOUND` — no usable engine for this instance (destroyed, or its re-init failed).

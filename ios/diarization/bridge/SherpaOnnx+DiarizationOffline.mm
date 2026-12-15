@@ -162,7 +162,8 @@ NSDictionary *ProcessResultToDictWritten(
           load = engine.initialize(config);
           return load.success;
         },
-        [] {});
+        // The quiesce cancels the offline runs of the id (they reject DIARIZATION_CANCELLED).
+        [iid] { sherpaonnx::DiarizationRuns().StopAll(iid); });
     error = sherpaonnx::SoRegistryError(status, "diarization", iid, sherpaonnx::DiarizationLoadError(load));
   }
   if (error.failed()) {
@@ -193,6 +194,9 @@ NSDictionary *ProcessResultToDictWritten(
   // the module queue, in call order: a re-init that follows waits for the run (or answers busy), a
   // destroy resolves at once and the engine is released when the run ends.
   const std::string instanceIdStr = DiarizationInstanceIdOf(instanceId);
+  // The run registers before it leases (a destroy / re-init quiesce then sees every run that holds
+  // or is about to hold a lease and cancels it: DIARIZATION_CANCELLED); it ends with the run block.
+  auto runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(sherpaonnx::DiarizationRuns(), instanceIdStr);
   DiarizationLease lease = AcquireDiarizationOrReject(instanceIdStr, reject);
   if (!lease) return;
   auto engine = std::make_shared<DiarizationLease>(std::move(lease));
@@ -283,7 +287,7 @@ NSDictionary *ProcessResultToDictWritten(
       sherpaonnx::DiarizationProcessResult result =
           wrapper->processMonoSamples(pcmView.data, static_cast<int32_t>(pcmView.count),
                                        pcmView.sampleRate, includeOverlapValue,
-                                       onProgress);
+                                       onProgress, [runGuard] { return runGuard->IsStopped(); });
       if (!result.success) {
         SherpaRejectRun(reject, @"DIARIZATION_FAILED", result.errorCode,
                result.error.empty()
@@ -439,27 +443,10 @@ NSDictionary *ProcessResultToDictWritten(
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject
 {
-  // A no-op for an id without a usable engine: nothing runs.
-  const std::string iid = DiarizationInstanceIdOf(instanceId);
-  if (iid.empty()) {
-    resolve(nil);
-    return;
-  }
-  @try {
-    sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-    if (DiarizationLease lease = DiarizationOfflineEngines().acquire(iid, &status)) {
-      lease->cancel();
-    }
-    resolve(nil);
-  } @catch (NSException *exception) {
-    reject(@"DIARIZATION_FAILED",
-           [NSString stringWithFormat:@"cancelDiarization failed: %@", exception.reason],
-           nil);
-  } @catch (...) {
-    reject(@"DIARIZATION_FAILED",
-           [NSString stringWithFormat:@"cancelDiarization failed: %@", @"unexpected native error"],
-           nil);
-  }
+  // Cancels the offline runs of the id (they reject DIARIZATION_CANCELLED); a no-op for an id
+  // nothing runs on.
+  sherpaonnx::DiarizationRuns().StopAll(DiarizationInstanceIdOf(instanceId));
+  resolve(nil);
 }
 
 - (void)destroyDiarization:(NSString *)instanceId
@@ -467,17 +454,11 @@ NSDictionary *ProcessResultToDictWritten(
                    reject:(RCTPromiseRejectBlock)reject
 {
   SherpaOnnxRunModelLifecycle(@"diarization", ^{
-  // Deferred-free: the id is gone at once (a new use is DIARIZATION_INSTANCE_NOT_FOUND), a run in
-  // flight is cancelled, and the engine is released when its last running use ends. Never waits,
+  // Deferred-free: the id is gone at once (a new use is DIARIZATION_INSTANCE_NOT_FOUND), the quiesce
+  // cancels the offline runs of the id (DIARIZATION_CANCELLED), and the engine is released when its last running use ends. Never waits,
   // never busy; an unknown id resolves, a blank id is DIARIZATION_INVALID_ARGUMENT.
   const std::string iid = DiarizationInstanceIdOf(instanceId);
-  if (!iid.empty()) {
-    sherpaonnx::SoRegistryStatus leaseStatus = sherpaonnx::SoRegistryStatus::kOk;
-    if (DiarizationLease lease = DiarizationOfflineEngines().acquire(iid, &leaseStatus)) {
-      lease->cancel();
-    }
-  }
-  const sherpaonnx::SoRegistryStatus status = DiarizationOfflineEngines().remove(iid, [] {});
+  const sherpaonnx::SoRegistryStatus status = DiarizationOfflineEngines().remove(iid, [iid] { sherpaonnx::DiarizationRuns().StopAll(iid); });
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
     RejectDiarization(reject, sherpaonnx::SoRegistryError(status, "diarization", iid));
     return;

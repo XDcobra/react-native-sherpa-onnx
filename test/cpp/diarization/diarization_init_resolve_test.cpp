@@ -140,9 +140,9 @@ TEST(DiarizationOfflineInitResolve, OptionRows) {
   EXPECT_FLOAT_EQ(c.windowShiftRatio, 0.1f);
   ASSERT_FALSE(ResolveDiarizationInit(Off({{"windowShiftRatio", N(1)}}), &c).failed());
   EXPECT_FLOAT_EQ(c.windowShiftRatio, 1.0f);
-  // A negative duration takes the default.
-  ASSERT_FALSE(ResolveDiarizationInit(Off({{"minDurationOffMs", N(-5)}}), &c).failed());
-  EXPECT_FLOAT_EQ(c.minDurationOff, 0.5f);
+  // 0 is a real threshold; negative ones are invalid (see InvalidOptionsNameTheKey).
+  ASSERT_FALSE(ResolveDiarizationInit(Off({{"threshold", N(0)}}), &c).failed());
+  EXPECT_FLOAT_EQ(c.threshold, 0.0f);
 }
 
 TEST(DiarizationOfflineInitResolve, InvalidOptionsNameTheKey) {
@@ -155,6 +155,9 @@ TEST(DiarizationOfflineInitResolve, InvalidOptionsNameTheKey) {
       {"numThreads not whole", Off({{"numThreads", N(1.5)}}), "numThreads"},
       {"numClusters not whole", Off({{"numClusters", N(2.5)}}), "numClusters"},
       {"NaN", Off({{"threshold", N(kNaN)}}), "threshold"},
+      {"threshold negative", Off({{"threshold", N(-0.1)}}), "threshold"},
+      {"min duration on negative", Off({{"minDurationOnMs", N(-5)}}), "minDurationOnMs"},
+      {"min duration off negative", Off({{"minDurationOffMs", N(-5)}}), "minDurationOffMs"},
       {"infinity", Off({{"minDurationOnMs", N(kInf)}}), "minDurationOnMs"},
       {"wrong type", Off({{"debug", S("yes")}}), "debug"},
       {"provider type", Off({{"provider", N(1)}}), "provider"},
@@ -366,6 +369,8 @@ TEST(DiarizationStreamingInitResolve, InvalidOptionsNameTheKey) {
       {"onset above 1", Str({{"onset", N(1.5)}}), "onset"},
       {"offset negative", Str({{"offset", N(-0.1)}}), "offset"},
       {"pad negative", Str({{"padOnsetUs", N(-1)}}), "padOnsetUs"},
+      {"min duration on negative", Str({{"minDurationOnMs", N(-1)}}), "minDurationOnMs"},
+      {"min duration off negative", Str({{"minDurationOffMs", N(-1)}}), "minDurationOffMs"},
       {"pad not whole", Str({{"padOffsetUs", N(1.5)}}), "padOffsetUs"},
       {"infinity", Str({{"minDurationOffMs", N(kInf)}}), "minDurationOffMs"},
       {"wrong type", Str({{"debug", S("yes")}}), "debug"},

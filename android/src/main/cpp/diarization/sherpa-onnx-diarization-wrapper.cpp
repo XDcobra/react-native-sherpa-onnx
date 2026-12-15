@@ -75,12 +75,6 @@ int32_t DiarizationWrapper::getSampleRate() const {
   return pImpl ? pImpl->session.sampleRate() : 0;
 }
 
-void DiarizationWrapper::cancel() {
-  if (pImpl) {
-    pImpl->session.requestCancel();
-  }
-}
-
 DiarizationInitializeResult DiarizationWrapper::initialize(const DiarizationEngineConfig& resolved) {
   DiarizationInitializeResult result;
   if (!pImpl) {
@@ -144,7 +138,8 @@ std::string DiarizationWrapper::executionProvider() const {
 
 DiarizationProcessResult DiarizationWrapper::processMonoSamples(
     const float* monoSamples, int32_t numSamples, int32_t sampleRate,
-    bool includeOverlap, const DiarizationProgressFn& onProgress) {
+    bool includeOverlap, const DiarizationProgressFn& onProgress,
+    const std::function<bool()>& isCancelled) {
   if (!pImpl || !pImpl->session.isInitialized()) {
     DiarizationProcessResult out;
     out.errorCode = diarization::kErrInstanceNotFound;
@@ -154,6 +149,7 @@ DiarizationProcessResult DiarizationWrapper::processMonoSamples(
 
   diarization::ProcessOptions opts;
   opts.include_overlap = includeOverlap;
+  opts.is_cancelled = isCancelled;
   // The core reports every window and every embedding (thousands on long
   // audio). Forward a phase change, the last step of a phase and steps of at
   // least one percent; drop the rest.
@@ -203,10 +199,11 @@ DiarizationProcessResult DiarizationWrapper::processMonoSamples(
 
 DiarizationProcessResult DiarizationWrapper::processMonoSamples(
     const std::vector<float>& monoSamples, int32_t sampleRate,
-    bool includeOverlap, const DiarizationProgressFn& onProgress) {
+    bool includeOverlap, const DiarizationProgressFn& onProgress,
+    const std::function<bool()>& isCancelled) {
   return processMonoSamples(monoSamples.empty() ? nullptr : monoSamples.data(),
                             static_cast<int32_t>(monoSamples.size()), sampleRate,
-                            includeOverlap, onProgress);
+                            includeOverlap, onProgress, isCancelled);
 }
 
 DiarizationProcessResult DiarizationWrapper::recluster(int32_t numClusters,

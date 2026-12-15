@@ -37,7 +37,8 @@ using DiarizationInitRows = SoInitRows<DiarizationEngineConfig, DiarizationNoCon
 /**
  * The offline diarization options (public TS names = bridge keys): a new option is one row here.
  * Rules per kind in common/init/SoInitOptionTable.h: numClusters and numThreads below 1 take the
- * default; the durations cross in ms and are stored in seconds; windowShiftRatio is in [0, 1] (0 takes
+ * default; the durations cross in ms and are stored in seconds (a negative duration is an invalid
+ * option); threshold is a finite number >= 0 (negative is an invalid option); windowShiftRatio is in [0, 1] (0 takes
  * the default) and minActiveRatio in [0, 1] (outside is an invalid option, never clamped).
  */
 inline constexpr DiarizationInitRows::Row kDiarizationInitRows[] = {
@@ -47,13 +48,14 @@ inline constexpr DiarizationInitRows::Row kDiarizationInitRows[] = {
                                      DiarizationInitDefaults::kWindowShiftRatio, 0.0f, 1.0f),
     DiarizationInitRows::Count("numClusters", &DiarizationEngineConfig::numClusters, 1,
                                DiarizationInitDefaults::kNumClusters),
-    DiarizationInitRows::Float("threshold", &DiarizationEngineConfig::threshold, DiarizationInitDefaults::kThreshold),
+    DiarizationInitRows::NonNegativeFloat("threshold", &DiarizationEngineConfig::threshold,
+                                          DiarizationInitDefaults::kThreshold),
     DiarizationInitRows::Bool("computeConfidence", &DiarizationEngineConfig::computeConfidence,
                               DiarizationInitDefaults::kComputeConfidence),
-    DiarizationInitRows::SecondsFromMs("minDurationOnMs", &DiarizationEngineConfig::minDurationOn,
-                                       DiarizationInitDefaults::kMinDurationOnMs / 1000.0f, /*zeroIsUnset=*/false),
-    DiarizationInitRows::SecondsFromMs("minDurationOffMs", &DiarizationEngineConfig::minDurationOff,
-                                       DiarizationInitDefaults::kMinDurationOffMs / 1000.0f, /*zeroIsUnset=*/false),
+    DiarizationInitRows::NonNegativeSecondsFromMs("minDurationOnMs", &DiarizationEngineConfig::minDurationOn,
+                                       DiarizationInitDefaults::kMinDurationOnMs / 1000.0f),
+    DiarizationInitRows::NonNegativeSecondsFromMs("minDurationOffMs", &DiarizationEngineConfig::minDurationOff,
+                                       DiarizationInitDefaults::kMinDurationOffMs / 1000.0f),
     DiarizationInitRows::RangedFloat("minActiveRatio", &DiarizationEngineConfig::minActiveRatio,
                                      DiarizationInitDefaults::kMinActiveRatio, 0.0f, 1.0f),
     DiarizationInitRows::NumThreads(&DiarizationEngineConfig::numThreads, DiarizationInitDefaults::kNumThreads),

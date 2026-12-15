@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_DIARIZATION_WRAPPER_H
 #define SHERPA_ONNX_DIARIZATION_WRAPPER_H
 
+#include "SoRunTracker.h"
 #include "sherpa-onnx-diarization-init-defaults.h"
 
 #include <cmath>
@@ -98,7 +99,7 @@ inline bool DiarizationEngineConfigInvariants(const DiarizationEngineConfig& con
   if (config.segmentationModel.empty()) broken = "a segmentationModel path";
   else if (config.embeddingModel.empty()) broken = "an embeddingModel path";
   else if (!(config.windowShiftRatio > 0.f && config.windowShiftRatio <= 1.f)) broken = "windowShiftRatio in (0, 1]";
-  else if (!std::isfinite(config.threshold)) broken = "a finite threshold";
+  else if (!(std::isfinite(config.threshold) && config.threshold >= 0.f)) broken = "a finite threshold >= 0";
   else if (!(config.minDurationOn >= 0.f)) broken = "minDurationOn >= 0";
   else if (!(config.minDurationOff >= 0.f)) broken = "minDurationOff >= 0";
   else if (!(config.minActiveRatio >= 0.f && config.minActiveRatio <= 1.f)) broken = "minActiveRatio in [0, 1]";
@@ -112,6 +113,16 @@ inline bool DiarizationEngineConfigInvariants(const DiarizationEngineConfig& con
 }
 
 /**
+ * The offline diarization runs of each instance (template v2.5): a run registers before it leases
+ * the engine and reads its flag as its cancel hook; a destroy / re-init quiesce, a user cancel and
+ * the module shutdown stop them (the run rejects DIARIZATION_CANCELLED). Shared by both platforms.
+ */
+inline so_run::Tracker& DiarizationRuns() {
+  static auto* tracker = new so_run::Tracker;
+  return *tracker;
+}
+
+/**
  * Portable PIMPL facade over the decomposed diarization C++ core.
  * No jni.h — compiled on Android and iOS.
  */
@@ -122,20 +133,27 @@ class DiarizationWrapper {
 
   DiarizationInitializeResult initialize(const DiarizationEngineConfig& config);
 
+  /**
+   * One offline run. `isCancelled` is the cancel hook of this run (a flag of DiarizationRuns();
+   * polled between windows and embeddings): a true ends the run with kErrCancelled
+   * (DIARIZATION_CANCELLED). The engine keeps no cancel state of its own, so a cancel that came
+   * before the run started cannot be wiped by it.
+   */
   DiarizationProcessResult processMonoSamples(
       const float* monoSamples, int32_t numSamples, int32_t sampleRate,
-      bool includeOverlap, const DiarizationProgressFn& onProgress);
+      bool includeOverlap, const DiarizationProgressFn& onProgress,
+      const std::function<bool()>& isCancelled = {});
 
   DiarizationProcessResult processMonoSamples(
       const std::vector<float>& monoSamples, int32_t sampleRate,
-      bool includeOverlap, const DiarizationProgressFn& onProgress);
+      bool includeOverlap, const DiarizationProgressFn& onProgress,
+      const std::function<bool()>& isCancelled = {});
 
   DiarizationProcessResult recluster(int32_t numClusters, float threshold,
                                      bool computeConfidence);
 
   std::vector<DiarizationClusterEmbeddingDto> getClusterEmbeddings() const;
 
-  void cancel();
   int32_t getSampleRate() const;
   bool isInitialized() const;
   /** The execution provider that runs (the attempt that created the engine). */

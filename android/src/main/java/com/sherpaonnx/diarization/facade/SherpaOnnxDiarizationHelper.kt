@@ -98,7 +98,7 @@ internal class SherpaOnnxDiarizationHelper(
     val optionMap = typedOptionMap(options)
     try {
       @Suppress("UNCHECKED_CAST")
-      val result = nativeInitializeDiarization(instanceId, optionMap, Runnable {}) as? HashMap<String, Any>
+      val result = nativeInitializeDiarization(instanceId, optionMap, Runnable { nativeCancelDiarization(instanceId) }) as? HashMap<String, Any>
       if (result == null) {
         promise.reject(DiarizationErrorCodes.DIARIZATION_INIT_FAILED, "Diarization initialization returned null")
         return
@@ -216,17 +216,9 @@ internal class SherpaOnnxDiarizationHelper(
           val error = result["error"] as? String
           val errorCode = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() }
             ?: DiarizationErrorCodes.DIARIZATION_FAILED
-          val code =
-            if (errorCode == DiarizationErrorCodes.DIARIZATION_CANCELLED ||
-              error?.contains("cancel", ignoreCase = true) == true
-            ) {
-              DiarizationErrorCodes.DIARIZATION_CANCELLED
-            } else {
-              errorCode
-            }
           ProviderErrors.reject(
             promise,
-            code,
+            errorCode,
             error?.takeIf { it.isNotBlank() } ?: "Diarization process failed",
           )
           return@run
@@ -415,10 +407,10 @@ internal class SherpaOnnxDiarizationHelper(
 
   fun destroyDiarization(instanceId: String, promise: Promise) {
     try {
-      // Cancels a run in flight, then the deferred-free destroy: native drops the id at once (no new
-      // use) and releases the engine when its last running use ends. Never waits, never busy.
-      nativeCancelDiarization(instanceId)
-      nativeUnloadDiarization(instanceId, Runnable {})
+      // The deferred-free destroy: native drops the id at once (no new use), the quiesce cancels the
+      // offline runs of the id (they reject DIARIZATION_CANCELLED), and the engine is released when
+      // the last running use ends. Never waits, never busy.
+      nativeUnloadDiarization(instanceId, Runnable { nativeCancelDiarization(instanceId) })
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)

@@ -51,6 +51,11 @@ using ProgressFn = std::function<void(const DiarizationProgress&)>;
 struct ProcessOptions {
   bool include_overlap = false;
   ProgressFn on_progress;
+  /**
+   * The cancel hook of this run (a per-run flag of the module's run tracker, never cleared by the
+   * session): polled between windows and embeddings; a true ends the run with kErrCancelled.
+   */
+  std::function<bool()> is_cancelled;
 };
 
 struct ProcessResult {
@@ -90,9 +95,6 @@ class DiarizationSession {
 
   void setClustering(int32_t num_clusters, float threshold,
                      bool compute_confidence);
-  void requestCancel();
-  void clearCancel();
-
   ProcessResult Process(const float* mono_samples, int32_t num_samples,
                         int32_t sample_rate, const ProcessOptions& options);
 
@@ -115,7 +117,6 @@ class DiarizationSession {
   AgglomerativeClusterer clusterer_{ClusteringConfig{}};
   TimelineConfig timeline_config_{};
 
-  std::atomic<bool> cancel_{false};
   bool initialized_ = false;
 
   // Cache for recluster

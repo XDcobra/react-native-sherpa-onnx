@@ -26,7 +26,7 @@ using StreamingDiarizationInitRows = SoInitRows<StreamingDiarizationEngineConfig
 /**
  * The streaming diarization options (public TS names = bridge keys): a new option is one row here.
  * onset / offset are in [0, 1]; padding crosses in microseconds, the minimum durations in ms (stored
- * in seconds); medianWindow below 1 takes the default; chunkLen / rightContext / fifoLen below
+ * in seconds; a negative value is an invalid option); medianWindow below 1 takes the default; chunkLen / rightContext / fifoLen below
  * their minimum take the model's own value (-1).
  */
 inline constexpr StreamingDiarizationInitRows::Row kStreamingDiarizationInitRows[] = {
@@ -46,12 +46,10 @@ inline constexpr StreamingDiarizationInitRows::Row kStreamingDiarizationInitRows
                                                    StreamingDiarizationInitDefaults::kPadOnsetUs),
     StreamingDiarizationInitRows::NonNegativeWhole("padOffsetUs", &StreamingDiarizationEngineConfig::padOffsetUs,
                                                    StreamingDiarizationInitDefaults::kPadOffsetUs),
-    StreamingDiarizationInitRows::SecondsFromMs("minDurationOnMs", &StreamingDiarizationEngineConfig::minDurationOn,
-                                                StreamingDiarizationInitDefaults::kMinDurationOnMs / 1000.0f,
-                                                /*zeroIsUnset=*/false),
-    StreamingDiarizationInitRows::SecondsFromMs("minDurationOffMs", &StreamingDiarizationEngineConfig::minDurationOff,
-                                                StreamingDiarizationInitDefaults::kMinDurationOffMs / 1000.0f,
-                                                /*zeroIsUnset=*/false),
+    StreamingDiarizationInitRows::NonNegativeSecondsFromMs("minDurationOnMs", &StreamingDiarizationEngineConfig::minDurationOn,
+                                                StreamingDiarizationInitDefaults::kMinDurationOnMs / 1000.0f),
+    StreamingDiarizationInitRows::NonNegativeSecondsFromMs("minDurationOffMs", &StreamingDiarizationEngineConfig::minDurationOff,
+                                                StreamingDiarizationInitDefaults::kMinDurationOffMs / 1000.0f),
     StreamingDiarizationInitRows::Count("medianWindow", &StreamingDiarizationEngineConfig::medianWindow, 1,
                                         StreamingDiarizationInitDefaults::kMedianWindow),
     StreamingDiarizationInitRows::Count("chunkLen", &StreamingDiarizationEngineConfig::chunkLen, 1,

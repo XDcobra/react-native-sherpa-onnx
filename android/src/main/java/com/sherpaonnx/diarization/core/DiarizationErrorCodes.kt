@@ -15,7 +15,6 @@ object DiarizationErrorCodes {
   const val DIARIZATION_DESTROY_FAILED = "DIARIZATION_DESTROY_FAILED"
   const val DIARIZATION_BUFFER_NOT_FOUND = "DIARIZATION_BUFFER_NOT_FOUND"
   const val DIARIZATION_BUFFER_KIND_MISMATCH = "DIARIZATION_BUFFER_KIND_MISMATCH"
-  const val DIARIZATION_CANCELLED = "DIARIZATION_CANCELLED"
   /**
    * The native code of a use of an instance without a usable engine (the shared C++ code row,
    * diarization/sherpa-onnx-diarization-offline-init.h `kDiarizationCodes`). A streaming worker that

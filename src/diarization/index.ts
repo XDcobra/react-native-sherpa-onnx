@@ -32,11 +32,7 @@ import { DiarizationErrorCode } from './types';
 import { buildDiarizationInitBridgeOptions } from './diarizationNativeBridge';
 import { sdkError } from '../sdkError';
 import { diarizationSpansToUs } from './spans';
-import {
-  executionProviderOf,
-  providerAttemptsOf,
-  sdkInitError,
-} from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../provider';
 
 export type {
   DetectedModelEntry,
@@ -235,20 +231,6 @@ async function finishDiarizeResult(params: {
       nativeResult.errorCode.length > 0
         ? nativeResult.errorCode
         : DiarizationErrorCode.INVALID_ARGUMENT;
-    if (
-      code === DiarizationErrorCode.CANCELLED ||
-      code === 'DIARIZATION_CANCELLED'
-    ) {
-      // Stopped through the caller's signal: reject like the other engines.
-      if (diarizeOptions?.signal?.aborted) throw diarizationAbortError();
-      return {
-        status: 'cancelled',
-        numSpeakers: 0,
-        segmentCount: 0,
-        sampleRate: nativeResult.sampleRate || engineSampleRate,
-        processingTimeMs: Date.now() - startedAtMs,
-      };
-    }
     throw sdkError(code, nativeResult.error?.trim() || 'diarization failed');
   }
 
@@ -309,17 +291,8 @@ export async function createDiarization(
     bridgeOptions
   );
 
-  if (!init.success) {
-    const nativeError = typeof init.error === 'string' ? init.error.trim() : '';
-    throw sdkInitError(
-      'DIARIZATION_INIT_FAILED',
-      nativeError.length > 0
-        ? `Diarization initialization failed: ${nativeError}`
-        : `Diarization initialization failed for ${instanceId}`,
-      init
-    );
-  }
-
+  // A failed native init rejects with its coded error (INIT_FAILED, INVALID_ARGUMENT, OUT_OF_MEMORY,
+  // PROVIDER_FAILED, INSTANCE_BUSY, ...) before it gets here: a resolved init always succeeded.
   const sampleRate =
     typeof init.sampleRate === 'number' && init.sampleRate > 0
       ? init.sampleRate
@@ -392,13 +365,27 @@ export async function createDiarization(
         }
 
         const includeOverlap = diarizeOptions?.includeOverlap === true;
-        const nativeResult = await SherpaOnnx.diarizeOffline(
-          instanceId,
-          audioInBufferId,
-          segmentOutBufferId,
-          includeOverlap,
-          operationId || null
-        );
+        let nativeResult;
+        try {
+          nativeResult = await SherpaOnnx.diarizeOffline(
+            instanceId,
+            audioInBufferId,
+            segmentOutBufferId,
+            includeOverlap,
+            operationId || null
+          );
+        } catch (error) {
+          // A cancel always rejects DIARIZATION_CANCELLED (cancelDiarization, the signal, a destroy
+          // or a re-init of the instance); through the caller's signal it is an AbortError.
+          if (
+            diarizeOptions?.signal?.aborted &&
+            (error as { code?: unknown } | null)?.code ===
+              DiarizationErrorCode.CANCELLED
+          ) {
+            throw diarizationAbortError();
+          }
+          throw error;
+        }
         // Native events are posted asynchronously; drop late ones so the
         // final event below stays the last one.
         progressSubscription?.remove();

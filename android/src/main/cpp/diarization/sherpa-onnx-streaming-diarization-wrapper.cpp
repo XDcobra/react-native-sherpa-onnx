@@ -1,5 +1,6 @@
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
 #include "ort/ProviderError.h"
+#include "sherpa-onnx-diarization-offline-init.h"
 #include "streaming-diarizer-factory.h"
 
 #include <algorithm>
@@ -157,7 +158,7 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::feed(
   if (!diarizer_ || !diarizer_->IsInitialized()) {
     result.success = false;
     result.error = "Streaming diarizer is not initialized";
-    result.errorCode = "DIARIZATION_INSTANCE_NOT_FOUND";
+    result.errorCode = kDiarizationCodes.instanceNotFound;
     return result;
   }
 
@@ -221,7 +222,7 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::flush() {
   if (!diarizer_ || !diarizer_->IsInitialized()) {
     result.success = false;
     result.error = "Streaming diarizer is not initialized";
-    result.errorCode = "DIARIZATION_INSTANCE_NOT_FOUND";
+    result.errorCode = kDiarizationCodes.instanceNotFound;
     return result;
   }
 
