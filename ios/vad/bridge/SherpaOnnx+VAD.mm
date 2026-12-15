@@ -398,38 +398,20 @@ extern "C" void sherpaonnx_vad_invalidate_all(void) {
            [NSString stringWithFormat:@"VAD failed: %s", vadRunFailure.message.c_str()], nil);
     return;
   }
-  for (const auto &segment : finalSegments) {
-    SegRecord r;
-    r.id = "seg_off_" + std::to_string(segment.startSample) + "_" +
-           std::to_string(segment.endSample);
-    r.kind = "speech";
-    r.sourceAudioBufferId = [audioInBufferId UTF8String];
-    r.startSample = sherpaonnx::VadPositionToSegmentSample(segment.startSample);
-    r.endSample = sherpaonnx::VadPositionToSegmentSample(segment.endSample);
-    r.sampleRate = sampleRate;
-    r.durationUs = segment.durationUs;
-    r.hasConfidence = true;
-    r.confidence = 1.0;
-    r.payloadJson = "{\"source\":\"vad\",\"engine\":\"vad\",\"decision\":\"model\"}";
-    records.push_back(r);
-    segmentCount++;
-    speechDurationUs += segment.durationUs;
-  }
+  appendSegments(finalSegments);
 
   NSDictionary *stats = SoValueToNSDictionary(
       sherpaonnx::BuildVadRunJsValue(chunksProcessed, pcmView.count, segmentCount, speechDurationUs));
   std::string outId = [segmentOutBufferId UTF8String];
   if ([segmentOutBufferId hasPrefix:@"seg_off_"]) {
-    {
-      std::lock_guard<std::mutex> lock(g_seg_mutex);
-      auto it = g_seg_offline.find(outId);
-      if (it != g_seg_offline.end()) {
-        it->second->segments = records;
-        resolve(stats);
-        return;
+    std::string error;
+    if (!seg_offline_populate(outId, std::move(records), &error)) {
+      if (!SoRejectIfFailed(so_check_offline_segment_out(so_offline_run::kVad, outId), reject)) {
+        reject(@"SEGMENT_INVALID_STATE", [NSString stringWithUTF8String:error.c_str()], nil);
       }
+      return;
     }
-    reject(@"VAD_BUFFER_NOT_FOUND", @"Output offline segment buffer not found", nil);
+    resolve(stats);
     return;
   }
 

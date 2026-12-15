@@ -582,6 +582,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 - Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `VAD_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `VAD_INSTANCE_BUSY`.
 
 - **Re-init and destroy while a run is going on.** An offline detection (`runVadOffline`) or a stream call has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A re-init waits for it, a destroy does not ([engine lifecycle](engine-lifecycle.md#destroy)).
+- An offline segment output is populated once, even when VAD finds zero speech segments. A second run using that output rejects with `SEGMENT_INVALID_STATE`.
 
 ## Use case examples
 

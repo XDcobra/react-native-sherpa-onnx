@@ -314,6 +314,8 @@ TEST_F(SegmentRegistryFixture, OfflinePopulate_ThenSlice_SecondFails) {
   ASSERT_TRUE(seg_create_empty_offline("audio_src", &offlineId, &err)) << err;
   EXPECT_EQ(seg_offline_segment_count(offlineId), 0);
 
+  const auto emptySnapshot = seg_get_offline_entry(offlineId);
+  ASSERT_NE(emptySnapshot, nullptr);
   SegRecord r;
   r.id = "seg_manual_1";
   r.kind = "speech";
@@ -324,6 +326,7 @@ TEST_F(SegmentRegistryFixture, OfflinePopulate_ThenSlice_SecondFails) {
   r.durationUs = 100000;
   ASSERT_TRUE(seg_offline_populate(offlineId, {r}, &err)) << err;
   EXPECT_EQ(seg_offline_segment_count(offlineId), 1);
+  EXPECT_TRUE(emptySnapshot->segments.empty());
 
   auto slice = seg_offline_get_segments(offlineId, 0, 10);
   ASSERT_EQ(slice.size(), 1u);

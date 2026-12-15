@@ -228,6 +228,9 @@ All steady-state audio data stays in native memory:
 ### Event Throttling
 `streamEvents.framesAppended.minIntervalMs` controls how often JS receives append notifications. Setting to 0 = every append; higher values coalesce events. This prevents JS bridge flooding during high-frequency mic capture.
 
+Android installs the native append callback after resolving the JVM, callback method and global class
+reference. A later initialization can retry when that setup fails.
+
 ---
 
 ## 8. Conversion Paths

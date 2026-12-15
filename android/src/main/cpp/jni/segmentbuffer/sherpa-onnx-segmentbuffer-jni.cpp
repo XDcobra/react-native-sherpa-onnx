@@ -288,7 +288,8 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativePopulateOffline(
     JNIEnv *env, jclass, jstring offlineId, jstring segmentsJson) {
   std::string err;
   auto records = segment_records_from_json(sherpaonnx::JStringToUtf8(env, segmentsJson));
-  return seg_offline_populate(sherpaonnx::JStringToUtf8(env, offlineId), records, &err) ? JNI_TRUE : JNI_FALSE;
+  return seg_offline_populate(sherpaonnx::JStringToUtf8(env, offlineId), std::move(records), &err)
+             ? JNI_TRUE : JNI_FALSE;
 }
 
 // --- Link map ---
