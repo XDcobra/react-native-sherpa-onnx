@@ -562,6 +562,10 @@ import {
 } from 'react-native-sherpa-onnx/segment';
 ```
 
+`segmentToJson` returns a detached object and applies JSON serialization to metadata.
+Valid `Date` values become ISO strings and invalid dates become `null`. A `BigInt` or
+circular reference throws an SDK error with code `SEGMENT_INVALID`.
+
 ## Error codes
 
 | Code | Meaning |

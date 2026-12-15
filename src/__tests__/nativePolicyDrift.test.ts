@@ -39,6 +39,14 @@ it('keeps the TypeScript segment page cap at the native 4096 limit', () => {
   const cppCap = Number(
     cpp.match(/\bSEG_TM_MAX_PAGE_COUNT\s*=\s*(\d+)\s*;/)?.[1]
   );
+  const kotlin = read(
+    'android/src/main/java/com/sherpaonnx/SherpaOnnxModule.kt'
+  );
+  const kotlinCap = Number(
+    kotlin.match(/\bval SEGMENT_TM_MAX_PAGE_COUNT\s*=\s*(\d+)\b/)?.[1]
+  );
+  expect(kotlinCap).toBe(tsCap);
+  expect(kotlin).toMatch(/minOf\(requested,\s*SEGMENT_TM_MAX_PAGE_COUNT\)/);
   expect(tsCap).toBe(4096);
   expect(cppCap).toBe(tsCap);
 });

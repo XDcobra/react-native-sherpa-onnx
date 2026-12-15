@@ -90,7 +90,15 @@ export function segmentFromJson(raw: unknown): Segment {
 
 export function segmentToJson(segment: Segment): Segment {
   validateSegment(segment);
-  return segmentFromJson(JSON.parse(JSON.stringify(segment)));
+  let json: unknown;
+  try {
+    json = JSON.parse(JSON.stringify(segment));
+  } catch (cause) {
+    throw sdkError('SEGMENT_INVALID', 'segment must be JSON serializable', {
+      cause,
+    });
+  }
+  return segmentFromJson(json);
 }
 
 export function segmentLinkFromJson(raw: unknown): SegmentLink {

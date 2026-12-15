@@ -21,6 +21,17 @@ it('round-trips a text segment as detached JSON data', () => {
     meta: { details: { from: 'test' } },
   };
 
+  const date = new Date(0);
+  expect(segmentToJson({ ...segment, meta: { date } }).meta).toEqual({
+    date: date.toISOString(),
+  });
+  expect(() => segmentToJson({ ...segment, meta: { id: BigInt(1) } })).toThrow(
+    expect.objectContaining({
+      code: 'SEGMENT_INVALID',
+      cause: expect.any(TypeError),
+    })
+  );
+
   const json = segmentToJson(segment);
   expect(json).not.toBe(segment);
   expect(json.meta?.details).not.toBe(segment.meta?.details);
