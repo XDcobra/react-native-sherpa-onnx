@@ -6,7 +6,7 @@
  *
  * Map -> NSDictionary, Array -> NSArray, String -> NSString (invalid UTF-8 becomes U+FFFD, as on
  * Android), Int -> NSNumber (long long), Double -> NSNumber (double), Bool -> NSNumber (BOOL). A
- * Null map entry is not put (the key is absent, as on Android); a Null array element is NSNull.
+ * Null map entry is not put (the key is absent, as on Android); a Null array element or ExplicitNull is NSNull.
  */
 
 #pragma once
@@ -37,6 +37,7 @@ class SoValueKeyCache {
 
 static inline id SoValueToObjC(const so::Value &value, SoValueKeyCache &keys) {
   switch (value.kind()) {
+    case so::Value::Kind::ExplicitNull:
     case so::Value::Kind::Null:
       return [NSNull null];
     case so::Value::Kind::Bool:
@@ -47,6 +48,18 @@ static inline id SoValueToObjC(const so::Value &value, SoValueKeyCache &keys) {
       return [NSNumber numberWithDouble:value.AsDouble()];
     case so::Value::Kind::String:
       return NSStringFromUtf8(value.AsString());
+    case so::Value::Kind::Float32Array: {
+      const auto &items = value.AsFloat32Array();
+      NSMutableArray *out = [NSMutableArray arrayWithCapacity:items.size()];
+      for (float item : items) [out addObject:@(item)];
+      return out;
+    }
+    case so::Value::Kind::Int32Array: {
+      const auto &items = value.AsInt32Array();
+      NSMutableArray *out = [NSMutableArray arrayWithCapacity:items.size()];
+      for (int32_t item : items) [out addObject:@(item)];
+      return out;
+    }
     case so::Value::Kind::Array: {
       const auto &items = value.AsArray();
       NSMutableArray *out = [NSMutableArray arrayWithCapacity:items.size()];

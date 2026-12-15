@@ -1,6 +1,8 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #include "SoLifecycleGuard.h"
+#include "SoValueObjC.h"
+#include "VadJsValue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import "../../detect/native/sherpa-onnx-paths-dict-bridge.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -221,8 +223,7 @@ extern "C" void sherpaonnx_vad_invalidate_all(void) {
     SherpaRejectInitFailure(reject, sherpaonnx::kVadCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-  resolve(@{ @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(load.providerReport) });
+  resolve(SoValueToNSDictionary(sherpaonnx::BuildVadInitJsValue(load)));
     });
   } catch (...) {
     guard.rejectException();
@@ -455,6 +456,8 @@ extern "C" void sherpaonnx_vad_invalidate_all(void) {
     speechDurationUs += segment.durationUs;
   }
 
+  NSDictionary *stats = SoValueToNSDictionary(
+      sherpaonnx::BuildVadRunJsValue(chunksProcessed, pcmView.count, segmentCount, speechDurationUs));
   std::string outId = [segmentOutBufferId UTF8String];
   if ([segmentOutBufferId hasPrefix:@"seg_off_"]) {
     {
@@ -462,13 +465,7 @@ extern "C" void sherpaonnx_vad_invalidate_all(void) {
       auto it = g_seg_offline.find(outId);
       if (it != g_seg_offline.end()) {
         it->second->segments = records;
-        resolve(@{
-          @"chunksProcessed": @((double)chunksProcessed),
-          @"unitsRead": @((double)pcmView.count),
-          @"unitsWritten": @((double)segmentCount),
-          @"segmentCount": @((double)segmentCount),
-          @"speechDurationUs": @((double)speechDurationUs)
-        });
+        resolve(stats);
         return;
       }
     }
@@ -503,13 +500,7 @@ extern "C" void sherpaonnx_vad_invalidate_all(void) {
         return;
       }
     }
-    resolve(@{
-      @"chunksProcessed": @((double)chunksProcessed),
-      @"unitsRead": @((double)pcmView.count),
-      @"unitsWritten": @((double)segmentCount),
-      @"segmentCount": @((double)segmentCount),
-      @"speechDurationUs": @((double)speechDurationUs)
-    });
+    resolve(stats);
     return;
   }
 

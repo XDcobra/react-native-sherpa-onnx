@@ -36,7 +36,7 @@ internal object LiveEvents {
   fun emitSegmentAppended(context: ReactApplicationContext, payload: Map<*, *>) {
     guarded("pipelineLiveSegmentAppended") {
       emitter(context)
-        .emit("pipelineLiveSegmentAppended", JniWritables.map(payload, SegmentErrorCodes.INTERNAL_ERROR))
+        .emit("pipelineLiveSegmentAppended", JniWritables.soValueMap(payload, SegmentErrorCodes.INTERNAL_ERROR))
     }
   }
 
@@ -44,7 +44,7 @@ internal object LiveEvents {
   fun emitTextPartial(context: ReactApplicationContext, payload: Map<*, *>) {
     guarded("pipelineLiveTextPartial") {
       emitter(context)
-        .emit("pipelineLiveTextPartial", JniWritables.map(payload, TextErrorCodes.INTERNAL_ERROR))
+        .emit("pipelineLiveTextPartial", JniWritables.soValueMap(payload, TextErrorCodes.INTERNAL_ERROR))
     }
   }
 
@@ -73,7 +73,7 @@ internal object LiveEvents {
         emitter(context)
           .emit(
             "pipelineLiveTextSegmentAppended",
-            JniWritables.map(payload, TextErrorCodes.INTERNAL_ERROR),
+            JniWritables.soValueMap(payload, TextErrorCodes.INTERNAL_ERROR),
           )
       }
     }

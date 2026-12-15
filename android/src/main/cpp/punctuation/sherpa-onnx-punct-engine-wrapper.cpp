@@ -94,7 +94,7 @@ class OfflinePunctuationWrapper::Impl {
     config.model.num_threads = engineConfig.numThreads;
     config.model.debug = engineConfig.debug ? 1 : 0;
 
-    const auto ladder = sherpa_onnx::RunProviderLadder(
+    auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider_, "offline punctuation",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.model.provider = step.engine_provider.c_str();
@@ -120,6 +120,7 @@ class OfflinePunctuationWrapper::Impl {
       PUNCT_LOGE("offline init fail: %s", out.error.c_str());
       return out;
     }
+    out.providerAttempts = std::move(ladder.attempts);
     executionProvider_ = ladder.execution_provider;
     out.executionProvider = executionProvider_;
 
@@ -246,7 +247,7 @@ class OnlinePunctuationWrapper::Impl {
     config.model.num_threads = engineConfig.numThreads;
     config.model.debug = engineConfig.debug ? 1 : 0;
 
-    const auto ladder = sherpa_onnx::RunProviderLadder(
+    auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider_, "online punctuation",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.model.provider = step.engine_provider.c_str();
@@ -272,6 +273,7 @@ class OnlinePunctuationWrapper::Impl {
       PUNCT_LOGE("online init fail: %s", out.error.c_str());
       return out;
     }
+    out.providerAttempts = std::move(ladder.attempts);
     executionProvider_ = ladder.execution_provider;
     out.executionProvider = executionProvider_;
 

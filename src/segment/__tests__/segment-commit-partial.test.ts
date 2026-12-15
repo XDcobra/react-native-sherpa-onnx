@@ -212,6 +212,7 @@ describe('segment api commit and partials', () => {
         expect.objectContaining({
           startSample: 0,
           endSample: 16000,
+          payload: { source: 'manual' },
         })
       );
       expect(result.domain).toBe('speech');

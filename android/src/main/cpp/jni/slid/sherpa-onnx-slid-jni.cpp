@@ -1,6 +1,9 @@
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-language-id-init.h"
 #include "sherpa-onnx-slid-wrapper.h"
+#include "SlidJsValue.h"
+#include "jni/jni_result.h"
+#include "segmentbuffer/SegTypes.h"
 #include "init/SoEngineRegistry.h"
 #include "jni/jni_coded.h"
 #include "jni/jni_engine_registry.h"
@@ -10,13 +13,13 @@
 #include <android/log.h>
 #include <jni.h>
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
 #include "jni/jni_common.h"
 #include "jni/jni_utf8.h"
 
-using sherpaonnx::NewHashMap;
 using sherpaonnx::CopyFloatArray;
 
 #define SLID_JNI_TAG "SherpaOnnx:slid"
@@ -36,20 +39,8 @@ SlidLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
   return sherpaonnx::JniAcquireOrThrow(env, g_slid, kLanguageIdCodes, "language identification", instanceId);
 }
 
-/** The result map of a compute call (success, lang, error and the codes of a failure). */
-void PutComputeResult(JNIEnv* env, jobject map, jmethodID mapPut, const sherpaonnx::SlidComputeResult& result) {
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "lang", result.lang);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (!result.success) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          result.outOfMemory ? std::string("LANGUAGE_ID_OUT_OF_MEMORY")
-                          : result.errorCode.empty() ? std::string("LANGUAGE_ID_IDENTIFY_FAILED")
-                                                     : result.errorCode);
-    if (result.outOfMemory) {
-      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-    }
-  }
+so::Value ComputeFailure(const sherpaonnx::SlidComputeResult& result) {
+  return sherpaonnx::JniComputeFailure(result, kLanguageIdCodes.outOfMemory, "LANGUAGE_ID_IDENTIFY_FAILED");
 }
 
 }  // namespace
@@ -58,8 +49,7 @@ extern "C" {
 
 // One call for the whole init (jni/jni_engine_registry.h): the options are resolved first (a
 // failure leaves the old engine untouched), then the registry re-inits the id and `quiesce.run()`
-// stops the live pipeline. Returns success with the model facts, or `code` (the language id code
-// row) and `error`, with the provider fields either way.
+// stops the live pipeline. Returns provider fields on success or the coded failure with its report.
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeInitialize(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject modelPaths,
@@ -71,9 +61,8 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeInitialize(
       quiesce, sherpaonnx::ResolveLanguageIdInit,
       [](sherpaonnx::SpokenLanguageIdWrapper& engine, const Config& config) { return engine.initialize(config); },
       [](const Result& r) { return sherpaonnx::LanguageIdLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config& config, const Result&) {
-        sherpaonnx::PutString(e, map, put, "modelType", config.modelType);
-        sherpaonnx::JniPutDetectedModels(e, map, put, config.detectedModels);
+      [](const Config&, const Result& r) {
+        return sherpaonnx::BuildSlidInitJsValue(r);
       });
 }
 
@@ -93,15 +82,16 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeCompute(
   SlidLease inst = AcquireOrThrow(env, instanceId);
   if (!inst) return nullptr;
 
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
   const auto pcm = CopyFloatArray(env, samples);
   const auto result =
       inst->compute(pcm.data(), static_cast<int32_t>(pcm.size()), sampleRate);
-  PutComputeResult(env, map, mapPut, result);
-  return map;
+  return sherpaonnx::JniResult(env, [&] {
+    if (!result.success) return ComputeFailure(result);
+    auto out = so::Value::MakeMap();
+    out.Set("success", so::Value::Bool(true));
+    out.Set("lang", so::Value::String(result.lang));
+    return out;
+  });
 }
 
 JNIEXPORT jobject JNICALL
@@ -113,10 +103,6 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuff
   SlidLease inst = AcquireOrThrow(env, instanceId);
   if (!inst) return nullptr;
 
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
   PaOfflineSampleView view;
   bool rangeEmpty = false;
   // The coded failure of the buffer itself (missing, file changed). The range is clamped in C++.
@@ -125,87 +111,76 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuff
     return nullptr;
   }
 
-  // The frames the compute ran on and their rate: the caller derives the audio duration from them.
-  sherpaonnx::PutInt(env, map, mapPut, "frameCount", static_cast<jint>(rangeEmpty ? 0 : view.count));
-  sherpaonnx::PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(view.sampleRate));
+  const auto start = std::chrono::steady_clock::now();
+  sherpaonnx::SlidComputeResult result;
   if (rangeEmpty) {
-    // A range without a sample: no language, no compute.
-    sherpaonnx::SlidComputeResult empty;
-    empty.success = true;
-    PutComputeResult(env, map, mapPut, empty);
-    return map;
+    result.success = true;
+  } else {
+    result = inst->compute(view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
+                           view.sampleRate);
   }
-
-  const auto result = inst->compute(
-      view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
-      view.sampleRate);
-  PutComputeResult(env, map, mapPut, result);
-  return map;
+  const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+  return sherpaonnx::JniResult(env, [&] {
+    if (!result.success) return ComputeFailure(result);
+    auto out = sherpaonnx::BuildSlidIdentifyJsValue(
+        result.lang, seg_frames_to_us(rangeEmpty ? 0 : view.count, view.sampleRate),
+        rangeEmpty ? 0 : elapsed.count());
+    out.Set("success", so::Value::Bool(true));
+    return out;
+  });
 }
 
 // The label run of the offline segments: ONE lease for all spans (like iOS), so a destroy or re-init
 // never lands between two spans and a run never labels half of its spans on one engine and half on
-// another. `starts` / `ends` are the sample ranges (end exclusive); the result is a list with one
-// compute map per span, in order. A failed span ends the loop: its failure map is the last entry.
+// another. A failed span rejects the whole run. No compute for an empty span.
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeSpansFromBuffer(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId, jintArray starts, jintArray ends) {
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId, jintArray starts,
+    jintArray ends, jlongArray durations) {
   SlidLease inst = AcquireOrThrow(env, instanceId);
   if (!inst) return nullptr;
-
-  const jsize count = starts != nullptr ? env->GetArrayLength(starts) : 0;
-  if (ends == nullptr || env->GetArrayLength(ends) != count) {
-    sherpaonnx::JniThrowCoded(env, kLanguageIdCodes.invalidArgument, "starts and ends must have the same length");
+  const jsize count = starts ? env->GetArrayLength(starts) : 0;
+  if (!starts || !ends || !durations || env->GetArrayLength(ends) != count ||
+      env->GetArrayLength(durations) != count) {
+    sherpaonnx::JniThrowCoded(env, kLanguageIdCodes.invalidArgument,
+                             "starts, ends and durations must have the same length");
     return nullptr;
   }
-  std::vector<jint> startValues(static_cast<size_t>(count));
-  std::vector<jint> endValues(static_cast<size_t>(count));
-  if (count > 0) {
-    env->GetIntArrayRegion(starts, 0, count, startValues.data());
-    env->GetIntArrayRegion(ends, 0, count, endValues.data());
-  }
-
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  if (!listClass) return nullptr;
-  jmethodID listInit = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID listAdd = env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  jobject list = env->NewObject(listClass, listInit);
-  env->DeleteLocalRef(listClass);
-  if (!list) return nullptr;
-
-  for (jsize i = 0; i < count; ++i) {
-    PaOfflineSampleView view;
-    bool rangeEmpty = false;
-    // The coded failure of the buffer itself (missing, file changed). Every span is clamped in C++
-    // (so_clamp_sample_range) against the buffer, like the single-range run.
-    if (!JniAcquireOfflineInputRangeOrThrow(env, so_offline_run::kLanguageId, bufferId, JNI_TRUE,
-                                            static_cast<jdouble>(startValues[i]),
-                                            static_cast<jdouble>(endValues[i]), &view, &rangeEmpty)) {
-      env->DeleteLocalRef(list);
-      return nullptr;
+  return sherpaonnx::JniResult(env, [&]() -> so::Value {
+    std::vector<jint> startValues(count), endValues(count);
+    std::vector<jlong> durationValues(count);
+    if (count > 0) {
+      env->GetIntArrayRegion(starts, 0, count, startValues.data());
+      if (env->ExceptionCheck()) return {};
+      env->GetIntArrayRegion(ends, 0, count, endValues.data());
+      if (env->ExceptionCheck()) return {};
+      env->GetLongArrayRegion(durations, 0, count, durationValues.data());
+      if (env->ExceptionCheck()) return {};
     }
-    sherpaonnx::SlidComputeResult result;
-    if (rangeEmpty) {
-      // A span without a sample (past the end of the buffer): no language, no compute.
-      result.success = true;
-    } else {
-      result = inst->compute(view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
-                             view.sampleRate);
+    std::vector<sherpaonnx::SlidLabel> labels;
+    labels.reserve(count);
+    int sampleRate = 0;
+    for (jsize i = 0; i < count; ++i) {
+      PaOfflineSampleView view;
+      bool rangeEmpty = false;
+      if (!JniAcquireOfflineInputRangeOrThrow(env, so_offline_run::kLanguageId, bufferId, JNI_TRUE,
+                                              startValues[i], endValues[i], &view, &rangeEmpty)) {
+        return {};
+      }
+      sampleRate = view.sampleRate;
+      std::string lang;
+      if (!rangeEmpty) {
+        const auto result = inst->compute(view.count > 0 ? view.data : nullptr,
+                                          static_cast<int32_t>(view.count), sampleRate);
+        if (!result.success) return ComputeFailure(result);
+        lang = result.lang;
+      }
+      labels.push_back({startValues[i], endValues[i], durationValues[i], std::move(lang)});
     }
-    jmethodID mapPut = nullptr;
-    jobject map = NewHashMap(env, &mapPut);
-    if (!map) {
-      env->DeleteLocalRef(list);
-      return nullptr;
-    }
-    // The rate of the buffer: the caller converts the span samples to time with it.
-    sherpaonnx::PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(view.sampleRate));
-    PutComputeResult(env, map, mapPut, result);
-    env->CallBooleanMethod(list, listAdd, map);
-    env->DeleteLocalRef(map);
-    if (!result.success) break;
-  }
-  return list;
+    auto out = sherpaonnx::BuildSlidLabelsJsValue(labels, sampleRate);
+    out.Set("success", so::Value::Bool(true));
+    return out;
+  });
 }
 
 // Destroy, deferred-free: the id is gone at once (a new use is LANGUAGE_ID_INSTANCE_NOT_FOUND),

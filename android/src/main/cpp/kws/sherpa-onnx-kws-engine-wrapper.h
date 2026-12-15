@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_KWS_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_KWS_ENGINE_WRAPPER_H
 
+#include "KwsEngineStreamResult.h"
 #include "sherpa-onnx-kws-init.h"
 
 #include <cstdint>
@@ -32,14 +33,6 @@ struct KwsEngineInitResult {
    * attempt list ran (the init failed before it). The bridge reads it from here.
    */
   std::string providerReport;
-};
-
-struct KwsEngineStreamResult {
-  std::string keyword;
-  std::vector<std::string> tokens;
-  /** Token start times and the keyword start in µs (sherpa's float seconds, rounded here). */
-  std::vector<int64_t> timestampsUs;
-  int64_t startUs = 0;
 };
 
 /**

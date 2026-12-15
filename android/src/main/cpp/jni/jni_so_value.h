@@ -8,7 +8,8 @@
  * Double -> java.lang.Double, Bool -> java.lang.Boolean. A Null map entry is not put; a Null
  * array element and a Null root give null. Kotlin reads the result with JniWritables
  * (bridge/JniWritables.kt): Integer -> putInt, Long / Double -> putDouble, null array element ->
- * pushNull.
+ * pushNull. An ExplicitNull map entry is present with a null value (JniWritables.soValueMap in Kotlin).
+ * Float32Array and Int32Array become primitive float[] and int[] respectively.
  *
  * Every JNI call is checked (ExceptionCheck / null result). A node that cannot be built fails
  * the whole conversion: nothing is dropped silently, the partial result is released and `*ok`

@@ -1,5 +1,6 @@
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "sherpa-onnx-punctuation-init.h"
+#include "PunctuationJsValue.h"
 #include "init/SoEngineRegistry.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "TextRegistry.h"
@@ -49,10 +50,8 @@ jobject InitializeEngine(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& regi
       resolve,
       [](Engine& engine, const Config& config) { return engine.initialize(config); },
       [](const sherpaonnx::PunctuationInitializeResult& r) { return sherpaonnx::PunctuationLoadError(r); },
-      [](JNIEnv* e, jobject map, jmethodID put, const Config& config,
-         const sherpaonnx::PunctuationInitializeResult&) {
-        sherpaonnx::PutString(e, map, put, "modelType", config.modelType);
-        sherpaonnx::JniPutDetectedModels(e, map, put, config.detectedModels);
+      [](const Config& config, const sherpaonnx::PunctuationInitializeResult& load) {
+        return sherpaonnx::BuildPunctuationInitJsValue(load, config.modelType, config.detectedModels);
       });
 }
 

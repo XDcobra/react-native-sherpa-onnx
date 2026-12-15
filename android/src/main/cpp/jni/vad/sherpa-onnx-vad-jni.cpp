@@ -1,6 +1,9 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
 #include "sherpa-onnx-vad-init.h"
 #include "OptionMap.h"
+#include "VadJsValue.h"
+#include "jni/jni_result.h"
+#include "jni/jni_init_value.h"
 #include "init/SoEngineRegistry.h"
 #include "init/SoGuardedReinit.h"
 #include "init/SoInitError.h"
@@ -41,23 +44,6 @@ namespace {
 sherpaonnx::SoEngineRegistry<sherpaonnx::VadEngineWrapper> g_vad;
 using VadLease = sherpaonnx::SoEngineLease<sherpaonnx::VadEngineWrapper>;
 
-jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  if (!listClass) return nullptr;
-  jmethodID init = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID add =
-      env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  if (!init || !add) {
-    env->DeleteLocalRef(listClass);
-    return nullptr;
-  }
-  jobject list = env->NewObject(listClass, init);
-  env->DeleteLocalRef(listClass);
-  if (!list) return nullptr;
-  *outAdd = add;
-  return list;
-}
-
 bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
             jint value) {
   jclass intClass = env->FindClass("java/lang/Integer");
@@ -70,26 +56,6 @@ bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
   }
   jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, value);
   env->DeleteLocalRef(intClass);
-  if (!boxed) return false;
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
-bool PutLong(JNIEnv* env, jobject map, jmethodID putId, const char* key,
-             jlong value) {
-  jclass longClass = env->FindClass("java/lang/Long");
-  if (!longClass) return false;
-  jmethodID valueOf =
-      env->GetStaticMethodID(longClass, "valueOf", "(J)Ljava/lang/Long;");
-  if (!valueOf) {
-    env->DeleteLocalRef(longClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(longClass, valueOf, value);
-  env->DeleteLocalRef(longClass);
   if (!boxed) return false;
   jstring jkey = env->NewStringUTF(key);
   env->CallObjectMethod(map, putId, jkey, boxed);
@@ -112,23 +78,6 @@ VadLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
   VadLease lease = g_vad.acquire(id, &status);
   if (!lease) ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "VAD", id));
   return lease;
-}
-
-jobject SegmentList(JNIEnv* env, const std::vector<sherpaonnx::VadEngineSegment>& segments) {
-  jmethodID listAdd = nullptr;
-  jobject list = NewArrayList(env, &listAdd);
-  if (!list) return nullptr;
-  for (const auto& seg : segments) {
-    jmethodID mapPut = nullptr;
-    jobject map = NewHashMap(env, &mapPut);
-    if (!map) continue;
-    PutLong(env, map, mapPut, "startSample", static_cast<jlong>(seg.startSample));
-    PutLong(env, map, mapPut, "endSample", static_cast<jlong>(seg.endSample));
-    PutLong(env, map, mapPut, "durationUs", static_cast<jlong>(seg.durationUs));
-    env->CallBooleanMethod(list, listAdd, map);
-    env->DeleteLocalRef(map);
-  }
-  return list;
 }
 
 }  // namespace
@@ -161,32 +110,32 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
       error = sherpaonnx::ResolveVadInit(optionMap, pathMap, &config);
     }
   }
+  jobject success = nullptr;
   if (!error.failed()) {
     error = sherpaonnx::SoReinitGuarded(
         g_vad, "VAD", id,
         [&](sherpaonnx::VadEngineWrapper& engine) {
           load = engine.initialize(config);
+          if (load.success) {
+            success = sherpaonnx::JniInitSuccess(env, sherpaonnx::BuildVadInitJsValue(load));
+          }
           return load.success;
         },
         [&] { sherpaonnx::JniRunRunnable(env, quiesce); }, [&] { return sherpaonnx::VadLoadError(load); });
   }
-  if (error.failed()) {
-    LOGE("nativeInitialize failed id=%s: %s", id.c_str(), error.message.c_str());
-  } else {
+  if (!error.failed()) {
     LOGI("nativeInitialize ok id=%s type=%s window=%d", id.c_str(), config.modelType.c_str(), config.windowSize);
+    return success;
   }
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", !error.failed());
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", load.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", load.providerReport);
-  if (error.failed()) {
-    sherpaonnx::PutString(env, map, mapPut, "code", sherpaonnx::kVadCodes.codeFor(error.kind));
-    sherpaonnx::PutString(env, map, mapPut, "error", error.message);
-  }
-  return map;
+  if (success) env->DeleteLocalRef(success);
+  LOGE("nativeInitialize failed id=%s: %s", id.c_str(), error.message.c_str());
+  auto out = so::Value::MakeMap();
+  out.Set("success", so::Value::Bool(false));
+  out.Set("code", so::Value::String(sherpaonnx::kVadCodes.codeFor(error.kind)));
+  out.Set("error", so::Value::String(error.message));
+  out.Set("providerReport", so::Value::String(load.providerReport));
+  auto map = sherpaonnx::SoValueToJObject(env, out);
+  return map ? map : sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kVadCodes, false);
 } catch (const std::exception& e) {
   return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kVadCodes, sherpaonnx::IsOutOfMemory(e));
 } catch (...) {
@@ -222,7 +171,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptWaveform(
 }
 
 // The whole offline run under one lease: reset, the buffer in windows of the engine, flush, pop.
-// Returns { chunks, sampleRate, segments }; throws the coded failure of the instance or the
+// Returns stats plus the segments and rate for the output buffer. Throws the failure of the instance or the
 // buffer (missing, file changed, bad range), or the engine failure.
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeRunOffline(
@@ -258,21 +207,14 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeRunOffline(
       });
   if (!ran) return nullptr;
 
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  PutInt(env, map, mapPut, "chunks", chunks);
-  // The samples the run read (the buffer's own count).
-  PutInt(env, map, mapPut, "frameCount", static_cast<jint>(n));
-  PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(lease->sampleRate()));
-  jobject list = SegmentList(env, segments);
-  if (list != nullptr) {
-    jstring key = env->NewStringUTF("segments");
-    env->CallObjectMethod(map, mapPut, key, list);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(list);
-  }
-  return map;
+  return sherpaonnx::JniResult(env, [&] {
+    int64_t speechUs = 0;
+    for (const auto& segment : segments) speechUs += segment.durationUs;
+    auto out = sherpaonnx::BuildVadRunJsValue(chunks, n, segments.size(), speechUs);
+    out.Set("sampleRate", so::Value::Int(lease->sampleRate()));
+    out.Set("segments", sherpaonnx::BuildVadSegmentsJsValue(segments));
+    return out;
+  });
 }
 
 JNIEXPORT void JNICALL
@@ -310,7 +252,7 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativePopSegments(
       })) {
     return nullptr;
   }
-  return SegmentList(env, segments);
+  return sherpaonnx::JniResult(env, [&] { return sherpaonnx::BuildVadSegmentsJsValue(segments); });
 }
 
 // Destroy, deferred-free: the id is gone at once (a new use is VAD_INSTANCE_NOT_FOUND),

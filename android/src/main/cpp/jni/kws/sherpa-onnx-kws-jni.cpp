@@ -1,5 +1,7 @@
 #include "sherpa-onnx-kws-engine-wrapper.h"
 #include "sherpa-onnx-kws-init.h"
+#include "KwsJsValue.h"
+#include "jni/jni_result.h"
 #include "init/SoEngineRegistry.h"
 #include "jni/jni_engine_registry.h"
 #include "jni/jni_utf8.h"
@@ -41,23 +43,6 @@ KwsLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
 KwsLease AcquireQuiet(JNIEnv* env, jstring instanceId) {
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   return g_kws.acquire(sherpaonnx::JStringToUtf8(env, instanceId), &status);
-}
-
-jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  if (!listClass) return nullptr;
-  jmethodID init = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID add =
-      env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  if (!init || !add) {
-    env->DeleteLocalRef(listClass);
-    return nullptr;
-  }
-  jobject list = env->NewObject(listClass, init);
-  env->DeleteLocalRef(listClass);
-  if (!list) return nullptr;
-  *outAdd = add;
-  return list;
 }
 
 bool PutLong(JNIEnv* env, jobject map, jmethodID putId, const char* key,
@@ -193,50 +178,12 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeGetResult(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
   KwsLease inst = AcquireOrThrow(env, instanceId);
   if (!inst) return nullptr;
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
   sherpaonnx::KwsEngineStreamResult result;
-  if (inst) {
-    const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
-    if (!sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxGetKeywordResult", [&] {
-          result = inst->getResult(sid);
-        })) {
-      return nullptr;
-    }
-  }
-
-  sherpaonnx::PutString(env, map, mapPut, "keyword", result.keyword);
-  PutLong(env, map, mapPut, "startUs", static_cast<jlong>(result.startUs));
-
-  jmethodID listAdd = nullptr;
-  jobject tokens = NewArrayList(env, &listAdd);
-  if (tokens && listAdd) {
-    for (const auto& t : result.tokens) {
-      jstring js = sherpaonnx::NewJStringUtf8(env, t);
-      env->CallBooleanMethod(tokens, listAdd, js);
-      env->DeleteLocalRef(js);
-    }
-    jstring key = env->NewStringUTF("tokens");
-    env->CallObjectMethod(map, mapPut, key, tokens);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(tokens);
-  }
-
-  jlongArray ts = env->NewLongArray(static_cast<jsize>(result.timestampsUs.size()));
-    if (ts) {
-      if (!result.timestampsUs.empty()) {
-        env->SetLongArrayRegion(ts, 0, static_cast<jsize>(result.timestampsUs.size()),
-                                reinterpret_cast<const jlong*>(result.timestampsUs.data()));
-      }
-      jstring key = env->NewStringUTF("timestampsUs");
-    env->CallObjectMethod(map, mapPut, key, ts);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(ts);
-  }
-
-  return map;
+  const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
+  if (!sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxGetKeywordResult", [&] {
+        result = inst->getResult(sid);
+      })) return nullptr;
+  return sherpaonnx::JniResult(env, [&] { return sherpaonnx::BuildKwsResultJsValue(result); });
 }
 
 JNIEXPORT void JNICALL

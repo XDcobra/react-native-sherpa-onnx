@@ -333,6 +333,8 @@ Live overload uses `onSegment` / `onLanguageChanged` only (no offline `onProgres
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
+For one-shot offline runs, `elapsedMs` measures native inference only. It excludes queueing, audio buffer access and result conversion.
+
 Live-only types (`LanguageIdLivePipelineOptions`, `LanguageIdPipelineHandle`, `StreamingPipelineCompletion`, `StreamingPipelineStatus`): [language-identification-live.md](language-identification-live.md#types).
 
 ### Related buffer types

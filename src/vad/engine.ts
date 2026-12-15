@@ -733,9 +733,8 @@ export async function createStreamingVad(
                     sampleRate: segmentSampleRate,
                     durationUs: segment.durationUs,
                     confidence: segment.confidence,
-                    ...(segment.payload != null
-                      ? { payload: segment.payload }
-                      : {}),
+                    // Native requires a payload source on speech segments.
+                    payload: segment.payload ?? { source: 'vad' },
                   });
                   if (onSegment) {
                     const startUs = samplesToUs(

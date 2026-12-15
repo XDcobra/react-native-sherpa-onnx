@@ -431,16 +431,26 @@ describe('createLanguageId - segmented mode & labeling', () => {
     const segOut = 'seg_off_66666666-6666-6666-6666-666666666666';
 
     (SherpaOnnx.labelLanguageIdOfflineSegments as jest.Mock).mockResolvedValue({
-      labeledCount: 1,
-      dominantLanguage: 'es',
-      distribution: { es: 1.0 },
-      switches: [{ atUs: 0, from: null, to: 'es', segmentIndex: 0 }],
+      labeledCount: 2,
+      dominantLanguage: 'fr',
+      distribution: { es: 0.25, fr: 0.75 },
+      switches: [
+        { atUs: 0, from: null, to: 'fr', segmentIndex: 0 },
+        { atUs: 3_000_000, from: 'fr', to: 'es', segmentIndex: 1 },
+      ],
       segments: [
         {
           segmentIndex: 0,
           startUs: 0,
           endUs: 3_000_000,
           durationUs: 3_000_000,
+          lang: 'fr',
+        },
+        {
+          segmentIndex: 1,
+          startUs: 3_000_000,
+          endUs: 4_000_000,
+          durationUs: 1_000_000,
           lang: 'es',
         },
       ],
@@ -454,11 +464,27 @@ describe('createLanguageId - segmented mode & labeling', () => {
       segIn,
       segOut
     );
+    expect(Object.keys(result.distribution)).toEqual(['fr', 'es']);
     expect(result).toEqual({
-      labeledCount: 1,
-      dominantLanguage: 'es',
-      distribution: { es: 1.0 },
-      switches: [{ atUs: 0, from: null, to: 'es', segmentIndex: 0 }],
+      labeledCount: 2,
+      dominantLanguage: 'fr',
+      distribution: { es: 0.25, fr: 0.75 },
+      switches: [
+        { atUs: 0, from: null, to: 'fr', segmentIndex: 0 },
+        { atUs: 3_000_000, from: 'fr', to: 'es', segmentIndex: 1 },
+      ],
+    });
+
+    const failure = Object.assign(new Error('compute failed'), {
+      code: 'LANGUAGE_ID_IDENTIFY_FAILED',
+    });
+    (
+      SherpaOnnx.labelLanguageIdOfflineSegments as jest.Mock
+    ).mockRejectedValueOnce(failure);
+    await expect(
+      engine.labelOfflineSegments(audioId, segIn, segOut)
+    ).rejects.toMatchObject({
+      code: failure.code,
     });
   });
 

@@ -77,7 +77,7 @@ class SpokenLanguageIdWrapper::Impl {
     config.num_threads = resolved.numThreads;
     config.debug = resolved.debug ? 1 : 0;
 
-    const auto ladder = sherpa_onnx::RunProviderLadder(
+    auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider_, "language identification",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           config.provider = step.engine_provider.c_str();
@@ -103,6 +103,7 @@ class SpokenLanguageIdWrapper::Impl {
       SLID_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
+    out.providerAttempts = std::move(ladder.attempts);
     executionProvider_ = ladder.execution_provider;
     out.executionProvider = executionProvider_;
 

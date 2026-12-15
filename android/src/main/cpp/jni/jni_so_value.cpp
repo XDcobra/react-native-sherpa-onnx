@@ -99,6 +99,7 @@ bool Convert(JNIEnv* env, const Boxing& b, const so::Value& value, jobject* out)
     return result != nullptr;
   };
   switch (value.kind()) {
+    case so::Value::Kind::ExplicitNull:
     case so::Value::Kind::Null:
       return true;
     case so::Value::Kind::Bool:
@@ -117,6 +118,38 @@ bool Convert(JNIEnv* env, const Boxing& b, const so::Value& value, jobject* out)
                                                static_cast<jdouble>(value.AsDouble())));
     case so::Value::Kind::String:
       return boxed(NewJStringUtf8(env, value.AsString()));
+    case so::Value::Kind::Float32Array: {
+      const auto& items = value.AsFloat32Array();
+      if (items.size() > std::numeric_limits<jsize>::max()) return false;
+      const auto n = static_cast<jsize>(items.size());
+      auto array = env->NewFloatArray(n);
+      if (!boxed(array)) return false;
+      if (n) {
+        env->SetFloatArrayRegion(array, 0, n, items.data());
+        if (env->ExceptionCheck()) {
+          env->DeleteLocalRef(array);
+          *out = nullptr;
+          return false;
+        }
+      }
+      return true;
+    }
+    case so::Value::Kind::Int32Array: {
+      const auto& items = value.AsInt32Array();
+      if (items.size() > std::numeric_limits<jsize>::max()) return false;
+      const auto n = static_cast<jsize>(items.size());
+      auto array = env->NewIntArray(n);
+      if (!boxed(array)) return false;
+      if (n) {
+        env->SetIntArrayRegion(array, 0, n, items.data());
+        if (env->ExceptionCheck()) {
+          env->DeleteLocalRef(array);
+          *out = nullptr;
+          return false;
+        }
+      }
+      return true;
+    }
     case so::Value::Kind::Array: {
       const auto& items = value.AsArray();
       jobject list = env->NewObject(b.arrayList, b.arrayListInit, static_cast<jint>(items.size()));

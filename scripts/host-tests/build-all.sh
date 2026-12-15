@@ -12,6 +12,7 @@
 #   HOST_CMAKE_ARGS                extra arguments for the cmake configure step (e.g.
 #                                  "-DSHERPA_ONNX_HOST_ENABLE_LEXBOR=OFF"), word-split
 #   HOST_JOBS                      parallel jobs (default: 6)
+#   SHERPA_ONNX_HOST_CHECK_PACKED_TIMING=1  enforce the packed JNI time budget on an idle host
 #   HOST_SKIP_CTEST=1              build only
 #   HOST_CTEST_ARGS                extra arguments for ctest, word-split
 # The exit status is non-zero when any target fails to build or any test fails.

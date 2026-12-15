@@ -168,7 +168,7 @@ interface SegmentInputBase {
 
 export interface SpeechSegmentInput extends SegmentInputBase {
   kind?: 'speech';
-  payload?: SpeechSegmentPayload;
+  payload: SpeechSegmentPayload;
 }
 
 export interface AlignmentSegmentInput extends SegmentInputBase {

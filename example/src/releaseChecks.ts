@@ -95,6 +95,7 @@ import {
 } from 'react-native-sherpa-onnx/vad';
 import { createAlignment } from 'react-native-sherpa-onnx/alignment';
 import {
+  appendLiveSegment,
   createEmptyLiveSegmentBuffer,
   createEmptyOfflineSegmentBuffer,
   createOfflineSegmentBufferFromLive,
@@ -6705,13 +6706,17 @@ async function vadInitChecks(): Promise<CaseResult[]> {
     });
     let again = 'no model path';
     if (modelPath) {
-      again = await outcome(
-        native.initializeVad(id, {
-          initMode: 'custom',
-          modelType: 'silero_vad',
-          modelPaths: { model: modelPath },
-        })
-      );
+      const init = native.initializeVad(id, {
+        initMode: 'custom',
+        modelType: 'silero_vad',
+        modelPaths: { model: modelPath },
+      });
+      again = await outcome(init);
+      const result = again === 'resolved' ? await init : null;
+      cases.push({
+        name: 'vad_init_result_omits_success',
+        ok: omitsSuccess(result),
+      });
     }
     const usable = await outcome(native.isVadSpeechDetected(id));
     cases.push({
@@ -6943,7 +6948,25 @@ async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
       failed,
       afterFailed,
     });
-    const again = await outcome(spec.nativeInit(native, id, {}, modelPath));
+    const init = spec.nativeInit(native, id, {}, modelPath);
+    const again = await outcome(init);
+    if (
+      spec.codePrefix === 'PUNCTUATION' ||
+      spec.codePrefix === 'LANGUAGE_ID'
+    ) {
+      const result = again === 'resolved' ? await init : null;
+      cases.push({
+        name: name('init_result_has_success'),
+        ok:
+          result !== null &&
+          typeof result === 'object' &&
+          'success' in result &&
+          result.success === true,
+      });
+      if (spec.codePrefix === 'LANGUAGE_ID' && again === 'resolved') {
+        cases.push(...(await languageIdResultChecks(native, id)));
+      }
+    }
     const usable = await outcome(spec.use(native, id));
     cases.push({
       name: name('reinit_after_a_failed_one_loads_again'),
@@ -7423,6 +7446,73 @@ async function separationInitChecks(): Promise<CaseResult[]> {
   });
 }
 
+function omitsSuccess(result: unknown): boolean {
+  return (
+    result !== null && typeof result === 'object' && !('success' in result)
+  );
+}
+
+// Use the restored whisper instance and one explicit speech span so these checks
+// need neither a VAD model nor a recording.
+async function languageIdResultChecks(
+  native: any,
+  id: string
+): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const cleanup: Array<() => Promise<unknown>> = [];
+  try {
+    const input = noiseBuffer(16000, 3);
+    cleanup.push(() => releasePipelineAudioBuffer(input));
+    const identified = await native.identifyLanguageOffline(
+      id,
+      input.bufferId,
+      null,
+      null
+    );
+    cases.push({
+      name: 'language_id_identify_result_omits_success',
+      ok: omitsSuccess(identified),
+    });
+    const live = await createEmptyLiveSegmentBuffer();
+    cleanup.push(() => releasePipelineSegmentBuffer(live));
+    await appendLiveSegment(live, {
+      kind: 'speech',
+      sourceAudioBufferId: input.bufferId,
+      startSample: 0,
+      endSample: 48000,
+      sampleRate: 16000,
+      durationUs: 3_000_000,
+      payload: { source: 'manual' },
+    });
+    await finalizeLiveSegmentBuffer(live);
+    const spans = await createOfflineSegmentBufferFromLive(live);
+    cleanup.push(() => releasePipelineSegmentBuffer(spans));
+    const target = await createEmptyOfflineSegmentBuffer();
+    cleanup.push(() => releasePipelineSegmentBuffer(target));
+    const labels = await native.labelLanguageIdOfflineSegments(
+      id,
+      input.bufferId,
+      spans.bufferId,
+      target.bufferId
+    );
+    cases.push({
+      name: 'language_id_labels_first_switch_from_is_null',
+      ok: labels?.switches?.[0]?.from === null,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'language_id_result_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    for (const release of cleanup.reverse())
+      await release().catch(() => undefined);
+  }
+  return cases;
+}
+
 /**
  * The language identification init rules on the bundled whisper tiny pack (the int8 files): every
  * option, the invalid ones (a non-whole tailPaddings included), the quantization, the re-init
@@ -7605,17 +7695,22 @@ async function audioTaggingInitChecks(): Promise<CaseResult[]> {
         null,
         null
       );
-      return r?.topK;
+      return { topK: r?.topK, omitsSuccess: omitsSuccess(r) };
     } catch (e) {
-      return codeOf(e);
+      return { topK: codeOf(e), omitsSuccess: false };
     } finally {
       await engine?.destroy().catch(() => undefined);
       await releasePipelineAudioBuffer(input).catch(() => undefined);
     }
   };
-  const defaultTopK = await echo({});
-  const setTopK = await echo({ topK: 3 });
-  const belowOne = await echo({ topK: 0 });
+  const defaultResult = await echo({});
+  const defaultTopK = defaultResult.topK;
+  const setTopK = (await echo({ topK: 3 })).topK;
+  const belowOne = (await echo({ topK: 0 })).topK;
+  cases.push({
+    name: 'audio_tagging_compute_result_omits_success',
+    ok: defaultResult.omitsSuccess,
+  });
   cases.push({
     name: 'audio_tagging_init_top_k_echoes_the_resolved_default',
     ok: defaultTopK === 5 && setTopK === 3 && belowOne === 5,

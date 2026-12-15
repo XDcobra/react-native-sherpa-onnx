@@ -7,9 +7,12 @@
  * HashMap / ArrayList, iOS: ios/common/SoValueObjC.h to NSDictionary / NSArray) instead of
  * hand-written per-platform field lists.
  *
- * Kinds: Null, Bool, Int (64 bit), Double, String (UTF-8), Array, Map (insertion ordered, keys
+ * Kinds: Null, Bool, Int (64 bit), Double, String (UTF-8), packed Float32Array /
+ * Int32Array (one node each), Array, Map (insertion ordered, keys
  * unique by the builder's contract). A Null map entry is not converted (the key is absent on the
- * platform side), so a builder can put an optional field unconditionally.
+ * platform side). ExplicitNull keeps a map key with a null value (NSNull on iOS, a present
+ * Java null on Android). Always use JniWritables.soValueMap for converted maps so those keys
+ * survive at every depth. Both null kinds preserve array positions.
  *
  * Cost: a node is one std::variant (32 bytes); a string is its own allocation only past the small
  * string buffer. Build only what the platform hands to JS: a bulk list nobody reads must not be
@@ -27,7 +30,9 @@ namespace so {
 
 class Value {
  public:
-  enum class Kind : uint8_t { Null, Bool, Int, Double, String, Array, Map };
+  enum class Kind : uint8_t {
+    Null, Bool, Int, Double, String, Array, Map, Float32Array, Int32Array, ExplicitNull
+  };
 
   using Array = std::vector<Value>;
   using MapEntry = std::pair<std::string, Value>;
@@ -35,6 +40,8 @@ class Value {
 
   Value() = default;
 
+  // Unlike an optional Null, this keeps a required key whose JS value is null.
+  static Value ExplicitNull() { return Value(Storage(std::in_place_index<9>)); }
   static Value Bool(bool v) { return Value(Storage(std::in_place_index<1>, v)); }
   static Value Int(int64_t v) { return Value(Storage(std::in_place_index<2>, v)); }
   static Value Double(double v) { return Value(Storage(std::in_place_index<3>, v)); }
@@ -43,6 +50,13 @@ class Value {
   }
   static Value MakeArray() { return Value(Storage(std::in_place_index<5>)); }
   static Value MakeMap() { return Value(Storage(std::in_place_index<6>)); }
+
+  static Value Float32Array(std::vector<float> items) {
+    return Value(Storage(std::in_place_index<7>, std::move(items)));
+  }
+  static Value Int32Array(std::vector<int32_t> items) {
+    return Value(Storage(std::in_place_index<8>, std::move(items)));
+  }
 
   Kind kind() const { return static_cast<Kind>(storage_.index()); }
   bool IsNull() const { return kind() == Kind::Null; }
@@ -53,6 +67,9 @@ class Value {
   const std::string& AsString() const { return std::get<4>(storage_); }
   const Array& AsArray() const { return std::get<5>(storage_); }
   const Map& AsMap() const { return std::get<6>(storage_); }
+
+  const std::vector<float>& AsFloat32Array() const { return std::get<7>(storage_); }
+  const std::vector<int32_t>& AsInt32Array() const { return std::get<8>(storage_); }
 
   /** Appends to an Array value. */
   void Push(Value v) { std::get<5>(storage_).push_back(std::move(v)); }
@@ -87,7 +104,8 @@ class Value {
 
  private:
   using Storage =
-      std::variant<std::monostate, bool, int64_t, double, std::string, Array, Map>;
+      std::variant<std::monostate, bool, int64_t, double, std::string, Array, Map,
+                   std::vector<float>, std::vector<int32_t>, std::nullptr_t>;
   explicit Value(Storage storage) : storage_(std::move(storage)) {}
   Storage storage_;
 };

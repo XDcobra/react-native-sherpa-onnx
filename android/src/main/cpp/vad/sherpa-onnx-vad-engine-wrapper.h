@@ -1,6 +1,8 @@
 #ifndef SHERPA_ONNX_VAD_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_VAD_ENGINE_WRAPPER_H
 
+#include "../ort/ProviderAttemptInfo.h"
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -24,6 +26,8 @@ struct VadEngineInitializeResult {
    * attempt list ran (the init failed before it). The bridge reads it from here.
    */
   std::string providerReport;
+  // Keep structured attempts for success payloads. Rejections still use the report.
+  std::vector<sherpa_onnx::ProviderAttemptInfo> providerAttempts;
 };
 
 struct VadEngineSegment {

@@ -1,7 +1,9 @@
 import { reportProgress } from '../pipeline/operationProgress';
 import { callDataConsumer } from '../pipeline/consumerCallback';
 import { dispatchSafely } from '../utils/dispatchSafely';
-import SherpaOnnx from '../NativeSherpaOnnx';
+import SherpaOnnx, {
+  type LanguageIdLabelNativeResult,
+} from '../NativeSherpaOnnx';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
@@ -31,6 +33,18 @@ import {
   type SegmentedLanguageIdResult,
 } from './types';
 import { samplesToUs, spanDurationUs } from '../pipeline/time';
+
+// Neither a Java HashMap nor an NSDictionary guarantees insertion order across
+// the bridge. Each language first appears in the switch timeline in speech order.
+function orderedDistribution(result: LanguageIdLabelNativeResult) {
+  const fractions = result.distribution as Record<string, number>;
+  const ordered: Record<string, number> = {};
+  for (const { to } of result.switches) {
+    const fraction = fractions[to];
+    if (typeof fraction === 'number') ordered[to] = fraction;
+  }
+  return ordered;
+}
 
 export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
   return segments.filter(
@@ -177,7 +191,7 @@ export async function runOfflineLanguageIdSegmentation(
 
       return {
         dominantLanguage: nativeRes.dominantLanguage,
-        distribution: nativeRes.distribution as Record<string, number>,
+        distribution: orderedDistribution(nativeRes),
         switches: nativeRes.switches,
         segments: nativeRes.segments,
         totalSegments: nativeRes.labeledCount,
@@ -344,7 +358,7 @@ export async function runOfflineLanguageIdLabeling(
     return {
       labeledCount: nativeRes.labeledCount,
       dominantLanguage: nativeRes.dominantLanguage,
-      distribution: nativeRes.distribution as Record<string, number>,
+      distribution: orderedDistribution(nativeRes),
       switches: nativeRes.switches,
     };
   }
