@@ -6,6 +6,10 @@ import {
 
 export type DetectModelPathsMap = Readonly<Record<string, string>>;
 
+export function readDetectError(raw: unknown): string | undefined {
+  return (typeof raw === 'string' ? raw.trim() : '') || undefined;
+}
+
 export function readNonEmptyDetectPathsMap(
   raw: unknown
 ): DetectModelPathsMap | undefined {
@@ -43,6 +47,7 @@ export function readDetectedModels(raw: unknown): DetectedModelEntry[] {
     if (
       entry != null &&
       typeof entry === 'object' &&
+      !Array.isArray(entry) &&
       typeof (entry as { type?: unknown }).type === 'string' &&
       typeof (entry as { modelDir?: unknown }).modelDir === 'string'
     ) {

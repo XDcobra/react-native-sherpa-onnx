@@ -1,28 +1,16 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
 import { resolveFileSource } from '../detect/resolveModelInput';
-import {
-  publicLanguageHintsFromNative,
-  readPublicLanguageRows,
-} from '../model-languages';
+import { mapDetectResult } from '../detect/mapDetectResult';
 import { ModelCategory, type QuantizationPreference } from '../download/types';
-import {
-  isDetectionSource,
-  normalizeQuantization,
-  type DetectedModelEntry,
-  type DetectionSource,
-  type PunctuationDetectModelResult,
-} from '../types/modelDetect';
+import type { PunctuationDetectModelResult } from '../types/modelDetect';
 import { sdkError } from '../sdkError';
 import type {
   StreamingPunctuationConcreteModelType,
   StreamingPunctuationModelType,
 } from './streamingTypes';
 import type { PunctuationModelType } from './types';
-import {
-  pickDetectPaths,
-  PUNCTUATION_DETECT_PATH_KEYS,
-} from '../detect/detectPathKeys';
+import { PUNCTUATION_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
 /**
  * Detect punctuation model layout (offline CT-Transformer vs online CNN-BiLSTM) without running inference.
@@ -57,43 +45,11 @@ export async function detectPunctuationModel(
     options?.modelType ?? null,
     options?.quantization ?? null
   );
-  const err = typeof raw.error === 'string' ? raw.error.trim() : '';
-  const detectedModels: DetectedModelEntry[] = (raw.detectedModels ?? []).map(
-    (m) => ({
-      type: m.type,
-      modelDir: m.modelDir,
-    })
+  return mapDetectResult(
+    raw,
+    ModelCategory.Punctuation,
+    PUNCTUATION_DETECT_PATH_KEYS
   );
-  const detectionSources: DetectionSource[] = [];
-  const rawSources = raw.detectionSources;
-  if (Array.isArray(rawSources)) {
-    for (const s of rawSources) {
-      if (typeof s === 'string' && isDetectionSource(s)) {
-        detectionSources.push(s);
-      }
-    }
-  }
-  const resolvedLanguages = publicLanguageHintsFromNative({
-    domain: ModelCategory.Punctuation,
-    modelType: raw.modelType,
-    rawRows: readPublicLanguageRows(raw.languages),
-  });
-  const quantization = normalizeQuantization(raw.quantization);
-  const paths = pickDetectPaths(raw.paths, PUNCTUATION_DETECT_PATH_KEYS);
-  const isStreaming = raw.isStreaming === true;
-  return {
-    success: raw.success,
-    isStreaming,
-    ...(err.length > 0 ? { error: err } : {}),
-    detectedModels,
-    ...(raw.modelType != null && raw.modelType !== ''
-      ? { modelType: raw.modelType }
-      : {}),
-    ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
-    ...(quantization != null ? { quantization } : {}),
-    ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(paths ? { paths } : {}),
-  };
 }
 
 export async function createStreamingPunctuationConfig(

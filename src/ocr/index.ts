@@ -16,10 +16,7 @@ import type {
   Spec,
 } from '../NativeSherpaOnnx';
 import { resolveFileSource } from '../detect/resolveModelInput';
-import {
-  readDetectedModels,
-  readDetectionSources,
-} from '../detect/detectModelOutput';
+import { mapDetectResult } from '../detect/mapDetectResult';
 import type { FileSource } from '../fileio/types';
 import { resolveOfflineImageBufferId } from '../imagebuffer';
 import { resolveOfflineTextBufferId } from '../textbuffer';
@@ -28,15 +25,7 @@ import {
   type QuantizationPreference,
   type SizeTier,
 } from '../download/types';
-import {
-  publicLanguageHintsFromNative,
-  readPublicLanguageRows,
-} from '../model-languages';
-import {
-  normalizeQuantization,
-  type DetectedModelEntry,
-  type OcrDetectModelResult,
-} from '../types/modelDetect';
+import type { OcrDetectModelResult } from '../types/modelDetect';
 import { buildOcrInitBridgeOptions } from './ocrNativeBridge';
 import {
   decodeOcrRecognizeSpec,
@@ -66,10 +55,7 @@ import {
 import { sdkError } from '../sdkError';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
 import { withNativeOperation } from '../pipeline/operationProgress';
-import {
-  pickDetectPaths,
-  OCR_DETECT_PATH_KEYS,
-} from '../detect/detectPathKeys';
+import { OCR_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -203,52 +189,20 @@ export async function detectOcrModel(
     options?.quantization ?? null
   );
 
-  const successFlag = Boolean(raw.success);
-  const err =
-    typeof raw.error === 'string' && raw.error.trim().length > 0
-      ? raw.error.trim()
-      : typeof raw.errorMessage === 'string' &&
-        raw.errorMessage.trim().length > 0
-      ? raw.errorMessage.trim()
-      : '';
-
-  let detectedModels: DetectedModelEntry[] = readDetectedModels(
-    raw.detectedModels
+  const result: OcrDetectModelResult = mapDetectResult(
+    { ...raw, success: Boolean(raw.success) },
+    ModelCategory.Ocr,
+    OCR_DETECT_PATH_KEYS,
+    { isStreaming: false }
   );
-  const modelType =
-    typeof raw.modelType === 'string' && raw.modelType.length > 0
-      ? raw.modelType
-      : undefined;
-  if (detectedModels.length === 0 && modelType) {
-    detectedModels = [{ type: modelType, modelDir }];
+  if (result.detectedModels.length === 0 && result.modelType) {
+    result.detectedModels = [{ type: result.modelType, modelDir }];
   }
-
-  const detectionSources = readDetectionSources(raw.detectionSources);
-  const quantization = normalizeQuantization(raw.quantization);
   const sizeTier = normalizeSizeTier(
     typeof raw.sizeTier === 'string' ? raw.sizeTier : undefined
   );
-  const resolvedLanguages = publicLanguageHintsFromNative({
-    domain: ModelCategory.Ocr,
-    modelType,
-    modelKey: modelDir,
-    rawRows: readPublicLanguageRows(raw.languages),
-  });
-
-  const paths = pickDetectPaths(raw.paths, OCR_DETECT_PATH_KEYS);
-
-  return {
-    success: successFlag,
-    isStreaming: false,
-    detectedModels,
-    ...(err.length > 0 ? { error: err } : {}),
-    ...(modelType != null ? { modelType } : {}),
-    ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
-    ...(quantization != null ? { quantization } : {}),
-    ...(sizeTier != null ? { sizeTier } : {}),
-    ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(paths != null ? { paths } : {}),
-  };
+  if (sizeTier != null) result.sizeTier = sizeTier;
+  return result;
 }
 
 const OCR_VLM_STOP_REASONS = {

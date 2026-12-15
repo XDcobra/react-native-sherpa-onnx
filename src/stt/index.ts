@@ -53,18 +53,9 @@ import {
 import type { SttPipelineHandle } from './streamingTypes';
 import type { FileSource } from '../fileio/types';
 import { resolveFileSource } from '../detect/resolveModelInput';
-import {
-  publicLanguageHintsFromNative,
-  readPublicLanguageRows,
-} from '../model-languages';
+import { mapDetectResult } from '../detect/mapDetectResult';
 import { ModelCategory } from '../download/types';
-import {
-  isDetectionSource,
-  normalizeQuantization,
-  type DetectionSource,
-  type DetectedModelEntry,
-  type SttDetectModelResult,
-} from '../types/modelDetect';
+import type { SttDetectModelResult } from '../types/modelDetect';
 import { buildSttInitBridgeOptions, sttOption } from './sttNativeBridge';
 import {
   resolveOptionalFileSourceList,
@@ -88,10 +79,7 @@ import {
 import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 import { samplesToUs } from '../pipeline/time';
 import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
-import {
-  pickDetectPaths,
-  STT_DETECT_PATH_KEYS,
-} from '../detect/detectPathKeys';
+import { STT_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
 const nextSttInstanceId = createInstanceIdFactory('stt');
 
@@ -242,48 +230,15 @@ export async function detectSttModel(
     options?.quantization ?? null,
     options?.debug
   );
-  const err = typeof raw.error === 'string' ? raw.error.trim() : '';
-  const detectedModels: DetectedModelEntry[] = (raw.detectedModels ?? []).map(
-    (m) => ({
-      type: m.type,
-      modelDir: m.modelDir,
-    })
+  const result: SttDetectModelResult = mapDetectResult(
+    raw,
+    ModelCategory.Stt,
+    STT_DETECT_PATH_KEYS
   );
-  const modelType =
-    raw.modelType != null && raw.modelType !== '' ? raw.modelType : undefined;
-  const detectionSources: DetectionSource[] = [];
-  const rawSources = raw.detectionSources;
-  if (Array.isArray(rawSources)) {
-    for (const s of rawSources) {
-      if (typeof s === 'string' && isDetectionSource(s)) {
-        detectionSources.push(s);
-      }
-    }
+  if (raw.isHardwareSpecificUnsupported === true) {
+    result.isHardwareSpecificUnsupported = true;
   }
-  const resolvedLanguages = publicLanguageHintsFromNative({
-    domain: ModelCategory.Stt,
-    modelType,
-    rawRows: readPublicLanguageRows(raw.languages),
-  });
-  const quantization = normalizeQuantization(raw.quantization);
-
-  const isStreaming = raw.isStreaming === true;
-  const paths = pickDetectPaths(raw.paths, STT_DETECT_PATH_KEYS);
-
-  return {
-    success: raw.success,
-    isStreaming,
-    ...(err.length > 0 ? { error: err } : {}),
-    ...(raw.isHardwareSpecificUnsupported === true
-      ? { isHardwareSpecificUnsupported: true }
-      : {}),
-    detectedModels,
-    ...(modelType != null ? { modelType } : {}),
-    ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
-    ...(quantization != null ? { quantization } : {}),
-    ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(paths != null ? { paths } : {}),
-  };
+  return result;
 }
 
 /**

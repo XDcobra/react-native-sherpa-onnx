@@ -7,14 +7,9 @@ import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
 import { resolveFileSource } from '../detect/resolveModelInput';
-import {
-  publicLanguageHintsFromNative,
-  readPublicLanguageRows,
-} from '../model-languages';
+import { mapDetectResult } from '../detect/mapDetectResult';
 import { ModelCategory, type QuantizationPreference } from '../download/types';
-import { normalizeQuantization } from '../types/modelDetect';
 import {
-  isDetectionSource,
   resolveEnhancementEngineModelType,
   voiceSampleFromInitOptions,
 } from './types';
@@ -26,8 +21,6 @@ import {
 } from '../audiobuffer';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type {
-  DetectedModelEntry,
-  DetectionSource,
   EnhancementDetectModelResult,
   EnhancementEngine,
   EnhancementInitializeOptions,
@@ -58,10 +51,7 @@ import {
   sdkInitError,
 } from '../provider';
 import { isLiveAudioSource } from '../livePipeline/sources';
-import {
-  pickDetectPaths,
-  ENHANCEMENT_DETECT_PATH_KEYS,
-} from '../detect/detectPathKeys';
+import { ENHANCEMENT_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
 const nextEnhancementInstanceId = createInstanceIdFactory('enhancement');
 
@@ -167,43 +157,11 @@ export async function detectEnhancementModel(
     options?.modelType ?? null,
     options?.quantization ?? null
   );
-  const err = typeof raw.error === 'string' ? raw.error.trim() : '';
-  const detectedModels: DetectedModelEntry[] = (raw.detectedModels ?? []).map(
-    (m) => ({
-      type: m.type,
-      modelDir: m.modelDir,
-    })
+  return mapDetectResult(
+    raw,
+    ModelCategory.Enhancement,
+    ENHANCEMENT_DETECT_PATH_KEYS
   );
-  const detectionSources: DetectionSource[] = [];
-  const rawSources = raw.detectionSources;
-  if (Array.isArray(rawSources)) {
-    for (const s of rawSources) {
-      if (typeof s === 'string' && isDetectionSource(s)) {
-        detectionSources.push(s);
-      }
-    }
-  }
-  const resolvedLanguages = publicLanguageHintsFromNative({
-    domain: ModelCategory.Enhancement,
-    modelType: raw.modelType,
-    rawRows: readPublicLanguageRows(raw.languages),
-  });
-  const quantization = normalizeQuantization(raw.quantization);
-  const paths = pickDetectPaths(raw.paths, ENHANCEMENT_DETECT_PATH_KEYS);
-  const isStreaming = raw.isStreaming === true;
-  return {
-    success: raw.success,
-    isStreaming,
-    ...(err.length > 0 ? { error: err } : {}),
-    detectedModels,
-    ...(raw.modelType != null && raw.modelType !== ''
-      ? { modelType: raw.modelType }
-      : {}),
-    ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
-    ...(quantization != null ? { quantization } : {}),
-    ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(paths ? { paths } : {}),
-  };
 }
 
 /**

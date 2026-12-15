@@ -579,6 +579,8 @@ Name-only input (`{ assetName }`) uses native name heuristics when no listable d
 - Hardware-specific names (RK35xx, Ascend, CANN) keep their type and set `isHardwareSpecificUnsupported`.
 - Audio tagging claims a name only when it has an audio tagging token (`audio-tagging`, `ced`). `zipformer` alone is STT.
 
+**Detected model rows.** Feature detect APIs retain entries with string `type` and `modelDir` fields. They discard malformed entries, and a malformed list is treated as empty.
+
 **Language rows:** Native detect returns `languages` as `{ iso6391Hint, id }[]` on the raw bridge. Feature detect APIs expose the same shape on `detect*Model().languages`. Unified `detectModel()` still exposes `languages: string[]` (ISO hints only for download catalog). When folder/name heuristics produce no rows, native appends curated lists from [`catalog/model-language-catalog.json`](../catalog/model-language-catalog.json) and records `curatedCatalog` in `detectionSources`. Folder-derived rows always win when non-empty. See [model-languages.md](model-languages.md).
 
 ---
