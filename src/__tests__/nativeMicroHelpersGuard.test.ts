@@ -105,7 +105,25 @@ describe('native micro-helpers live in one place', () => {
     const wrapper =
       /\(\s*JNIEnv\s*\*\s*(\w+)\s*,\s*jstring\s+(\w+)\s*\)\s*\{\s*(?:if\s*\([^)]*\)\s*return[^;]*;\s*)?return\s+(?:sherpaonnx::)?JStringToUtf8\(\s*\1\s*,\s*\2\s*\);\s*\}/;
     const files = walk(CPP).filter((f) => /\.(cpp|cc|h|hpp)$/.test(f));
-    expect(files.length).toBeGreaterThan(100);
+    // The scan must cover every native tree: one file per tree that has a JNI bridge or a core.
+    const expectedScanned = [
+      'audiobuffer/SherpaOnnxJSI.cpp',
+      'jni/jni_utf8.h',
+      'jni/alignment/sherpa-onnx-alignment-jni.cpp',
+      'jni/separation/sherpa-onnx-separation-jni.cpp',
+      'jni/enhancement/sherpa-onnx-enhancement-jni.cpp',
+      'jni/punctuation/sherpa-onnx-punctuation-jni.cpp',
+      'jni/speaker-embedding/sherpa-onnx-speaker-embedding-jni.cpp',
+      'jni/stt/sherpa-onnx-stt-jni.cpp',
+      'jni/vad/sherpa-onnx-vad-jni.cpp',
+      'jni/kws/sherpa-onnx-kws-jni.cpp',
+      'jni/slid/sherpa-onnx-slid-jni.cpp',
+      'jni/audio_tagging/sherpa-onnx-audio-tagging-jni.cpp',
+      'jni/diarization/sherpa-onnx-diarization-jni.cpp',
+      'separation/sherpa-onnx-separation-init.cpp',
+      'common/init/SoInitRequest.h',
+    ].map((f) => `${CPP}/${f}`);
+    expect(expectedScanned.filter((f) => !files.includes(f))).toEqual([]);
     for (const f of files) {
       if (f in allowed) continue;
       const src = read(f);

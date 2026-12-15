@@ -203,6 +203,11 @@ export function expectInitBridgeKeysMatch(spec: InitBridgeKeysSpec): void {
       : ios.slice(helperAt, helperEnd < 0 ? undefined : helperEnd);
   if (spec.ios.helper && helperAt < 0)
     problems.push(`${spec.ios.path}: no converter ${spec.ios.helper}`);
+  const helperName = spec.ios.helper?.match(/(\w+)\s*\($/)?.[1];
+  if (helperName && !new RegExp(`\\b${helperName}\\s*\\(`).test(method))
+    problems.push(
+      `${spec.ios.path}: ${spec.ios.method} does not call its converter ${helperName}`
+    );
   const converter = `${method}\n${helper}`;
   const iosKeys = sorted([
     ...[...converter.matchAll(/put\w*\("(\w+)"/g)].map((m) => m[1]!),
