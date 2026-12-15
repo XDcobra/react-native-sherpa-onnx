@@ -42,6 +42,7 @@
 #include "sherpa-onnx-validate-speaker-embedding.h"
 #include "sherpa-onnx-validate-slid.h"
 #include "sherpa-onnx-validate-kws.h"
+#include "sherpa-onnx-validate-diarization.h"
 #include "sherpa-onnx-validate-audio-tagging.h"
 #include "sherpa-onnx-validate-vad.h"
 #include "sherpa-onnx-validate-custom.h"
@@ -2911,4 +2912,38 @@ TEST(UnifiedModelDetectTest, AlignmentPackNameGivesCatalogLanguages) {
     auto missingDir = sherpaonnx::DetectAlignmentModel("/no/such/wav2vec2-base-960h");
     EXPECT_FALSE(missingDir.ok);
     EXPECT_EQ(missingDir.selectedKind, sherpaonnx::AlignmentModelKind::kUnknown);
+}
+
+// The four validators that used to hand-build their "missing required" message name the missing
+// keys through the one shared shape (FormatMissingRequiredKeys, common/init/SoRequiredPaths.h).
+TEST(ModelDetectValidation, MissingRequiredMessageShapeDiarization) {
+    sherpaonnx::DiarizationModelPaths paths;
+    auto v = sherpaonnx::ValidateDiarizationPaths(sherpaonnx::DiarizationModelKind::kSortformer, paths, "/m");
+    EXPECT_FALSE(v.ok);
+    ASSERT_FALSE(v.missingRequired.empty());
+    EXPECT_NE(v.error.find(": missing required paths in /m: " + v.missingRequired.front()), std::string::npos)
+        << v.error;
+}
+
+TEST(ModelDetectValidation, MissingRequiredMessageShapeKws) {
+    sherpaonnx::KwsModelPaths paths;
+    paths.encoder = "/m/encoder.onnx";
+    paths.decoder = "/m/decoder.onnx";
+    paths.joiner = "/m/joiner.onnx";
+    paths.tokens = "/m/tokens.txt";
+    auto v = sherpaonnx::ValidateKwsPaths(sherpaonnx::KwsModelKind::kTransducer, paths, "/m");
+    EXPECT_FALSE(v.ok);
+    EXPECT_EQ(v.error.rfind("KWS ", 0), 0u) << v.error;
+    EXPECT_NE(v.error.find(": missing required paths in /m: keywords"), std::string::npos) << v.error;
+}
+
+TEST(ModelDetectValidation, MissingRequiredMessageShapeTts) {
+    sherpaonnx::TtsModelPaths paths;
+    paths.ttsModel = "/m/model.onnx";
+    auto v = sherpaonnx::ValidateTtsPaths(sherpaonnx::TtsModelKind::kKokoro, paths, "/m");
+    EXPECT_FALSE(v.ok);
+    EXPECT_EQ(v.error.rfind("TTS ", 0), 0u) << v.error;
+    EXPECT_NE(v.error.find(": missing required paths in /m: tokens"), std::string::npos) << v.error;
+    // A key with a field hint names it in brackets; the shared shape joins the keys with ", ".
+    EXPECT_NE(v.error.find(", voices"), std::string::npos) << v.error;
 }
