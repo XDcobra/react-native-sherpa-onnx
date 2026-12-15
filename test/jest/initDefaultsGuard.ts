@@ -105,12 +105,12 @@ export function expectInitDefaultsMatch(spec: InitDefaultsSpec): void {
           );
         }
       } else {
-        const tsDefault = tsDoc?.match(/Default:\s*([\w.]+)/)?.[1];
+        const tsDefault = tsDoc?.match(/Default:\s*(-?[\w.]+)/)?.[1];
         if (tsDefault !== value)
           problems.push(
             `${spec.types} ${option}: Default ${tsDefault} != ${value}`
           );
-        const docDefault = row?.match(/default ([\w.]+)/)?.[1];
+        const docDefault = row?.match(/default (-?[\w.]+)/)?.[1];
         if (docDefault !== value)
           problems.push(
             `${spec.docSection.path} ${option}: default ${docDefault} != ${value}`

@@ -37,6 +37,10 @@ const IOS: IosSite[] = [
     selector: 'startSeparationOfflineLivePipeline',
   },
   {
+    file: 'ios/slid/bridge/SherpaOnnx+LanguageIdLive.mm',
+    selector: 'startLanguageIdOfflineLivePipeline',
+  },
+  {
     file: 'ios/speaker-identification/bridge/SherpaOnnx+SpeakerIdentificationLive.mm',
     selector: 'startSpeakerIdentificationOfflineLivePipeline',
   },
@@ -71,6 +75,10 @@ const KOTLIN: KotlinSite[] = [
   {
     file: `${J}/separation/facade/SherpaOnnxSeparationHelper.kt`,
     fn: 'startSeparationOfflineLivePipeline',
+  },
+  {
+    file: `${J}/slid/facade/SherpaOnnxLanguageIdLivePipelineHelper.kt`,
+    fn: 'startLanguageIdOfflineLivePipeline',
   },
   {
     file: `${J}/speakeridentification/facade/SherpaOnnxSpeakerIdentificationLivePipelineHelper.kt`,
