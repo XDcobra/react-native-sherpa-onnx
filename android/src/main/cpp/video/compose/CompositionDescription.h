@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../common/SoReleaseNoThrow.h"
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -100,7 +101,7 @@ struct OverlayTextures {
   OverlayTextures() = default;
   OverlayTextures(const OverlayTextures&) = delete;
   OverlayTextures& operator=(const OverlayTextures&) = delete;
-  ~OverlayTextures() { Release(); }
+  ~OverlayTextures() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
   void Release() {
     if (device != nullptr) {
       for (uint32_t t : textures) device->ReleaseTexture(t);

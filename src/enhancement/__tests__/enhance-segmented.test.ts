@@ -8,13 +8,17 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/enhancement',
-    assetName: 'model.onnx',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/enhancement'),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/enhancement',
+        assetName: 'model.onnx',
+      })),
+      dir: jest.fn(async () => '/models/enhancement'),
+    }
+  )
+);
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),

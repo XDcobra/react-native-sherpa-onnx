@@ -8,27 +8,9 @@
 
 #include <optional>
 #include <string>
+#include "SoObjC.h"
 
 namespace {
-
-std::optional<std::string> OptionalUtf8String(NSString *value) {
-  if (value == nil || [value length] == 0) {
-    return std::nullopt;
-  }
-  return std::string([value UTF8String]);
-}
-
-NSString *SeparationKindToNSString(sherpaonnx::SeparationModelKind kind) {
-  using K = sherpaonnx::SeparationModelKind;
-  switch (kind) {
-    case K::kSpleeter:
-      return @"spleeter";
-    case K::kUvr:
-      return @"uvr";
-    default:
-      return @"unknown";
-  }
-}
 
 NSDictionary *SeparationDetectResultToDict(const sherpaonnx::SeparationDetectResult &result) {
   NSMutableArray *detectedModelsArray = [NSMutableArray array];
@@ -42,7 +24,7 @@ NSDictionary *SeparationDetectResultToDict(const sherpaonnx::SeparationDetectRes
   NSMutableDictionary *dict = [@{
     @"success": @(result.ok),
     @"detectedModels": detectedModelsArray,
-    @"modelType": SeparationKindToNSString(result.selectedKind),
+    @"modelType": @(sherpaonnx::SeparationModelKindToString(result.selectedKind)),
   } mutableCopy];
 
   if (!result.detectionSources.empty()) {

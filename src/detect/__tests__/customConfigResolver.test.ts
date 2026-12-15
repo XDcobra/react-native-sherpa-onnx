@@ -1,11 +1,14 @@
-jest.mock('../resolveModelInput', () => ({
-  resolveModelFileSources: jest.fn(
-    async (sources: Record<string, { path: string }>) =>
-      Object.fromEntries(
-        Object.entries(sources).map(([key, value]) => [key, value.path])
-      )
-  ),
-}));
+jest.mock('../resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      files: jest.fn(async (sources: Record<string, { path: string }>) =>
+        Object.fromEntries(
+          Object.entries(sources).map(([key, value]) => [key, value.path])
+        )
+      ),
+    }
+  )
+);
 
 jest.mock('../validateCustomModelPaths', () => {
   const helpers = jest.requireActual('../customModelPathRequirements');

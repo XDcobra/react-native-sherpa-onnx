@@ -25,9 +25,9 @@ namespace {
 /**
  * Sets how hotwords are tokenized: a non-empty `bpeVocab` replaces the detected / custom-config one,
  * and `modelingUnit` ("cjkchar", "bpe", "cjkchar+bpe") replaces the sherpa-onnx default "cjkchar".
- * Returns an error message when the unit is unknown or needs a BPE vocabulary that is missing.
+ * The values were checked before (CheckSttTextOptions).
  */
-std::optional<std::string> ApplyHotwordsModelingUnit(
+void ApplyHotwordsModelingUnit(
     sherpa_onnx::cxx::OfflineModelConfig& modelConfig,
     const std::optional<std::string>& modelingUnit,
     const std::optional<std::string>& bpeVocab,
@@ -40,20 +40,7 @@ std::optional<std::string> ApplyHotwordsModelingUnit(
         // No unit given: follow the model, so English BPE models tokenize hotwords as BPE.
         unit = AutoHotwordsModelingUnit(modelConfig.tokens, modelConfig.bpe_vocab);
     }
-    if (unit.empty()) {
-        return std::nullopt;
-    }
-    const bool needsBpe = unit == "bpe" || unit == "cjkchar+bpe";
-    if (!needsBpe && unit != "cjkchar") {
-        return "STT_MODELING_UNIT_INVALID: modelingUnit must be 'cjkchar', 'bpe' or 'cjkchar+bpe', got '" +
-            unit + "'";
-    }
-    if (needsBpe && modelConfig.bpe_vocab.empty()) {
-        return "STT_BPE_VOCAB_REQUIRED: modelingUnit '" + unit +
-            "' needs bpeVocab (the model's bpe.vocab); none was given or found in the model directory";
-    }
-    modelConfig.modeling_unit = unit;
-    return std::nullopt;
+    if (!unit.empty()) modelConfig.modeling_unit = unit;
 }
 
 /** The family's model paths. False for a kind without an offline config. */
@@ -205,78 +192,6 @@ void ApplyFamilyOptions(SttModelKind kind, const SttOfflineConfigOptions& opts,
 
 }  // namespace
 
-bool SttKindSupportsHotwords(SttModelKind kind) {
-    return kind == SttModelKind::kTransducer || kind == SttModelKind::kNemoTransducer;
-}
-
-std::optional<std::string> ValidateSttHotwordsFile(const std::string& filePath) {
-    if (filePath.empty()) return std::nullopt;
-    try {
-        if (!fs::exists(filePath)) return "Hotwords file does not exist: " + filePath;
-        if (!fs::is_regular_file(filePath)) return "Hotwords path is not a file: " + filePath;
-        std::ifstream f(filePath, std::ios::binary);
-        if (!f) return "Hotwords file is not readable: " + filePath;
-        std::string content((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        f.close();
-        if (content.find('\0') != std::string::npos) return "Hotwords file contains null bytes (not a valid text file).";
-        auto hasLetter = [](const std::string& s) -> bool {
-            for (unsigned char uc : s) {
-                if (std::isalpha(uc)) return true;
-            }
-            return false;
-        };
-        int validLines = 0;
-        std::istringstream stream(content);
-        std::string line;
-        while (std::getline(stream, line, '\n')) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            size_t start = 0;
-            while (start < line.size() && (line[start] == ' ' || line[start] == '\t')) start++;
-            size_t end = line.size();
-            while (end > start && (line[end - 1] == ' ' || line[end - 1] == '\t')) end--;
-            if (start >= end) continue;
-            line = line.substr(start, end - start);
-            std::string hotwordPart;
-            size_t spaceColon = line.rfind(" :");
-            if (spaceColon != std::string::npos) {
-                std::string scoreStr = line.substr(spaceColon + 2);
-                try {
-                    (void)std::stof(scoreStr);
-                } catch (...) {
-                    return "Invalid hotword line (score must be a number after ' :'): " + line.substr(0, std::min(line.size(), size_t(60))) + "…";
-                }
-                size_t hStart = 0, hEnd = spaceColon;
-                while (hStart < hEnd && (line[hStart] == ' ' || line[hStart] == '\t')) hStart++;
-                while (hEnd > hStart && (line[hEnd - 1] == ' ' || line[hEnd - 1] == '\t')) hEnd--;
-                hotwordPart = line.substr(hStart, hEnd - hStart);
-            } else {
-                size_t tabPos = line.find('\t');
-                if (tabPos != std::string::npos) {
-                    std::string afterTab = line.substr(tabPos + 1);
-                    try {
-                        (void)std::stof(afterTab);
-                        return "This file looks like a sentencepiece .vocab file (token<TAB>score). Use a hotwords file instead: one word or phrase per line, optional ' :score' at end.";
-                    } catch (...) {}
-                }
-                hotwordPart = line;
-            }
-            if (hotwordPart.empty()) return "Invalid hotword line (empty hotword): " + line.substr(0, std::min(line.size(), size_t(60))) + "…";
-            if (!hasLetter(hotwordPart))
-                return "Invalid hotword line (must contain at least one letter): " + line.substr(0, std::min(line.size(), size_t(60))) + "…";
-            validLines++;
-        }
-        if (validLines == 0) return "Hotwords file has no valid lines (one hotword or phrase per line, UTF-8 text).";
-        return std::nullopt;
-    } catch (const std::exception& e) {
-        return std::string("Failed to read hotwords file: ") + e.what();
-    }
-}
-
-bool OfflineConfigSupportsKind(SttModelKind kind) {
-    sherpa_onnx::cxx::OfflineModelConfig scratch;
-    return ApplyModelPaths(kind, SttModelPaths{}, scratch);
-}
-
 std::optional<std::string> FillOfflineModelConfig(SttModelKind kind, const SttModelPaths& paths,
                                                   const SttOfflineConfigOptions& opts,
                                                   sherpa_onnx::cxx::OfflineRecognizerConfig* config) {
@@ -292,22 +207,9 @@ std::optional<std::string> FillOfflineModelConfig(SttModelKind kind, const SttMo
         m.bpe_vocab = paths.bpeVocab;
     }
     const bool hasHotwords = opts.hotwordsFile.has_value() && !opts.hotwordsFile->empty();
-    if (auto unitErr = ApplyHotwordsModelingUnit(m, opts.modelingUnit, opts.bpeVocab, hasHotwords)) {
-        return unitErr;
-    }
+    ApplyHotwordsModelingUnit(m, opts.modelingUnit, opts.bpeVocab, hasHotwords);
 
     ApplyFamilyOptions(kind, opts, m);
-
-    if (hasHotwords) {
-        if (!SttKindSupportsHotwords(kind)) {
-            return std::string(
-                "STT_HOTWORDS_UNSUPPORTED: Hotwords are only supported for transducer models "
-                "(transducer, nemo_transducer). Current model type is not transducer.");
-        }
-        if (auto validateErr = ValidateSttHotwordsFile(*opts.hotwordsFile)) {
-            return "STT_HOTWORDS_FILE_INVALID: " + *validateErr;
-        }
-    }
 
     config->decoding_method = "greedy_search";
     m.num_threads = opts.numThreads.value_or(1);

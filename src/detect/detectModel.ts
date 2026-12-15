@@ -2,7 +2,7 @@ import SherpaOnnx, {
   type UnifiedDetectNativeResult,
 } from '../NativeSherpaOnnx';
 import {
-  resolveFileSourceForDetect,
+  resolveFileSource,
   type ResolvedDetectInput,
 } from './resolveModelInput';
 import type { FileSource } from '../fileio/types';
@@ -132,7 +132,7 @@ async function resolveDetectModelInput(
     };
   }
 
-  const resolved = await resolveFileSourceForDetect(input);
+  const resolved = await resolveFileSource(input, 'detect');
   return {
     ...resolved,
     modelKey: modelKeyFromResolved(resolved),

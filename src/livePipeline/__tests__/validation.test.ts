@@ -1,8 +1,11 @@
+import { PipelineErrorCode } from '../../errors/commonErrorCodes';
 import {
-  PIPELINE_OFFLINE_SEGMENTATION_REQUIRED,
   LiveOfflinePipelineError,
   validateLiveOfflinePipelineOptions,
 } from '../validation';
+
+const PIPELINE_OFFLINE_SEGMENTATION_REQUIRED =
+  PipelineErrorCode.OFFLINE_SEGMENTATION_REQUIRED;
 
 describe('validateLiveOfflinePipelineOptions', () => {
   const featureName = 'live offline STT';

@@ -1,12 +1,16 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
-#include "OfflineAudioViewError.h"
+#include "OfflineRunCodes.h"
 #include "SoReject.h"
 #include "SegmentRegistry.h"
+#include "sherpa-onnx-diarization-offline-init.h"
 #include "sherpa-onnx-diarization-wrapper.h"
+#include "init/SoEngineRegistry.h"
+#include "SoOptionMap.h"
 #include "../core/DiarizationBridgeState.h"
 
 #include <algorithm>
@@ -16,24 +20,19 @@
 #include <string>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "SoObjC.h"
+#include "init/SoGuardedReinit.h"
 
 namespace {
 
-std::optional<std::string> OptionalUtf8String(NSString *value) {
-  if (value == nil || [value length] == 0) {
-    return std::nullopt;
-  }
-  return std::string([value UTF8String]);
-}
+using DiarizationLease = sherpaonnx::SoEngineLease<sherpaonnx::DiarizationWrapper>;
 
-float OptFloat(std::optional<double> value, float fallback) {
-  if (!value.has_value()) return fallback;
-  return static_cast<float>(value.value());
-}
-
-int32_t OptInt32(std::optional<double> value, int32_t fallback) {
-  if (!value.has_value()) return fallback;
-  return static_cast<int32_t>(value.value());
+/** The lease of `iid`, or none after rejecting DIARIZATION_INVALID_ARGUMENT / DIARIZATION_INSTANCE_NOT_FOUND. */
+DiarizationLease AcquireDiarizationOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  DiarizationLease lease = DiarizationOfflineEngines().acquire(iid, &status);
+  if (!lease) SoRejectInitError(reject, sherpaonnx::kDiarizationCodes, sherpaonnx::SoRegistryError(status, "diarization", iid));
+  return lease;
 }
 
 NSDictionary *ProcessResultToDict(const sherpaonnx::DiarizationProcessResult &result) {
@@ -112,112 +111,64 @@ NSDictionary *ProcessResultToDictWritten(
                        reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kDiarizationCodes, SoLifecycleGuard::Init};
+  try {
+  const std::string iid = InstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(invalid.kind), invalid.message, "");
     return;
   }
+  // The codegen options struct only lives for the duration of this call, so it is converted into
+  // an owned typed map here, before the block runs on another queue. A converter only: the keys are
+  // the public option names (the rows of diarization/sherpa-onnx-diarization-offline-init.h,
+  // guarded by jest against the codegen spec); an option the caller did not set is not in the map.
+  sherpaonnx::OptionMap optionMap;
+  SoPut(optionMap, "segmentationModel", options.segmentationModel());
+  SoPut(optionMap, "embeddingModel", options.embeddingModel());
+  SoPut(optionMap, "windowShiftRatio", options.windowShiftRatio());
+  SoPut(optionMap, "numClusters", options.numClusters());
+  SoPut(optionMap, "threshold", options.threshold());
+  if (const auto computeConfidence = options.computeConfidence(); computeConfidence.has_value()) {
+    optionMap["computeConfidence"] = sherpaonnx::OptionValue::Bool(*computeConfidence);
+  }
+  SoPut(optionMap, "minDurationOnMs", options.minDurationOnMs());
+  SoPut(optionMap, "minDurationOffMs", options.minDurationOffMs());
+  SoPut(optionMap, "minActiveRatio", options.minActiveRatio());
+  SoPut(optionMap, "numThreads", options.numThreads());
+  SoPut(optionMap, "provider", options.provider());
+  SoPut(optionMap, "debug", options.debug());
 
-  NSString *segmentationModel = options.segmentationModel();
-  NSString *embeddingModel = options.embeddingModel();
-  if (segmentationModel == nil || [segmentationModel length] == 0 ||
-      embeddingModel == nil || [embeddingModel length] == 0) {
-    reject(@"DIARIZATION_INIT_FAILED",
-           @"segmentationModel and embeddingModel are required",
-           nil);
+  guard.enqueue(@"diarization", ^{
+  // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
+  // busy check, close, drain, release, load (common/init/SoEngineRegistry.h).
+  sherpaonnx::DiarizationEngineConfig config;
+  sherpaonnx::SoInitError error = sherpaonnx::ResolveDiarizationInit(optionMap, &config);
+  sherpaonnx::DiarizationInitializeResult load;
+  if (!error.failed()) {
+    error = sherpaonnx::SoReinitGuarded(
+        DiarizationOfflineEngines(), "diarization", iid,
+        [&](sherpaonnx::DiarizationWrapper &engine) {
+          load = engine.initialize(config);
+          return load.success;
+        },
+        // The quiesce cancels the offline runs of the id (they reject DIARIZATION_CANCELLED).
+        [iid] { sherpaonnx::DiarizationRuns().StopAll(iid); }, [&] { return sherpaonnx::DiarizationLoadError(load); });
+  }
+  if (error.failed()) {
+    RCTLogWarn(@"[SherpaOnnxDiarization] initializeDiarization failed: %s", error.message.c_str());
+    SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-
-  const std::string instanceIdStr = [instanceId UTF8String];
-  const float windowShiftRatio = OptFloat(options.windowShiftRatio(), 0.1f);
-  const int32_t numClusters = OptInt32(options.numClusters(), -1);
-  const float threshold = OptFloat(options.threshold(), 0.5f);
-  bool computeConfidence = false;
-  auto computeConfidenceOpt = options.computeConfidence();
-  if (computeConfidenceOpt.has_value()) {
-    computeConfidence = computeConfidenceOpt.value();
-  }
-  // Policy thresholds cross the bridge in ms; sherpa takes seconds.
-  const float minDurationOn = OptFloat(options.minDurationOnMs(), 300.0f) / 1000.0f;
-  const float minDurationOff = OptFloat(options.minDurationOffMs(), 500.0f) / 1000.0f;
-  const float minActiveRatio = OptFloat(options.minActiveRatio(), 0.2f);
-  const int32_t numThreads = std::max(1, OptInt32(options.numThreads(), 1));
-  const auto provider = OptionalUtf8String(options.provider());
-  bool debug = false;
-  auto debugOpt = options.debug();
-  if (debugOpt.has_value()) {
-    debug = debugOpt.value();
-  }
-
-  dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
-    @try {
-      // The model load below takes seconds; g_diarization_mutex is held only for the map
-      // update after it. The map entry is replaced so in-flight shared_ptrs keep the old wrapper.
-      auto inst = std::make_shared<sherpaonnx::DiarizationWrapper>();
-
-      sherpaonnx::DiarizationInitializeResult result = inst->initialize(
-          std::string([segmentationModel UTF8String]),
-          std::string([embeddingModel UTF8String]),
-          windowShiftRatio,
-          numClusters,
-          threshold,
-          computeConfidence,
-          minDurationOn,
-          minDurationOff,
-          minActiveRatio,
-          numThreads,
-          provider,
-          debug);
-
-      std::shared_ptr<sherpaonnx::DiarizationWrapper> replaced;
-      {
-        std::lock_guard<std::mutex> lock(sherpaonnx::diarization::bridge::g_diarization_mutex);
-        auto &instances = sherpaonnx::diarization::bridge::g_diarization_instances;
-        auto it = instances.find(instanceIdStr);
-        if (it != instances.end()) {
-          replaced = std::move(it->second);
-          instances.erase(it);
-        }
-        if (result.success) {
-          instances[instanceIdStr] = std::move(inst);
-        }
-      }
-      replaced.reset();
-
-      if (!result.success) {
-        NSString *errorMsg = result.error.empty()
-            ? @"Failed to initialize diarization"
-            : [NSString stringWithUTF8String:result.error.c_str()];
-        NSString *errorCode = result.errorCode.empty()
-            ? @"DIARIZATION_INIT_FAILED"
-            : [NSString stringWithUTF8String:result.errorCode.c_str()];
-        RCTLogWarn(@"[SherpaOnnxDiarization] initializeDiarization failed: %@", errorMsg);
-        SherpaRejectInit(reject, errorCode, errorMsg, result.providerReport, @"DIARIZATION_PROVIDER_FAILED");
-        return;
-      }
-
-      NSMutableDictionary *out = [@{
-        @"success": @YES,
-        @"sampleRate": @(result.sampleRate),
-        @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(result.providerReport),
-      } mutableCopy];
-      if (!result.error.empty()) {
-        out[@"error"] = [NSString stringWithUTF8String:result.error.c_str()];
-      }
-      if (!result.errorCode.empty()) {
-        out[@"errorCode"] = [NSString stringWithUTF8String:result.errorCode.c_str()];
-      }
-      resolve(out);
-    } @catch (NSException *exception) {
-      reject(@"DIARIZATION_INIT_FAILED",
-             [NSString stringWithFormat:@"Diarization init failed: %@", exception.reason],
-             nil);
-    } @catch (...) {
-      reject(@"DIARIZATION_INIT_FAILED",
-             [NSString stringWithFormat:@"Diarization init failed: %@", @"unexpected native error"],
-             nil);
-    }
+  resolve(@{
+    @"success": @YES,
+    @"sampleRate": @(load.sampleRate),
+    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
+    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
   });
+  });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)diarizeOffline:(NSString *)instanceId
@@ -230,48 +181,41 @@ NSDictionary *ProcessResultToDictWritten(
 {
   // Optional spec parameter: codegen passes NSNumber* (nil when omitted).
   const bool includeOverlapValue = includeOverlap != nil && includeOverlap.boolValue;
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
+  // The instance first (blank id, no usable engine: coded), then the arguments. Leased here, on
+  // the module queue, in call order: a re-init that follows waits for the run (or answers busy), a
+  // destroy resolves at once and the engine is released when the run ends.
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
+  // The run registers before it leases (a destroy / re-init quiesce then sees every run that holds
+  // or is about to hold a lease and cancels it: DIARIZATION_CANCELLED); it ends with the run block.
+  auto runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(sherpaonnx::DiarizationRuns(), instanceIdStr);
+  DiarizationLease lease = AcquireDiarizationOrReject(instanceIdStr, reject);
+  if (!lease) return;
+  auto engine = std::make_shared<DiarizationLease>(std::move(lease));
   if (audioInBufferId == nil || [audioInBufferId length] == 0) {
     reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"audioInBufferId is required", nil);
     return;
   }
-  if (segmentsOutBufferId == nil || [segmentsOutBufferId length] == 0 ||
-      ![segmentsOutBufferId hasPrefix:@"seg_off_"]) {
-    reject(@"DIARIZATION_FAILED",
-           [NSString stringWithFormat:
-               @"Expected empty offline segment buffer (seg_off_*) for segmentsOut, got: %@",
-               segmentsOutBufferId ?: @"(null)"],
-           nil);
+  if (segmentsOutBufferId == nil || [segmentsOutBufferId length] == 0) {
+    reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"segmentsOutBufferId is required", nil);
     return;
   }
 
-  std::string instanceIdStr = [instanceId UTF8String];
   std::string audioInId = [audioInBufferId UTF8String];
   std::string segmentsOutId = [segmentsOutBufferId UTF8String];
-  if (audioInId.find("off_") != 0) {
-    reject(@"DIARIZATION_FAILED",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*) for audioIn, got: %@",
-                                      audioInBufferId],
-           nil);
-    return;
+  // The one order of the offline runs (common/OfflineRunCodes.h): the audio input (kind,
+  // existence, not empty), then the segment output.
+  {
+    PaOfflineSampleView inputCheck;
+    if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kDiarization, audioInId, -1, -1,
+                                                  &inputCheck),
+                         reject)) {
+      return;
+    }
   }
-
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"DIARIZATION_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioInBufferId],
-           nil);
-    return;
-  }
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"DIARIZATION_FAILED",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
+  if (![segmentsOutBufferId hasPrefix:@"seg_off_"]) {
+    reject(@"DIARIZATION_BUFFER_KIND_MISMATCH",
+           [NSString stringWithFormat:@"Expected an offline segment buffer (seg_off_*) for segmentsOut, got: %@",
+                                      segmentsOutBufferId],
            nil);
     return;
   }
@@ -286,41 +230,23 @@ NSDictionary *ProcessResultToDictWritten(
              nil);
       return;
     }
-    if (!it->second->segments.empty()) {
-      reject(@"DIARIZATION_FAILED",
-             @"segmentOut must be an empty offline segment buffer",
-             nil);
-      return;
-    }
+  }
+  // The segment output is still empty (shared preflight, SEGMENT_INVALID_STATE otherwise), taken
+  // outside the registry lock.
+  if (SoRejectIfFailed(so_check_offline_segment_out(so_offline_run::kDiarization, segmentsOutId), reject)) {
+    return;
   }
 
   dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
     @try {
       PaOfflineSampleView pcmView;
-      std::string pcmErrCode;
-      std::string pcmErrMsg;
-      if (!pa_acquire_offline_sample_view(audioInId, -1, -1, &pcmView, &pcmErrCode, &pcmErrMsg)) {
-        // Missing: DIARIZATION_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
-        SoRejectIfFailed(so_offline_audio_view_error("DIARIZATION_BUFFER_NOT_FOUND", audioInId,
-                                                     pcmErrCode, pcmErrMsg),
-                         reject);
-        return;
-      }
-      if (pcmView.count == 0 || pcmView.data == nullptr) {
-        reject(@"DIARIZATION_FAILED",
-               [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInBufferId],
-               nil);
+      if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kDiarization, audioInId, -1, -1,
+                                                    &pcmView),
+                           reject)) {
         return;
       }
 
-      auto wrapper =
-          sherpaonnx::diarization::bridge::LookupDiarization(instanceIdStr);
-      if (!wrapper) {
-        reject(@"DIARIZATION_NOT_INITIALIZED",
-               [NSString stringWithFormat:@"Diarization instance not found: %@", instanceId],
-               nil);
-        return;
-      }
+      DiarizationLease &wrapper = *engine;
 
       // With an operationId, forward the core's (throttled) progress as
       // `diarizationProgress` events; JS matches them by operationId.
@@ -352,7 +278,7 @@ NSDictionary *ProcessResultToDictWritten(
       sherpaonnx::DiarizationProcessResult result =
           wrapper->processMonoSamples(pcmView.data, static_cast<int32_t>(pcmView.count),
                                        pcmView.sampleRate, includeOverlapValue,
-                                       onProgress);
+                                       onProgress, [runGuard] { return runGuard->IsStopped(); });
       if (!result.success) {
         SherpaRejectRun(reject, @"DIARIZATION_FAILED", result.errorCode,
                result.error.empty()
@@ -363,7 +289,7 @@ NSDictionary *ProcessResultToDictWritten(
       }
 
       const int sampleRate =
-          result.sampleRate > 0 ? result.sampleRate : inSampleRate;
+          result.sampleRate > 0 ? result.sampleRate : pcmView.sampleRate;
       std::vector<SegRecord> records;
       records.reserve(result.segments.size());
       for (const auto &seg : result.segments) {
@@ -432,22 +358,14 @@ NSDictionary *ProcessResultToDictWritten(
                      resolve:(RCTPromiseResolveBlock)resolve
                       reject:(RCTPromiseRejectBlock)reject
 {
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
+  // The instance first (blank id, no usable engine: coded), leased on the module queue in call order.
+  DiarizationLease lease = AcquireDiarizationOrReject(InstanceIdOf(instanceId), reject);
+  if (!lease) return;
+  auto engine = std::make_shared<DiarizationLease>(std::move(lease));
 
-  std::string instanceIdStr = [instanceId UTF8String];
   dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
     @try {
-      auto wrapper =
-          sherpaonnx::diarization::bridge::LookupDiarization(instanceIdStr);
-      if (!wrapper) {
-        reject(@"DIARIZATION_NOT_INITIALIZED",
-               [NSString stringWithFormat:@"Diarization instance not found: %@", instanceId],
-               nil);
-        return;
-      }
+      DiarizationLease &wrapper = *engine;
       sherpaonnx::DiarizationProcessResult result =
           wrapper->recluster(static_cast<int32_t>(numClusters),
                              static_cast<float>(threshold),
@@ -477,24 +395,14 @@ NSDictionary *ProcessResultToDictWritten(
                                 resolve:(RCTPromiseResolveBlock)resolve
                                  reject:(RCTPromiseRejectBlock)reject
 {
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
+  DiarizationLease lease = AcquireDiarizationOrReject(InstanceIdOf(instanceId), reject);
+  if (!lease) return;
+  auto engine = std::make_shared<DiarizationLease>(std::move(lease));
 
-  std::string instanceIdStr = [instanceId UTF8String];
   dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
     @try {
-      auto wrapper =
-          sherpaonnx::diarization::bridge::LookupDiarization(instanceIdStr);
-      if (!wrapper) {
-        reject(@"DIARIZATION_NOT_INITIALIZED",
-               [NSString stringWithFormat:@"Diarization instance not found: %@", instanceId],
-               nil);
-        return;
-      }
       std::vector<sherpaonnx::DiarizationClusterEmbeddingDto> embeddings =
-          wrapper->getClusterEmbeddings();
+          (*engine)->getClusterEmbeddings();
 
       NSMutableArray *out = [NSMutableArray arrayWithCapacity:embeddings.size()];
       for (const auto &entry : embeddings) {
@@ -526,64 +434,37 @@ NSDictionary *ProcessResultToDictWritten(
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject
 {
-  if (instanceId == nil || [instanceId length] == 0) {
-    resolve(nil);
-    return;
-  }
-  const std::string instanceIdStr = [instanceId UTF8String];
-  @try {
-    auto wrapper =
-        sherpaonnx::diarization::bridge::LookupDiarization(instanceIdStr);
-    if (wrapper) {
-      wrapper->cancel();
-    }
-    resolve(nil);
-  } @catch (NSException *exception) {
-    reject(@"DIARIZATION_FAILED",
-           [NSString stringWithFormat:@"cancelDiarization failed: %@", exception.reason],
-           nil);
-  } @catch (...) {
-    reject(@"DIARIZATION_FAILED",
-           [NSString stringWithFormat:@"cancelDiarization failed: %@", @"unexpected native error"],
-           nil);
-  }
+  // Cancels the offline runs of the id (they reject DIARIZATION_CANCELLED); a no-op for an id
+  // nothing runs on.
+  sherpaonnx::DiarizationRuns().StopAll(InstanceIdOf(instanceId));
+  resolve(nil);
 }
 
 - (void)destroyDiarization:(NSString *)instanceId
                   resolve:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject
 {
-  if (instanceId == nil || [instanceId length] == 0) {
-    resolve(nil);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kDiarizationCodes, SoLifecycleGuard::Destroy};
+  try {
+  guard.enqueue(@"diarization", ^{
+  // Deferred-free: the id is gone at once (a new use is DIARIZATION_INSTANCE_NOT_FOUND), the quiesce
+  // cancels the offline runs of the id (DIARIZATION_CANCELLED), and the engine is released when its last running use ends. Never waits,
+  // never busy; an unknown id resolves, a blank id is DIARIZATION_INVALID_ARGUMENT.
+  const std::string iid = InstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, sherpaonnx::kDiarizationCodes, DiarizationOfflineEngines(), iid,
+                        [iid] { sherpaonnx::DiarizationRuns().StopAll(iid); }, &status)) {
     return;
   }
-  const std::string instanceIdStr = [instanceId UTF8String];
-  dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId), ^{
-    @try {
-      std::shared_ptr<sherpaonnx::DiarizationWrapper> doomed;
-      {
-        std::lock_guard<std::mutex> lock(sherpaonnx::diarization::bridge::g_diarization_mutex);
-        auto it = sherpaonnx::diarization::bridge::g_diarization_instances.find(instanceIdStr);
-        if (it != sherpaonnx::diarization::bridge::g_diarization_instances.end()) {
-          if (it->second) {
-            it->second->cancel();
-          }
-          doomed = std::move(it->second);
-          sherpaonnx::diarization::bridge::g_diarization_instances.erase(it);
-        }
-      }
-      // Destructor releases when last shared_ptr drops (after in-flight process).
-      resolve(nil);
-    } @catch (NSException *exception) {
-      reject(@"DIARIZATION_FAILED",
-             [NSString stringWithFormat:@"destroyDiarization failed: %@", exception.reason],
-             nil);
-    } @catch (...) {
-      reject(@"DIARIZATION_FAILED",
-             [NSString stringWithFormat:@"destroyDiarization failed: %@", @"unexpected native error"],
-             nil);
-    }
+  if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
+    SoRejectInitError(reject, sherpaonnx::kDiarizationCodes, sherpaonnx::SoRegistryError(status, "diarization", iid));
+    return;
+  }
+  resolve(nil);
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

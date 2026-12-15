@@ -11,8 +11,7 @@
 - Existing model meta: `src/download/types.ts` (`ModelMeta.archiveExt`, `ModelArchiveExt`).
 - Existing post-download fan-out: `src/download/postDownloadProcessing.ts`.
 - **Native runtime contract (the source of truth for which archive formats are accepted at all):**
-  - `android/src/main/cpp/jni/archive/sherpa-onnx-archive-helper.cpp` — function `ConfigureArchiveFormats(struct archive* a)`.
-  - `ios/archive/sherpa-onnx-archive-helper.mm` — function `ConfigureArchiveFormats(struct archive* a)`.
+  - `android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp` — function `ConfigureArchiveFormats(struct archive* a)`, the one extractor of both platforms (the Android JNI binding and the iOS wrapper `ios/archive/sherpa-onnx-archive-helper.mm` only convert arguments and results).
 - **Compile-time contract (the source of truth for which filters are actually linked into the prebuilt libarchive shipped with the SDK):**
   - `third_party/libarchive_prebuilt/build_libarchive_android.sh`.
   - `third_party/libarchive_prebuilt/build_libarchive_ios.sh`.
@@ -41,13 +40,32 @@ This sub-plan does **not** introduce multi-asset fan-out — that's sub-06. It o
 
 ---
 
+## Extraction safety (one place)
+
+The extractor (`android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp`) is shared by Android and iOS and refuses hostile archives instead of trusting the writer:
+
+- Every entry name (and hard link name) is normalized first: `.` and empty parts are dropped (`./a//b/.` is `a/b`), and the checks and the write both use that one name, so a `.` part can neither hide a `..` from a check nor change what is written.
+- An entry may only be a regular file, a directory, a symlink or a hard link (device nodes and FIFOs are refused). A non-directory entry whose name is the target itself (`.`, `./`) is refused; a directory entry `./` is skipped.
+- An absolute path or a `..` component is refused. The destination's parents are walked down from the target with `lstat`: an existing link among them (one an earlier entry or run left) is resolved and must stay inside the target. A name over the platform's length limits is reported as `Blocked path too long`, not as traversal.
+- A symlink's text (checked for every entry that has one, whatever its file type) and a hard link's target may not point outside the target by their text (absolute targets and `..` escapes are refused).
+- The disk writer runs with `ARCHIVE_EXTRACT_TIME | ARCHIVE_EXTRACT_SECURE_NODOTDOT | ARCHIVE_EXTRACT_SECURE_SYMLINKS`: nothing is written through a symlink, and no owner, ACL, file flags or special mode bits are replayed (file modes stay within the process umask; a directory gets at least `u+rwx`, a file at least `u+rw`, so the extraction and a later delete can always write). `ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS` is not set because every destination is passed to libarchive as an absolute path under the canonical target; the entry check refuses an absolute archive path before that.
+- A header read that ends on an error (a truncated or corrupt archive) fails the extraction instead of ending it as a success. A libarchive warning (`ARCHIVE_WARN`, e.g. an unknown pax keyword) is logged (tag `SherpaOnnx:archive`) and the entry is used; the probe does the same. Trailing bytes after a `zstd` or `xz` stream are not ignored by those decoders: such an archive fails.
+
+**Guarantee on links.** Text checks alone cannot see chains (`s/up -> ..` stays inside, but `esc -> s/up/..` leaves the target). So after every extraction (success, pause or failure), and at the start of one into an existing directory (resume, including links an older version left), the extractor walks the target without following links and resolves every symlink through its whole chain (with `lstat`/`readlink`, hop limit 32). A link that leads outside the canonical target, loops or exceeds the limit is removed and the extraction fails with `Blocked symlink outside the target: <path>`; a target that was itself replaced by a link is removed. So **no symlink under a target this extractor wrote resolves outside it**; in-tree links such as `../x` are kept.
+
+**Links an archive creates, and writes through links.** A symlink an archive creates inside the target is kept and resolves inside it. Because the writer runs with `ARCHIVE_EXTRACT_SECURE_SYMLINKS`, a later extraction (a second archive, or a resume that reaches such an entry) that would write **through** a symlink already on disk is refused, even when that link stays inside the target: the result is `success: false` with `Failed to write entry: <libarchive message>` and nothing is written. This is deliberate: real model archives contain no symlinks, so the stricter rule costs nothing. An archive that contains symlinks also fails when extracted into storage that cannot create them (Android external or shared storage); extract into the app-internal directory. Android app storage also forbids hard links on some devices (SELinux denies `link()` for `untrusted_app` on `app_data_file`: EACCES / EPERM), so an archive that contains a hard link fails there with `Failed to write entry: Can't create '<path>'`; real model archives contain no hard links. The release check `archive_extract_model_tree` reports that case as skipped on Android when the same tree without the hard link extracts. The release-check group `archive_symlink_inside_tree` asserts both halves, the host test `KeepsAnInTreeLinkAnArchiveCreatedButRefusesALaterWriteThroughIt` the same on the shared extractor.
+
+**Deleting never follows links.** Every delete of a model, temp or download path goes through the one native no-follow delete (`removeFileTree`, internal and not part of the public API, `android/src/main/cpp/archive/sherpa-onnx-archive-remove-tree.cpp`): links are unlinked, never descended into, so even a link created outside this extractor cannot make a delete reach outside the tree.
+
+A refusal by the entry checks or the link pass reads `Blocked ...: <path>` in the result's `reason`; the download pipeline maps it to `DOWNLOAD_EXTRACT_FAILED`. Resume (`skipEntries`), progress and the SHA-256 are unchanged. Cancel is per operation id: the platform wrapper registers the id before the work is queued, so a `cancelExtraction` that arrives before the extraction starts is honoured (the result is `paused` with `lastEntryIndex = skipEntries - 1`); a cancel of an id that is not running (finished or never started) is ignored, so it cannot stop the next run with the same id.
+
+---
+
 ## Supported formats (source of truth)
 
 The JS-side `SUPPORTED_ARCHIVE_FORMATS` constant **must mirror** the formats that are simultaneously:
 
-1. **Registered** by the native helper's `ConfigureArchiveFormats(struct archive* a)`:
-   - `android/src/main/cpp/jni/archive/sherpa-onnx-archive-helper.cpp`
-   - `ios/archive/sherpa-onnx-archive-helper.mm`
+1. **Registered** by the native helper's `ConfigureArchiveFormats(struct archive* a)` in `android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp` (the single implementation Android and iOS both compile; the iOS wrapper has no format list of its own).
 
    At the time this sub-plan was written the helper registers the POSIX `tar` format plus four filters:
 
@@ -236,8 +254,8 @@ import { DownloadError } from './errors';
 /**
  * Archive formats accepted by `extractArchive`. MUST match the intersection of:
  *   - filters registered by ConfigureArchiveFormats(...) in
- *     android/src/main/cpp/jni/archive/sherpa-onnx-archive-helper.cpp
- *     and ios/archive/sherpa-onnx-archive-helper.mm
+ *     android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp
+ *     (compiled for both platforms)
  *   - decoders enabled by both libarchive build scripts in
  *     third_party/libarchive_prebuilt/.
  *
@@ -428,18 +446,15 @@ Folder fan-out is implemented in sub-06; this sub-plan only adjusts dispatching 
 
 ### `formats.parity.test.ts` (drift guard)
 
-This test ensures `SUPPORTED_ARCHIVE_FORMATS` doesn't silently drift from native + build-script reality. It reads the four source files at runtime (via `fs.readFileSync`) and re-derives the expected intersection.
+This test ensures `SUPPORTED_ARCHIVE_FORMATS` doesn't silently drift from native + build-script reality. It reads the three source files at runtime (via `fs.readFileSync`) and re-derives the expected intersection.
 
 | # | Source file | Extraction |
 |---|---|---|
-| 1 | `android/src/main/cpp/jni/archive/sherpa-onnx-archive-helper.cpp` | Grep `archive_read_support_filter_(\w+)` → set of registered filter names. |
-| 2 | `ios/archive/sherpa-onnx-archive-helper.mm` | Same; assert the set matches #1. |
-| 3 | `third_party/libarchive_prebuilt/build_libarchive_android.sh` | Grep `-DENABLE_(\w+)=ON` → set of enabled decoders. |
-| 4 | `third_party/libarchive_prebuilt/build_libarchive_ios.sh` | Same. |
+| 1 | `android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp` | Grep `archive_read_support_filter_(\w+)` → set of registered filter names. |
+| 2 | `third_party/libarchive_prebuilt/build_libarchive_android.sh` | Grep `-DENABLE_(\w+)=ON` → set of enabled decoders. |
+| 3 | `third_party/libarchive_prebuilt/build_libarchive_ios.sh` | Same. |
 
-Then assert `SUPPORTED_ARCHIVE_FORMATS` equals the intersection of:
-- filters registered in (#1 ∧ #2),
-- decoders enabled in both (#3 ∧ #4).
+Then assert `SUPPORTED_ARCHIVE_FORMATS` equals the filters registered in #1, intersected with the decoders enabled in both build scripts (#2 ∧ #3).
 
 The mapping `filter_name → SourceArchiveFormat literal` is encoded in the test (`bzip2 → 'tar.bz2'`, `gzip → 'tar.gz'`, `xz → 'tar.xz'`, `zstd → 'tar.zst'`). A new filter on the native side or a flipped `ENABLE_*` in a build script makes this test fail until `SUPPORTED_ARCHIVE_FORMATS` and `SourceArchiveFormat` (sub-01) are updated in lock-step.
 

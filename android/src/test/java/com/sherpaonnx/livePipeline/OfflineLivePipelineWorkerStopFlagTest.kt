@@ -27,6 +27,10 @@ class OfflineLivePipelineWorkerStopFlagTest {
     override fun onSegmentCommitted(segment: CommittedSegmentRef) = Unit
 
     fun outputWasRefused() = endOnRefusedOutput()
+
+    override fun isEngineGone(e: Throwable) = e is com.sherpaonnx.errors.NativeCodedException && e.code == "X_INSTANCE_NOT_FOUND"
+
+    fun goneFor(e: Throwable) = isEngineGone(e)
   }
 
   @Test
@@ -69,5 +73,13 @@ class OfflineLivePipelineWorkerStopFlagTest {
       com.sherpaonnx.audio.pipeline.PipelineErrorBuffer("txt_live_out", "output", "liveText"),
       status.errorBuffer,
     )
+  }
+
+  @Test
+  fun onlyTheInstanceNotFoundCodeMeansTheEngineIsGone() {
+    val worker = Probe()
+    assertTrue(worker.goneFor(com.sherpaonnx.errors.NativeCodedException("X_INSTANCE_NOT_FOUND", "gone")))
+    assertFalse(worker.goneFor(com.sherpaonnx.errors.NativeCodedException("X_INVALID_ARGUMENT", "bad")))
+    assertFalse(worker.goneFor(IllegalStateException("X_INSTANCE_NOT_FOUND")))
   }
 }

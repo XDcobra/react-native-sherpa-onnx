@@ -2,11 +2,17 @@
  * Download tasks shared by the model download flows: the registry of running tasks
  * (for pause and delete), one tracked file download, and its checksum check.
  */
+import { reportProgress } from '../pipeline/operationProgress';
 import {
   cancelForegroundDownload,
   type ForegroundDownloadTask,
 } from './foregroundDownload';
-import { DownloadError, DOWNLOAD_ERROR_CODES } from './sources/errors';
+import {
+  DownloadError,
+  DOWNLOAD_ERROR_CODES,
+  createDownloadAbortError,
+  nativeDownloadFailure,
+} from './sources/errors';
 import { buildSourceFetchContext, getSource } from './sources/registry';
 import { type DownloadOptions, type ModelCategory, PauseError } from './types';
 import { validateChecksum } from './validation';
@@ -50,13 +56,7 @@ export function resolveDownloadHeaders(
 }
 
 export function createAbortError(): Error {
-  const abortError = new Error('Download aborted');
-  abortError.name = 'AbortError';
-  return abortError;
-}
-
-export function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
+  return createDownloadAbortError('Download aborted');
 }
 
 export async function trackAssetDownloadTask(params: {
@@ -126,7 +126,7 @@ export async function trackAssetDownloadTask(params: {
         ) {
           return;
         }
-        params.onProgress?.(bytesDownloaded, bytesTotal ?? 0);
+        reportProgress(params.onProgress, bytesDownloaded, bytesTotal ?? 0);
       })
       .done(() => {
         if (operation.pauseRequested) {
@@ -154,11 +154,7 @@ export async function trackAssetDownloadTask(params: {
           safeReject(createAbortError());
           return;
         }
-        safeReject(
-          new Error(
-            typeof error === 'string' ? error : String(errorCode ?? error)
-          )
-        );
+        safeReject(nativeDownloadFailure(error, errorCode));
       });
 
     if (params.signal) {

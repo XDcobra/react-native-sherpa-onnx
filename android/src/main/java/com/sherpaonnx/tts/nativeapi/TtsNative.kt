@@ -1,5 +1,7 @@
 package com.sherpaonnx.tts.nativeapi
 
+import com.sherpaonnx.errors.NativeCodedException
+
 /**
  * JNI bridge to shared CXX [sherpaonnx::TtsWrapper].
  * Used by RN TTS services and System TTS.
@@ -7,111 +9,114 @@ package com.sherpaonnx.tts.nativeapi
 internal object TtsNative {
   const val SYSTEM_INSTANCE_ID = "__system_tts__"
 
-  fun gateKey(instanceId: String): String = "tts:$instanceId"
-
+  /**
+   * The whole init in one native call: `options` is the caller's option map as typed values
+   * (initMode, modelDir, modelType, quantization and the option rows; no defaults here),
+   * `modelPaths` the custom path map. The native side resolves everything first (a failure
+   * leaves the old engine untouched), then re-inits the id in the engine registry and runs
+   * `quiesce` (stop the live pipeline of the id) before it waits for the uses of the old engine
+   * to end. Returns success with sampleRate, numSpeakers, acceptsText and detectedModels, or
+   * `code` (the TTS code row of the shared C++) and `error`, with the provider fields either way.
+   */
   @JvmStatic
-  external fun nativeInitializeCustom(
+  external fun nativeInitialize(
     instanceId: String,
-    modelType: String,
-    paths: HashMap<String, String>,
-    numThreads: Int,
-    debug: Boolean,
-    noiseScale: Float,
-    noiseScaleW: Float,
-    lengthScale: Float,
-    ruleFsts: String?,
-    ruleFars: String?,
-    maxNumSentences: Int,
-    silenceScale: Float,
-    provider: String?,
+    options: HashMap<String, Any>,
+    modelPaths: HashMap<String, Any>?,
+    quiesce: Runnable,
   ): HashMap<String, Any>?
 
+  /**
+   * updateTtsParams: `overrides` holds noiseScale / noiseScaleW / lengthScale as numbers (a key
+   * that is absent clears the option, NaN keeps the value the engine runs with). Same result as
+   * [nativeInitialize], but with no quiesce: an update never stops a live pipeline (the caller
+   * refuses it while one runs on the id) and waits the bounded drain for a running synthesis,
+   * then answers `TTS_INSTANCE_BUSY`.
+   */
+  @JvmStatic
+  external fun nativeUpdateParams(
+    instanceId: String,
+    overrides: HashMap<String, Any>,
+    /** True while a live pipeline runs on the id: the update is then refused at once as busy (after the instance check). */
+    pipelineRunning: Boolean,
+  ): HashMap<String, Any>?
+
+  /** sampleRate, numSpeakers, acceptsText and modelType of the engine of the id (under a lease); throws coded. */
+  @JvmStatic
+  external fun nativeInstanceInfo(instanceId: String): HashMap<String, Any>?
+
+  /**
+   * The generation options of a call resolved and checked against the model type of the engine
+   * (the same shared parser as [nativeGenerate]) without running one; throws the coded failure.
+   * [live]: the live pipeline rules instead of the batch ones.
+   */
+  @JvmStatic
+  external fun nativeCheckGeneration(
+    instanceId: String,
+    options: HashMap<String, Any>,
+    extra: HashMap<String, Any>?,
+    live: Boolean,
+  )
+
+  /**
+   * Holds the reference audio buffer of a live pipeline for its whole run (checked in the order of
+   * every offline run: kind, existence, not empty; throws the coded failure). Returns the hold id
+   * for [nativeGenerate]; end it with [nativeReleaseReference].
+   */
+  @JvmStatic
+  external fun nativeHoldReference(bufferId: String): Long
+
+  /** Ends a hold of [nativeHoldReference] (an unknown or already released id is a no-op). */
+  @JvmStatic
+  external fun nativeReleaseReference(holdId: Long)
+
+  /**
+   * One generate call under one native lease for the whole run. The text is [text] or, when
+   * [textBufferId] is set, the offline text buffer. [options] (sid, speed, silenceScale,
+   * numSteps, lang, referenceAudioBufferId, referenceText) and [extra] are parsed by the shared
+   * C++ (`sherpa-onnx-tts-generation-options.h`); a [progressCallback] switches to the streaming
+   * run (progress, cancel). Throws the coded failure of an invalid option, the model type policy,
+   * the instance or a buffer; a model that gave no audio is `success=false` with errorCode / error.
+   */
   @JvmStatic
   external fun nativeGenerate(
     instanceId: String,
-    text: String,
-    sid: Int,
-    speed: Float,
-    textBufferId: String? = null,
-  ): HashMap<String, Any>?
-
-  /**
-   * Same as [nativeGenerate] but streams via OfflineTts callback and reports
-   * Sherpa progress (0..1) through [progressCallback].
-   */
-  @JvmStatic
-  external fun nativeGenerateWithProgress(
-    instanceId: String,
-    text: String,
-    sid: Int,
-    speed: Float,
+    text: String?,
     textBufferId: String?,
-    progressCallback: TtsGenerateProgressCallback?,
-  ): HashMap<String, Any>?
-
-  /**
-   * GenerationConfig path (clone and/or numSteps/extra/phonemes).
-   * Pass empty [referenceAudio] and referenceSampleRate=0 for non-clone config.
-   * When [referenceBufferId] is set, native reads that offline buffer as the reference
-   * and ignores [referenceAudio].
-   * When [textBufferId] is set, native reads offline text SoT and ignores [text].
-   */
-  @JvmStatic
-  external fun nativeGenerateWithOptions(
-    instanceId: String,
-    text: String,
-    sid: Int,
-    speed: Float,
-    applyNumSteps: Boolean,
-    numSteps: Int,
-    silenceScale: Float,
-    referenceAudio: FloatArray?,
-    referenceSampleRate: Int,
-    referenceText: String?,
-    extra: HashMap<String, String>?,
+    options: HashMap<String, Any>,
+    extra: HashMap<String, Any>?,
     phonemeCodepoints: Array<IntArray>?,
     tokens: Array<Array<String>>?,
-    referenceBufferId: String? = null,
-    textBufferId: String? = null,
+    live: Boolean,
+    progressCallback: TtsGenerateProgressCallback?,
+    /** A hold of [nativeHoldReference] (a live pipeline keeps its reference audio for the run); 0 acquires the buffer of the options for this call. */
+    referenceHold: Long,
   ): HashMap<String, Any>?
 
   /**
-   * Same as [nativeGenerateWithOptions] with Sherpa progress via [progressCallback].
+   * Stops the batch generations of the instance that run with an operationId (the quiesce step of a
+   * re-init or a destroy); they end as TTS_CANCELLED. A generation without one finishes on its lease.
    */
   @JvmStatic
-  external fun nativeGenerateWithOptionsWithProgress(
-    instanceId: String,
-    text: String,
-    sid: Int,
-    speed: Float,
-    applyNumSteps: Boolean,
-    numSteps: Int,
-    silenceScale: Float,
-    referenceAudio: FloatArray?,
-    referenceSampleRate: Int,
-    referenceText: String?,
-    extra: HashMap<String, String>?,
-    phonemeCodepoints: Array<IntArray>?,
-    tokens: Array<Array<String>>?,
-    referenceBufferId: String?,
-    textBufferId: String?,
-    progressCallback: TtsGenerateProgressCallback?,
-  ): HashMap<String, Any>?
+  external fun nativeStopRuns(instanceId: String)
 
+  /** Destroy (an unknown id is a no-op); runs `quiesce` once no new use can start; throws coded. */
   @JvmStatic
-  external fun nativeGetSampleRate(instanceId: String): Int
-
-  @JvmStatic
-  external fun nativeGetNumSpeakers(instanceId: String): Int
-
-  @JvmStatic
-  external fun nativeHasInstance(instanceId: String): Boolean
-
-  @JvmStatic
-  external fun nativeUnload(instanceId: String)
+  external fun nativeUnload(instanceId: String, quiesce: Runnable)
 
   @JvmStatic
   external fun nativeShutdownAll()
+
+  /** The sample rate of the engine of the id; 0 when it has none (System TTS probes). */
+  fun sampleRateOf(instanceId: String): Int =
+    try {
+      (nativeInstanceInfo(instanceId)?.get("sampleRate") as? Number)?.toInt() ?: 0
+    } catch (_: NativeCodedException) {
+      0
+    }
+
+  /** True when the id has a usable engine. */
+  fun hasEngine(instanceId: String): Boolean = sampleRateOf(instanceId) > 0
 
   fun readAudioResult(raw: HashMap<String, Any>?): Pair<FloatArray, Int>? {
     if (raw == null) return null
@@ -133,12 +138,5 @@ internal object TtsNative {
     val code = (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() } ?: "TTS_GENERATE_FAILED"
     val message = (raw["error"] as? String)?.takeIf { it.isNotBlank() } ?: "TTS generated empty audio"
     return code to message
-  }
-
-  fun initError(raw: HashMap<String, Any>?): String? {
-    if (raw == null) return "native init returned null"
-    val ok = raw["success"] as? Boolean ?: false
-    if (ok) return null
-    return raw["error"] as? String ?: "TTS init failed"
   }
 }

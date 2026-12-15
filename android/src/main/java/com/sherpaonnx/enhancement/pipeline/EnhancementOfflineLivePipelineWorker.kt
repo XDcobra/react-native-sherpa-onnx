@@ -3,7 +3,7 @@ package com.sherpaonnx.enhancement.pipeline
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.enhancement.core.EnhancementErrorCodes
 import com.sherpaonnx.enhancement.facade.SherpaOnnxEnhancementHelper
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.errors.StartCodesId
@@ -23,11 +23,12 @@ internal class EnhancementOfflineLivePipelineWorker(
   audioInput = audioInputRef,
   textInput = null,
 ) {
-  private val gateKey = "enhancement:$instanceId"
-
   override val outOfMemoryCode = EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY
   override val failureCode = EnhancementErrorCodes.ENHANCEMENT_FAILED
   override val featureName = "speech enhancement"
+
+  override fun isEngineGone(e: Throwable) =
+    e is NativeCodedException && e.code == EnhancementErrorCodes.ENHANCEMENT_INSTANCE_NOT_FOUND
 
   private val outputs = LiveOutputs(StartCodesId.Enhancement, listOf(LiveOutput(LiveBufKind.LIVE_AUDIO, audioOutputEntry.bufferId)))
   override fun liveOutputs(): LiveOutputs = outputs
@@ -49,12 +50,9 @@ internal class EnhancementOfflineLivePipelineWorker(
     )
     if (pcm.isEmpty()) return
 
-    if (!NativeInstanceGate.beginUse(gateKey)) return
-    val denoised = try {
-      SherpaOnnxEnhancementHelper.runOffline(instanceId, pcm, speech.sampleRate)
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
-    }
+    // One native lease per call: a re-init or destroy of the instance stops this pipeline first
+    // (the registry's quiesce step) and waits for the call that runs.
+    val denoised = SherpaOnnxEnhancementHelper.runOffline(instanceId, pcm, speech.sampleRate)
     if (denoised.samples.isNotEmpty()) {
       val result = audioOutputEntry.tryAppendSamples(
         samples = denoised.samples,

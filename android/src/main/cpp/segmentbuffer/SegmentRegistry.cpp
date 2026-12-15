@@ -52,6 +52,7 @@ void notifyAppended(const std::shared_ptr<SegLiveEntry> &entry, const SegRecord 
   }
   entry->lastSegmentEmitWallMs = now;
   const int total = static_cast<int>(entry->segments.size());
+  // The record carries its kind: the store (seg_live_append_segment) defaults it to `speech`.
   if (entry->segmentAppendedEmitter) {
     entry->segmentAppendedEmitter(entry->bufferId, seg, idx, total);
   }

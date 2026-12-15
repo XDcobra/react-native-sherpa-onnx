@@ -1,7 +1,10 @@
 #pragma once
 
 #include "../../livePipeline/OfflineLivePipelineWorker.h"
+#include "../engine/TtsEngineStore.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
+#include "sherpa-onnx-tts-generate-error.h"
+#include "sherpa-onnx-tts-generation-options.h"
 
 #include <memory>
 #include <optional>
@@ -10,38 +13,38 @@
 
 class TtsOfflineLivePipelineWorker : public OfflineLivePipelineWorker {
 public:
+  /**
+   * `engine`: the engine, leased from the registry for the whole run of the pipeline (a re-init or
+   * destroy of the id stops the pipeline and waits for this lease, which the worker thread ends
+   * when its loop ends). `generation`: the options resolved once at the start (the shared parser);
+   * `cloning`: the options of the engine call built from them (reference audio attached), or none
+   * for the plain path.
+   */
   TtsOfflineLivePipelineWorker(
     std::string pipelineId,
     std::string attachedSegmentationEngineId,
     std::shared_ptr<TxtLiveEntry> textInput,
     std::shared_ptr<PaLiveEntry> audioOutput,
-    std::shared_ptr<sherpaonnx::TtsWrapper> wrapper,
-    int32_t defaultSid,
-    float defaultSpeed,
-    std::optional<sherpaonnx::VoiceCloneOptions> voiceClone,
-    std::optional<std::string> defaultLang = std::nullopt,
-    std::optional<int32_t> defaultNumSteps = std::nullopt,
-    std::vector<std::vector<int32_t>> defaultPhonemeCodepoints = {},
-    std::vector<std::vector<std::string>> defaultTokens = {}
+    TtsLease engine,
+    sherpaonnx::TtsGenerationOptions generation,
+    std::optional<sherpaonnx::VoiceCloneOptions> cloning
   );
 
 protected:
   void onSegmentCommitted(const CommittedSegmentRef &segment) override;
-  std::string outOfMemoryCode() const override { return "TTS_OUT_OF_MEMORY"; }
-  std::string failureCode() const override { return "TTS_GENERATE_FAILED"; }
+  std::string outOfMemoryCode() const override { return sherpaonnx::kTtsErrorOom; }
+  std::string failureCode() const override { return sherpaonnx::kTtsErrorGenerate; }
   // Native TTS codes (TTS_LEXICON_MISSING, ...) are kept as the pipeline error code.
   // Without a lexicon every plain-text segment fails the same way.
-  std::vector<std::string> fatalFailureCodes() const override { return {"TTS_LEXICON_MISSING"}; }
+  std::vector<std::string> fatalFailureCodes() const override { return {sherpaonnx::kTtsErrorLexiconMissing}; }
 
 protected:
+  /** The lease ends with the run, so a re-init or destroy of the instance can go on. */
+  void onRunEnded() override;
+
 private:
   std::shared_ptr<PaLiveEntry> audioOutput_;
-  std::shared_ptr<sherpaonnx::TtsWrapper> wrapper_;
-  int32_t defaultSid_ = 0;
-  float defaultSpeed_ = 1.0f;
-  std::optional<sherpaonnx::VoiceCloneOptions> voiceClone_;
-  std::optional<std::string> defaultLang_;
-  std::optional<int32_t> defaultNumSteps_;
-  std::vector<std::vector<int32_t>> defaultPhonemeCodepoints_;
-  std::vector<std::vector<std::string>> defaultTokens_;
+  TtsLease engine_;
+  sherpaonnx::TtsGenerationOptions generation_;
+  std::optional<sherpaonnx::VoiceCloneOptions> cloning_;
 };

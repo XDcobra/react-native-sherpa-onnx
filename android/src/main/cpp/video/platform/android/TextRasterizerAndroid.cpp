@@ -154,9 +154,7 @@ class AndroidTextRasterizer : public TextRasterizer {
                      const TextRequest& r) {
     auto err = static_cast<jstring>(env->GetObjectField(out, gError));
     if (err != nullptr) {
-      const char* c = env->GetStringUTFChars(err, nullptr);
-      std::string msg = c ? c : "";
-      if (c) env->ReleaseStringUTFChars(err, c);
+      std::string msg = sherpaonnx::JStringToUtf8(env, err);
       env->DeleteLocalRef(err);
       return Status::Fail(kErrInvalidArgument, msg);
     }

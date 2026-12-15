@@ -1,5 +1,9 @@
+import {
+  createEngineLifecycle,
+  createInstanceIdFactory,
+} from '../engine/engineLifecycle';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import type {
   LiveAudioBufferIdSource,
@@ -7,7 +11,8 @@ import type {
 } from '../audiobuffer/types';
 import type { LiveTextBufferIdSource } from '../textbuffer/types';
 import { buildAudioTaggingInitBridgeOptions } from './audioTaggingNativeBridge';
-import { isLiveAudioSource, isLiveTextSource, tagLiveOverload } from './live';
+import { tagLiveOverload } from './live';
+import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 import {
   normalizeAudioTaggingNativeResult,
   runOfflineAudioTaggingSegmentation,
@@ -29,7 +34,7 @@ import {
   sdkInitError,
 } from '../provider';
 
-let instanceCounter = 0;
+const nextAudioTaggingInstanceId = createInstanceIdFactory('audio_tagging');
 
 /**
  * Create an audio-tagging engine. Call `destroy()` when finished.
@@ -65,7 +70,7 @@ export async function createAudioTagging(
   }
 
   const bridgeOptions = await buildAudioTaggingInitBridgeOptions(options);
-  const instanceId = `audio_tagging_${++instanceCounter}_${Date.now()}`;
+  const instanceId = nextAudioTaggingInstanceId();
 
   const initResult = await SherpaOnnx.initializeAudioTagging(
     instanceId,
@@ -79,7 +84,12 @@ export async function createAudioTagging(
     );
   }
 
-  let isDestroyed = false;
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: AudioTaggingErrorCode.DESTROYED,
+    instanceId,
+    label: 'Audio tagging engine instance',
+  });
+  const guard = lifecycle.guard;
 
   const tagImpl = async (
     audioOrLive: OfflineAudioBufferIdSource | LiveAudioBufferIdSource,
@@ -93,12 +103,7 @@ export async function createAudioTagging(
     | SegmentedAudioTaggingResult
     | AudioTaggingPipelineHandle
   > => {
-    if (isDestroyed) {
-      throw sdkError(
-        AudioTaggingErrorCode.DESTROYED,
-        `Audio tagging engine instance ${instanceId} has been destroyed`
-      );
-    }
+    guard();
     if (audioOrLive == null) {
       throw sdkError(
         AudioTaggingErrorCode.INVALID_ARGUMENT,
@@ -114,11 +119,13 @@ export async function createAudioTagging(
           `live tag requires options with segmentation`
         );
       }
-      return tagLiveOverload(
-        instanceId,
-        audioOrLive,
-        second,
-        third as AudioTaggingLivePipelineOptions
+      return lifecycle.trackPipeline(
+        await tagLiveOverload(
+          instanceId,
+          audioOrLive,
+          second,
+          third as AudioTaggingLivePipelineOptions
+        )
       );
     }
 
@@ -151,24 +158,11 @@ export async function createAudioTagging(
 
     let audioBufferId: string;
     try {
-      audioBufferId = resolvePipelineAudioBufferId(audioOrLive);
+      audioBufferId = resolveOfflineRunAudioBufferId(audioOrLive);
     } catch (e: any) {
       throw sdkError(
         AudioTaggingErrorCode.INVALID_ARGUMENT,
         `${e?.message ?? String(e)}`
-      );
-    }
-
-    if (
-      typeof audioBufferId !== 'string' ||
-      !audioBufferId.startsWith('off_')
-    ) {
-      throw new Error(
-        `${
-          AudioTaggingErrorCode.INVALID_ARGUMENT
-        }: expected an offline audio buffer (off_...), got ${String(
-          audioBufferId
-        )}`
       );
     }
 
@@ -186,7 +180,7 @@ export async function createAudioTagging(
       null
     );
 
-    return normalizeAudioTaggingNativeResult(res, topK ?? 5);
+    return normalizeAudioTaggingNativeResult(res);
   };
 
   return {
@@ -198,10 +192,10 @@ export async function createAudioTagging(
 
     tag: tagImpl as AudioTaggingEngine['tag'],
 
-    async destroy(): Promise<void> {
-      if (isDestroyed) return;
-      isDestroyed = true;
-      await SherpaOnnx.destroyAudioTagging(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyAudioTagging(instanceId);
+      });
     },
   };
 }

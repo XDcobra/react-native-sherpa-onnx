@@ -1,6 +1,6 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
@@ -14,6 +14,10 @@ import type {
   SpeakerEmbeddingDetectModelResult,
   SpeakerEmbeddingModelType,
 } from './types';
+import {
+  pickDetectPaths,
+  SPEAKER_EMBEDDING_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 export type {
   DetectedModelEntry,
@@ -59,7 +63,7 @@ export async function detectSpeakerEmbeddingModel(
     quantization?: QuantizationPreference;
   }
 ): Promise<SpeakerEmbeddingDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0
@@ -93,8 +97,7 @@ export async function detectSpeakerEmbeddingModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
   const quantization = normalizeQuantization(raw.quantization);
-  const modelFilePath =
-    typeof raw.paths?.model === 'string' ? raw.paths.model.trim() : '';
+  const paths = pickDetectPaths(raw.paths, SPEAKER_EMBEDDING_DETECT_PATH_KEYS);
   const isStreaming = raw.isStreaming === true;
   return {
     success: raw.success,
@@ -107,6 +110,6 @@ export async function detectSpeakerEmbeddingModel(
     ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
     ...(quantization != null ? { quantization } : {}),
     ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(modelFilePath.length > 0 ? { paths: { model: modelFilePath } } : {}),
+    ...(paths ? { paths } : {}),
   };
 }

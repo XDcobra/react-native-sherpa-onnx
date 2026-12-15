@@ -11,11 +11,13 @@
 
 #import "../../SherpaOnnx.h"
 #include "CodedSplit.h"
+#include "LiveTextEventsJsValue.h"
 #include "SoReject.h"
 #include "TextRegistry.h"
 #include "TxtJetsamCaps.h"
 #include "TxtMetaBridge.h"
 #import <React/RCTLog.h>
+#import "SoValueObjC.h"
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -137,50 +139,34 @@ static NSDictionary *txtLiveToDict(TxtLiveEntry &entry) {
     return dict;
 }
 
-static std::unordered_map<std::string, int64_t> g_txt_partial_last_emit_ms;
-static std::mutex g_txt_partial_emit_mutex;
 static __weak SherpaOnnx *g_txt_partial_event_module = nil;
-
-static int64_t txt_now_ms() {
-    using namespace std::chrono;
-    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
-}
 
 extern "C" void txt_set_partial_event_module(SherpaOnnx *module) {
     g_txt_partial_event_module = module;
 }
 
+// The interval gate (partialEventMinIntervalMs) is applied before this call, in
+// txt_dispatch_pipeline_live_text_partial.
 static void txt_ios_partial_emit(
     const std::string &bufferId,
     const char *source,
     int utf16Length,
-    int64_t revisionValue,
-    int64_t partialEventMinIntervalMs
+    int64_t revisionValue
 ) {
-    {
-        std::lock_guard<std::mutex> emitLock(g_txt_partial_emit_mutex);
-        int64_t nowMs = txt_now_ms();
-        auto found = g_txt_partial_last_emit_ms.find(bufferId);
-        if (found != g_txt_partial_last_emit_ms.end()) {
-            if (partialEventMinIntervalMs > 0 &&
-                (nowMs - found->second) < partialEventMinIntervalMs) {
-                return;
-            }
-        }
-        g_txt_partial_last_emit_ms[bufferId] = nowMs;
+    // A throttled callback can arrive on the shared timer thread.
+    @autoreleasepool {
+        SherpaOnnx *bridge = g_txt_partial_event_module;
+        if (bridge == nil) return;
+        const std::string idForDelivery = bufferId;
+        NSDictionary *body = SoValueToNSDictionary(sherpaonnx::events::BuildLiveTextPartialValue(
+            bufferId, source ? source : "unknown", utf16Length, revisionValue));
+        dispatch_async(dispatch_get_main_queue(), ^{
+            // Writers can enqueue out of order. Check at delivery on this serial queue.
+            if (bridge != g_txt_partial_event_module ||
+                !txt_claim_partial_delivery(idForDelivery, revisionValue)) return;
+            [bridge sendEventWithName:@"pipelineLiveTextPartial" body:body];
+        });
     }
-    SherpaOnnx *bridge = g_txt_partial_event_module;
-    if (bridge == nil) return;
-    NSString *bid = [NSString stringWithUTF8String:bufferId.c_str()];
-    NSString *src = source ? [NSString stringWithUTF8String:source] : @"unknown";
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [bridge sendEventWithName:@"pipelineLiveTextPartial" body:@{
-            @"liveBufferId": bid ?: @"",
-            @"source": src ?: @"unknown",
-            @"utf16Length": @(utf16Length),
-            @"revision": @(revisionValue),
-        }];
-    });
 }
 
 __attribute__((constructor))
@@ -196,12 +182,9 @@ static void txt_emit_live_text_segment_event(
 ) {
     if (module == nil) return;
 
-    NSMutableDictionary *body = [NSMutableDictionary dictionary];
-    body[@"liveBufferId"] = liveBufferId ?: @"";
-    body[@"totalSegments"] = @(totalSegments);
-    body[@"source"] = [NSString stringWithUTF8String:segment.source.c_str()] ?: @"unknown";
-    body[@"segmentIndex"] = @(segment.segmentIndex);
-    body[@"utf16Length"] = @(txt_utf16_length(segment.text));
+    NSDictionary *body = SoValueToNSDictionary(sherpaonnx::events::BuildLiveTextSegmentAppendedValue(
+        liveBufferId ? std::string(liveBufferId.UTF8String ?: "") : std::string(), segment.source,
+        segment.segmentIndex, txt_utf16_length(segment.text), totalSegments));
 
     dispatch_async(dispatch_get_main_queue(), ^{
         [module sendEventWithName:@"pipelineLiveTextSegmentAppended" body:body];
@@ -555,10 +538,6 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         std::string bid = [bufferId UTF8String] ?: "";
         // Shared release (same as Android); an unknown id is not an error.
         txt_release_buffer(bid);
-        {
-            std::lock_guard<std::mutex> emitLock(g_txt_partial_emit_mutex);
-            g_txt_partial_last_emit_ms.erase(bid);
-        }
         resolve(nil);
     } catch (const std::exception &e) {
         txtRejectWithStdException(reject, e);

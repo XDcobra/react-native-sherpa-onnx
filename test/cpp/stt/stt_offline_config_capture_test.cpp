@@ -4,6 +4,7 @@
 // compared with test/fixtures/stt/offline-config-golden.txt. Set SHERPA_STT_CONFIG_GOLDEN_WRITE=1
 // to rewrite that file from the current code (then review the diff).
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "stt_test_init.h"
 #include "sherpa-onnx-stt-offline-config.h"
 #include "sherpa-onnx-model-detect.h"
 
@@ -194,12 +195,12 @@ std::string Capture(bool viaDetect, const std::string& type, const Options& o) {
     detect.paths = AllPaths();
     detect.detectedModels.push_back({type, "/m"});
     sherpaonnx::g_sttDetectStubResult = &detect;
-    r = stt.initialize("/m", "", std::nullopt, false, hotwords, score, threads,
+    r = stt_test::InitAuto(stt, "/m", "", std::nullopt, false, hotwords, score, threads,
                        std::string("cpu"), fsts, fars, std::nullopt, wh, sv, ca, fn, qw, co, unit,
                        std::nullopt);
     sherpaonnx::g_sttDetectStubResult = nullptr;
   } else {
-    r = stt.initializeCustom(type, AllPaths(), false, hotwords, score, threads, std::string("cpu"),
+    r = stt_test::InitCustom(stt, type, AllPaths(), false, hotwords, score, threads, std::string("cpu"),
                              fsts, fars, std::nullopt, wh, sv, ca, fn, qw, co, unit, std::nullopt);
   }
   sherpaonnx::SttOfflineConfigCaptureForTesting() = nullptr;
@@ -280,4 +281,17 @@ TEST(SttOfflineConfig, OnlyTheOfflineKindsHaveAConfig) {
   }
   EXPECT_FALSE(sherpaonnx::OfflineConfigSupportsKind(sherpaonnx::SttModelKind::kUnknown));
   EXPECT_FALSE(sherpaonnx::OfflineConfigSupportsKind(sherpaonnx::SttModelKind::kToneCtc));
+}
+
+// The resolve step asks OfflineConfigSupportsKind; the config build is the authority: for every
+// kind of the table the two agree (a kind the build refuses is a kind the resolve step refuses).
+TEST(SttOfflineConfig, SupportsKindAgreesWithTheConfigBuild) {
+  for (int k = 0; k < 64; ++k) {
+    const auto kind = static_cast<sherpaonnx::SttModelKind>(k);
+    sherpa_onnx::cxx::OfflineRecognizerConfig config;
+    const bool built = !sherpaonnx::FillOfflineModelConfig(kind, sherpaonnx::SttModelPaths{},
+                                                           sherpaonnx::SttOfflineConfigOptions{}, &config)
+                            .has_value();
+    EXPECT_EQ(sherpaonnx::OfflineConfigSupportsKind(kind), built) << k;
+  }
 }

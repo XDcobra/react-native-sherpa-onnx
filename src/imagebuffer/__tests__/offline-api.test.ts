@@ -292,7 +292,7 @@ describe('offline ImageBuffer public API', () => {
         { kind: 'fs', path: '/tmp/a.jpg' },
         { signal: controller.signal }
       )
-    ).rejects.toMatchObject({ code: 'IMAGE_CANCELLED' });
+    ).rejects.toMatchObject({ code: 'IMAGE_CANCELLED', name: 'AbortError' });
     expect(mockNative.createOfflineImageBufferFromFiles).not.toHaveBeenCalled();
   });
 

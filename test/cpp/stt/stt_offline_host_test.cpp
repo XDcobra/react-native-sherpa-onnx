@@ -1,6 +1,9 @@
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "stt_test_init.h"
+#include "sherpa-onnx-stt-offline-config.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-stt-online-guard.h"
+#include "init/SoEngineRegistry.h"
 #include "ort/OomInjection.h"
 #include "ort/ProviderLadder.h"
 
@@ -85,6 +88,26 @@ std::string MetadataOnlyOnnx(
 
 }  // namespace
 
+// A hotword needs a letter; a letter is an ASCII letter or any non-ASCII character, so a Chinese,
+// accented or Cyrillic hotword is valid (a digits-only line still is not).
+TEST(SttOfflineHost, HotwordsFileAcceptsNonAsciiLetters) {
+  const auto dir = std::filesystem::temp_directory_path() / "sherpa_stt_hotwords_host_test";
+  std::filesystem::create_directories(dir);
+  auto write = [&](const char* name, const std::string& text) {
+    const auto path = (dir / name).string();
+    std::ofstream out(path, std::ios::binary);
+    out << text;
+    return path;
+  };
+  EXPECT_FALSE(sherpaonnx::ValidateSttHotwordsFile(write("zh.txt", "\xE6\xB7\xB1\xE5\xBA\xA6\xE5\xAD\xA6\xE4\xB9\xA0\n")).has_value());
+  EXPECT_FALSE(sherpaonnx::ValidateSttHotwordsFile(write("zh_score.txt", "\xE6\xB7\xB1\xE5\xBA\xA6\xE5\xAD\xA6\xE4\xB9\xA0 :2.5\nM\xC3\xBCller\n")).has_value());
+  EXPECT_FALSE(sherpaonnx::ValidateSttHotwordsFile(write("ascii.txt", "hello world\n")).has_value());
+  const auto digits = sherpaonnx::ValidateSttHotwordsFile(write("digits.txt", "12345\n"));
+  ASSERT_TRUE(digits.has_value());
+  EXPECT_NE(digits->find("at least one letter"), std::string::npos) << *digits;
+  std::filesystem::remove_all(dir);
+}
+
 TEST(SttOfflineHost, NotInitializedUntilCreate) {
   sherpaonnx::SttWrapper stt;
   EXPECT_FALSE(stt.isInitialized());
@@ -99,7 +122,7 @@ TEST(SttOfflineHost, TranscribeBeforeInitThrows) {
 TEST(SttOfflineHost, InitCustomRejectsUnknownType) {
   sherpaonnx::SttWrapper stt;
   sherpaonnx::SttModelPaths paths;
-  const auto r = stt.initializeCustom("not_a_real_model", paths);
+  const auto r = stt_test::InitCustom(stt, "not_a_real_model", paths);
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(r.error.empty());
   EXPECT_FALSE(stt.isInitialized());
@@ -108,7 +131,7 @@ TEST(SttOfflineHost, InitCustomRejectsUnknownType) {
 TEST(SttOfflineHost, InitCustomRejectsMissingPaths) {
   sherpaonnx::SttWrapper stt;
   sherpaonnx::SttModelPaths paths;
-  const auto r = stt.initializeCustom("whisper", paths);
+  const auto r = stt_test::InitCustom(stt, "whisper", paths);
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(stt.isInitialized());
 }
@@ -124,7 +147,7 @@ sherpaonnx::SttModelPaths FakeTransducerPaths() {
 
 TEST(SttOfflineHost, InitCustomRejectsBpeModelingUnitWithoutVocab) {
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom(
+  const auto r = stt_test::InitCustom(stt,
       "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
       std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
       nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
@@ -136,7 +159,7 @@ TEST(SttOfflineHost, InitCustomRejectsBpeModelingUnitWithoutVocab) {
 
 TEST(SttOfflineHost, InitCustomRejectsUnknownModelingUnit) {
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom(
+  const auto r = stt_test::InitCustom(stt,
       "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
       std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
       nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
@@ -153,7 +176,7 @@ TEST(SttOfflineHost, InitCustomAcceptsBpeVocabFromPathsForBpeUnit) {
   sherpaonnx::SttWrapper stt;
   auto paths = FakeTransducerPaths();
   paths.bpeVocab = "/nonexistent/bpe.vocab";
-  const auto r = stt.initializeCustom(
+  const auto r = stt_test::InitCustom(stt,
       "transducer", paths, false, std::nullopt, std::nullopt, std::nullopt,
       std::nullopt, std::nullopt, std::nullopt, std::nullopt, nullptr, nullptr,
       nullptr, nullptr, nullptr, nullptr, std::string("cjkchar+bpe"),
@@ -195,7 +218,7 @@ TEST(SttOfflineHost, InitCustomStreamingTransducerIsCodedErrorNotProcessExit) {
                           {"T", "141"}});
   for (const char* type : {"transducer", "nemo_transducer"}) {
     sherpaonnx::SttWrapper stt;
-    const auto r = stt.initializeCustom(type, fake.paths);
+    const auto r = stt_test::InitCustom(stt, type, fake.paths);
     EXPECT_FALSE(r.success) << type;
     EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos)
         << type << ": " << r.error;
@@ -206,7 +229,7 @@ TEST(SttOfflineHost, InitCustomStreamingTransducerIsCodedErrorNotProcessExit) {
 TEST(SttOfflineHost, InitCustomNemoStreamingEncoderIsCodedError) {
   FakeTransducerDir fake({{"cache_last_channel_dim1", "24"}});
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom("nemo_transducer", fake.paths);
+  const auto r = stt_test::InitCustom(stt, "nemo_transducer", fake.paths);
   EXPECT_FALSE(r.success);
   EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos) << r.error;
 }
@@ -238,7 +261,7 @@ TEST(SttOfflineHost, OfflineGuardRejectsRealStreamingTransducer) {
   paths.joiner = dir + "/joiner.onnx";
   paths.tokens = dir + "/tokens.txt";
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom("transducer", paths);
+  const auto r = stt_test::InitCustom(stt, "transducer", paths);
   EXPECT_FALSE(r.success);
   EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos) << r.error;
   EXPECT_FALSE(stt.isInitialized());
@@ -268,7 +291,7 @@ TEST(SttOfflineHost, InitTranscribeWithRealModel) {
   paths.ctcModel = EnvOrEmpty("SHERPA_STT_OFFLINE_CTC");
 
   sherpaonnx::SttWrapper stt;
-  const auto init = stt.initializeCustom(modelType, paths);
+  const auto init = stt_test::InitCustom(stt, modelType, paths);
   ASSERT_TRUE(init.success) << init.error;
   ASSERT_TRUE(stt.isInitialized());
 
@@ -280,13 +303,106 @@ TEST(SttOfflineHost, InitTranscribeWithRealModel) {
   EXPECT_FALSE(stt.isInitialized());
 }
 
+// The registry with the real model: a held lease makes a re-init answer busy and the engine keeps
+// working; a re-init replaces the engine; a failed re-init leaves the id uninitialized (every use
+// is kNotFound) and a later init works; a destroy during a lease resolves at once and the engine is
+// released when the lease ends. Opt-in like the test above (same env variables).
+TEST(SttOfflineHost, ReinitUnderLeasesWithTheRealModel) {
+  if (!HostInferenceEnabled()) {
+    GTEST_SKIP() << "Opt-in inference off (set SHERPA_HOST_INFERENCE=1 to enable)";
+  }
+  const std::string modelType = EnvOrEmpty("SHERPA_STT_OFFLINE_TYPE");
+  const std::string tokens = EnvOrEmpty("SHERPA_STT_OFFLINE_TOKENS");
+  if (modelType.empty() || tokens.empty() || !FileExists(tokens)) {
+    GTEST_SKIP() << "Set SHERPA_STT_OFFLINE_TYPE + path env vars (see InitTranscribeWithRealModel)";
+  }
+  sherpaonnx::SttModelPaths paths;
+  paths.tokens = tokens;
+  paths.whisperEncoder = EnvOrEmpty("SHERPA_STT_OFFLINE_WHISPER_ENCODER");
+  paths.whisperDecoder = EnvOrEmpty("SHERPA_STT_OFFLINE_WHISPER_DECODER");
+  paths.encoder = EnvOrEmpty("SHERPA_STT_OFFLINE_ENCODER");
+  paths.decoder = EnvOrEmpty("SHERPA_STT_OFFLINE_DECODER");
+  paths.joiner = EnvOrEmpty("SHERPA_STT_OFFLINE_JOINER");
+  paths.paraformerModel = EnvOrEmpty("SHERPA_STT_OFFLINE_PARAFORMER");
+  paths.ctcModel = EnvOrEmpty("SHERPA_STT_OFFLINE_CTC");
+
+  sherpaonnx::SoEngineRegistry<sherpaonnx::SttWrapper> registry(std::chrono::milliseconds(200));
+  const auto load = [&](const sherpaonnx::SttModelPaths& p) {
+    return [&modelType, p](sherpaonnx::SttWrapper& engine) {
+      return stt_test::InitCustom(engine, modelType, p).success;
+    };
+  };
+  ASSERT_EQ(registry.reinit("s", load(paths)), sherpaonnx::SoRegistryStatus::kOk);
+  std::vector<float> silence(16000, 0.f);
+  {
+    // A held lease: the re-init answers busy after the drain wait and the engine keeps working.
+    auto lease = registry.acquire("s");
+    ASSERT_TRUE(lease);
+    EXPECT_EQ(registry.reinit("s", load(paths)), sherpaonnx::SoRegistryStatus::kBusy);
+    EXPECT_TRUE(lease->isInitialized());
+    (void)lease->transcribeSamples(silence, 16000);
+  }
+  const sherpaonnx::SttWrapper* before = registry.acquire("s").get();
+  ASSERT_EQ(registry.reinit("s", load(paths)), sherpaonnx::SoRegistryStatus::kOk);
+  EXPECT_NE(registry.acquire("s").get(), before);
+  // A failed re-init: registered but uninitialized, every use is kNotFound; a later init works.
+  sherpaonnx::SttModelPaths missing = paths;
+  missing.tokens = "/no/such/tokens.txt";
+  EXPECT_EQ(registry.reinit("s", load(missing)), sherpaonnx::SoRegistryStatus::kLoadFailed);
+  EXPECT_TRUE(registry.registered("s"));
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  EXPECT_FALSE(registry.acquire("s", &status));
+  EXPECT_EQ(status, sherpaonnx::SoRegistryStatus::kNotFound);
+  ASSERT_EQ(registry.reinit("s", load(paths)), sherpaonnx::SoRegistryStatus::kOk);
+  // A destroy during a run resolves at once; the run finishes on its engine.
+  {
+    auto lease = registry.acquire("s");
+    ASSERT_TRUE(lease);
+    EXPECT_EQ(registry.remove("s"), sherpaonnx::SoRegistryStatus::kOk);
+    EXPECT_FALSE(registry.acquire("s", &status));
+    EXPECT_EQ(status, sherpaonnx::SoRegistryStatus::kNotFound);
+    EXPECT_TRUE(lease->isInitialized());
+    (void)lease->transcribeSamples(silence, 16000);
+  }
+  EXPECT_FALSE(registry.registered("s"));
+}
+
+// An effective option echoes back: hotwords on a transducer run modified_beam_search. Opt-in: a
+// real offline transducer (SHERPA_STT_OFFLINE_TYPE=transducer plus its paths) and a hotwords file
+// (SHERPA_STT_OFFLINE_HOTWORDS).
+TEST(SttOfflineHost, HotwordsEchoTheModifiedBeamSearchDecodingMethod) {
+  if (!HostInferenceEnabled()) {
+    GTEST_SKIP() << "Opt-in inference off (set SHERPA_HOST_INFERENCE=1 to enable)";
+  }
+  const std::string hotwords = EnvOrEmpty("SHERPA_STT_OFFLINE_HOTWORDS");
+  const std::string tokens = EnvOrEmpty("SHERPA_STT_OFFLINE_TOKENS");
+  if (EnvOrEmpty("SHERPA_STT_OFFLINE_TYPE") != "transducer" || hotwords.empty() || !FileExists(hotwords) ||
+      tokens.empty() || !FileExists(tokens)) {
+    GTEST_SKIP() << "Set SHERPA_STT_OFFLINE_TYPE=transducer (+ ENCODER/DECODER/JOINER/TOKENS) and "
+                    "SHERPA_STT_OFFLINE_HOTWORDS";
+  }
+  sherpaonnx::SttModelPaths paths;
+  paths.tokens = tokens;
+  paths.encoder = EnvOrEmpty("SHERPA_STT_OFFLINE_ENCODER");
+  paths.decoder = EnvOrEmpty("SHERPA_STT_OFFLINE_DECODER");
+  paths.joiner = EnvOrEmpty("SHERPA_STT_OFFLINE_JOINER");
+  sherpaonnx::SttWrapper plain;
+  const auto without = stt_test::InitCustom(plain, "transducer", paths);
+  ASSERT_TRUE(without.success) << without.error;
+  EXPECT_EQ(without.decodingMethod, "greedy_search");
+  sherpaonnx::SttWrapper boosted;
+  const auto with = stt_test::InitCustom(boosted, "transducer", paths, false, hotwords);
+  ASSERT_TRUE(with.success) << with.error;
+  EXPECT_EQ(with.decodingMethod, "modified_beam_search");
+}
+
 // The attempt list: out of memory ends it and sets the code. The injection point sits inside
 // the ladder's build step (the path a real std::bad_alloc from Create takes); a model-less host
 // test never reaches a real Create.
 TEST(SttOfflineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
   sherpaonnx::SetOomInjectionOverride("stt:init");
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom(
+  const auto r = stt_test::InitCustom(stt,
       "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
       std::nullopt, std::string("cpu\ncpu"));
   sherpaonnx::SetOomInjectionOverride(nullptr);
@@ -303,7 +419,7 @@ TEST(SttOfflineHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
 
 TEST(SttOfflineHost, AStringProviderIsOneAttemptAndAnUnknownOneIsUnavailable) {
   sherpaonnx::SttWrapper stt;
-  const auto r = stt.initializeCustom(
+  const auto r = stt_test::InitCustom(stt,
       "transducer", FakeTransducerPaths(), false, std::nullopt, std::nullopt,
       std::nullopt, std::string("no-such-provider"));
   EXPECT_FALSE(r.success);
@@ -321,7 +437,7 @@ TEST(SttOfflineHost, InitCustomQnnSetNeedsExistingContextBinaries) {
   sherpaonnx::SttModelPaths paths;
   paths.qnn.model = "/nonexistent/model.bin";
   paths.tokens = "/nonexistent/tokens.txt";
-  const auto r = stt.initializeCustom("sense_voice", paths, false, std::nullopt, std::nullopt,
+  const auto r = stt_test::InitCustom(stt, "sense_voice", paths, false, std::nullopt, std::nullopt,
                                       std::nullopt, std::string("qnn"));
   EXPECT_FALSE(r.success);
   EXPECT_EQ(r.errorCode, "STT_INVALID_ARGUMENT") << r.error;
@@ -335,7 +451,7 @@ TEST(SttOfflineHost, InitCustomQnnSetCannotBeMixedWithOnnxFiles) {
   paths.qnn.model = "/nonexistent/model.bin";
   paths.ctcModel = "/nonexistent/model.onnx";
   paths.tokens = "/nonexistent/tokens.txt";
-  const auto r = stt.initializeCustom("sense_voice", paths);
+  const auto r = stt_test::InitCustom(stt, "sense_voice", paths);
   EXPECT_FALSE(r.success);
   EXPECT_NE(r.error.find("cannot be mixed"), std::string::npos) << r.error;
 }

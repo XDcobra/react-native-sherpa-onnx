@@ -33,6 +33,9 @@ class ActivePipelineStopTest {
       if (stopsOnRequest) running.set(false)
     }
 
+    /** Ends a worker that ignores [stop], so the registry's watcher of it ends too. */
+    fun end() = running.set(false)
+
     override fun flush(): CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
 
     override fun reset(): CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit)
@@ -58,5 +61,6 @@ class ActivePipelineStopTest {
     assertFalse(ActivePipelineStop.stopForReplace("i1", active, timeoutMs = 100))
     assertEquals("pipe_stuck", active["i1"])
     assertTrue(worker.isRunning)
+    worker.end()
   }
 }

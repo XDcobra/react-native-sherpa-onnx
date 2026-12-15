@@ -14,9 +14,13 @@ jest.mock('../../textbuffer', () => ({
   })),
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/tts'),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/tts'),
+    }
+  )
+);
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { getPipelineTextBufferInfo } from '../../textbuffer';

@@ -56,9 +56,7 @@ std::string TakeException(JNIEnv* env) {
   if (m != nullptr) {
     auto s = static_cast<jstring>(env->CallObjectMethod(t, m));
     if (s != nullptr && !env->ExceptionCheck()) {
-      const char* u = env->GetStringUTFChars(s, nullptr);
-      msg = u;
-      env->ReleaseStringUTFChars(s, u);
+      msg = sherpaonnx::JStringToUtf8(env, s);
       env->DeleteLocalRef(s);
     }
     env->ExceptionClear();
@@ -115,9 +113,7 @@ Status DecodeAndroid(const std::string& path, int maxSide, DecodedImage* out) {
     AndroidBitmap_unlockPixels(env, bmp);
     auto name = static_cast<jstring>(env->CallStaticObjectMethod(gClass, gName));
     if (name != nullptr && !env->ExceptionCheck()) {
-      const char* u = env->GetStringUTFChars(name, nullptr);
-      out->decoder = u;
-      env->ReleaseStringUTFChars(name, u);
+      out->decoder = sherpaonnx::JStringToUtf8(env, name);
       env->DeleteLocalRef(name);
     }
     TakeException(env);

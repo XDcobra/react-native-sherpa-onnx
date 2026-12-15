@@ -11,9 +11,18 @@
  * After extraction, use listModelsAtPath and `{ kind: 'fs', path }` from the main package.
  */
 
+import { sdkError } from '../sdkError';
+import {
+  createDownloadAbortError,
+  DOWNLOAD_ERROR_CODES,
+} from '../download/sources/errors';
 import { DeviceEventEmitter, Platform } from 'react-native';
 import { readDir, stat, exists } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
+import {
+  cancelNativeOperation,
+  reportProgress,
+} from '../pipeline/operationProgress';
 import { extractTarBz2 } from './extractTarBz2';
 import { probeArchiveIntegrity } from './archiveIntegrity';
 import type {
@@ -178,9 +187,7 @@ export async function extractArchive(
   const nativeExtra = { skipEntries, operationId };
 
   if (signal?.aborted) {
-    const err = new Error('Extraction aborted');
-    err.name = 'AbortError';
-    throw err;
+    throw createDownloadAbortError('Extraction aborted');
   }
 
   const useAssetStream =
@@ -255,19 +262,14 @@ async function extractFromAsset(
           return;
         }
         const safePercent = Math.max(0, Math.min(100, event.percent));
-        onProgress({ ...event, percent: safePercent });
+        reportProgress(onProgress, { ...event, percent: safePercent });
       }
     );
   }
 
   if (signal) {
-    const onAbort = () => {
-      try {
-        SherpaOnnx.cancelExtraction(operationId);
-      } catch {
-        // ignore
-      }
-    };
+    const onAbort = () =>
+      cancelNativeOperation(() => SherpaOnnx.cancelExtraction(operationId));
     signal.addEventListener('abort', onAbort);
     removeAbortListener = () => signal.removeEventListener('abort', onAbort);
   }
@@ -286,9 +288,7 @@ async function extractFromAsset(
 
     if (!result.success && result.paused) {
       if (signal?.aborted) {
-        const err = new Error(result.reason || 'Extraction aborted');
-        err.name = 'AbortError';
-        throw err;
+        throw createDownloadAbortError(result.reason || 'Extraction aborted');
       }
       return {
         success: false,
@@ -302,11 +302,10 @@ async function extractFromAsset(
 
     if (!result.success) {
       const message = result.reason ?? 'Extraction failed';
-      const error = new Error(message);
-      if (signal?.aborted || /cancel/i.test(message)) {
-        error.name = 'AbortError';
+      if (signal?.aborted) {
+        throw createDownloadAbortError(message);
       }
-      throw error;
+      throw sdkError(DOWNLOAD_ERROR_CODES.EXTRACT_FAILED, message);
     }
     return {
       success: true,

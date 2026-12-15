@@ -6,6 +6,7 @@
 #include "PaLiveEntry.h"
 #include "TextRegistry.h"
 #include "sherpa-onnx-kws-engine-wrapper.h"
+#include "init/SoEngineRegistry.h"
 
 #include <condition_variable>
 #include <deque>
@@ -20,9 +21,13 @@
  */
 class KwsStreamingPipelineWorker : public StreamingPipelineWorker {
  public:
-  /** inputCursorId: the input cursor the start opened (StartLease); the worker releases it. */
+  /**
+   * `wrapper`: the engine, leased for the whole run of the pipeline (a re-init or destroy of the id
+   * stops the pipeline through the registry's quiesce step and waits for the lease to end).
+   * inputCursorId: the input cursor the start opened (StartLease); the worker releases it.
+   */
   KwsStreamingPipelineWorker(
-      sherpaonnx::KwsEngineWrapper *wrapper,
+      sherpaonnx::SoEngineLease<sherpaonnx::KwsEngineWrapper> wrapper,
       const std::string &streamId,
       std::shared_ptr<PaLiveEntry> inputEntry,
       int inputCursorId,
@@ -52,11 +57,11 @@ class KwsStreamingPipelineWorker : public StreamingPipelineWorker {
   void drainRemainingCommands();
   void joinThread();
 
-  sherpaonnx::KwsEngineWrapper *wrapper_;
+  sherpaonnx::SoEngineLease<sherpaonnx::KwsEngineWrapper> wrapper_;
   std::string streamId_;
   std::shared_ptr<PaLiveEntry> inputEntry_;
   std::shared_ptr<TxtLiveEntry> outputEntry_;
-  int chunkSize_ = 1600;
+  int chunkSize_{};  // set by the constructor, from the shared resolve
 
   std::thread workerThread_;
   std::mutex mtx_;

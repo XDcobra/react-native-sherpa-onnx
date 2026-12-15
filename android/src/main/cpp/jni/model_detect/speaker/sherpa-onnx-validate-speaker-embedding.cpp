@@ -1,5 +1,7 @@
 #include "sherpa-onnx-validate-speaker-embedding.h"
 
+#include "init/SoRequiredPaths.h"
+
 #include <cstddef>
 
 namespace sherpaonnx {
@@ -25,19 +27,6 @@ static const SpeakerEmbeddingFieldRequirement* GetRequirements(
     }
 }
 
-static const char* SpeakerEmbeddingKindToName(SpeakerEmbeddingModelKind kind) {
-    switch (kind) {
-        case SpeakerEmbeddingModelKind::kWespeaker:
-            return "wespeaker";
-        case SpeakerEmbeddingModelKind::k3dSpeaker:
-            return "3d-speaker";
-        case SpeakerEmbeddingModelKind::kNemo:
-            return "nemo";
-        default:
-            return "Unknown";
-    }
-}
-
 } // namespace
 
 SpeakerEmbeddingValidationResult ValidateSpeakerEmbeddingPaths(
@@ -58,12 +47,7 @@ SpeakerEmbeddingValidationResult ValidateSpeakerEmbeddingPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("SpeakerEmbedding ") + SpeakerEmbeddingKindToName(kind) +
-                       ": missing required files in " + modelDir + ": ";
-        for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-            if (i > 0) result.error += ", ";
-            result.error += result.missingRequired[i];
-        }
+        result.error = FormatMissingRequiredKeys(SpeakerEmbeddingModelKindDisplayName(kind), modelDir, result.missingRequired);
     }
     return result;
 }

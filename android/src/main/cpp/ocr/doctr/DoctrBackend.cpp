@@ -1,4 +1,5 @@
 #include "DoctrBackend.h"
+#include "../../common/SoReleaseNoThrow.h"
 
 #include "DoctrDbPostprocess.h"
 #include "DoctrImageOps.h"
@@ -55,7 +56,7 @@ std::string FirstOutputName(Ort::Session& session) {
 DoctrBackend::DoctrBackend() = default;
 
 DoctrBackend::~DoctrBackend() {
-  Release();
+  sherpaonnx::SoReleaseNoThrow([this] { Release(); });
 }
 
 void DoctrBackend::Load(const std::string& model_dir, const OcrLoadOptions& options) {

@@ -6,6 +6,12 @@
 import { TurboModuleRegistry } from 'react-native';
 
 import type { Spec } from '../NativeSherpaOnnx';
+import { sdkError } from '../sdkError';
+import {
+  mapNativeError,
+  matchNativeCode,
+  nativeErrorCode,
+} from '../nativeBridge/nativeErrors';
 import {
   detectDocumentFormat,
   extractDocumentImages,
@@ -49,6 +55,7 @@ export const ReaderErrorCode = {
   SIDECAR_INVALID: 'READER_SIDECAR_INVALID',
   /** A sidecar of another document or model, or with pages this document does not have. */
   SIDECAR_MISMATCH: 'READER_SIDECAR_MISMATCH',
+  SIDECAR_WRITE: 'READER_SIDECAR_WRITE',
 } as const;
 
 export type ReaderErrorCodeValue =
@@ -61,14 +68,7 @@ const KEY_PATTERN = /^[A-Za-z0-9_-]+$/;
 const ownedImageBuffers = new Map<string, string>();
 
 function readerError(code: string, message: string): Error {
-  return Object.assign(new Error(`${code}: ${message}`), { code });
-}
-
-function nativeCode(err: unknown): string | undefined {
-  const code = (err as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && code.startsWith('READER_')
-    ? code
-    : undefined;
+  return sdkError(code, message);
 }
 
 /** @internal Maps `READER_*` rejections onto `error.code`. */
@@ -76,13 +76,9 @@ export async function callNative<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err: unknown) {
-    const code = nativeCode(err);
-    if (code) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw Object.assign(err instanceof Error ? err : new Error(msg), {
-        code,
-      });
-    }
+    const code = matchNativeCode(err, { prefix: 'READER_' });
+    if (code)
+      throw mapNativeError(err, { prefix: 'READER_', fallbackCode: code });
     throw err;
   }
 }
@@ -282,10 +278,7 @@ export async function loadReaderDocument(
         });
         imageBufferId = images.buffer;
       } catch (err: unknown) {
-        if (
-          (err as { code?: string } | null)?.code !==
-          DocumentErrorCode.NO_IMAGES
-        ) {
+        if (nativeErrorCode(err) !== DocumentErrorCode.NO_IMAGES) {
           throw err;
         }
       }

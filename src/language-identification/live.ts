@@ -1,20 +1,9 @@
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  markPipelineCompletionHandled,
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
 import type {
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
   PipelineAudioBufferIdSource,
 } from '../audiobuffer/types';
-import type {
-  StreamingPipelineCompletion,
-  StreamingPipelineStatus,
-} from '../audiobuffer/streamingPipelineTypes';
 import { validateLiveOfflinePipelineOptions } from '../livePipeline';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
@@ -23,10 +12,6 @@ import {
   getSegmentationEngineInfo,
 } from '../segment';
 import { resolveLiveSegmentBufferId } from '../segmentbuffer';
-import type {
-  LiveSegmentBufferIdSource,
-  LiveSegmentBufferRef,
-} from '../segmentbuffer/types';
 import {
   readLiveTextSegment,
   resolvePipelineTextBufferId,
@@ -34,7 +19,6 @@ import {
 } from '../textbuffer';
 import type {
   LiveTextBufferIdSource,
-  LiveTextBufferRef,
   LiveTextSegment,
   PipelineTextBufferIdSource,
 } from '../textbuffer/types';
@@ -46,71 +30,24 @@ import type {
 } from './types';
 import type { LanguageIdPipelineHandle } from './streamingTypes';
 import { sdkError } from '../sdkError';
-
-export function isLiveAudioSource(
-  buffer: unknown
-): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-export function isLiveTextSource(
-  buffer: unknown
-): buffer is LiveTextBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('txt_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveTextBufferRef).info === 'object' &&
-    (buffer as LiveTextBufferRef).info?.kind === 'liveTextBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-export function isLiveSegmentSource(
-  buffer: unknown
-): buffer is LiveSegmentBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('seg_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveSegmentBufferRef).info === 'object' &&
-    (buffer as LiveSegmentBufferRef).info?.kind === 'liveSegmentBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
+import {
+  isLiveAudioSource,
+  isLiveTextSource,
+  isLiveSegmentSource,
+} from '../livePipeline/sources';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 function assertLiveOptions(options: LanguageIdLivePipelineOptions): void {
-  if (options?.onSegment != null && typeof options.onSegment !== 'function') {
-    throw sdkError(
-      LanguageIdErrorCode.INVALID_ARGUMENT,
-      `options.onSegment must be a function`
-    );
-  }
-  if (
-    options?.onLanguageChanged != null &&
-    typeof options.onLanguageChanged !== 'function'
-  ) {
-    throw sdkError(
-      LanguageIdErrorCode.INVALID_ARGUMENT,
-      `options.onLanguageChanged must be a function`
-    );
-  }
+  assertCallbackOption(
+    options?.onSegment,
+    LanguageIdErrorCode.INVALID_ARGUMENT,
+    'options.onSegment'
+  );
+  assertCallbackOption(
+    options?.onLanguageChanged,
+    LanguageIdErrorCode.INVALID_ARGUMENT,
+    'options.onLanguageChanged'
+  );
 }
 
 function mapTextSegmentToLanguageIdEvent(
@@ -160,97 +97,42 @@ function mapTextSegmentToLanguageIdEvent(
   };
 }
 
-function createLanguageIdPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedEngineId: string,
+function subscribeLanguageIdEvents(
   textOut: LiveTextBufferIdSource,
   onSegment?: (event: LanguageIdSegmentEvent) => void,
   onLanguageChanged?: (event: LanguageChangedEvent) => void
-): LanguageIdPipelineHandle {
+): (() => void) | null {
   let previousLang: string | null = null;
-  let unsubEvents: (() => void) | null = null;
-
-  if (onSegment || onLanguageChanged) {
-    unsubEvents = subscribeLiveTextBufferEvents(textOut, {
-      onSegment: (event) => {
-        readLiveTextSegment(event, {
-          includeTimestamps: true,
-          includeMeta: true,
+  if (!onSegment && !onLanguageChanged) return null;
+  return subscribeLiveTextBufferEvents(textOut, {
+    onSegment: (event) => {
+      readLiveTextSegment(event, {
+        includeTimestamps: true,
+        includeMeta: true,
+      })
+        .then((segment) => {
+          if (!segment) return;
+          const mapped = mapTextSegmentToLanguageIdEvent(segment);
+          if (!mapped) return;
+          onSegment?.(mapped);
+          if (
+            onLanguageChanged &&
+            (previousLang === null || mapped.lang !== previousLang)
+          ) {
+            onLanguageChanged({
+              previousLang,
+              currentLang: mapped.lang,
+              atUs: mapped.startUs,
+              segmentIndex: mapped.segmentIndex,
+            });
+            previousLang = mapped.lang;
+          } else if (previousLang === null) {
+            previousLang = mapped.lang;
+          }
         })
-          .then((segment) => {
-            if (!segment) return;
-            const mapped = mapTextSegmentToLanguageIdEvent(segment);
-            if (!mapped) return;
-            onSegment?.(mapped);
-            if (
-              onLanguageChanged &&
-              (previousLang === null || mapped.lang !== previousLang)
-            ) {
-              onLanguageChanged({
-                previousLang,
-                currentLang: mapped.lang,
-                atUs: mapped.startUs,
-                segmentIndex: mapped.segmentIndex,
-              });
-              previousLang = mapped.lang;
-            } else if (previousLang === null) {
-              previousLang = mapped.lang;
-            }
-          })
-          .catch(() => undefined);
-      },
-    });
-  }
-
-  let cleanedUp = false;
-  const cleanup = async (flushFinal: boolean): Promise<void> => {
-    if (cleanedUp) return;
-    cleanedUp = true;
-    unsubEvents?.();
-    unsubEvents = null;
-    await detachSegmentationEngine(attachedEngineId, { flushFinal }).catch(
-      () => undefined
-    );
-  };
-
-  const rawCompleted = createStreamingPipelineCompletionPromise(pipelineId);
-  const completed: Promise<StreamingPipelineCompletion> = rawCompleted.then(
-    async (completion) => {
-      await cleanup(completion.reason !== 'error');
-      return completion;
+        .catch(() => undefined);
     },
-    async (err) => {
-      await cleanup(false);
-      throw err;
-    }
-  );
-  markPipelineCompletionHandled(completed);
-
-  return {
-    instanceId,
-    pipelineId,
-    completed,
-    async stop(): Promise<void> {
-      await runStreamingPipelineStop(pipelineId, () =>
-        SherpaOnnx.stopStreamingPipeline(pipelineId)
-      );
-      await completed.catch(() => undefined);
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus(): Promise<StreamingPipelineStatus> {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
+  });
 }
 
 /**
@@ -351,12 +233,15 @@ export async function identifyLiveOverload(
     throw err;
   }
 
-  return createLanguageIdPipelineHandle(
-    instanceId,
-    pipelineId,
-    attached.engineId,
+  const unsubEvents = subscribeLanguageIdEvents(
     textOut,
     options.onSegment,
     options.onLanguageChanged
   );
+  return createLivePipelineHandle({
+    instanceId,
+    pipelineId,
+    attachedEngineId: attached.engineId,
+    removeListeners: unsubEvents ? [unsubEvents] : [],
+  });
 }

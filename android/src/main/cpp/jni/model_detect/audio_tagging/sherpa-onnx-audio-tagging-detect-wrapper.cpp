@@ -6,17 +6,6 @@
 namespace sherpaonnx {
 namespace {
 
-const char* AudioTaggingModelKindToJava(AudioTaggingModelKind kind) {
-  switch (kind) {
-    case AudioTaggingModelKind::kCed:
-      return "ced";
-    case AudioTaggingModelKind::kZipformer:
-      return "zipformer";
-    default:
-      return "unknown";
-  }
-}
-
 }  // namespace
 
 jobject AudioTaggingDetectResultToJava(
@@ -39,7 +28,7 @@ jobject AudioTaggingDetectResultToJava(
   PutBoolean(env, map, mapPut, "success", result.ok);
   PutBoolean(env, map, mapPut, "isStreaming", false);
   PutString(env, map, mapPut, "error", result.error);
-  PutString(env, map, mapPut, "modelType", AudioTaggingModelKindToJava(result.selectedKind));
+  PutString(env, map, mapPut, "modelType", AudioTaggingModelKindToString(result.selectedKind));
 
   jobject detected = BuildDetectedModelsList(env, result.detectedModels);
   if (detected) {

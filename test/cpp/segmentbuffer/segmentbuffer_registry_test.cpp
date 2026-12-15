@@ -396,3 +396,37 @@ TEST_F(SegmentRegistryFixture, Spool_WriteFinalizeFullIfSpooled) {
   ASSERT_NE(off, nullptr);
   EXPECT_FALSE(off->segments.empty());
 }
+
+namespace {
+std::vector<std::string> g_emitted_kinds;
+void CollectKind(const std::string &, const SegRecord &rec, int, int) {
+  g_emitted_kinds.push_back(rec.kind);
+}
+}  // namespace
+
+// The kind defaults to `speech` once, at the store: an append without a kind is stored and
+// emitted (both hooks) as `speech`, so no platform defaults it.
+TEST_F(SegmentRegistryFixture, AppendWithEmptyKindStoresAndEmitsSpeech) {
+  std::string id;
+  std::string err;
+  ASSERT_TRUE(seg_create_live("", 100, "off", "", true, 0, true, 0, &id, &err)) << err;
+  auto entry = seg_get_live_entry(id);
+  ASSERT_NE(entry, nullptr);
+  g_emitted_kinds.clear();
+  entry->segmentAppendedEmitter = [](const std::string &, const SegRecord &rec, int, int) {
+    g_emitted_kinds.push_back(rec.kind);
+  };
+  seg_set_appended_emit_fn(&CollectKind);
+  std::string segId;
+  int segIndex = -1;
+  const bool ok = seg_live_append_segment(id, "", "a", 0, 100, 16000, 6, false, 0.0,
+                                          "{\"source\":\"manual\"}", &segId, &segIndex, &err,
+                                          true);
+  seg_set_appended_emit_fn(nullptr);
+  ASSERT_TRUE(ok) << err;
+  ASSERT_EQ(g_emitted_kinds.size(), 2u);
+  EXPECT_EQ(g_emitted_kinds[0], "speech");
+  EXPECT_EQ(g_emitted_kinds[1], "speech");
+  ASSERT_EQ(entry->segments.size(), 1u);
+  EXPECT_EQ(entry->segments[0].kind, "speech");
+}

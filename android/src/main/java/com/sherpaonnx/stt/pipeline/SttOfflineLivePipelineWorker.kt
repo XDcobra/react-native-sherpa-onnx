@@ -1,6 +1,6 @@
 package com.sherpaonnx.stt.pipeline
 
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.stt.core.SttErrorCodes
@@ -26,13 +26,14 @@ internal class SttOfflineLivePipelineWorker(
   textInput = null,
 ) {
 
-  private val gateKey = "stt:$instanceId"
-
   override val outOfMemoryCode = SttErrorCodes.STT_OUT_OF_MEMORY
   override val failureCode = SttErrorCodes.TRANSCRIBE_FAILED
   override val featureName = "speech-to-text"
 
   override fun isModuleOutOfMemory(e: Throwable) = e is SttOutOfMemoryException
+
+  override fun isEngineGone(e: Throwable) =
+    e is NativeCodedException && e.code == SttErrorCodes.INSTANCE_NOT_FOUND
 
   private val outputs = LiveOutputs(StartCodesId.Stt, listOf(LiveOutput(LiveBufKind.LIVE_TEXT, textOutputEntry.bufferId)))
   override fun liveOutputs(): LiveOutputs = outputs
@@ -42,25 +43,21 @@ internal class SttOfflineLivePipelineWorker(
     val frameCount = (speech.endSample - speech.startSample).coerceAtLeast(0)
     if (frameCount == 0) return
 
-    if (!NativeInstanceGate.beginUse(gateKey)) return
+    val samples = audioInputRef.audio.samplesSlice(
+      startFrame = speech.startSample,
+      frameCount = frameCount,
+    )
+    if (samples.isEmpty()) return
+    // One native lease per call: a re-init or destroy of the instance stops this pipeline first
+    // (the registry's quiesce step) and waits for the call that runs.
+    val result = sttHelper.transcribeSamplesInternal(instanceId, samples, speech.sampleRate)
 
-    try {
-      val samples = audioInputRef.audio.samplesSlice(
-        startFrame = speech.startSample,
-        frameCount = frameCount,
-      )
-      if (samples.isEmpty()) return
-      val result = sttHelper.transcribeSamplesInternal(instanceId, samples, speech.sampleRate)
-
-      textOutputEntry.commitSegment(
-        text = result.text,
-        tokens = result.tokens,
-        timestampsUs = result.timestampsUs,
-        source = "segmentation_engine",
-      )
-      addUnitsWritten(result.text.length.toLong())
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
-    }
+    textOutputEntry.commitSegment(
+      text = result.text,
+      tokens = result.tokens,
+      timestampsUs = result.timestampsUs,
+      source = "segmentation_engine",
+    )
+    addUnitsWritten(result.text.length.toLong())
   }
 }

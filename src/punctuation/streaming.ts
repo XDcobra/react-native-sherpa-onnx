@@ -1,19 +1,17 @@
-import SherpaOnnx from '../NativeSherpaOnnx';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import { PunctuationErrorCode } from './customConfig';
 import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-  markPipelineCompletionHandled,
-} from '../audiobuffer/streamingPipelineControl';
-import type { StreamingPipelineStatus } from '../audiobuffer/streamingPipelineTypes';
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
+import SherpaOnnx from '../NativeSherpaOnnx';
 import { attachSegmentationEngine, detachSegmentationEngine } from '../segment';
 import { validateSegmentationConfig } from '../segment/validation';
 import {
   getPipelineTextBufferInfo,
   resolvePipelineTextBufferId,
 } from '../textbuffer';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { createStreamingPunctuationConfig } from './detect';
 import { resolveTextInputNormalization } from './textInputNormalization';
 import { buildStreamingPunctuationInitBridgeOptions } from './punctuationNativeBridge';
@@ -30,60 +28,7 @@ import {
   sdkInitError,
 } from '../provider';
 
-let streamingPunctuationInstanceCounter = 0;
-
-function createPunctuationPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedSegmentationEngineId?: string
-): PunctuationPipelineHandle {
-  let detached = false;
-  const detachIfNeeded = async () => {
-    if (!attachedSegmentationEngineId || detached) return;
-    detached = true;
-    try {
-      await detachSegmentationEngine(attachedSegmentationEngineId, {
-        flushFinal: true,
-      });
-    } catch {
-      // Best-effort cleanup; pipeline completion remains authoritative.
-    }
-  };
-
-  const completed = markPipelineCompletionHandled(
-    createStreamingPipelineCompletionPromise(pipelineId).finally(detachIfNeeded)
-  );
-
-  return {
-    instanceId,
-    get pipelineId() {
-      return pipelineId;
-    },
-    completed,
-    async stop(): Promise<void> {
-      try {
-        await runStreamingPipelineStop(pipelineId, () =>
-          SherpaOnnx.stopStreamingPipeline(pipelineId)
-        );
-      } finally {
-        await detachIfNeeded();
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus(): Promise<StreamingPipelineStatus> {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
-}
+const nextStreamingPunctuationInstanceId = createInstanceIdFactory('punc_on');
 
 /**
  * Create an online punctuation engine. Call `destroy()` when finished.
@@ -93,11 +38,9 @@ function createPunctuationPipelineHandle(
 export async function createStreamingPunctuation(
   options: StreamingPunctuationInitializeOptions
 ): Promise<StreamingPunctuationEngine> {
-  const instanceId = `punc_on_${++streamingPunctuationInstanceCounter}`;
+  const instanceId = nextStreamingPunctuationInstanceId();
   if (options.initMode !== 'custom') {
-    const resolvedPath = await resolveFileSourceForModelInit(
-      options.modelSource
-    );
+    const resolvedPath = await resolveFileSource(options.modelSource, 'dir');
     await createStreamingPunctuationConfig(resolvedPath, {
       modelType: options.modelType ?? 'auto',
     });
@@ -122,15 +65,12 @@ export async function createStreamingPunctuation(
     );
   }
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'PUNCTUATION_DESTROYED',
-        `Streaming punctuation instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: PunctuationErrorCode.DESTROYED,
+    instanceId,
+    label: 'Streaming punctuation instance',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get instanceId() {
@@ -196,24 +136,26 @@ export async function createStreamingPunctuation(
           outputId,
           textInputNormalization
         );
-        return createPunctuationPipelineHandle(
-          instanceId,
-          raw.pipelineId,
-          attachedSegmentationEngineId
+        return lifecycle.trackPipeline(
+          createLivePipelineHandle({
+            instanceId,
+            pipelineId: raw.pipelineId,
+            attachedEngineId: attachedSegmentationEngineId,
+          })
         );
       } catch (err) {
         if (attachedSegmentationEngineId) {
           await detachSegmentationEngine(attachedSegmentationEngineId, {
-            flushFinal: true,
+            flushFinal: false,
           }).catch(() => undefined);
         }
         throw err;
       }
     },
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyStreamingPunctuation(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyStreamingPunctuation(instanceId);
+      });
     },
   };
 }

@@ -1,8 +1,16 @@
+import { reportProgress } from '../pipeline/operationProgress';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
+import { SttErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
   getPipelineAudioBufferInfo,
   resolvePipelineAudioBufferId,
 } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import {
   getOfflineTextBufferTextSlice,
   getPipelineTextBufferInfo,
@@ -16,14 +24,12 @@ import type {
   OfflineAudioBufferRef,
   OfflineBufferHandle,
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
 } from '../audiobuffer/types';
 import type { PipelineAudioBufferIdSource } from '../audiobuffer/types';
 import type {
   OfflineTextBufferRef,
   OfflineTextBufferHandle,
   LiveTextBufferIdSource,
-  LiveTextBufferRef,
 } from '../textbuffer/types';
 import type { PipelineTextBufferIdSource } from '../textbuffer/types';
 import type {
@@ -44,20 +50,13 @@ import {
   detachSegmentationEngine,
   getSegmentationEngineInfo,
 } from '../segment';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
 import type { SttPipelineHandle } from './streamingTypes';
 import type { FileSource } from '../fileio/types';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
 } from '../model-languages';
-import { readNonEmptyDetectPathsMap } from '../detect/detectModelOutput';
 import { ModelCategory } from '../download/types';
 import {
   isDetectionSource,
@@ -66,7 +65,11 @@ import {
   type DetectedModelEntry,
   type SttDetectModelResult,
 } from '../types/modelDetect';
-import { buildSttInitBridgeOptions } from './sttNativeBridge';
+import { buildSttInitBridgeOptions, sttOption } from './sttNativeBridge';
+import {
+  resolveOptionalFileSourceList,
+  resolveOptionalFileSourcePath,
+} from '../nativeBridge/fileSourceBridgeHelpers';
 import { runOfflineAudioToTextPipeline } from '../pipeline/offlineOrchestrator';
 import {
   joinSegmentTokenInfo,
@@ -82,70 +85,15 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
+import { samplesToUs } from '../pipeline/time';
+import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
+import {
+  pickDetectPaths,
+  STT_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
-let sttInstanceCounter = 0;
-
-function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function isLiveTextSource(buffer: unknown): buffer is LiveTextBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('txt_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveTextBufferRef).info === 'object' &&
-    (buffer as LiveTextBufferRef).info?.kind === 'liveTextBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function createSttPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedEngineId?: string
-): SttPipelineHandle {
-  const completed = createStreamingPipelineCompletionPromise(pipelineId);
-  return {
-    instanceId,
-    pipelineId,
-    completed,
-    async stop(): Promise<void> {
-      await runStreamingPipelineStop(pipelineId, () =>
-        SherpaOnnx.stopStreamingPipeline(pipelineId)
-      );
-      if (attachedEngineId) {
-        await detachSegmentationEngine(attachedEngineId).catch(() => undefined);
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus() {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
-}
+const nextSttInstanceId = createInstanceIdFactory('stt');
 
 async function transcribeLiveOverload(
   instanceId: string,
@@ -210,12 +158,7 @@ async function transcribeLiveOverload(
     throw err;
   }
 
-  const handle = createSttPipelineHandle(
-    instanceId,
-    pipelineId,
-    attached.engineId
-  );
-
+  const removeListeners: Array<() => void> = [];
   if (options.onSegment) {
     const cb = options.onSegment;
     let previousEndOffset = 0;
@@ -239,17 +182,22 @@ async function transcribeLiveOverload(
           .catch(() => undefined);
       },
     });
-    handle.completed.then(unsub, unsub);
+    removeListeners.push(unsub);
   }
 
-  return handle;
+  return createLivePipelineHandle({
+    instanceId,
+    pipelineId,
+    attachedEngineId: attached.engineId,
+    removeListeners,
+  });
 }
 
 function normalizeOfflineBufferInput(
   buffer: OfflineAudioBufferRef | OfflineBufferHandle | string
 ): string {
   const rawId = typeof buffer === 'string' ? buffer : buffer.bufferId;
-  return resolvePipelineAudioBufferId(rawId);
+  return resolveOfflineRunAudioBufferId(rawId);
 }
 
 /**
@@ -281,7 +229,7 @@ export async function detectSttModel(
     debug?: boolean;
   }
 ): Promise<SttDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0
@@ -320,7 +268,7 @@ export async function detectSttModel(
   const quantization = normalizeQuantization(raw.quantization);
 
   const isStreaming = raw.isStreaming === true;
-  const paths = readNonEmptyDetectPathsMap(raw.paths);
+  const paths = pickDetectPaths(raw.paths, STT_DETECT_PATH_KEYS);
 
   return {
     success: raw.success,
@@ -375,7 +323,7 @@ async function readOfflineAudioDurationUs(
     if (info.kind !== 'offlinePcmBuffer' || info.sampleRate <= 0) {
       return undefined;
     }
-    return Math.round((info.numSamples * 1_000_000) / info.sampleRate);
+    return samplesToUs(info.numSamples, info.sampleRate);
   } catch {
     return undefined;
   }
@@ -401,7 +349,7 @@ function notifySttSegment(
 export async function createStt(
   options: SttInitializeOptions
 ): Promise<SttEngine> {
-  const instanceId = `stt_${++sttInstanceCounter}`;
+  const instanceId = nextSttInstanceId();
   const bridgeOptions = await buildSttInitBridgeOptions(options);
 
   const result = await SherpaOnnx.initializeStt(instanceId, bridgeOptions);
@@ -419,16 +367,12 @@ export async function createStt(
     );
   }
 
-  let destroyed = false;
-
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'STT_DESTROYED',
-        `STT instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: SttErrorCode.DESTROYED,
+    instanceId,
+    label: 'STT instance',
+  });
+  const guard = lifecycle.guard;
 
   const engine = {
     get instanceId() {
@@ -462,11 +406,13 @@ export async function createStt(
             'transcribe() overload mismatch. Use (OfflineAudio, OfflineText, options?) or (LiveAudio, LiveText, options).'
           );
         }
-        return transcribeLiveOverload(
-          instanceId,
-          buffer,
-          textOut,
-          transcribeOptions as SttLivePipelineOptions
+        return lifecycle.trackPipeline(
+          await transcribeLiveOverload(
+            instanceId,
+            buffer,
+            textOut,
+            transcribeOptions as SttLivePipelineOptions
+          )
         );
       }
 
@@ -490,14 +436,7 @@ export async function createStt(
         featureName: 'offline STT',
         domain: 'speech',
         supportsManual: false,
-        defaultPolicy: {
-          evaluator: 'speech_energy_silence',
-          silenceThresholdMs: 500,
-          energyThresholdDb: -40,
-          minSegmentMs: 1000,
-          maxSegmentMs: 120000,
-          hangoverMs: 300,
-        },
+        defaultPolicy: DEFAULT_SPEECH_SEGMENTATION_POLICY,
       });
 
       const segmentationEnabled = segmentation.mode !== 'off';
@@ -515,7 +454,7 @@ export async function createStt(
             ? { currentSegmentStartUs: 0, currentSegmentEndUs: audioDurationUs }
             : {};
         if (onProgress) {
-          onProgress({
+          reportProgress(onProgress, {
             currentSegment: 0,
             totalSegments: 1,
             fraction: 0,
@@ -527,7 +466,7 @@ export async function createStt(
         }
         await SherpaOnnx.transcribe(instanceId, bufferId, textOutBufferId);
         if (onProgress) {
-          onProgress({
+          reportProgress(onProgress, {
             currentSegment: 0,
             totalSegments: 1,
             fraction: 1,
@@ -617,7 +556,8 @@ export async function createStt(
           'STT segmented transcription failed';
         const failedCode = orchestrated.failedSegment?.code;
         // Keep the native rejection code on the thrown error, as a native rejection has it.
-        throw failedCode ? sdkError(failedCode, message) : new Error(message);
+        const code = failedCode ?? SttErrorCode.TRANSCRIBE_FAILED;
+        throw sdkError(code, message);
       }
 
       let linkMap = batchOptions?.linkMap;
@@ -752,19 +692,36 @@ export async function createStt(
         map.decodingMethod = config.decodingMethod;
       if (config.maxActivePaths != null)
         map.maxActivePaths = config.maxActivePaths;
-      if (config.hotwordsFile != null) map.hotwordsFile = config.hotwordsFile;
+      if (config.hotwordsFile != null) {
+        map.hotwordsFile = (await resolveOptionalFileSourcePath(
+          config.hotwordsFile,
+          sttOption('hotwordsFile')
+        ))!;
+      }
       if (config.hotwordsScore != null)
         map.hotwordsScore = config.hotwordsScore;
       if (config.blankPenalty != null) map.blankPenalty = config.blankPenalty;
-      if (config.ruleFsts != null) map.ruleFsts = config.ruleFsts;
-      if (config.ruleFars != null) map.ruleFars = config.ruleFars;
+      if (config.ruleFsts != null) {
+        const ruleFsts = await resolveOptionalFileSourceList(
+          config.ruleFsts,
+          sttOption('ruleFsts')
+        );
+        if (ruleFsts !== undefined) map.ruleFsts = ruleFsts;
+      }
+      if (config.ruleFars != null) {
+        const ruleFars = await resolveOptionalFileSourceList(
+          config.ruleFars,
+          sttOption('ruleFars')
+        );
+        if (ruleFars !== undefined) map.ruleFars = ruleFars;
+      }
       return SherpaOnnx.setSttConfig(instanceId, map);
     },
 
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyStt(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyStt(instanceId);
+      });
     },
   };
 

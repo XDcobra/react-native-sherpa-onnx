@@ -1371,6 +1371,12 @@ Status CompositorRenderer::PresentOnRenderThread(Job& job) {
     if (!b.ok()) {
       releaseParts();
       if (job.gen != renderGen_.load()) return Status::Ok();
+      // A binder that stays busy is a GPU that does not finish: the internal TRY_AGAIN never
+      // reaches a caller.
+      if (b.status.errorCode == kErrTryAgain) {
+        return Status::Fail(kErrGpuUnavailable,
+                            "the decoder frame stayed busy on the GPU: " + b.status.errorMessage);
+      }
       return b.status;
     }
   }

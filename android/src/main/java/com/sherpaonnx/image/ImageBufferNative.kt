@@ -33,24 +33,7 @@ internal object ImageBufferNative {
     fileOrigin: Boolean,
     decodePolicy: String?,
   ): HashMap<String, Any>?
-  @JvmStatic
-  external fun nativeDecodeAndAppend(
-    bufferId: String,
-    bytes: ByteArray,
-    maxSide: Int,
-    fileOrigin: Boolean,
-  ): HashMap<String, Any>?
 
-  @JvmStatic
-  external fun nativeAppendRgb(
-    bufferId: String,
-    width: Int,
-    height: Int,
-    rgb: ByteArray,
-    fileOrigin: Boolean,
-  ): HashMap<String, Any>?
-
-  @JvmStatic external fun nativeMaybeUpgrade(bufferId: String, fileOrigin: Boolean)
   @JvmStatic external fun nativeGetInfo(bufferId: String): HashMap<String, Any>?
   @JvmStatic
   external fun nativeGetFrameInfo(bufferId: String, frameIndex: Int): HashMap<String, Any>?
@@ -63,7 +46,6 @@ internal object ImageBufferNative {
   external fun nativeEnsureFrame(bufferId: String, frameIndex: Int): HashMap<String, Any>?
 
   @JvmStatic external fun nativeRelease(bufferId: String): Boolean
-  @JvmStatic external fun nativeDetectFormat(bytes: ByteArray): String
 
   /** Header-only sniff. Returns `ok`, `inputFormatName`, `codecName`, `codedWidth`, `codedHeight`. */
   @JvmStatic external fun nativeProbe(bytes: ByteArray): HashMap<String, Any>?

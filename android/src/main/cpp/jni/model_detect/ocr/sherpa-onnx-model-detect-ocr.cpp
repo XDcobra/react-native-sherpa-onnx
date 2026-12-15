@@ -22,16 +22,6 @@ void AppendUniqueSource(std::vector<sherpaonnx::DetectionSource>& out,
     }
 }
 
-sherpaonnx::OcrModelKind ParseOcrModelTypeStrict(const std::string& modelType) {
-    const std::string t = ToLower(modelType);
-    if (t == "auto") return sherpaonnx::OcrModelKind::kUnknown;
-    return sherpaonnx::ParseOcrModelType(t);
-}
-
-const char* OcrKindToTag(sherpaonnx::OcrModelKind kind) {
-    return sherpaonnx::OcrModelKindToLiteral(kind);
-}
-
 std::string FindDetOnnx(const std::vector<FileEntry>& files,
                         const std::string& quantization) {
     return FindOnnxByAnyTokenExcluding(
@@ -308,67 +298,32 @@ std::vector<DocVlmGroup> CollectDocVlmGroups(const std::vector<FileEntry>& files
     return groups;
 }
 
-bool FlattenFolderAccepts(const std::string& quantization,
-                          const std::string& modelDir) {
-    const std::string q = ToLower(quantization);
-    if (q.empty() || q == "auto") return true;
-    const std::string derived =
-        sherpaonnx::DeriveQuantization(BaseName(modelDir));
-    if (derived == q) return true;
-    if ((derived.empty() || derived == "unknown") && q == "fp32") return true;
-    return false;
+// A group of the requested variant first; a pack without it falls back to its largest decoder of
+// the other variant (the one per-file quantization rule of the detectors).
+template <typename Group>
+const Group* SelectQuantizedGroup(const std::vector<Group>& groups,
+                                  const std::string& quantization) {
+    if (groups.empty()) return nullptr;
+    std::vector<std::string> names;
+    names.reserve(groups.size());
+    for (const auto& group : groups) names.push_back(ToLower(BaseName(group.vision)));
+    const Group* best = nullptr;
+    for (size_t i : PreferQuantizedIndices(names, quantization)) {
+        if (best == nullptr || groups[i].decoder_size > best->decoder_size) {
+            best = &groups[i];
+        }
+    }
+    return best;
 }
 
 const DocVlmGroup* SelectDocVlmGroup(const std::vector<DocVlmGroup>& groups,
-                                     const std::string& quantization,
-                                     const std::string& modelDir) {
-    if (groups.empty()) return nullptr;
-
-    const bool onlyUnsuffixed =
-        groups.size() == 1 && groups.front().suffix.empty();
-    if (onlyUnsuffixed) {
-        return FlattenFolderAccepts(quantization, modelDir) ? &groups.front()
-                                                            : nullptr;
-    }
-
-    std::vector<const DocVlmGroup*> matching;
-    for (const auto& group : groups) {
-        if (MatchesQuantization(ToLower(BaseName(group.vision)), quantization)) {
-            matching.push_back(&group);
-        }
-    }
-    if (matching.empty()) return nullptr;
-    const DocVlmGroup* best = matching.front();
-    for (const auto* group : matching) {
-        if (group->decoder_size > best->decoder_size) best = group;
-    }
-    return best;
+                                     const std::string& quantization) {
+    return SelectQuantizedGroup(groups, quantization);
 }
 
 const PaddleocrVlGroup* SelectPaddleocrVlGroup(
-    const std::vector<PaddleocrVlGroup>& groups, const std::string& quantization,
-    const std::string& modelDir) {
-    if (groups.empty()) return nullptr;
-
-    const bool onlyUnsuffixed =
-        groups.size() == 1 && groups.front().suffix.empty();
-    if (onlyUnsuffixed) {
-        return FlattenFolderAccepts(quantization, modelDir) ? &groups.front()
-                                                            : nullptr;
-    }
-
-    std::vector<const PaddleocrVlGroup*> matching;
-    for (const auto& group : groups) {
-        if (MatchesQuantization(ToLower(BaseName(group.vision)), quantization)) {
-            matching.push_back(&group);
-        }
-    }
-    if (matching.empty()) return nullptr;
-    const PaddleocrVlGroup* best = matching.front();
-    for (const auto* group : matching) {
-        if (group->decoder_size > best->decoder_size) best = group;
-    }
-    return best;
+    const std::vector<PaddleocrVlGroup>& groups, const std::string& quantization) {
+    return SelectQuantizedGroup(groups, quantization);
 }
 
 size_t SkipJsonWs(const std::string& s, size_t pos) {
@@ -487,7 +442,7 @@ ManifestFamilyRead ReadManifestFamily(const std::string& manifestPath) {
     }
     if (!sawFamily) return out;
 
-    const auto kind = ParseOcrModelTypeStrict(family);
+    const auto kind = sherpaonnx::ParseOcrModelType(family);
     if (kind == sherpaonnx::OcrModelKind::kUnknown) {
         out.status = ManifestFamilyStatus::kUnsupported;
         return out;
@@ -558,7 +513,7 @@ bool LayoutPresent(sherpaonnx::OcrModelKind kind, bool canNemotronParse,
 
 std::string LayoutMissingError(sherpaonnx::OcrModelKind kind,
                                const std::string& modelDir) {
-    return std::string("OCR: ") + OcrKindToTag(kind) + " layout not found in " +
+    return std::string("OCR: ") + sherpaonnx::OcrModelKindToString(kind) + " layout not found in " +
            modelDir;
 }
 
@@ -572,11 +527,11 @@ sherpaonnx::OcrDetectResult DetectOcrModelFromFiles(
     using OK = sherpaonnx::OcrModelKind;
     sherpaonnx::OcrDetectResult result;
 
-    const std::string reqRaw = modelType.empty() ? "auto" : modelType;
+    const std::string reqRaw = sherpaonnx::model_kinds::AutoOrModelType(modelType);
     const std::string reqLower = ToLower(reqRaw);
     const bool isAuto = (reqLower == "auto");
     const OK requestedExplicit =
-        isAuto ? OK::kUnknown : ParseOcrModelTypeStrict(reqRaw);
+        isAuto ? OK::kUnknown : sherpaonnx::ParseOcrModelType(reqRaw);
 
     if (files.empty()) {
         AppendUniqueSource(result.detectionSources, DS::kNameOnly);
@@ -591,26 +546,26 @@ sherpaonnx::OcrDetectResult DetectOcrModelFromFiles(
             AppendUniqueSource(result.detectionSources, DS::kExplicitModelType);
             result.selectedKind = requestedExplicit;
             result.detectedModels.push_back(
-                {OcrKindToTag(result.selectedKind), modelDir});
+                {sherpaonnx::OcrModelKindToString(result.selectedKind), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             return result;
         }
         if (InferNemotronParseNameOnly(modelDir)) {
             result.selectedKind = OK::kNemotronParse;
-            result.detectedModels.push_back({"nemotron_parse", modelDir});
+            result.detectedModels.push_back({sherpaonnx::OcrModelKindToString(sherpaonnx::OcrModelKind::kNemotronParse), modelDir});
         } else if (InferDocVlmNameOnly(modelDir)) {
             result.selectedKind = OK::kDocVlm;
-            result.detectedModels.push_back({"doc_vlm", modelDir});
+            result.detectedModels.push_back({sherpaonnx::OcrModelKindToString(sherpaonnx::OcrModelKind::kDocVlm), modelDir});
         } else if (InferPaddleocrVlNameOnly(modelDir)) {
             result.selectedKind = OK::kPaddleocrVl;
-            result.detectedModels.push_back({"paddleocr_vl", modelDir});
+            result.detectedModels.push_back({sherpaonnx::OcrModelKindToString(sherpaonnx::OcrModelKind::kPaddleocrVl), modelDir});
         } else if (InferPpocrNameOnly(modelDir)) {
             result.selectedKind = OK::kPpocr;
-            result.detectedModels.push_back({"ppocr", modelDir});
+            result.detectedModels.push_back({sherpaonnx::OcrModelKindToString(sherpaonnx::OcrModelKind::kPpocr), modelDir});
         } else if (InferDoctrNameOnly(modelDir)) {
             result.selectedKind = OK::kDoctr;
-            result.detectedModels.push_back({"doctr", modelDir});
+            result.detectedModels.push_back({sherpaonnx::OcrModelKindToString(sherpaonnx::OcrModelKind::kDoctr), modelDir});
         } else {
             result.error =
                 "OCR: no model type inferred from directory/asset name "
@@ -635,7 +590,7 @@ sherpaonnx::OcrDetectResult DetectOcrModelFromFiles(
     const auto docVlmGroups = CollectDocVlmGroups(files);
     const DocVlmGroup* docVlmGroup =
         (!tokenizer.empty() && !manifest.empty())
-            ? SelectDocVlmGroup(docVlmGroups, quantization, modelDir)
+            ? SelectDocVlmGroup(docVlmGroups, quantization)
             : nullptr;
     const bool canDocVlm = docVlmGroup != nullptr;
     const bool canNemotronParse =
@@ -646,26 +601,26 @@ sherpaonnx::OcrDetectResult DetectOcrModelFromFiles(
     const auto paddleocrVlGroups = CollectPaddleocrVlGroups(files);
     const PaddleocrVlGroup* paddleocrVlGroup =
         !tokenizer.empty()
-            ? SelectPaddleocrVlGroup(paddleocrVlGroups, quantization, modelDir)
+            ? SelectPaddleocrVlGroup(paddleocrVlGroups, quantization)
             : nullptr;
     const bool canPaddleocrVl = paddleocrVlGroup != nullptr;
     const bool canPpocr = !det.empty() && !rec.empty() && !recDict.empty();
     const bool canDoctr = CanDoctrLayout(files, quantization) && !manifest.empty();
 
     if (canNemotronParse) {
-        result.detectedModels.push_back({"nemotron_parse", modelDir});
+        result.detectedModels.push_back({sherpaonnx::OcrModelKindToString(sherpaonnx::OcrModelKind::kNemotronParse), modelDir});
     }
     if (canDocVlm) {
-        result.detectedModels.push_back({"doc_vlm", modelDir});
+        result.detectedModels.push_back({sherpaonnx::OcrModelKindToString(sherpaonnx::OcrModelKind::kDocVlm), modelDir});
     }
     if (canPaddleocrVl) {
-        result.detectedModels.push_back({"paddleocr_vl", modelDir});
+        result.detectedModels.push_back({sherpaonnx::OcrModelKindToString(sherpaonnx::OcrModelKind::kPaddleocrVl), modelDir});
     }
     if (canPpocr) {
-        result.detectedModels.push_back({"ppocr", modelDir});
+        result.detectedModels.push_back({sherpaonnx::OcrModelKindToString(sherpaonnx::OcrModelKind::kPpocr), modelDir});
     }
     if (canDoctr) {
-        result.detectedModels.push_back({"doctr", modelDir});
+        result.detectedModels.push_back({sherpaonnx::OcrModelKindToString(sherpaonnx::OcrModelKind::kDoctr), modelDir});
     }
 
     OK selected = OK::kUnknown;

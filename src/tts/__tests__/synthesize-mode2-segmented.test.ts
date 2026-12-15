@@ -14,13 +14,17 @@ jest.mock('../../utils', () => ({
   resolveBundledAssetPath: jest.fn(async () => '/models/tts'),
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/tts'),
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/tts',
-    assetName: 'model.onnx',
-  })),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/tts'),
+      detect: jest.fn(async () => ({
+        modelDir: '/models/tts',
+        assetName: 'model.onnx',
+      })),
+    }
+  )
+);
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),
@@ -31,6 +35,12 @@ jest.mock('../../audiobuffer', () => ({
     typeof value === 'string' ? value : value?.bufferId ?? String(value)
   ),
   releasePipelineAudioBuffer: jest.fn(),
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
+  resolveOfflineRunAudioBufferId: jest.fn((value: any) =>
+    typeof value === 'string' ? value : value?.bufferId ?? String(value)
+  ),
 }));
 
 jest.mock('../../textbuffer', () => ({

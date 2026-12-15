@@ -1,17 +1,18 @@
 /**
- * SherpaOnnx+TTSLifecycle.mm — Sample rate, speakers, unload.
+ * SherpaOnnx+TTSLifecycle.mm — Sample rate, speakers, unload. Each is one leased read or one
+ * registry call of the shared engine registry; the shared C++ names the code of every failure
+ * (the TTS code row).
  */
 
 #import "SherpaOnnx.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
-#import <AVFoundation/AVFoundation.h>
 
 #include "engine/TtsEngineStore.h"
-#include "sherpa-onnx-tts-engine-wrapper.h"
 
-#include <mutex>
 #include <string>
+#include "SoObjC.h"
+#include "SoReject.h"
 
 @implementation SherpaOnnx (TTSLifecycle)
 
@@ -19,105 +20,52 @@
             resolve:(RCTPromiseResolveBlock)resolve
             reject:(RCTPromiseRejectBlock)reject
 {
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
-        return;
-    }
-    std::string instanceIdStr = [instanceId UTF8String];
-    std::lock_guard<std::mutex> lock(g_tts_mutex);
-    auto it = g_tts_instances.find(instanceIdStr);
-    if (it == g_tts_instances.end() || it->second->wrapper == nullptr || !it->second->wrapper->isInitialized()) {
-        reject(@"TTS_NOT_INITIALIZED", @"TTS not initialized. Call initializeTts() first.", nil);
-        return;
-    }
-    try {
-        int32_t sampleRate = it->second->wrapper->getSampleRate();
-        resolve(@(sampleRate));
-    } catch (const std::exception &e) {
-        NSString *errorMsg = [NSString stringWithFormat:@"Failed to get sample rate: %s", e.what()];
-        NSLog(@"%@", errorMsg);
-        reject(@"TTS_QUERY_FAILED", errorMsg, nil);
-    } catch (...) {
-        reject(@"TTS_QUERY_FAILED", @"Failed to get sample rate", nil);
-    }
+    TtsLease lease = AcquireTtsOrReject(InstanceIdOf(instanceId), reject);
+    if (!lease) return;
+    resolve(@(lease->getSampleRate()));
 }
 
 - (void)so_getTtsNumSpeakers:(NSString *)instanceId
              resolve:(RCTPromiseResolveBlock)resolve
              reject:(RCTPromiseRejectBlock)reject
 {
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"TTS_INVALID_ARGUMENT", @"instanceId is required", nil);
-        return;
-    }
-    std::string instanceIdStr = [instanceId UTF8String];
-    std::lock_guard<std::mutex> lock(g_tts_mutex);
-    auto it = g_tts_instances.find(instanceIdStr);
-    if (it == g_tts_instances.end() || it->second->wrapper == nullptr || !it->second->wrapper->isInitialized()) {
-        reject(@"TTS_NOT_INITIALIZED", @"TTS not initialized. Call initializeTts() first.", nil);
-        return;
-    }
-    try {
-        int32_t numSpeakers = it->second->wrapper->getNumSpeakers();
-        resolve(@(numSpeakers));
-    } catch (const std::exception &e) {
-        NSString *errorMsg = [NSString stringWithFormat:@"Failed to get number of speakers: %s", e.what()];
-        NSLog(@"%@", errorMsg);
-        reject(@"TTS_QUERY_FAILED", errorMsg, nil);
-    } catch (...) {
-        reject(@"TTS_QUERY_FAILED", @"Failed to get number of speakers", nil);
-    }
+    TtsLease lease = AcquireTtsOrReject(InstanceIdOf(instanceId), reject);
+    if (!lease) return;
+    resolve(@(lease->getNumSpeakers()));
 }
 
+// Destroy (deferred free): the id is gone at once and the live pipeline of the id stops
+// (quiesce), as do its batch generations that have an operationId (they reject TTS_CANCELLED); the engine is released when the last use of it ends (at once when nobody uses it).
+// It never waits and is never TTS_INSTANCE_BUSY: an unknown id resolves, a blank id is
+// TTS_INVALID_ARGUMENT.
 - (void)so_destroyTts:(NSString *)instanceId
      resolve:(RCTPromiseResolveBlock)resolve
      reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"tts", ^{
-    if (instanceId == nil || [instanceId length] == 0) {
-        resolve(nil);
-        return;
-    }
-    std::string instanceIdStr = [instanceId UTF8String];
-    @try {
-        // Drop map ownership only; TtsWrapper dtor/release runs when last shared_ptr
-        // (e.g. live worker) is released — avoids UAF during in-flight generate.
-        std::shared_ptr<TtsInstanceState> removed;
-        {
-            std::lock_guard<std::mutex> lock(g_tts_mutex);
-            auto it = g_tts_instances.find(instanceIdStr);
-            if (it != g_tts_instances.end()) {
-                removed = std::move(it->second);
-                g_tts_instances.erase(it);
-            }
+  const SoLifecycleGuard guard{reject, sherpaonnx::kTtsCodes, SoLifecycleGuard::Destroy};
+  try {
+    const std::string iid = InstanceIdOf(instanceId);
+    guard.enqueue(@"tts", ^{
+        sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, sherpaonnx::kTtsCodes, g_tts_engines, iid,
+                        [&] {
+                TtsLivePipelines().stopActive(iid);
+                sherpaonnx::TtsRuns().StopAll(iid);
+            }, &status)) {
+    return;
+  }
+        if (status == sherpaonnx::SoRegistryStatus::kOk) {
+            RCTLogInfo(@"TTS instance %@ released", instanceId);
         }
-        if (removed) {
-            removed->sink.clear();
-            removed->modelDir = nil;
-            removed->modelType = nil;
-            removed->provider = nil;
-            removed->noiseScale = nil;
-            removed->noiseScaleW = nil;
-            removed->lengthScale = nil;
-            removed->ruleFsts = nil;
-            removed->ruleFars = nil;
-            removed->maxNumSentences = nil;
-            removed->silenceScale = nil;
-            // Do not call wrapper->release() here — last shared_ptr drop does that.
-            removed->wrapper.reset();
+        if (status == sherpaonnx::SoRegistryStatus::kOk || status == sherpaonnx::SoRegistryStatus::kNotFound) {
+            resolve(nil);
+            return;
         }
-        RCTLogInfo(@"TTS instance %@ released", instanceId);
-        resolve(nil);
-    } @catch (NSException *exception) {
-        NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS destroy: %@", exception.reason];
-        NSLog(@"%@", errorMsg);
-        reject(@"TTS_DESTROY_FAILED", errorMsg, nil);
-    } @catch (...) {
-        NSString *errorMsg = [NSString stringWithFormat:@"Exception during TTS destroy: %@", @"unexpected native error"];
-        NSLog(@"%@", errorMsg);
-        reject(@"TTS_DESTROY_FAILED", errorMsg, nil);
-    }
+        SoRejectInitError(reject, sherpaonnx::kTtsCodes, sherpaonnx::SoRegistryError(status, "TTS", iid));
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

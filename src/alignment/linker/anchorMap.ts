@@ -1,5 +1,6 @@
 import type { SpeechSegmentMeta } from '../../segmentbuffer/types';
 import type { HypothesisTokenSpan, TokenSpan } from './normalize';
+import { samplesToUs } from '../../pipeline/time';
 
 export interface AnchorTiming {
   anchorIndex: number;
@@ -44,11 +45,11 @@ function toAnchorTiming(
 ): AnchorTiming {
   const startUs =
     anchor.sampleRate > 0
-      ? Math.round((anchor.startSample * 1_000_000) / anchor.sampleRate)
+      ? samplesToUs(anchor.startSample, anchor.sampleRate)
       : 0;
   const endUs =
     anchor.sampleRate > 0
-      ? Math.round((anchor.endSample * 1_000_000) / anchor.sampleRate)
+      ? samplesToUs(anchor.endSample, anchor.sampleRate)
       : startUs;
   return {
     anchorIndex,

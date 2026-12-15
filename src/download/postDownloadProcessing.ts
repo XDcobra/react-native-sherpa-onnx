@@ -1,9 +1,9 @@
+import { isAbortError, reportProgress } from '../pipeline/operationProgress';
 import {
   exists,
   mkdir,
   readFile,
   stat,
-  unlink,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import { extractTarBz2 } from '../extraction/extractTarBz2';
@@ -25,7 +25,11 @@ import {
   getReadyMarkerPath,
 } from './paths';
 import { getArchiveBytes } from './modelBytes';
-import { DOWNLOAD_ERROR_CODES, DownloadError } from './sources/errors';
+import {
+  createDownloadAbortError,
+  DOWNLOAD_ERROR_CODES,
+  DownloadError,
+} from './sources/errors';
 import type { DownloadErrorCode } from './sources/errors';
 import {
   type ChecksumMismatchInfo,
@@ -43,6 +47,7 @@ import {
   validateChecksum,
   validateExtractedFiles,
 } from './validation';
+import { removeFileTree } from './removeFileTree';
 
 /**
  * A source can replace a file under the same name (a new upload of a release asset).
@@ -155,9 +160,7 @@ async function discardResumeState(
     getExtractionStatePath(category, id, sourceId),
   ]) {
     try {
-      if (await exists(path)) {
-        await unlink(path);
-      }
+      await removeFileTree(path);
     } catch {
       // non-fatal
     }
@@ -209,9 +212,7 @@ const DEFAULT_ERROR_CODE: Record<DownloadFailedStep, DownloadErrorCode> = {
 
 async function removePath(path: string): Promise<void> {
   try {
-    if (await exists(path)) {
-      await unlink(path);
-    }
+    await removeFileTree(path);
   } catch {
     // non-fatal
   }
@@ -289,7 +290,7 @@ export async function runPostDownloadProcessing(
     // leaves). Any other error is a failure: drop the resume state, or the
     // entry is listed as an incomplete (paused) download after every app restart, and
     // leave a failure record that says where a retry continues.
-    if (!(error instanceof Error && error.name === 'AbortError')) {
+    if (!isAbortError(error)) {
       if (ctx.installed || isPauseError(error)) {
         await discardResumeState(category, id, sourceId, options.statePath);
       } else {
@@ -303,9 +304,7 @@ export async function runPostDownloadProcessing(
 }
 
 function createAbortError(): Error {
-  const abortError = new Error('Operation aborted');
-  abortError.name = 'AbortError';
-  return abortError;
+  return createDownloadAbortError('Operation aborted');
 }
 
 async function runPostDownloadProcessingBody(
@@ -423,7 +422,7 @@ async function extractAndVerify(
             typeof entryIdx === 'number' ? entryIdx : undefined,
         };
 
-        onProgress?.(progress);
+        reportProgress(onProgress, progress);
         emitDownloadProgress(category, id, progress);
       },
       signal,
@@ -617,9 +616,7 @@ async function finishInstall(
   ctx.installed = true;
 
   try {
-    if (await exists(statePath)) {
-      await unlink(statePath);
-    }
+    await removeFileTree(statePath);
   } catch {
     // non-fatal
   }
@@ -631,11 +628,8 @@ async function finishInstall(
         id,
         sourceId
       );
-      if (
-        extractionStatePath !== statePath &&
-        (await exists(extractionStatePath))
-      ) {
-        await unlink(extractionStatePath);
+      if (extractionStatePath !== statePath) {
+        await removeFileTree(extractionStatePath);
       }
     } catch {
       // non-fatal
@@ -644,9 +638,7 @@ async function finishInstall(
 
   if (isArchive && deleteArchiveAfterExtract !== false) {
     try {
-      if (await exists(downloadPath)) {
-        await unlink(downloadPath);
-      }
+      await removeFileTree(downloadPath);
     } catch (error) {
       console.warn(
         `[Download] Failed to delete archive after extraction for ${category}:${id}:`,

@@ -1,10 +1,15 @@
+import { sdkError } from '../sdkError';
+import { isAbortError } from '../pipeline/operationProgress';
+import {
+  createDownloadAbortError,
+  DownloadTaskErrorCode,
+} from './sources/errors';
 import {
   exists,
   mkdir,
   readDir,
   readFile,
   stat,
-  unlink,
 } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { probeArchiveIntegrity } from '../extraction/archiveIntegrity';
@@ -34,6 +39,7 @@ import {
   PauseError,
 } from './types';
 import { removeModelTempDirs, resolveActualModelDir } from './validation';
+import { removeFileTree } from './removeFileTree';
 
 const EXTRACTION_STATE_PREFIX = '.extraction-state-';
 const EXTRACTION_STATE_SUFFIX = '.json';
@@ -76,14 +82,8 @@ export function consumePausedExtractionRequest(
   return hasRequest;
 }
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
-}
-
 function createAbortError(): Error {
-  const abortError = new Error('Extraction aborted');
-  abortError.name = 'AbortError';
-  return abortError;
+  return createDownloadAbortError('Extraction aborted');
 }
 
 async function cleanupCancelledExtraction(
@@ -95,17 +95,13 @@ async function cleanupCancelledExtraction(
   const modelDir = getModelDir(category, id, sourceId);
 
   try {
-    if (await exists(statePath)) {
-      await unlink(statePath);
-    }
+    await removeFileTree(statePath);
   } catch {
     // ignore
   }
 
   try {
-    if (await exists(modelDir)) {
-      await unlink(modelDir);
-    }
+    await removeFileTree(modelDir);
   } catch {
     // ignore
   }
@@ -126,7 +122,10 @@ async function runExtraction(
     source: sourceId,
   });
   if (!model) {
-    throw new Error(`Unknown model id: ${id}`);
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      `Unknown model id: ${id}`
+    );
   }
 
   if (model.layout.kind !== 'archive') {
@@ -145,7 +144,8 @@ async function runExtraction(
   const statePath = getExtractionStatePath(category, id, sourceId);
 
   if (!(await exists(downloadPath))) {
-    throw new Error(
+    throw sdkError(
+      DownloadTaskErrorCode.FILES_MISSING,
       `Archive not found at ${downloadPath}. Download the model first or ensure the archive is present.`
     );
   }
@@ -153,7 +153,8 @@ async function runExtraction(
   const archiveStat = await stat(downloadPath);
   const archiveBytes = getArchiveBytes(model);
   if (archiveBytes > 0 && archiveStat.size < archiveBytes) {
-    throw new Error(
+    throw new DownloadError(
+      DOWNLOAD_ERROR_CODES.INTEGRITY_TRUNCATED,
       `Archive is truncated (${archiveStat.size}/${archiveBytes} bytes). Re-download or replace the file.`
     );
   }
@@ -364,7 +365,7 @@ export async function resumeExtraction(
   const readyPath = getReadyMarkerPath(category, id, sourceId);
   if (await exists(readyPath)) {
     try {
-      await unlink(statePath);
+      await removeFileTree(statePath);
     } catch {
       // non-fatal
     }
@@ -394,7 +395,7 @@ export async function deleteIncompleteExtraction(
   const statePath = getExtractionStatePath(category, id, sourceId);
   if (await exists(statePath)) {
     try {
-      await unlink(statePath);
+      await removeFileTree(statePath);
     } catch {
       // ignore – may already be removed by a concurrent cleanup
     }
@@ -403,7 +404,7 @@ export async function deleteIncompleteExtraction(
   const modelDir = getModelDir(category, id, sourceId);
   if (await exists(modelDir)) {
     try {
-      await unlink(modelDir);
+      await removeFileTree(modelDir);
     } catch {
       // ignore – may already be removed by a concurrent cleanup
     }

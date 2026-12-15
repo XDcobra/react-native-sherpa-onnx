@@ -1,13 +1,16 @@
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "ort/ProviderError.h"
+#include "sherpa-onnx-diarization-offline-init.h"
 #include "streaming-diarizer-factory.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace sherpaonnx {
 
 StreamingDiarizationWrapper::StreamingDiarizationWrapper() = default;
-StreamingDiarizationWrapper::~StreamingDiarizationWrapper() { release(); }
+StreamingDiarizationWrapper::~StreamingDiarizationWrapper() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
 std::string StreamingDiarizationWrapper::executionProvider() const {
   return diarizer_ ? diarizer_->ExecutionProvider() : std::string("cpu");
@@ -57,26 +60,41 @@ void StreamingDiarizationWrapper::reset() {
   elapsed_samples_ = 0;
 }
 
+bool StreamingDiarizationEngineConfigInvariants(const StreamingDiarizationEngineConfig& config,
+                                                std::string* error) {
+  const char* broken = nullptr;
+  if (config.modelPath.empty()) broken = "a model path";
+  else if (!(config.onset >= 0.f && config.onset <= 1.f)) broken = "onset in [0, 1]";
+  else if (!(config.offset >= 0.f && config.offset <= 1.f)) broken = "offset in [0, 1]";
+  else if (config.padOnsetUs < 0) broken = "padOnsetUs >= 0";
+  else if (config.padOffsetUs < 0) broken = "padOffsetUs >= 0";
+  else if (!(config.minDurationOn >= 0.f)) broken = "minDurationOn >= 0";
+  else if (!(config.minDurationOff >= 0.f)) broken = "minDurationOff >= 0";
+  else if (config.medianWindow < 1) broken = "medianWindow >= 1";
+  else if (config.numThreads < 1) broken = "numThreads >= 1";
+  else if (config.provider.empty()) broken = "a provider";
+  if (broken != nullptr) {
+    *error = std::string("Streaming diarization engine config breaks an invariant (") + broken + ")";
+    return false;
+  }
+  return true;
+}
+
 StreamingDiarizationInitResult StreamingDiarizationWrapper::initialize(
-    const std::string& modelPath,
-    const std::string& metadataPath,
-    int32_t numThreads,
-    const std::string& provider,
-    bool debug,
-    float onset,
-    float offset,
-    float padOnset,
-    float padOffset,
-    float minDurationOn,
-    float minDurationOff,
-    int32_t medianWindow,
-    int32_t chunkLen,
-    int32_t rightContext,
-    int32_t fifoLen,
-    const std::string& latencyPreset) {
+    const StreamingDiarizationEngineConfig& resolved) {
   std::lock_guard<std::mutex> lock(mutex_);
 
   StreamingDiarizationInitResult result;
+  // The config is resolved (ResolveStreamingDiarizationInit, or a caller that builds it itself):
+  // its invariants are checked, never clamped or detected again.
+  std::string invalid;
+  if (!StreamingDiarizationEngineConfigInvariants(resolved, &invalid)) {
+    result.success = false;
+    result.error = invalid;
+    result.errorCode = sherpaonnx::diarization::kErrInvalidArgument;
+    result.invalidArgument = true;
+    return result;
+  }
   if (diarizer_) {
     diarizer_->Release();
     diarizer_.reset();
@@ -85,22 +103,23 @@ StreamingDiarizationInitResult StreamingDiarizationWrapper::initialize(
   elapsed_samples_ = 0;
 
   sherpaonnx::diarization::StreamingDiarizerConfig config;
-  config.model_path = modelPath;
-  config.metadata_path = metadataPath;
-  config.num_threads = numThreads;
-  config.provider = provider;
-  config.debug = debug;
-  config.onset = onset;
-  config.offset = offset;
-  config.pad_onset = padOnset;
-  config.pad_offset = padOffset;
-  config.min_duration_on = minDurationOn;
-  config.min_duration_off = minDurationOff;
-  config.median_window = medianWindow;
-  config.chunk_len = chunkLen;
-  config.right_context = rightContext;
-  config.fifo_len = fifoLen;
-  config.latency_preset = latencyPreset;
+  config.model_path = resolved.modelPath;
+  config.metadata_path = resolved.metadataPath;
+  config.num_threads = resolved.numThreads;
+  config.provider = resolved.provider;
+  config.debug = resolved.debug;
+  config.onset = resolved.onset;
+  config.offset = resolved.offset;
+  // The padding crosses in microseconds; the post-processor takes seconds.
+  config.pad_onset = static_cast<float>(resolved.padOnsetUs / 1e6);
+  config.pad_offset = static_cast<float>(resolved.padOffsetUs / 1e6);
+  config.min_duration_on = resolved.minDurationOn;
+  config.min_duration_off = resolved.minDurationOff;
+  config.median_window = resolved.medianWindow;
+  config.chunk_len = resolved.chunkLen;
+  config.right_context = resolved.rightContext;
+  config.fifo_len = resolved.fifoLen;
+  config.latency_preset = resolved.latencyPreset;
 
   auto model = sherpaonnx::diarization::CreateStreamingDiarizer("sortformer");
   auto st = model->Initialize(config);
@@ -108,13 +127,10 @@ StreamingDiarizationInitResult StreamingDiarizationWrapper::initialize(
   if (!st.ok) {
     result.success = false;
     result.error = st.message;
-    result.errorCode = st.code == sherpaonnx::diarization::kErrInvalidArgument
-                           ? "DIARIZATION_INVALID_ARGUMENT"
-                       : st.code == sherpaonnx::diarization::kErrOutOfMemory
-                           ? "DIARIZATION_OUT_OF_MEMORY"
-                       : st.code == sherpaonnx::diarization::kErrProviderFailed
-                           ? "DIARIZATION_PROVIDER_FAILED"
-                           : "DIARIZATION_INIT_FAILED";
+    result.errorCode = st.code;
+    result.invalidArgument = st.code == sherpaonnx::diarization::kErrInvalidArgument;
+    result.outOfMemory = st.code == sherpaonnx::diarization::kErrOutOfMemory;
+    result.providerFailed = st.code == sherpaonnx::diarization::kErrProviderFailed;
     return result;
   }
 
@@ -143,7 +159,7 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::feed(
   if (!diarizer_ || !diarizer_->IsInitialized()) {
     result.success = false;
     result.error = "Streaming diarizer is not initialized";
-    result.errorCode = "DIARIZATION_NOT_INITIALIZED";
+    result.errorCode = kDiarizationCodes.instanceNotFound;
     return result;
   }
 
@@ -207,7 +223,7 @@ StreamingDiarizationFeedResult StreamingDiarizationWrapper::flush() {
   if (!diarizer_ || !diarizer_->IsInitialized()) {
     result.success = false;
     result.error = "Streaming diarizer is not initialized";
-    result.errorCode = "DIARIZATION_NOT_INITIALIZED";
+    result.errorCode = kDiarizationCodes.instanceNotFound;
     return result;
   }
 

@@ -1,6 +1,8 @@
 #ifndef SHERPA_ONNX_MODEL_DETECT_HELPER_H
 #define SHERPA_ONNX_MODEL_DETECT_HELPER_H
 
+#include "../../../common/AsciiCase.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -24,8 +26,19 @@ std::string AccessDeniedHint(const std::string& path);
 std::vector<std::string> ListDirectories(const std::string& path);
 std::vector<FileEntry> ListFiles(const std::string& path);
 std::vector<FileEntry> ListFilesRecursive(const std::string& path, int maxDepth = 2);
-std::string ToLower(std::string value);
+using sherpaonnx::ToLower;  // the one shared ASCII lower-casing (common/AsciiCase.h)
 std::string BaseName(const std::string& path);
+/** Last path component with trailing separators ignored ("/a/b/" -> "b"). Name hints use this, never parent folders. */
+std::string DirLeafName(const std::string& path);
+
+/**
+ * True when the first lines of a `tokens.txt` look like an ASR vocabulary (blank / sos / eos /
+ * unk specials such as "<blk>", "<sos/eos>", or the Whisper token "IQ==") and not like a
+ * piper / melo TTS symbol table ("_", "^", "$" first). Symbol tables without such a special
+ * (melo, ARPAbet, pinyin) are not ASR-shaped. A UTF-8 byte order mark is ignored. False for a
+ * missing or unreadable file.
+ */
+bool TokensLookLikeAsrVocabulary(const std::string& tokensPath);
 
 /** Find file in \p files whose name equals \p fileName (case-insensitive). Uses file tree only, no filesystem. */
 std::string FindFileByName(const std::vector<FileEntry>& files, const std::string& fileName);
@@ -33,6 +46,17 @@ std::string FindFileByName(const std::vector<FileEntry>& files, const std::strin
 std::string FindFileEndingWith(const std::vector<FileEntry>& files, const std::string& suffix);
 
 bool MatchesQuantization(const std::string& nameLower, const std::string& quant);
+
+/**
+ * The per-file quantization rule for a detector that filters a list instead of calling
+ * ChooseBestModelFile: the indices of \p namesLower that carry the requested variant, or every index
+ * when none does (fall back to the other variant). No detector filters by quantization anywhere
+ * else; MatchesQuantization is only called from the helper.
+ */
+std::vector<size_t> PreferQuantizedIndices(
+    const std::vector<std::string>& namesLower,
+    const std::string& preferQuant
+);
 
 std::string ChooseBestModelFile(
     const std::vector<FileEntry>& files,

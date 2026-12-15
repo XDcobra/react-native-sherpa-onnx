@@ -2,7 +2,7 @@ import { exists, readDir } from '@dr.pogodin/react-native-fs';
 import {
   getCustomModelPathRequirements,
   requiredCustomModelPathFieldKeys,
-  resolveFileSourceForModelInit,
+  resolveFileSource,
 } from 'react-native-sherpa-onnx/detect';
 import {
   detectSpeakerEmbeddingModel,
@@ -109,7 +109,7 @@ export async function fillSidCustomConfigFromModelFolder(
   }
 
   const modelType = rawType;
-  const modelDir = await resolveFileSourceForModelInit(modelSource);
+  const modelDir = await resolveFileSource(modelSource, 'dir');
   const files = await listFilesRecursive(modelDir);
   const detectPaths = detectResult.paths as { model?: string } | undefined;
 

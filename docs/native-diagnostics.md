@@ -118,3 +118,14 @@ Call `getNativeDiagnosticSnapshot()` after a non-fatal or on next launch and att
 ## Privacy
 
 Details are sanitized: no full filesystem paths, only basenames or `key=value` flags.
+
+## Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `DIAGNOSTICS_CONFIGURE_FAILED` | Configuring the native diagnostics failed. |
+| `DIAGNOSTICS_OOM_INJECTION_FAILED` | Arming or disarming the out-of-memory injection failed. |
+| `DIAGNOSTICS_OOM_INJECTION_INVALID_ARGUMENT` | The out-of-memory injection module name is not known. |
+| `DIAGNOSTICS_QNN_SIMULATION_FAILED` | Changing the QNN simulation failed. |
+| `DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT` | The QNN simulation setting is invalid, or the build has no simulation. |
+| `DIAGNOSTICS_SNAPSHOT_FAILED` | Reading the native diagnostics snapshot failed. |

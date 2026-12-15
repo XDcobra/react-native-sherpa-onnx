@@ -6,7 +6,7 @@ import {
   isFileSource,
   resolveCustomModelConfigPaths,
 } from '../detect/customConfigResolver';
-import { resolveModelFileSources } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import type { TtsConcreteModelType, TtsModelType } from './types';
 
 export const TtsErrorCode = {
@@ -39,6 +39,32 @@ export const TtsErrorCode = {
    * attempt list; `error.userInfo.attempts` lists what was tried.
    */
   OUT_OF_MEMORY: 'TTS_OUT_OF_MEMORY',
+  /**
+   * No usable engine for this instance id: it was never created, destroyed, or its re-create
+   * failed (the old engine is released before the new one loads). A create works again.
+   */
+  INSTANCE_NOT_FOUND: 'TTS_INSTANCE_NOT_FOUND',
+  /**
+   * Another create of the id runs, a use of its engine (a synthesis) or the release of a destroyed
+   * instance's engine did not end within 10 s, or `updateParams` was called while a live pipeline
+   * runs on the id (an update never stops it). The engine is left as it was. A destroy is never busy:
+   * it resolves at once and the engine is freed when its last use ends.
+   */
+  INSTANCE_BUSY: 'TTS_INSTANCE_BUSY',
+  AUDIO_OUT_ALREADY_POPULATED: 'TTS_AUDIO_OUT_ALREADY_POPULATED',
+  CANCELLED: 'TTS_CANCELLED',
+  DESTROY_FAILED: 'TTS_DESTROY_FAILED',
+  DETECT_FAILED: 'TTS_DETECT_FAILED',
+  EMPTY_OUTPUT: 'TTS_EMPTY_OUTPUT',
+  GENERATE_FAILED: 'TTS_GENERATE_FAILED',
+  INTERNAL_ERROR: 'TTS_INTERNAL_ERROR',
+  LEXICON_MISSING: 'TTS_LEXICON_MISSING',
+  NUM_STEPS_REQUIRES_VOICE_CLONE: 'TTS_NUM_STEPS_REQUIRES_VOICE_CLONE',
+  NUM_STEPS_UNSUPPORTED: 'TTS_NUM_STEPS_UNSUPPORTED',
+  OFFLINE_LIVE_PIPELINE_FAILED: 'TTS_OFFLINE_LIVE_PIPELINE_FAILED',
+  PIPELINE_VOICE_CLONE_REF_NOT_FOUND: 'TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND',
+  PIPELINE_VOICE_CLONE_UNSUPPORTED: 'TTS_PIPELINE_VOICE_CLONE_UNSUPPORTED',
+  QUERY_FAILED: 'TTS_QUERY_FAILED',
 } as const;
 
 export type TtsCustomPathKey =
@@ -214,7 +240,7 @@ export async function resolveTtsLexiconSources(
   }
   const resolved = await Promise.all(
     sources.map(async (source) => {
-      const paths = await resolveModelFileSources({ lexicon: source });
+      const paths = await resolveFileSource({ lexicon: source }, 'files');
       return paths.lexicon;
     })
   );

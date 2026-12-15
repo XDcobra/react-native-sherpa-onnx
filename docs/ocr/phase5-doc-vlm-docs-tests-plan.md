@@ -258,7 +258,7 @@ Already present (do not re-write):
 | Gap | What to add |
 | --- | --- |
 | **2D-1** | One round-trip, matching the doctr test near L372. `createOCR({ modelType: 'doc_vlm', docVlm: { maxNewTokens: 512 } })`, assert `initializeOcr` got `modelType: 'doc_vlm'` and `maxNewTokens: 512`, `recognize` with `granularity: 'line'`, assert the resolved `OcrRecognizeResult` (`family`, `spanCount`, non-empty `doctags` / `markdown` from the mock), then `destroy` calls `unloadOcr`. The pieces exist as separate tests; this locks them as one call sequence. |
-| **2D-2** | Twin of the doctr test at L421: `recognize` after `destroy` rejects `OCR_INSTANCE_NOT_FOUND` and does not call `ocrRecognize`. Use `modelType: 'doc_vlm'`. Do not add a third copy for ppocr. |
+| **2D-2** | Twin of the doctr test at L421: `recognize` after `destroy` rejects `OCR_DESTROYED` and does not call `ocrRecognize`. Use `modelType: 'doc_vlm'`. Do not add a third copy for ppocr. |
 
 `onProgress` and `AbortSignal` are shared. No `doc_vlm`-only copies.
 
@@ -368,7 +368,7 @@ Searched and clean:
 - [ ] `workflow_dispatch` input `run_doc_vlm_golden` defaults to false. The golden job caches the `.tar.bz2` only, extracts every run, sets `DOCVLM_MODEL_DIR`, does not set `DOCVLM_STRICT_GOLDEN`, and passes `ctest --timeout 1200`.
 - [ ] CMake `TIMEOUT 300` on `doc_vlm_host_test` is unchanged.
 - [ ] Jest round-trip covers `doc_vlm` init + recognize result + `destroy`.
-- [ ] Jest covers `recognize` after `destroy` for `doc_vlm` (`OCR_INSTANCE_NOT_FOUND`).
+- [ ] Jest covers `recognize` after `destroy` for `doc_vlm` (`OCR_DESTROYED`).
 - [ ] No new `de_guten_tag` or `zh_nihao` host test. No `docvlm_en_hello.json`.
 
 ### Stale comments

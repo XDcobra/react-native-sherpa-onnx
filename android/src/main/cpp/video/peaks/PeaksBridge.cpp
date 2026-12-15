@@ -4,12 +4,11 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
-#include <deque>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <sstream>
 
+#include "SoCancel.h"
 #include "compose/ColorString.h"
 #include "peaks/PeaksCompute.h"
 #include "peaks/PeaksRaster.h"
@@ -21,17 +20,6 @@ namespace peaks {
 namespace bridge {
 
 namespace {
-
-std::mutex g_mu;
-std::map<std::string, std::shared_ptr<std::atomic<bool>>> g_running;
-/**
- * Cancels that came before their call registered (the platform queues the
- * call, or copies its file source first): the call starts cancelled. Bounded;
- * operation ids are unique, so a cancel that came after its call ended is
- * dropped with the oldest.
- */
-std::deque<std::string> g_early;
-constexpr size_t kMaxEarlyCancels = 64;
 
 std::string Escape(const std::string& s) {
   std::string o;
@@ -75,22 +63,11 @@ std::string Compute(int kind, const std::string& ref, const std::vector<double>&
   r.fromUs = static_cast<int64_t>(n[3]);
   r.toUs = static_cast<int64_t>(n[4]);
   r.maxBuckets = static_cast<int64_t>(n[5]);
-  auto flag = std::make_shared<std::atomic<bool>>(false);
-  if (!operationId.empty()) {
-    std::lock_guard<std::mutex> lock(g_mu);
-    auto early = std::find(g_early.begin(), g_early.end(), operationId);
-    if (early != g_early.end()) {
-      g_early.erase(early);
-      flag->store(true);
-    }
-    g_running[operationId] = flag;
-  }
+  // A cancel can come before the call registers (the platform queues the call, or copies its
+  // file source first): the call then starts cancelled (common/SoCancel.h).
+  sherpaonnx::cancel::ScopedCancel cancel(operationId, sherpaonnx::cancel::Early::kHonour);
   PeaksStats stats;
-  auto res = ComputePeaks(r, flag.get(), &stats);
-  if (!operationId.empty()) {
-    std::lock_guard<std::mutex> lock(g_mu);
-    g_running.erase(operationId);
-  }
+  auto res = ComputePeaks(r, cancel.flag(), &stats);
   if (!res.ok()) return ErrorJson(res.status.errorCode, res.status.errorMessage);
   const PeaksData& d = *res.value;
   const size_t bytes = d.byteLength();
@@ -145,18 +122,6 @@ std::string RenderImage(const std::string& peaksId, const std::vector<double>& n
       << o.height << ",\"images\":" << o.images << ",\"bucketCount\":" << data->bucketCount()
       << "}";
   return out.str();
-}
-
-void Cancel(const std::string& operationId) {
-  std::lock_guard<std::mutex> lock(g_mu);
-  auto it = g_running.find(operationId);
-  if (it != g_running.end()) {
-    it->second->store(true);
-    return;
-  }
-  if (operationId.empty()) return;
-  g_early.push_back(operationId);
-  if (g_early.size() > kMaxEarlyCancels) g_early.pop_front();
 }
 
 std::string Release(const std::string& peaksId) {

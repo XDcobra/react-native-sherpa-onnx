@@ -82,7 +82,7 @@ await tts.synthesize(textBuf, audioBuf, {
     referenceAudio: refAudio, // OfflineAudioBufferRef — not raw samples
     referenceText: 'Transcript of the reference recording.', // required for Zipvoice
   },
-  // silenceScale applies with voiceClone; numSteps also applies with Zipvoice/Pocket cloning
+  // silenceScale applies on every path; numSteps also applies with Zipvoice/Pocket cloning
   silenceScale: 0.2,
   numSteps: 5,
 });
@@ -175,7 +175,7 @@ With segmentation on, a failing segment does not reject the call: the result has
 
 ### Cancel
 
-Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment and retry. A segment that is already running in native code stops at the model's next chunk boundary, with `segmentation.mode: 'off'` too: ZipVoice after its current flow-matching step (one of `numSteps` per group of up to 20 words), Pocket and most other models after a sentence. Those models cannot stop inside a sentence, so a long sentence still runs to its end first. ZipVoice also reports progress after each step, so `onProgress` moves inside a sentence. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary buffers and `audioOut` stays empty. If the signal aborts while the last segment runs, the call still resolves.
+Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment and retry. A segment that is already running in native code stops at the model's next chunk boundary, with `segmentation.mode: 'off'` too: ZipVoice after its current flow-matching step (one of `numSteps` per group of up to 20 words), Pocket and most other models after a sentence. Those models cannot stop inside a sentence, so a long sentence still runs to its end first. ZipVoice also reports progress after each step, so `onProgress` moves inside a sentence. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'TTS_CANCELLED'`, the SDK releases its temporary buffers and `audioOut` stays empty. If the signal aborts while the last segment runs, the call still resolves.
 
 ```ts
 const controller = new AbortController();
@@ -312,6 +312,33 @@ const tts = await createTts({
 
 `lexicon` takes one `FileSource` or an array and applies to every model type that has a lexicon; see [Lexicons](#lexicons). Throws `TTS_INVALID_ARGUMENT` when it does not fit the model type.
 
+The shared native code (one C++ resolve for Android and iOS) applies every default and range rule; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `numThreads` | whole number, default 2 (below 1 = default); Zipvoice always runs with 1 |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+| `maxNumSentences` | whole number, default 1 (below 1 = default) |
+| `silenceScale` | number from 0.01 to 10, default 0.2 |
+| `noiseScale` | number ≥ 0, default 0.667 (vits, matcha) |
+| `noiseScaleW` | number ≥ 0, default 0.8 (vits) |
+| `lengthScale` | number > 0, default 1.0 (vits, matcha, kokoro, kitten) |
+
+An option value that is not usable rejects with `TTS_INVALID_ARGUMENT` naming the option, before any model file is read and before a running engine of the same instance is touched: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, a negative noise scale, a `silenceScale` outside 0.01 to 10, a `lengthScale` of 0 or below, a value of the wrong type, an unknown `modelType`, a custom init without a concrete `modelType`, missing custom `modelPaths` keys, `lexicon` together with `lexiconLanguageId` (or for a model type that cannot take it), a `lexiconLanguageId` the model folder does not hold, and an `initMode` other than `'auto'` / `'custom'`. With `initMode: 'auto'`, `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `TTS_INIT_FAILED`, `TTS_PROVIDER_FAILED` or `TTS_OUT_OF_MEMORY`.
+
+**Rule files.** `ruleFsts` and `ruleFars` (text-normalization resources) take a `FileSource` or a list of them (a list is joined with `,` for the engine); a plain string path rejects with `TTS_INVALID_ARGUMENT` naming the option, before any model file is read.
+
+**Generation options** (`synthesize` and the live overload) follow the same native rules: `speed` > 0, `silenceScale` from 0.01 to 10 (it applies on every path; a call without it runs with the init level of the engine), `numSteps` ≥ 1 and `sid` a whole number (the model decides whether the speaker exists); a value outside its range or of the wrong type rejects with `TTS_INVALID_ARGUMENT` naming the option, before any synthesis. Boolean values of `extra` reach the model as `1` / `0`, numbers as their shortest text.
+
+**ZipVoice without a vocoder.** A distill pack (encoder and decoder, no vocoder) is not supported; the message says so and names the fix. With `initMode: 'auto'` it rejects with `TTS_INIT_FAILED`; a custom init with encoder and decoder but no vocoder rejects with `TTS_INVALID_ARGUMENT`.
+
+**Lexicons.** The native code only offers mechanisms: the lexicon files found in the model folder (`lexiconLanguageId` picks one; Zipvoice loads every file it finds), or the explicit `lexicon` you pass. Which language maps to which lexicon file, and where it comes from, is the app's decision. `tts.acceptsText` follows one native rule: a lexicon is loaded, or the model is Pocket / Supertonic, or a VITS model declares a character frontend.
+
+**Re-creating an instance.** Creating an engine again under an instance id that exists follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: every use of an id without a usable engine (`synthesize`, `updateParams`, `getSampleRate`, `getNumSpeakers`, the live overload) rejects with `TTS_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `TTS_INSTANCE_BUSY`. What happens to a synthesis that is running depends on its `operationId` (next paragraph).
+
+**Re-create and destroy while a synthesis is running (cancel rule).** A `synthesize` call that carries an `operationId` has a cancel hook (`cancelTtsSynthesis(operationId)`), so a re-create or a destroy of the instance cancels it ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): it stops at its next chunk and `synthesize` rejects with `TTS_CANCELLED` and `name: 'AbortError'` (one shape for a `signal` stop and for this cancel). A synthesis without an `operationId` finishes on its lease; the re-create waits for it.
+
 ### `tts.synthesize(textIn, audioOut, options?)`
 
 Buffer-to-buffer synthesis. Reads text from `textIn`, writes PCM into the empty `audioOut`. The `audioOut` must be created with `createEmptyOfflineAudioBuffer(sampleRate)` where `sampleRate` exactly matches the model output rate.
@@ -364,7 +391,7 @@ const result = await tts.synthesize(textBuf, audioBuf, {
 
 ### `tts.updateParams(options)`
 
-Update noise/length scales without re-creating the engine. Pass `{}` for a no-op.
+Update noise/length scales: the engine is re-created from the same request (a re-create as above), so it takes the same busy and not-found rules, with one difference: an update never stops a live pipeline. While a live pipeline runs on the instance it rejects at once with `TTS_INSTANCE_BUSY` (stop the pipeline first); while a synthesis runs it waits for it (at most 10 s), then rejects with `TTS_INSTANCE_BUSY`. Pass `{}` for a no-op.
 
 ```ts
 updateParams(options: TtsUpdateOptions): Promise<{ success: boolean; detectedModels: DetectedModelEntry[] }>
@@ -572,7 +599,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_MODEL_TYPES` | Readonly runtime list |
 | `isTtsModelType` | Runtime guard |
 | `TtsInitializeOptions` | Discriminated union: concrete `modelType` required for `modelOptions` |
-| `TtsAutoInitializeOptionsBase` | Shared fields of the auto init: `modelSource`, `provider?`, `numThreads?`, `debug?`, `ruleFsts?`, `ruleFars?`, `maxNumSentences?`, `silenceScale?` |
+| `TtsAutoInitializeOptionsBase` | Shared fields of the auto init: `modelSource`, `provider?`, `numThreads?`, `debug?`, `ruleFsts?`, `ruleFars?` (`FileSource` or list), `maxNumSentences?`, `silenceScale?` |
 | `TtsUpdateOptions` | Arg to `updateParams()` — same per-`modelType` coupling as init |
 | `TtsSynthesisOptions` | `{ sid?, speed?, silenceScale?, numSteps?, lang?, extra?, voiceClone?, phonemeCodepoints?, tokens?, segmentation?, onProgress?, signal?, … }` — `numSteps` for **supertonic** (no clone), **zipvoice**, **pocket** (with `voiceClone`); `phonemeCodepoints` (vits/matcha/kokoro/kitten) or `tokens` (ZipVoice) are exclusive; see `supportsNumSteps` / `requiresVoiceCloneForNumSteps` |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
@@ -611,14 +638,15 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | Code | Thrown by | Cause |
 | --- | --- | --- |
 | `TTS_BUFFER_NOT_FOUND` | `synthesize` | `textInBufferId`, `audioOutBufferId` or `referenceAudioBufferId` (voice clone) not in registry — buffer was released or never created; the reference buffer also when it is empty |
-| `TTS_BUFFER_KIND_MISMATCH` | `synthesize` | Text buffer ID does not start with `txt_off_`, audio output buffer ID does not start with `off_` or is file-backed (must be in-memory), or the reference buffer (voice clone) is not an offline audio buffer — wrong buffer type passed |
-| `TTS_BUFFER_EMPTY` | `synthesize` | Text buffer has no text content, and neither `phonemeCodepoints` nor `tokens` was set |
-| `TTS_AUDIO_OUT_ALREADY_POPULATED` | `synthesize` | `audioOut` already has samples — create a new `createEmptyOfflineAudioBuffer` each call |
+| `TTS_BUFFER_KIND_MISMATCH` | `synthesize` | Text buffer ID does not start with `txt_off_`, audio output buffer ID does not start with `off_`, or the reference buffer (voice clone) is not an offline audio buffer — wrong buffer type passed |
+| `TTS_BUFFER_EMPTY` | `synthesize` | Text buffer has no text content, and neither `phonemeCodepoints` nor `tokens` was set; also the reference audio (voice clone) holds no samples |
+| `TTS_AUDIO_OUT_ALREADY_POPULATED` | `synthesize` | `audioOut` already has samples, or it maps a file (a file-backed buffer is refused, whatever it holds; the output must be an empty in-memory buffer) — create a new `createEmptyOfflineAudioBuffer` each call |
 | `TTS_SAMPLE_RATE_MISMATCH` | `synthesize` | `audioOut.sampleRate` ≠ model output rate — use `tts.getSampleRate()` to allocate |
 | `TTS_GENERATE_FAILED` | `synthesize` | Model-level synthesis failed (the message carries the native error text), or voice clone on unsupported model type |
-| `TTS_NOT_INITIALIZED` | `synthesize`, `getSampleRate`, `getNumSpeakers`, `updateParams` | No engine with that `instanceId` (not created or already destroyed), or a generate call on an engine that is not ready (also the code of a live pipeline whose engine was released) |
-| `TTS_INVALID_ARGUMENT` | any native TTS call | A missing `instanceId`; also a live/offline overload mismatch |
-| `TTS_INVALID_ARGUMENT` + `lexicon` | `createTts` | The `lexicon` option does not fit the model type (an array for `vits`, any lexicon for `pocket` / `supertonic`), is empty, or a path contains ','. Native init rejects the same cases and a `lexicon` combined with `lexiconLanguageId` with `TTS_INIT_FAILED` |
+| `TTS_INSTANCE_NOT_FOUND` | `synthesize`, `getSampleRate`, `getNumSpeakers`, `updateParams`, live `synthesize` | No usable engine for that `instanceId`: not created, destroyed, or its re-create failed. Also the code of a live pipeline whose engine was released. A method of an engine object after its own `destroy()` throws `TTS_DESTROYED` in JS instead (no native call). |
+| `TTS_INSTANCE_BUSY` | `createTts` (re-create), `updateParams` | Another create of the instance runs, or a running use of its engine (or the release of a destroyed instance's engine) did not end within 10 s; `updateParams` also while a live pipeline runs on the instance. The engine is left as it was. Never thrown by `destroy` |
+| `TTS_INVALID_ARGUMENT` | any native TTS call | A missing `instanceId`; a generation or init option that is not usable (named in the message); also a live/offline overload mismatch |
+| `TTS_INVALID_ARGUMENT` + `lexicon` | `createTts` | The `lexicon` option does not fit the model type (an array for `vits`, any lexicon for `pocket` / `supertonic`), is empty, or a path contains ','. Native init rejects the same cases, and a `lexicon` combined with `lexiconLanguageId`, with `TTS_INVALID_ARGUMENT` |
 | `TTS_LEXICON_MISSING` | `synthesize` (batch, streaming, live pipeline) | Plain text was given while `tts.acceptsText` is `false`: the engine has no lexicon and no built-in text frontend, so every word would be dropped. Pass `lexicon` at init, or synthesize with `tokens` / `phonemeCodepoints`. Never thrown by `createTts` |
 | `TTS_EMPTY_OUTPUT` | `synthesize` | The model ran without an error but returned no audio for non-empty input. Upstream skips text it cannot speak without saying why, so the message names the usual causes per model (for ZipVoice: words missing from the loaded lexicons, or text too short for the reference audio and speed) |
 | `TTS_NUM_STEPS_UNSUPPORTED` | `synthesize` | `numSteps` set on a vits / matcha / kokoro / kitten model |
@@ -627,12 +655,10 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_PROVIDER_FAILED` | `createTts`, runs after init | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | `createTts` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `TTS_DETECT_FAILED` | `detectTtsModel` | Model detection failed |
-| `TTS_UPDATE_FAILED` | `updateParams` | Re-detection or the native update failed; Android also rejects an update while streaming |
 | `TTS_QUERY_FAILED` | `getSampleRate`, `getNumSpeakers` | The native query failed |
-| `TTS_DESTROY_FAILED` | `destroy` | Releasing the native resources failed |
+| `TTS_DESTROY_FAILED` | `destroy` | The native release failed unexpectedly. An unknown id resolves and a destroy is never busy. On both platforms, a destroy that runs out of memory rejects with `TTS_OUT_OF_MEMORY`. |
 | `TTS_DESTROYED` | any engine method | The engine was used after `destroy()` |
-| `ORCHESTRATION_CANCELLED` | `synthesize` | `signal` aborted; `name` is `'AbortError'` |
-| `TTS_CANCELLED` | native `synthesizeTts` | The call was stopped through `cancelTtsSynthesis(operationId)`. `synthesize` reports it as `ORCHESTRATION_CANCELLED` |
+| `TTS_CANCELLED` | `synthesize`, native `synthesizeTts` | The call was stopped: `signal` aborted, `cancelTtsSynthesis(operationId)`, or a destroy or re-create of the instance during the run. `synthesize` always rejects with `name: 'AbortError'` |
 | `TTS_OUT_OF_MEMORY` | `synthesize`, `createTts` (Android) | Not enough memory for offline synthesis (also when the model fails to allocate memory during generation), or to load the model. Prefer streaming TTS for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 
 ## Troubleshooting

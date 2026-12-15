@@ -14,13 +14,15 @@ jest.mock('../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({ modelDir: '/m' })),
-  resolveFileSourceForModelInit: jest.fn(async (source: any) =>
-    typeof source === 'string' ? source : source.path ?? '/resolved'
-  ),
-  resolveModelFileSources: jest.fn(async () => ({})),
-}));
+jest.mock('../detect/resolveModelInput', () =>
+  require('../../test/jest/resolveFileSourceMock').createResolveFileSourceMock({
+    detect: jest.fn(async () => ({ modelDir: '/m' })),
+    dir: jest.fn(async (source: any) =>
+      typeof source === 'string' ? source : source.path ?? '/resolved'
+    ),
+    files: jest.fn(async () => ({})),
+  })
+);
 
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { executionProviderOf, providerAttemptsOf } from '../provider';

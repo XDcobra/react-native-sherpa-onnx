@@ -522,7 +522,7 @@ function readRecognizeResult(raw: OcrRecognizeNativeResult): OcrRecognizeResult 
 }
 ```
 
-`recognize` returns that object. `finally` still runs `cleanup()` for the progress subscription and the abort listener. Destroy-before-recognize still throws `OCR_INSTANCE_NOT_FOUND` and does not call native.
+`recognize` returns that object. `finally` still runs `cleanup()` for the progress subscription and the abort listener. Destroy-before-recognize still throws `OCR_DESTROYED` and does not call native.
 
 ---
 
@@ -702,7 +702,7 @@ Existing tests that only assert `toHaveBeenCalledWith` stay. Add:
 | Guard rejects a short pack | `success: true`, `modelType: 'doc_vlm'`, paths missing `decoder_data` → false. |
 | `detectOcrModel` doc_vlm mock | Native returns `modelType: 'doc_vlm'` plus the eight `paths` keys → `success: true`, `isOcrDocVlmDetectSuccess` true, `paths.rec_dict` undefined, `paths.vision_encoder` contains `vision_encoder.onnx`. |
 | `detectOcrModel` incomplete doc_vlm | Native `ok: true` with only `vision_encoder` → `success: false`, error matches `/required paths/i`. |
-| Destroyed engine | Unchanged: `OCR_INSTANCE_NOT_FOUND` before native recognize. |
+| Destroyed engine | Unchanged: `OCR_DESTROYED` before native recognize. |
 
 One `// @ts-expect-error` (or `@ts-expect-error` on the next line, matching the repo’s Jest/TS setup) on this object literal:
 

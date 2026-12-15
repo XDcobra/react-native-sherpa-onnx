@@ -5,7 +5,9 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
@@ -30,8 +32,12 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
   private val languageIdHelper: SherpaOnnxLanguageIdHelper,
   private val logTag: String,
 ) {
-  /** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
-  private val livePipelines = InstancePipelines()
+  /**
+   * The pipelines of the instances live in the engine helper: its registry quiesce step (destroy,
+   * re-init) stops them. Busy policy: a new start stops the running pipeline of the instance
+   * (after its buffer check).
+   */
+  private val livePipelines get() = languageIdHelper.livePipelines
 
   fun startLanguageIdOfflineLivePipeline(
     instanceId: String,
@@ -40,11 +46,26 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
     options: ReadableMap,
     promise: Promise,
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startLanguageIdOfflineLivePipeline(
+        reservation, instanceId, audioInLiveBufferId, textOutLiveBufferId, options, promise,
+      )
+    }
+  }
+
+  private fun startLanguageIdOfflineLivePipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    audioInLiveBufferId: String,
+    textOutLiveBufferId: String,
+    options: ReadableMap,
+    promise: Promise,
+  ) {
     try {
-      if (instanceId.isBlank()) {
-        promise.reject(LanguageIdErrorCodes.INVALID_ARGUMENT, "instanceId is required")
-        return
-      }
+      // The instance first: a blank id or an id without a usable engine is a coded failure.
+      languageIdHelper.checkInstance(instanceId)
 
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
@@ -73,20 +94,11 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
           ""
         }
 
-      val slidInstance = languageIdHelper.getInstance(instanceId)
-      if (slidInstance == null || !languageIdHelper.hasInstance(instanceId)) {
-        promise.reject(
-          LanguageIdErrorCodes.NOT_INITIALIZED,
-          "SLID instance not found: $instanceId",
-        )
-        return
-      }
-
       promise.withLiveStart(
         LANGUAGE_ID_START,
         arrayOf(audioInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId, targetSegmentLiveBufferId),
       ) { lease ->
-        if (!livePipelines.stopActive(instanceId)) {
+        if (!livePipelines.replaceActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
             "LANGUAGE_ID_PIPELINE_ALREADY_RUNNING",
@@ -105,22 +117,32 @@ internal class SherpaOnnxLanguageIdLivePipelineHelper(
           ),
           audioInBufferId = audioInLiveBufferId,
           languageIdHelper = languageIdHelper,
-          slidInstance = slidInstance,
+          instanceId = instanceId,
           textOutputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
           segmentsOutEntry =
             targetSegmentLiveBufferId.takeIf { it.isNotEmpty() }?.let { SegmentPipelineRegistry.liveHandle(it) },
         )
 
-        val registeredId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+        val registeredId = livePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }
-        livePipelines.track(instanceId, registeredId)
+        if (!reservation.commit(registeredId)) {
+          // A destroy or re-init ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(registeredId)
+          promise.reject(
+            LanguageIdErrorCodes.INSTANCE_NOT_FOUND,
+            "Language identification instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
+        }
 
         val out = Arguments.createMap()
         out.putString("pipelineId", registeredId)
         promise.resolve(out)
       }
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       Log.e(logTag, "startLanguageIdOfflineLivePipeline failed: ${e.message}", e)
       promise.reject(

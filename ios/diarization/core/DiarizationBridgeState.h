@@ -2,37 +2,36 @@
 
 #ifdef __cplusplus
 
-namespace sherpaonnx {
-class DiarizationWrapper;
-class StreamingDiarizationWrapper;
-}  // namespace sherpaonnx
+#import <Foundation/Foundation.h>
 
-#include <memory>
-#include <mutex>
+#include "sherpa-onnx-diarization-wrapper.h"
+#include "sherpa-onnx-streaming-diarization-wrapper.h"
+#include "init/SoEngineRegistry.h"
+#include "../../livePipeline/SoInstancePipelines.h"
+
 #include <string>
-#include <unordered_map>
 
-namespace sherpaonnx {
-namespace diarization {
-namespace bridge {
+/**
+ * The diarization engines of the bridge: instance id -> engine, with leases
+ * (common/init/SoEngineRegistry.h), one registry per engine kind. Every use holds a lease while it
+ * touches the engine; a streaming pipeline holds one for its run. A diarization engine takes its
+ * embedding model from the process-wide embedding model cache, not from the speaker embedding
+ * registries.
+ */
+inline sherpaonnx::SoEngineRegistry<sherpaonnx::DiarizationWrapper> &DiarizationOfflineEngines() {
+  static sherpaonnx::SoEngineRegistry<sherpaonnx::DiarizationWrapper> engines;
+  return engines;
+}
 
-extern std::unordered_map<std::string, std::shared_ptr<sherpaonnx::DiarizationWrapper>>
-    g_diarization_instances;
-extern std::mutex g_diarization_mutex;
+inline sherpaonnx::SoEngineRegistry<sherpaonnx::StreamingDiarizationWrapper> &DiarizationStreamingEngines() {
+  static sherpaonnx::SoEngineRegistry<sherpaonnx::StreamingDiarizationWrapper> engines;
+  return engines;
+}
 
-extern std::unordered_map<std::string, std::shared_ptr<sherpaonnx::StreamingDiarizationWrapper>>
-    g_streaming_diarization_instances;
-extern std::mutex g_streaming_diarization_mutex;
-
-/** Copy a strong ref under the map lock; caller uses it outside the lock. */
-std::shared_ptr<sherpaonnx::DiarizationWrapper> LookupDiarization(
-    const std::string& id);
-
-std::shared_ptr<sherpaonnx::StreamingDiarizationWrapper> LookupStreamingDiarization(
-    const std::string& id);
-
-}  // namespace bridge
-}  // namespace diarization
-}  // namespace sherpaonnx
+/** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+inline SoInstancePipelines &DiarizationLivePipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
 
 #endif

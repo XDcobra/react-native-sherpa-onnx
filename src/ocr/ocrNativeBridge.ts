@@ -1,5 +1,11 @@
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
-import { encodeProviderRequest, type ProviderRequest } from '../provider';
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
+import {
+  assertInitBridgeShape,
+  OCR_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
+import { sdkError } from '../sdkError';
+import { resolveFileSource } from '../detect/resolveModelInput';
+import type { ProviderRequest } from '../provider';
 import type { OcrInitBridgeOptions } from '../NativeSherpaOnnx';
 import { resolveOcrCustomConfigPaths } from './customConfig';
 import { OcrErrorCode } from './types';
@@ -7,30 +13,24 @@ import type {
   OcrCustomInitializeOptions,
   OcrDbDetectorOptions,
   OcrInitializeOptions,
-  OcrModelType,
+  OcrConcreteModelType,
   OcrPaddleocrVlOptions,
   OcrPpocrOptions,
 } from './types';
 
 export type { OcrInitBridgeOptions };
 
-const OCR_MODEL_TYPE_ALIASES: Readonly<Record<string, OcrModelType>> = {
-  'docvlm': 'doc_vlm',
-  'doc-vlm': 'doc_vlm',
-  'granite-docling': 'doc_vlm',
-  'docling': 'doc_vlm',
-  'nemotron-parse': 'nemotron_parse',
-  'paddleocr-vl': 'paddleocr_vl',
-};
-
-function canonicalOcrModelType(raw: string): string {
-  return OCR_MODEL_TYPE_ALIASES[raw] ?? raw;
+/**
+ * The model type exactly as given: the native init parses it once (trimmed, case-insensitive,
+ * aliases of the model kind table). The checks below compare case-insensitively against the
+ * canonical strings the public types list.
+ */
+function isOcrFamily(modelType: string, family: OcrConcreteModelType): boolean {
+  return modelType.trim().toLowerCase() === family;
 }
 
 function invalidOcrArg(message: string): never {
-  throw Object.assign(new Error(message), {
-    code: OcrErrorCode.INVALID_ARGUMENT,
-  });
+  throw sdkError(OcrErrorCode.INVALID_ARGUMENT, message);
 }
 
 function appendOcrScalarBridgeFields(
@@ -52,7 +52,7 @@ function appendOcrScalarBridgeFields(
     if (!Number.isInteger(maxNewTokens) || maxNewTokens < 0) {
       invalidOcrArg('maxNewTokens must be an integer >= 0');
     }
-    if (modelType === 'ppocr' || modelType === 'doctr') {
+    if (isOcrFamily(modelType, 'ppocr') || isOcrFamily(modelType, 'doctr')) {
       invalidOcrArg('maxNewTokens is only valid for VLM OCR families');
     }
   }
@@ -61,7 +61,10 @@ function appendOcrScalarBridgeFields(
     if (!Number.isInteger(maxPixels) || maxPixels < 0) {
       invalidOcrArg('paddleocrVl.maxPixels must be an integer >= 0');
     }
-    if (modelType !== 'paddleocr_vl' && modelType !== 'auto') {
+    if (
+      !isOcrFamily(modelType, 'paddleocr_vl') &&
+      modelType.trim().toLowerCase() !== 'auto'
+    ) {
       invalidOcrArg('paddleocrVl.maxPixels is only valid for paddleocr_vl');
     }
   }
@@ -73,12 +76,11 @@ function appendOcrScalarBridgeFields(
     options.ppocr?.detUnclipRatio ?? options.doctr?.detUnclipRatio;
 
   return {
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
-      : {}),
+    // OCR has no `debug` option: only the thread count and the provider are shared.
+    ...sharedInitBridgeFields({
+      numThreads: options.numThreads,
+      provider: options.provider,
+    }),
     ...(options.ppocr?.maxSideLen !== undefined
       ? { maxSideLen: options.ppocr.maxSideLen }
       : {}),
@@ -96,14 +98,12 @@ function appendOcrScalarBridgeFields(
   };
 }
 
-export async function buildOcrInitBridgeOptions(
+async function buildOcrInitBridgeOptionsUnchecked(
   options: OcrInitializeOptions
 ): Promise<OcrInitBridgeOptions> {
   if (options.initMode === 'custom') {
     const customOptions = options as OcrCustomInitializeOptions;
-    const modelType = canonicalOcrModelType(
-      customOptions.modelType
-    ) as OcrCustomInitializeOptions['modelType'];
+    const modelType = customOptions.modelType;
     const scalarFields = appendOcrScalarBridgeFields(modelType, customOptions);
     const modelPaths = await resolveOcrCustomConfigPaths(
       modelType,
@@ -117,9 +117,9 @@ export async function buildOcrInitBridgeOptions(
     };
   }
 
-  const modelType = canonicalOcrModelType(options.modelType ?? 'auto');
+  const modelType = options.modelType ?? 'auto';
   const scalarFields = appendOcrScalarBridgeFields(modelType, options);
-  const modelDir = await resolveFileSourceForModelInit(options.modelSource);
+  const modelDir = await resolveFileSource(options.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,
@@ -129,4 +129,15 @@ export async function buildOcrInitBridgeOptions(
       ? { quantization: options.quantization }
       : {}),
   };
+}
+
+export async function buildOcrInitBridgeOptions(
+  ...args: Parameters<typeof buildOcrInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildOcrInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildOcrInitBridgeOptionsUnchecked(...args),
+    OCR_INIT_SHAPE,
+    'OCR_INVALID_ARGUMENT',
+    'OCR init'
+  );
 }

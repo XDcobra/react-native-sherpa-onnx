@@ -1,6 +1,7 @@
 #ifndef SHERPA_ONNX_STREAMING_DIARIZATION_WRAPPER_H
 #define SHERPA_ONNX_STREAMING_DIARIZATION_WRAPPER_H
 
+#include "sherpa-onnx-diarization-init-defaults.h"
 #include "streaming-diarizer-interface.h"
 
 #include <cstdint>
@@ -21,6 +22,12 @@ struct StreamingDiarizationInitResult {
   bool success = false;
   std::string error;
   std::string errorCode;
+  /** The engine failed with a C++ std::bad_alloc (SoInitErrorKind::kOutOfMemory). */
+  bool outOfMemory = false;
+  /** Every provider attempt failed and the last was not cpu (kProvider). */
+  bool providerFailed = false;
+  /** The core rejected a value of the config (kInvalidOption). */
+  bool invalidArgument = false;
   int32_t sampleRate = 16000;
   int32_t maxSpeakers = 4;
   int32_t feedSamples = 160000;
@@ -40,6 +47,39 @@ struct StreamingDiarizationFeedResult {
 };
 
 /**
+ * The resolved streaming engine config (ResolveStreamingDiarizationInit fills it; the defaults are
+ * the single source, sherpa-onnx-diarization-init-defaults.h). Durations are in seconds, the
+ * padding in microseconds (the wrapper converts it for the post-processor). initialize() checks
+ * its invariants and rejects a config that breaks one instead of clamping it.
+ */
+struct StreamingDiarizationEngineConfig {
+  std::string modelPath;
+  std::string metadataPath;
+  int32_t numThreads = StreamingDiarizationInitDefaults::kNumThreads;
+  std::string provider = StreamingDiarizationInitDefaults::kProvider;
+  bool debug = StreamingDiarizationInitDefaults::kDebug;
+  float onset = StreamingDiarizationInitDefaults::kOnset;
+  float offset = StreamingDiarizationInitDefaults::kOffset;
+  int32_t padOnsetUs = StreamingDiarizationInitDefaults::kPadOnsetUs;
+  int32_t padOffsetUs = StreamingDiarizationInitDefaults::kPadOffsetUs;
+  float minDurationOn = StreamingDiarizationInitDefaults::kMinDurationOnMs / 1000.0f;
+  float minDurationOff = StreamingDiarizationInitDefaults::kMinDurationOffMs / 1000.0f;
+  int32_t medianWindow = StreamingDiarizationInitDefaults::kMedianWindow;
+  int32_t chunkLen = StreamingDiarizationInitDefaults::kChunkLen;
+  int32_t rightContext = StreamingDiarizationInitDefaults::kRightContext;
+  int32_t fifoLen = StreamingDiarizationInitDefaults::kFifoLen;
+  std::string latencyPreset;
+};
+
+/**
+ * True when `config` holds every invariant initialize() needs (the model path, onset / offset in
+ * [0, 1], non-negative padding and durations, medianWindow >= 1, numThreads >= 1, a provider);
+ * else false with `*error` naming the broken one.
+ */
+bool StreamingDiarizationEngineConfigInvariants(const StreamingDiarizationEngineConfig& config,
+                                                std::string* error);
+
+/**
  * Portable C++ facade over streaming diarization engines.
  * Manages audio buffer accumulation, window sliding, lifecycle, and thread safety.
  * No platform-specific includes (JNI or ObjC) — compiled on Android, iOS, and host.
@@ -49,23 +89,7 @@ class StreamingDiarizationWrapper {
   StreamingDiarizationWrapper();
   ~StreamingDiarizationWrapper();
 
-  StreamingDiarizationInitResult initialize(
-      const std::string& modelPath,
-      const std::string& metadataPath,
-      int32_t numThreads,
-      const std::string& provider,
-      bool debug,
-      float onset,
-      float offset,
-      float padOnset,
-      float padOffset,
-      float minDurationOn,
-      float minDurationOff,
-      int32_t medianWindow,
-      int32_t chunkLen = -1,
-      int32_t rightContext = -1,
-      int32_t fifoLen = -1,
-      const std::string& latencyPreset = "");
+  StreamingDiarizationInitResult initialize(const StreamingDiarizationEngineConfig& config);
 
   StreamingDiarizationFeedResult feed(const float* samples, size_t count);
   StreamingDiarizationFeedResult flush();

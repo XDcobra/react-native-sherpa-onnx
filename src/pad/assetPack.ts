@@ -4,6 +4,9 @@
  * Prefer {@link ensureAssetPackReady} over bare {@link fetchAssetPack} for app readiness.
  * @see docs/model-delivery-pad-odr.md
  */
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
+import { reportProgress } from '../pipeline/operationProgress';
+import { sdkError } from '../sdkError';
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { probePadNativeBridge } from './padDiagnostics';
@@ -226,7 +229,7 @@ function ensureProgressListeners(): void {
         totalBytes: event.totalBytes ?? 0,
         errorCode: event.errorCode ?? 0,
       });
-      handler(state, assetPackDownloadPercent(state));
+      reportProgress(handler, state, assetPackDownloadPercent(state));
     }
   );
 }
@@ -267,7 +270,8 @@ export async function ensureAssetPackReady(
   options?: EnsureAssetPackReadyOptions
 ): Promise<AssetPackStateSnapshot> {
   if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
-    throw new Error(
+    throw sdkError(
+      PadErrorCode.PLAY_UNAVAILABLE,
       'On-demand model delivery is only available on Android and iOS'
     );
   }
@@ -299,7 +303,10 @@ export async function ensureAssetPackReady(
         message
       );
     }
-    throw classifyAssetPackDeliveryError(new Error(message), packName);
+    throw classifyAssetPackDeliveryError(
+      sdkError(PadErrorCode.ENSURE_FAILED, message),
+      packName
+    );
   }
 
   try {
@@ -307,15 +314,15 @@ export async function ensureAssetPackReady(
       nativeEnsure(packName, stallTimeoutMs),
       jsEnsureTimeoutMs,
       () => {
-        const err = new Error(
-          `On-demand delivery stalled for "${packName}" (JS timeout ${jsEnsureTimeoutMs}ms)`
+        return sdkError(
+          PadErrorCode.STALLED,
+          `On-demand delivery stalled for "${packName}" (JS timeout ${jsEnsureTimeoutMs}ms)`,
+          { assign: { name: PadErrorCode.STALLED } }
         );
-        (err as AssetPackDeliveryError).name = 'PAD_STALLED';
-        return err;
       }
     );
     const state = normalizeSnapshot(raw);
-    options?.onProgress?.(state, assetPackDownloadPercent(state));
+    reportProgress(options?.onProgress, state, assetPackDownloadPercent(state));
     return state;
   } catch (error) {
     throw classifyAssetPackDeliveryError(error, packName);
@@ -340,13 +347,7 @@ export function classifyAssetPackDeliveryFailure(
     }
   }
   const code =
-    error instanceof Error
-      ? error.name
-      : error &&
-        typeof error === 'object' &&
-        typeof (error as { code?: unknown }).code === 'string'
-      ? (error as { code: string }).code
-      : '';
+    error instanceof Error ? error.name : nativeErrorCode(error) ?? '';
   const message =
     error instanceof Error
       ? error.message
@@ -496,11 +497,39 @@ function normalizeAssetPackDeliveryError(
         : typeof code === 'string' && code.trim().length > 0
         ? code
         : null) ?? `On-demand delivery failed for "${packName}"`;
-    const wrapped = new Error(text);
-    if (typeof code === 'string' && code.length > 0) {
-      wrapped.name = code;
-    }
-    return wrapped;
+    const hasCode = typeof code === 'string' && code.length > 0;
+    const failureCode = hasCode ? code : PadErrorCode.DELIVERY_FAILED;
+    return sdkError(
+      failureCode,
+      text,
+      hasCode ? { assign: { name: code } } : undefined
+    );
   }
-  return new Error(`On-demand delivery failed for "${packName}"`);
+  return sdkError(
+    PadErrorCode.DELIVERY_FAILED,
+    `On-demand delivery failed for "${packName}"`
+  );
 }
+
+/** Error codes of iOS On-Demand Resources delivery. */
+export const OdrErrorCode = {
+  FETCH_FAILED: 'ODR_FETCH_FAILED',
+  INVALID_TAG: 'ODR_INVALID_TAG',
+  PATH_NOT_FOUND: 'ODR_PATH_NOT_FOUND',
+  REMOVED: 'ODR_REMOVED',
+  STALLED: 'ODR_STALLED',
+} as const;
+
+/** Error codes of Play Asset Delivery. */
+export const PadErrorCode = {
+  ACCESS_DENIED: 'PAD_ACCESS_DENIED',
+  ENSURE_FAILED: 'PAD_ENSURE_FAILED',
+  INSUFFICIENT_STORAGE: 'PAD_INSUFFICIENT_STORAGE',
+  NETWORK_FAILED: 'PAD_NETWORK_FAILED',
+  PACK_UNAVAILABLE: 'PAD_PACK_UNAVAILABLE',
+  PLAY_UNAVAILABLE: 'PAD_PLAY_UNAVAILABLE',
+  REMOVE_FAILED: 'PAD_REMOVE_FAILED',
+  STALLED: 'PAD_STALLED',
+  DELIVERY_CANCELED: 'PAD_DELIVERY_CANCELED',
+  DELIVERY_FAILED: 'PAD_DELIVERY_FAILED',
+} as const;

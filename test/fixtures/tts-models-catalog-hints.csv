@@ -494,7 +494,7 @@ sherpa-onnx-zipvoice-distill-fp32-zh-en-emilia.tar.bz2,zipvoice,zh|en
 matcha-icefall-zh-en.tar.bz2,matcha,zh|en
 sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2,pocket,en
 sherpa-onnx-pocket-tts-2026-01-26.tar.bz2,pocket,en
-sherpa-onnx-supertonic-tts-int8-2026-03-06.tar.bz2,unknown,en|ko|fr|es|pt
+sherpa-onnx-supertonic-tts-int8-2026-03-06.tar.bz2,supertonic,en|ko|fr|es|pt
 vits-piper-en_US-amy-medium.tar.bz2,vits,en
 vits-piper-en_US-amy-medium-int8.tar.bz2,vits,en
 vits-piper-en_US-amy-medium-fp16.tar.bz2,vits,en
@@ -574,7 +574,7 @@ kitten-nano-en-v0_8-fp32.tar.bz2,kitten,en
 kitten-nano-en-v0_8-int8.tar.bz2,kitten,en
 kitten-micro-en-v0_8.tar.bz2,kitten,en
 kitten-mini-en-v0_8.tar.bz2,kitten,en
-sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2,unknown,ar|bg|hr|cs|da|nl|en|et|fi|fr|de|el|hi|hu|id|it|ja|ko|lv|lt|pl|pt|ro|ru|sk|sl|es|sv|tr|uk|vi|na
+sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2,supertonic,ar|bg|hr|cs|da|nl|en|et|fi|fr|de|el|hi|hu|id|it|ja|ko|lv|lt|pl|pt|ro|ru|sk|sl|es|sv|tr|uk|vi|na
 matcha-icefall-zh-baker.tar.bz2,matcha,zh
 vits-icefall-en_US-ljspeech-medium.tar.bz2,vits,en
 vits-icefall-en_US-ljspeech-low.tar.bz2,vits,en

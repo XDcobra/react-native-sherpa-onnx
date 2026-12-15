@@ -45,6 +45,10 @@ jest.mock('../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: (source: unknown) => String(source),
 }));
 
+jest.mock('../../audiobuffer/offlineRunId', () => ({
+  resolveOfflineRunAudioBufferId: (source: unknown) => String(source),
+}));
+
 jest.mock('../../segmentbuffer', () => ({
   resolvePipelineSegmentBufferId: (source: unknown) => String(source),
 }));
@@ -84,7 +88,8 @@ describe('VAD live pipeline errors', () => {
 
   it('settles completed after stop() with the worker summary that follows the native completion', async () => {
     const { instanceId, handle } = await startLive();
-    await handle.stop();
+    // The stop waits for the completion, which waits for the worker's summary.
+    const stopping = handle.stop();
     // Speech-state and error vadEvents are dropped after stop(); the summary is still taken.
     emit({
       type: 'pipeline.error',
@@ -126,6 +131,7 @@ describe('VAD live pipeline errors', () => {
       segmentCount: 1,
       speechDurationUs: 320000,
     });
+    await stopping;
     expect(mockListeners.some((l) => l.name === 'vadEvent')).toBe(false);
   });
 
@@ -133,7 +139,7 @@ describe('VAD live pipeline errors', () => {
     jest.useFakeTimers();
     try {
       const { handle } = await startLive();
-      await handle.stop();
+      const stopping = handle.stop();
       emit(
         {
           pipelineId: 'vad-p1',
@@ -156,6 +162,7 @@ describe('VAD live pipeline errors', () => {
         segmentCount: 0,
         speechDurationUs: 0,
       });
+      await stopping;
     } finally {
       jest.useRealTimers();
     }
@@ -212,7 +219,7 @@ describe('VAD live pipeline errors', () => {
     });
     await expect(handle.completed).rejects.toMatchObject({
       code: 'VAD_OUT_OF_MEMORY',
-      message: 'Not enough memory',
+      message: 'VAD_OUT_OF_MEMORY: Not enough memory',
     });
   });
 

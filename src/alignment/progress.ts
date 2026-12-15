@@ -1,4 +1,6 @@
+import { reportProgress } from '../pipeline/operationProgress';
 import type { OrchestrationProgress } from './types';
+import { samplesToUs } from '../pipeline/time';
 
 /** Range of the current part in the input audio. */
 export interface AlignmentProgressRange {
@@ -14,10 +16,6 @@ export interface AlignmentProgressSession {
     currentSegmentDurationUs: number,
     range?: AlignmentProgressRange
   ): void;
-}
-
-function sampleToUs(sample: number, sampleRate: number): number {
-  return Math.round((sample * 1_000_000) / sampleRate);
 }
 
 export function createAlignmentProgressSession(
@@ -36,7 +34,7 @@ export function createAlignmentProgressSession(
       }
 
       const fraction = totalSegments > 0 ? currentSegment / totalSegments : 1;
-      onProgress({
+      reportProgress(onProgress, {
         currentSegment,
         totalSegments,
         fraction,
@@ -44,11 +42,11 @@ export function createAlignmentProgressSession(
         elapsedMs: Date.now() - startedAtMs,
         ...(range != null && range.sampleRate > 0
           ? {
-              currentSegmentStartUs: sampleToUs(
+              currentSegmentStartUs: samplesToUs(
                 range.startSample,
                 range.sampleRate
               ),
-              currentSegmentEndUs: sampleToUs(
+              currentSegmentEndUs: samplesToUs(
                 range.endSample,
                 range.sampleRate
               ),

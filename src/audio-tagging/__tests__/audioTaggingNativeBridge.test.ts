@@ -1,8 +1,12 @@
 import { buildAudioTaggingInitBridgeOptions } from '../audioTaggingNativeBridge';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/ced-mini'),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/ced-mini'),
+    }
+  )
+);
 
 jest.mock('../customConfig', () => ({
   resolveAudioTaggingCustomConfigPaths: jest.fn(async () => ({

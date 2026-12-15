@@ -197,6 +197,20 @@ const enhancement = await createEnhancement({
 });
 ```
 
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+
+An option value that is not usable rejects with `ENHANCEMENT_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, or a value of the wrong type. So does a `modelType` other than `gtcrn`, `dpdfnet` or `voxlock` (or `'auto'`), a custom init without `modelType` or `customConfig` (or with required paths missing in it), and an `initMode` other than `'auto'` / `'custom'`. With `initMode: 'auto'`, `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `ENHANCEMENT_INIT_FAILED`, `ENHANCEMENT_PROVIDER_FAILED` or `ENHANCEMENT_OUT_OF_MEMORY`.
+
+Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `ENHANCEMENT_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `ENHANCEMENT_INSTANCE_BUSY`. Model loads of one engine registry run one at a time (one load lock per registry, which bounds the peak memory of parallel inits); the offline and the streaming engines of a feature are separate registries with a lock each, so an offline and a streaming init can load side by side.
+
+**Re-init and destroy while a run is going on.** An enhancement run (`enhance`) has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A re-init waits for it, a destroy does not ([engine lifecycle](engine-lifecycle.md#destroy)).
+
 ### `enhancement.enhance(audioIn, audioOut, options?)`
 
 Denoises populated `audioIn` into empty `audioOut`.
@@ -240,7 +254,7 @@ const sr = await enhancement.getSampleRate();
 
 ### `enhancement.destroy()`
 
-Frees the native denoiser.
+Frees the native denoiser. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `ENHANCEMENT_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `ENHANCEMENT_DESTROYED` in JS), the live pipeline of the engine ends as `stopped`, a run that is already going finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 await enhancement.destroy();
@@ -363,11 +377,13 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | Error code | Explanation |
 | --- | --- |
 | `ENHANCEMENT_DETECT_FAILED` | Model detection failed or returned no usable result. |
-| `ENHANCEMENT_INIT_FAILED` | Engine initialization failed (e.g. invalid model path/type or native init failure). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `ENHANCEMENT_INIT_FAILED` | The model could not be found, detected or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `ENHANCEMENT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `ENHANCEMENT_FAILED` | Generic runtime failure during enhancement, or the engine could not prepare a VoxLock voice sample (`setVoiceSample`). |
-| `ENHANCEMENT_INVALID_ARGUMENT` | A missing `instanceId`, or no engine with that id (not created or already destroyed); also a live/offline overload mismatch, or a `setVoiceSample` clip shorter than the model requires after resample. |
+| `ENHANCEMENT_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, unknown `modelType` or `initMode`, required custom paths missing), a live/offline overload mismatch, or a `setVoiceSample` clip shorter than the model requires after resample. |
+| `ENHANCEMENT_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `ENHANCEMENT_DESTROYED` in JS instead (no native call). |
+| `ENHANCEMENT_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (or the release of a destroyed instance's engine) did not end within 10 s, for an init of any kind, a first one too; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `ENHANCEMENT_BUFFER_NOT_FOUND` | Input/output audio buffer id was not found (missing or already released). Live overload: a live audio or segment buffer id is unknown or released. |
 | `AUDIO_BUFFER_INVALIDATED` | A live audio buffer passed to the live overload was moved into an offline buffer before the pipeline started; the start rejects and nothing runs (the buffer is reported as moved, not as not found). `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
 | `ENHANCEMENT_BUFFER_KIND_MISMATCH` | A non-offline buffer was passed to offline `enhance(...)`, or a live-overload buffer is not the required kind. |
@@ -377,9 +393,12 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Live overload called without `segmentation`, or without `attachedSegmentationEngineId` / `segmentLiveBufferId`. |
 | `SEGMENTATION_BUFFER_NOT_RECORDING` | Live overload with `segmentation.mode: 'auto'`: the live input is already finalized when the segmentation engine attaches. |
 | `ENHANCEMENT_BUFFER_EMPTY` | Input offline buffer contains no samples. |
-| `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Output buffer must be empty before calling `enhance(...)`. |
+| `ENHANCEMENT_OUTPUT_NOT_EMPTY` | Output buffer must be empty before calling `enhance(...)`; a buffer that maps a file is refused too (the output is an in-memory buffer). |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `ENHANCEMENT_OUT_OF_MEMORY` | Not enough memory for offline enhancement. Use streaming enhancement for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
+| `ENHANCEMENT_DESTROYED` | The streaming enhancement instance was used after `destroy()`. |
+| `ENHANCEMENT_DESTROY_FAILED` | The native release failed unexpectedly. On both platforms, a destroy that runs out of memory rejects with `ENHANCEMENT_OUT_OF_MEMORY`. |
+| `ENHANCEMENT_INVALID_SEGMENTATION` | `segmentation` is not valid for this call. |
 
 For streaming and live-pipeline errors (`ENHANCEMENT_*`, `PIPELINE_*`), see [enhancement-streaming.md](enhancement-streaming.md).
 

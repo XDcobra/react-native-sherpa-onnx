@@ -33,9 +33,8 @@ Pod::Spec.new do |s|
     # Shared with Android NDK: portable model_detect C++ (detection/validation/catalog).
     # Android-only JNI marshalling (*-wrapper.cpp, detect-jni-common.cpp) is excluded below — iOS uses ios/**/\*.mm bridges.
     "android/src/main/cpp/jni/model_detect/**/*.cpp",
-    # Shared alignment core (segmenter + proportional/estimated/accurate CTC).
-    "android/src/main/cpp/alignment/sherpa_onnx_ctc_alignment.cpp",
-    "android/src/main/cpp/alignment/sherpa_onnx_alignment_engine.cpp",
+    # Shared alignment core (segmenter + proportional/estimated/accurate CTC, the engine + the init resolve).
+    "android/src/main/cpp/alignment/*.cpp",
     # Shared audio decode primitive (WAV fast path + FFmpeg). JNI bridge excluded below.
     "android/src/main/cpp/jni/audio/AudioDecodeSession.cpp",
     "android/src/main/cpp/jni/audio/AudioDecodeSession.h",
@@ -54,8 +53,7 @@ Pod::Spec.new do |s|
     "android/src/main/cpp/jni/diagnostic/NativeDiagnostic.h",
     "android/src/main/cpp/jni/diagnostic/NativeDiagnosticIOS.mm",
     # Shared separation inference core. JNI bridge excluded below.
-    "android/src/main/cpp/separation/sherpa-onnx-separation-wrapper.cpp",
-    "android/src/main/cpp/separation/*.h",
+    "android/src/main/cpp/separation/*.{h,cpp}",
     "android/src/main/cpp/jni/model_detect/separation/*.h",
     # Shared diarization core (decomposed pyannote + clustering; embedding via speaker-embedding/).
     "android/src/main/cpp/diarization/*.cpp",
@@ -86,6 +84,10 @@ Pod::Spec.new do |s|
     "android/src/main/cpp/segmentbuffer/*.{h,cpp}",
     # Shared buffer access + coded errors for pipeline starts (common/BufAccess.h).
     "android/src/main/cpp/common/*.{h,cpp}",
+    # Shared JS payload builders of the live text / segment events (so::Value).
+    "android/src/main/cpp/common/events/*.{h,cpp}",
+    # Shared init core: scalar rules, option table, re-init registry (header-only).
+    "android/src/main/cpp/common/init/*.h",
     # Shared ImageBuffer core (decode + registry; JNI excluded below).
     "android/src/main/cpp/image/**/*.{h,cpp}",
     # Shared VideoBuffer core (platform/android excluded below).
@@ -99,8 +101,10 @@ Pod::Spec.new do |s|
     "android/src/main/cpp/ort/**/*.{h,cpp}",
     # Shared PDF text-layer core (JNI excluded below).
     "android/src/main/cpp/pdf/**/*.{h,cpp}",
-    # Portable SHA-256 (reader textHash / documentKey; Android archive checksums).
+    # Portable SHA-256 (reader textHash / documentKey; archive checksums).
     "android/src/main/cpp/crypto/*.{h,cpp}",
+    # The one libarchive extractor (Android JNI and the iOS wrapper in ios/archive are thin converters).
+    "android/src/main/cpp/archive/*.{h,cpp}",
     # Shared reader core (ReaderDocument registry, textHash, reading tracker).
     "android/src/main/cpp/reader/*.{h,cpp}",
     # Shared e-document extractor (EPUB/FB2/CBZ/CBR). JNI excluded below.
@@ -331,6 +335,7 @@ Pod::Spec.new do |s|
     "\"#{pod_root}/android/src/main/cpp/textbuffer\"",
     "\"#{pod_root}/android/src/main/cpp/segmentbuffer\"",
     "\"#{pod_root}/android/src/main/cpp/common\"",
+    "\"#{pod_root}/android/src/main/cpp/common/events\"",
     "\"#{pod_root}/third_party/onnxruntime/include/onnxruntime/core/session\"",
     "\"#{pod_root}/android/src/main/cpp/jni/model_detect/punctuation\"",
     "\"#{pod_root}/android/src/main/cpp/jni/model_detect/vad\"",
@@ -368,6 +373,7 @@ Pod::Spec.new do |s|
     "\"#{pod_root}/ios/videobuffer/preview\"",
     "\"#{pod_root}/ios/imagebuffer\"",
     "\"#{pod_root}/ios/archive\"",
+    "\"#{pod_root}/android/src/main/cpp/archive\"",
     "\"#{pod_root}/ios/stt\"",
     "\"#{pod_root}/ios/tts\"",
     "\"#{pod_root}/ios/enhancement\"",

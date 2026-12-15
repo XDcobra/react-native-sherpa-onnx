@@ -6,8 +6,9 @@
 
 namespace sherpaonnx::speaker_embedding {
 
-inline constexpr const char* kErrNotInitialized =
-    "SPEAKER_EMBEDDING_NOT_INITIALIZED";
+/** A use of an extractor or manager without a usable engine (the instance code of the module). */
+inline constexpr const char* kErrInstanceNotFound =
+    "SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND";
 inline constexpr const char* kErrInvalidArgument =
     "SPEAKER_EMBEDDING_INVALID_ARGUMENT";
 inline constexpr const char* kErrInit = "SPEAKER_EMBEDDING_INIT_FAILED";

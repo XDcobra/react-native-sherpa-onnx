@@ -1,5 +1,14 @@
+import { sdkError } from '../sdkError';
+import {
+  createDownloadAbortError,
+  DOWNLOAD_ERROR_CODES,
+} from '../download/sources/errors';
 import { DeviceEventEmitter } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
+import {
+  cancelNativeOperation,
+  reportProgress,
+} from '../pipeline/operationProgress';
 import type { ExtractNotificationArgs, ExtractResult } from './types';
 
 export type ExtractProgressEvent = {
@@ -39,9 +48,7 @@ export async function extractTarBz2(
   let removeAbortListener: (() => void) | null = null;
 
   if (signal?.aborted) {
-    const abortError = new Error('Extraction aborted');
-    abortError.name = 'AbortError';
-    throw abortError;
+    throw createDownloadAbortError('Extraction aborted');
   }
 
   if (onProgress) {
@@ -59,19 +66,14 @@ export async function extractTarBz2(
           return;
         }
         const safePercent = Math.max(0, Math.min(100, event.percent));
-        onProgress({ ...event, percent: safePercent });
+        reportProgress(onProgress, { ...event, percent: safePercent });
       }
     );
   }
 
   if (signal) {
-    const onAbort = () => {
-      try {
-        SherpaOnnx.cancelExtraction(operationId);
-      } catch {
-        // Ignore cancel errors to avoid crashing on abort.
-      }
-    };
+    const onAbort = () =>
+      cancelNativeOperation(() => SherpaOnnx.cancelExtraction(operationId));
     signal.addEventListener('abort', onAbort);
     removeAbortListener = () => signal.removeEventListener('abort', onAbort);
   }
@@ -91,9 +93,7 @@ export async function extractTarBz2(
 
     if (!result.success && result.paused) {
       if (signal?.aborted) {
-        const err = new Error(result.reason || 'Extraction aborted');
-        err.name = 'AbortError';
-        throw err;
+        throw createDownloadAbortError(result.reason || 'Extraction aborted');
       }
       return {
         success: false,
@@ -107,11 +107,10 @@ export async function extractTarBz2(
 
     if (!result.success) {
       const message = result.reason || 'Extraction failed';
-      const error = new Error(message);
-      if (signal?.aborted || /cancel/i.test(message)) {
-        error.name = 'AbortError';
+      if (signal?.aborted) {
+        throw createDownloadAbortError(message);
       }
-      throw error;
+      throw sdkError(DOWNLOAD_ERROR_CODES.EXTRACT_FAILED, message);
     }
 
     return {

@@ -46,7 +46,7 @@ Audit checklist anchored to the overview's "Definition of done":
   - `rg "archiveExt" src/` returns empty.
 - [ ] **Sub-04 — `SUPPORTED_ARCHIVE_FORMATS` matches native + build-script reality.**
   - `formats.parity.test.ts` (drift guard from sub-04) is green.
-  - Manually re-read `android/src/main/cpp/jni/archive/sherpa-onnx-archive-helper.cpp`, `ios/archive/sherpa-onnx-archive-helper.mm`, `third_party/libarchive_prebuilt/build_libarchive_android.sh`, `third_party/libarchive_prebuilt/build_libarchive_ios.sh` and confirm the constant lists exactly the intersection (filters registered by the helper × decoders enabled in both build scripts).
+  - Manually re-read `android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp`, `third_party/libarchive_prebuilt/build_libarchive_android.sh`, `third_party/libarchive_prebuilt/build_libarchive_ios.sh` and confirm the constant lists exactly the intersection (filters registered by the helper × decoders enabled in both build scripts).
 - [ ] **Sub-04 — Archive-as-root invariant: `SherpaOnnx.extractArchive` has exactly one JS call site.**
   - `rg "extractArchive" src/download/` shows a single hit in `commitModel` (sub-06's renamed `runPostDownloadProcessing`).
   - `rg "extractArchive" src/extraction/` shows the native bridge wrapper only.

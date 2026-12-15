@@ -1,3 +1,4 @@
+import { sdkError } from '../sdkError';
 import type { OcrConcreteModelType } from './types';
 import {
   OCR_CAPABILITIES,
@@ -25,9 +26,7 @@ export type OcrRecognizeSpecRequest = {
 };
 
 function invalidSpec(message: string): never {
-  throw Object.assign(new Error(message), {
-    code: OcrErrorCode.INVALID_RECOGNIZE_SPEC,
-  });
+  throw sdkError(OcrErrorCode.INVALID_RECOGNIZE_SPEC, message);
 }
 
 function isInt(n: number): boolean {
@@ -47,9 +46,9 @@ export function assertOcrPixelRect(
     invalidSpec(`${label} coordinates must be integers`);
   }
   if (rect.x < 0 || rect.y < 0 || rect.width <= 0 || rect.height <= 0) {
-    throw Object.assign(
-      new Error(`${label} must have x,y>=0 and width,height>0`),
-      { code: OcrErrorCode.INVALID_REGION }
+    throw sdkError(
+      OcrErrorCode.INVALID_REGION,
+      `${label} must have x,y>=0 and width,height>0`
     );
   }
 }
@@ -73,11 +72,9 @@ function encodeDocVlm(
   kv(parts, 'task', instruction.task);
   if (instruction.task === 'element') {
     if ((instruction.element as string) === 'chart') {
-      throw Object.assign(
-        new Error(
-          'doc_vlm element=chart did not pass the Phase 0 grammar gate'
-        ),
-        { code: OcrErrorCode.INSTRUCTION_UNSUPPORTED }
+      throw sdkError(
+        OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+        'doc_vlm element=chart did not pass the Phase 0 grammar gate'
       );
     }
     kv(parts, 'element', instruction.element);
@@ -137,17 +134,17 @@ export function encodeOcrRecognizeSpec<F extends OcrConcreteModelType>(
       (typedOptions.instruction.task === 'regionText' ||
         typedOptions.instruction.task === 'identifyElement')
     ) {
-      throw Object.assign(
-        new Error('crop cannot combine with regionText/identifyElement'),
-        { code: OcrErrorCode.INSTRUCTION_UNSUPPORTED }
+      throw sdkError(
+        OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+        'crop cannot combine with regionText/identifyElement'
       );
     }
     const allowedTasks = OCR_CAPABILITIES[instructionFamily]
       .tasks as readonly string[];
     if (!allowedTasks.includes(instruction.task)) {
-      throw Object.assign(
-        new Error(`instruction.task is not enabled: ${instruction.task}`),
-        { code: OcrErrorCode.INSTRUCTION_UNSUPPORTED }
+      throw sdkError(
+        OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+        `instruction.task is not enabled: ${instruction.task}`
       );
     }
     if (family === 'nemotron_parse') {
@@ -161,11 +158,9 @@ export function encodeOcrRecognizeSpec<F extends OcrConcreteModelType>(
         output.layout !== 'none' ||
         output.textInPictures !== true
       ) {
-        throw Object.assign(
-          new Error(
-            'nemotron_parse profile did not pass the Phase 0 identity gate'
-          ),
-          { code: OcrErrorCode.INSTRUCTION_UNSUPPORTED }
+        throw sdkError(
+          OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+          'nemotron_parse profile did not pass the Phase 0 identity gate'
         );
       }
     }
@@ -181,9 +176,10 @@ export function encodeOcrRecognizeSpec<F extends OcrConcreteModelType>(
     'instruction' in options &&
     options.instruction !== undefined
   ) {
-    throw Object.assign(new Error(`instruction is not valid for ${family}`), {
-      code: OcrErrorCode.INSTRUCTION_UNSUPPORTED,
-    });
+    throw sdkError(
+      OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+      `instruction is not valid for ${family}`
+    );
   }
   if (crop) encodeCrop(parts, crop);
   const rawMode =
@@ -196,9 +192,10 @@ export function encodeOcrRecognizeSpec<F extends OcrConcreteModelType>(
       family !== 'nemotron_parse' &&
       family !== 'paddleocr_vl'
     ) {
-      throw Object.assign(new Error(`raw is not valid for ${family}`), {
-        code: OcrErrorCode.INSTRUCTION_UNSUPPORTED,
-      });
+      throw sdkError(
+        OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+        `raw is not valid for ${family}`
+      );
     }
     if (rawMode !== 'accepted' && rawMode !== 'full') {
       invalidSpec(`raw must be accepted or full`);
@@ -310,9 +307,10 @@ export function decodeOcrRecognizeSpec(spec: string): OcrRecognizeSpecRequest {
       kvMap.has('rx') ||
       kvMap.has('raw')
     ) {
-      throw Object.assign(new Error(`instruction is not valid for ${family}`), {
-        code: OcrErrorCode.INSTRUCTION_UNSUPPORTED,
-      });
+      throw sdkError(
+        OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+        `instruction is not valid for ${family}`
+      );
     }
     return { modelType: family, instruction: undefined, crop };
   }
@@ -324,17 +322,16 @@ export function decodeOcrRecognizeSpec(spec: string): OcrRecognizeSpecRequest {
     else if (task === 'element') {
       const element = kvMap.get('element');
       if (element === 'chart') {
-        throw Object.assign(
-          new Error(
-            'doc_vlm element=chart did not pass the Phase 0 grammar gate'
-          ),
-          { code: OcrErrorCode.INSTRUCTION_UNSUPPORTED }
+        throw sdkError(
+          OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+          'doc_vlm element=chart did not pass the Phase 0 grammar gate'
         );
       }
       if (element !== 'table' && element !== 'formula' && element !== 'code') {
-        throw Object.assign(new Error('unknown doc_vlm element'), {
-          code: OcrErrorCode.INSTRUCTION_UNSUPPORTED,
-        });
+        throw sdkError(
+          OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+          'unknown doc_vlm element'
+        );
       }
       instruction = { task: 'element', element };
     } else if (task === 'regionText' || task === 'identifyElement') {
@@ -358,9 +355,10 @@ export function decodeOcrRecognizeSpec(spec: string): OcrRecognizeSpecRequest {
           ? { task: 'regionText', region }
           : { task: 'identifyElement', region };
     } else {
-      throw Object.assign(new Error(`unknown doc_vlm task: ${task}`), {
-        code: OcrErrorCode.INSTRUCTION_UNSUPPORTED,
-      });
+      throw sdkError(
+        OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+        `unknown doc_vlm task: ${task}`
+      );
     }
     return { modelType: family, instruction, crop, raw };
   }
@@ -368,20 +366,19 @@ export function decodeOcrRecognizeSpec(spec: string): OcrRecognizeSpecRequest {
   if (family === 'nemotron_parse') {
     const task = kvMap.get('task') ?? 'page';
     if (task !== 'page') {
-      throw Object.assign(new Error('nemotron_parse task must be page'), {
-        code: OcrErrorCode.INSTRUCTION_UNSUPPORTED,
-      });
+      throw sdkError(
+        OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+        'nemotron_parse task must be page'
+      );
     }
     const text = kvMap.get('text') ?? 'markdown';
     const layout = kvMap.get('layout') ?? 'none';
     const picRaw = kvMap.get('pic') ?? '1';
     if (picRaw !== '0' && picRaw !== '1') invalidSpec('pic must be 0 or 1');
     if (text !== 'markdown' || layout !== 'none' || picRaw !== '1') {
-      throw Object.assign(
-        new Error(
-          'nemotron_parse profile did not pass the Phase 0 identity gate'
-        ),
-        { code: OcrErrorCode.INSTRUCTION_UNSUPPORTED }
+      throw sdkError(
+        OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+        'nemotron_parse profile did not pass the Phase 0 identity gate'
       );
     }
     const instruction: OcrNemotronParseInstruction = {
@@ -400,9 +397,10 @@ export function decodeOcrRecognizeSpec(spec: string): OcrRecognizeSpecRequest {
     task !== 'seal' &&
     task !== 'spotting'
   ) {
-    throw Object.assign(new Error(`unknown paddleocr_vl task: ${task}`), {
-      code: OcrErrorCode.INSTRUCTION_UNSUPPORTED,
-    });
+    throw sdkError(
+      OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+      `unknown paddleocr_vl task: ${task}`
+    );
   }
   const instruction: OcrPaddleocrVlInstruction = { task };
   return { modelType: 'paddleocr_vl', instruction, crop, raw };

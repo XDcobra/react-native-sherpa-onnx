@@ -1,8 +1,10 @@
 #include <jni.h>
 #include "CodedSplit.h"
 #include "jni/jni_coded.h"
+#include "jni/jni_so_value.h"
 #include "jni/jni_utf8.h"
 
+#include "LiveSegmentAppendedJsValue.h"
 #include "SegJson.h"
 #include "SegmentLinkMapRegistry.h"
 #include "SegmentRegistry.h"
@@ -11,14 +13,6 @@
 #include <vector>
 
 namespace {
-
-std::string jstringToUtf8(JNIEnv *env, jstring s) {
-  if (!s) return {};
-  const char *chars = env->GetStringUTFChars(s, nullptr);
-  std::string out = chars ? chars : "";
-  if (chars) env->ReleaseStringUTFChars(s, chars);
-  return out;
-}
 
 jstring utf8ToJstring(JNIEnv *env, const std::string &s) { return sherpaonnx::NewJStringUtf8(env, s); }
 
@@ -44,17 +38,41 @@ void throwLinkMapError(JNIEnv *env, const std::string &code, const std::string &
 
 extern "C" {
 
+// The JS payload of pipelineLiveSegmentAppended for a segment a Kotlin buffer handle committed
+// (a java.util.HashMap, or null when it cannot be built): the same shared builder the
+// segmentation engine's native emitter uses.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeBuildAppendedPayload(
+    JNIEnv *env, jclass, jstring segmentBufferId, jstring segmentId, jstring kind,
+    jint segmentIndex, jint totalSegments, jstring sourceAudioBufferId, jint startSample,
+    jint endSample, jint sampleRate, jlong durationUs, jboolean hasConfidence, jdouble confidence) {
+  SegRecord rec;
+  rec.id = sherpaonnx::JStringToUtf8(env, segmentId);
+  rec.kind = sherpaonnx::JStringToUtf8(env, kind);
+  rec.sourceAudioBufferId = sherpaonnx::JStringToUtf8(env, sourceAudioBufferId);
+  rec.startSample = startSample;
+  rec.endSample = endSample;
+  rec.sampleRate = sampleRate;
+  rec.durationUs = durationUs;
+  rec.hasConfidence = hasConfidence == JNI_TRUE;
+  rec.confidence = confidence;
+  const so::Value payload = sherpaonnx::events::BuildLiveSegmentAppendedValue(
+      sherpaonnx::JStringToUtf8(env, segmentBufferId), rec, segmentIndex, totalSegments,
+      sherpaonnx::events::PeekLiveSegmentAnnotation(rec.id), sherpaonnx::events::LiveEventNowMs());
+  return sherpaonnx::SoValueToJObject(env, payload);
+}
+
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeInit(JNIEnv *env, jclass,
                                                                     jstring cacheDir) {
-  seg_configure_cache_dir(jstringToUtf8(env, cacheDir));
+  seg_configure_cache_dir(sherpaonnx::JStringToUtf8(env, cacheDir));
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeCreateEmptyOffline(
     JNIEnv *env, jclass, jstring sourceAudioBufferId) {
   std::string id, err;
-  if (!seg_create_empty_offline(jstringToUtf8(env, sourceAudioBufferId), &id, &err)) return nullptr;
+  if (!seg_create_empty_offline(sherpaonnx::JStringToUtf8(env, sourceAudioBufferId), &id, &err)) return nullptr;
   return utf8ToJstring(env, id);
 }
 
@@ -64,8 +82,8 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeCreateLive(
     jstring spoolPath, jboolean spoolTemporary, jlong spoolThresholdBytes,
     jboolean emitSegmentAppended, jlong segmentEventMinIntervalMs) {
   std::string id, err;
-  if (!seg_create_live(jstringToUtf8(env, sourceAudioBufferId), maxSegments,
-                       jstringToUtf8(env, spoolMode), jstringToUtf8(env, spoolPath),
+  if (!seg_create_live(sherpaonnx::JStringToUtf8(env, sourceAudioBufferId), maxSegments,
+                       sherpaonnx::JStringToUtf8(env, spoolMode), sherpaonnx::JStringToUtf8(env, spoolPath),
                        spoolTemporary == JNI_TRUE, (int64_t)spoolThresholdBytes,
                        emitSegmentAppended == JNI_TRUE, (int64_t)segmentEventMinIntervalMs, &id,
                        &err)) {
@@ -84,9 +102,9 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeAppendSegment(
   int segIndex = -1;
   std::string err;
   bool ok = seg_live_append_segment(
-      jstringToUtf8(env, liveId), jstringToUtf8(env, kind), jstringToUtf8(env, sourceAudioBufferId),
+      sherpaonnx::JStringToUtf8(env, liveId), sherpaonnx::JStringToUtf8(env, kind), sherpaonnx::JStringToUtf8(env, sourceAudioBufferId),
       startSample, endSample, sampleRate, static_cast<int64_t>(durationUs), hasConfidence == JNI_TRUE, confidence,
-      jstringToUtf8(env, payloadJson), &segId, &segIndex, &err);
+      sherpaonnx::JStringToUtf8(env, payloadJson), &segId, &segIndex, &err);
   if (!ok) {
     throwSegmentError(env, err, "appendSegment failed");
     return;
@@ -101,7 +119,7 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeFinalizeLive(JNIEnv *env, jclass,
                                                                             jstring liveId) {
   std::string err;
-  if (!seg_finalize_live(jstringToUtf8(env, liveId), &err)) {
+  if (!seg_finalize_live(sherpaonnx::JStringToUtf8(env, liveId), &err)) {
     throwSegmentError(env, err, "finalize failed");
   }
 }
@@ -109,14 +127,14 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeFinalizeLive(JNIE
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeRelease(JNIEnv *env, jclass,
                                                                        jstring bufferId) {
-  return seg_release_buffer(jstringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
+  return seg_release_buffer(sherpaonnx::JStringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeCreateOfflineFromLive(
     JNIEnv *env, jclass, jstring liveId, jstring mode) {
   std::string id, err;
-  if (!seg_create_offline_from_live(jstringToUtf8(env, liveId), jstringToUtf8(env, mode), &id,
+  if (!seg_create_offline_from_live(sherpaonnx::JStringToUtf8(env, liveId), sherpaonnx::JStringToUtf8(env, mode), &id,
                                     &err)) {
     throwSegmentError(env, err, "createOfflineFromLive failed");
     return nullptr;
@@ -128,9 +146,9 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativePopulateOfflineFromLive(
     JNIEnv *env, jclass, jstring offlineId, jstring liveId, jstring mode) {
   std::string err;
-  if (!seg_populate_offline_from_live_if_empty(jstringToUtf8(env, offlineId),
-                                               jstringToUtf8(env, liveId),
-                                               jstringToUtf8(env, mode), &err)) {
+  if (!seg_populate_offline_from_live_if_empty(sherpaonnx::JStringToUtf8(env, offlineId),
+                                               sherpaonnx::JStringToUtf8(env, liveId),
+                                               sherpaonnx::JStringToUtf8(env, mode), &err)) {
     throwSegmentError(env, err, "populateOfflineFromLiveIfEmpty failed");
   }
 }
@@ -138,20 +156,20 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativePopulateOfflineFr
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeIsLive(JNIEnv *env, jclass,
                                                                       jstring bufferId) {
-  return seg_get_live_entry(jstringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
+  return seg_get_live_entry(sherpaonnx::JStringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeIsOffline(JNIEnv *env, jclass,
                                                                          jstring bufferId) {
-  return seg_get_offline_entry(jstringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
+  return seg_get_offline_entry(sherpaonnx::JStringToUtf8(env, bufferId)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveSegmentCount(JNIEnv *env,
                                                                                 jclass,
                                                                                 jstring liveId) {
-  auto live = seg_get_live_entry(jstringToUtf8(env, liveId));
+  auto live = seg_get_live_entry(sherpaonnx::JStringToUtf8(env, liveId));
   if (!live) return -1;
   std::lock_guard<std::mutex> lock(live->lock);
   return static_cast<jint>(live->segments.size());
@@ -162,20 +180,20 @@ JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveSpoolingMode(JNIEnv *env,
                                                                                 jclass,
                                                                                 jstring liveId) {
-  auto live = seg_get_live_entry(jstringToUtf8(env, liveId));
+  auto live = seg_get_live_entry(sherpaonnx::JStringToUtf8(env, liveId));
   return live ? static_cast<jint>(live->spoolingMode) : -1;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveState(JNIEnv *env, jclass,
                                                                          jstring liveId) {
-  return seg_live_input_state(jstringToUtf8(env, liveId));
+  return seg_live_input_state(sherpaonnx::JStringToUtf8(env, liveId));
 }
 
 JNIEXPORT jlong JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveTotalSegmentsWritten(
     JNIEnv *env, jclass, jstring liveId) {
-  auto live = seg_get_live_entry(jstringToUtf8(env, liveId));
+  auto live = seg_get_live_entry(sherpaonnx::JStringToUtf8(env, liveId));
   if (!live) return -1;
   std::lock_guard<std::mutex> lock(live->lock);
   return static_cast<jlong>(live->totalSegmentsWritten);
@@ -185,7 +203,7 @@ JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeCreateSegmentCursor(
     JNIEnv *env, jclass, jstring liveId) {
   std::string err;
-  return seg_live_create_cursor(jstringToUtf8(env, liveId), &err);
+  return seg_live_create_cursor(sherpaonnx::JStringToUtf8(env, liveId), &err);
 }
 
 JNIEXPORT jstring JNICALL
@@ -194,7 +212,7 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeDrainSegments(
   int startIndex = -1;
   std::string err;
   auto records =
-      seg_live_drain_segments(jstringToUtf8(env, liveId), cursorId, maxCount, &startIndex, &err);
+      seg_live_drain_segments(sherpaonnx::JStringToUtf8(env, liveId), cursorId, maxCount, &startIndex, &err);
   // Missing live buffer → null; unknown cursor / empty drain → envelope with empty segments.
   if (!err.empty() && records.empty() && startIndex < 0 &&
       err.find("SEGMENT_BUFFER_NOT_FOUND") != std::string::npos) {
@@ -216,20 +234,20 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeDrainSegments(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeReleaseSegmentCursor(
     JNIEnv *env, jclass, jstring liveId, jint cursorId) {
-  auto live = seg_get_live_entry(jstringToUtf8(env, liveId));
+  auto live = seg_get_live_entry(sherpaonnx::JStringToUtf8(env, liveId));
   if (!live) return JNI_FALSE;
-  seg_live_release_cursor(jstringToUtf8(env, liveId), cursorId);
+  seg_live_release_cursor(sherpaonnx::JStringToUtf8(env, liveId), cursorId);
   return JNI_TRUE;
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveSnapshotJson(
     JNIEnv *env, jclass, jstring liveId, jstring mode) {
-  auto live = seg_get_live_entry(jstringToUtf8(env, liveId));
+  auto live = seg_get_live_entry(sherpaonnx::JStringToUtf8(env, liveId));
   if (!live) return nullptr;
   try {
     std::vector<SegRecord> records;
-    const std::string m = jstringToUtf8(env, mode);
+    const std::string m = sherpaonnx::JStringToUtf8(env, mode);
     if (m == "windowSnapshot") {
       records = live->snapshotWindow();
     } else {
@@ -244,13 +262,13 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveSnapshotJson(
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeOfflineSegmentCount(
     JNIEnv *env, jclass, jstring offlineId) {
-  return seg_offline_segment_count(jstringToUtf8(env, offlineId));
+  return seg_offline_segment_count(sherpaonnx::JStringToUtf8(env, offlineId));
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeOfflineSegmentsSlice(
     JNIEnv *env, jclass, jstring offlineId, jint start, jint maxCount) {
-  const std::string id = jstringToUtf8(env, offlineId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, offlineId);
   if (!seg_get_offline_entry(id)) return nullptr;
   auto records = seg_offline_get_segments(id, start, maxCount);
   return utf8ToJstring(env, segment_records_to_json(records));
@@ -259,7 +277,7 @@ Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeOfflineSegmentsSl
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeLiveSegmentsSlice(
     JNIEnv *env, jclass, jstring liveId, jint start, jint maxCount) {
-  const std::string id = jstringToUtf8(env, liveId);
+  const std::string id = sherpaonnx::JStringToUtf8(env, liveId);
   if (!seg_get_live_entry(id)) return nullptr;
   auto records = seg_live_get_window_segments(id, start, maxCount);
   return utf8ToJstring(env, segment_records_to_json(records));
@@ -269,8 +287,8 @@ JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativePopulateOffline(
     JNIEnv *env, jclass, jstring offlineId, jstring segmentsJson) {
   std::string err;
-  auto records = segment_records_from_json(jstringToUtf8(env, segmentsJson));
-  return seg_offline_populate(jstringToUtf8(env, offlineId), records, &err) ? JNI_TRUE : JNI_FALSE;
+  auto records = segment_records_from_json(sherpaonnx::JStringToUtf8(env, segmentsJson));
+  return seg_offline_populate(sherpaonnx::JStringToUtf8(env, offlineId), records, &err) ? JNI_TRUE : JNI_FALSE;
 }
 
 // --- Link map ---
@@ -280,7 +298,7 @@ Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_nativeCreate(JNIEnv *env, 
                                                                    jstring textBufferId,
                                                                    jstring audioBufferId) {
   std::string id, err, errCode;
-  if (!slm_create(jstringToUtf8(env, textBufferId), jstringToUtf8(env, audioBufferId), &id, &err,
+  if (!slm_create(sherpaonnx::JStringToUtf8(env, textBufferId), sherpaonnx::JStringToUtf8(env, audioBufferId), &id, &err,
                   &errCode)) {
     return nullptr;
   }
@@ -292,9 +310,9 @@ JNIEXPORT jstring JNICALL Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_
     jstring linkType, jboolean hasConfidence, jfloat confidence, jstring metaJson) {
   PaSegmentLink link;
   std::string err, errCode;
-  if (!slm_add_link(jstringToUtf8(env, linkMapId), jstringToUtf8(env, textSegmentId),
-                    jstringToUtf8(env, speechSegmentId), jstringToUtf8(env, linkType),
-                    hasConfidence == JNI_TRUE, confidence, jstringToUtf8(env, metaJson), &link,
+  if (!slm_add_link(sherpaonnx::JStringToUtf8(env, linkMapId), sherpaonnx::JStringToUtf8(env, textSegmentId),
+                    sherpaonnx::JStringToUtf8(env, speechSegmentId), sherpaonnx::JStringToUtf8(env, linkType),
+                    hasConfidence == JNI_TRUE, confidence, sherpaonnx::JStringToUtf8(env, metaJson), &link,
                     &err, &errCode)) {
     throwLinkMapError(env, errCode, err);
     return nullptr;
@@ -308,7 +326,7 @@ Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_nativeRemoveLink(JNIEnv *e
                                                                        jstring linkMapId,
                                                                        jstring linkId) {
   std::string err, errCode;
-  if (!slm_remove_link(jstringToUtf8(env, linkMapId), jstringToUtf8(env, linkId), &err,
+  if (!slm_remove_link(sherpaonnx::JStringToUtf8(env, linkMapId), sherpaonnx::JStringToUtf8(env, linkId), &err,
                        &errCode)) {
     throwLinkMapError(env, errCode, err);
   }
@@ -319,7 +337,7 @@ JNIEXPORT void JNICALL Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_nat
     JNIEnv *env, jclass, jstring linkMapId) {
   PaSegmentLinkMapInfo info;
   std::string err, errCode;
-  if (!slm_get_info(jstringToUtf8(env, linkMapId), &info, &err, &errCode)) {
+  if (!slm_get_info(sherpaonnx::JStringToUtf8(env, linkMapId), &info, &err, &errCode)) {
     throwLinkMapError(env, errCode, err);
   }
 }
@@ -328,7 +346,7 @@ JNIEXPORT jint JNICALL Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_nat
     JNIEnv *env, jclass, jstring linkMapId) {
   PaSegmentLinkMapInfo info;
   std::string err, errCode;
-  if (!slm_get_info(jstringToUtf8(env, linkMapId), &info, &err, &errCode)) {
+  if (!slm_get_info(sherpaonnx::JStringToUtf8(env, linkMapId), &info, &err, &errCode)) {
     throwLinkMapError(env, errCode, err);
     return -1;
   }
@@ -338,7 +356,7 @@ JNIEXPORT jint JNICALL Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_nat
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_segment_core_SegmentLinkMapNative_nativeRelease(JNIEnv *env, jclass,
                                                                     jstring linkMapId) {
-  return slm_release(jstringToUtf8(env, linkMapId)) ? JNI_TRUE : JNI_FALSE;
+  return slm_release(sherpaonnx::JStringToUtf8(env, linkMapId)) ? JNI_TRUE : JNI_FALSE;
 }
 
 }  // extern "C"

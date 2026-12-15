@@ -1,14 +1,22 @@
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import { SpeakerEmbeddingErrorCode } from './customConfig';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { SpeakerEmbeddingManager } from './types';
 import { sdkError } from '../sdkError';
 
-let speakerEmbeddingManagerCounter = 0;
+const nextSpeakerEmbeddingManagerId = createInstanceIdFactory(
+  'speakerEmbeddingManager'
+);
 
 function flattenEmbeddings(embeddings: Float32Array[], dim: number): number[] {
   const flat: number[] = [];
   for (const emb of embeddings) {
     if (emb.length !== dim) {
-      throw new Error(
+      throw sdkError(
+        SpeakerEmbeddingErrorCode.INVALID_ARGUMENT,
         `Speaker embedding length ${emb.length} does not match manager dim ${dim}`
       );
     }
@@ -36,28 +44,29 @@ export async function createSpeakerEmbeddingManager(
   dim: number
 ): Promise<SpeakerEmbeddingManager> {
   if (!(dim > 0)) {
-    throw new Error('Speaker embedding manager requires dim > 0');
+    throw sdkError(
+      SpeakerEmbeddingErrorCode.INVALID_ARGUMENT,
+      'Speaker embedding manager requires dim > 0'
+    );
   }
-  const managerId = `speakerEmbeddingManager_${++speakerEmbeddingManagerCounter}`;
+  const managerId = nextSpeakerEmbeddingManagerId();
   const init = await SherpaOnnx.createSpeakerEmbeddingManager(managerId, dim);
   if (!init.success) {
     const nativeError = typeof init.error === 'string' ? init.error.trim() : '';
-    throw new Error(
+    throw sdkError(
+      SpeakerEmbeddingErrorCode.MANAGER_FAILED,
       nativeError.length > 0
         ? `Speaker embedding manager creation failed: ${nativeError}`
         : `Speaker embedding manager creation failed for ${managerId}`
     );
   }
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'SPEAKER_EMBEDDING_DESTROYED',
-        `Speaker embedding manager ${managerId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: SpeakerEmbeddingErrorCode.DESTROYED,
+    instanceId: managerId,
+    label: 'Speaker embedding manager',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get managerId() {
@@ -69,7 +78,10 @@ export async function createSpeakerEmbeddingManager(
     async add(name: string, embeddings: Float32Array[]): Promise<boolean> {
       guard();
       if (embeddings.length === 0) {
-        throw new Error('add() requires at least one embedding');
+        throw sdkError(
+          SpeakerEmbeddingErrorCode.INVALID_ARGUMENT,
+          'add() requires at least one embedding'
+        );
       }
       const flat = flattenEmbeddings(embeddings, dim);
       const result = await SherpaOnnx.speakerEmbeddingManagerAdd(
@@ -133,7 +145,10 @@ export async function createSpeakerEmbeddingManager(
     async getEmbedding(name: string): Promise<Float32Array | null> {
       guard();
       if (name.length === 0) {
-        throw sdkError('SPEAKER_EMBEDDING_MANAGER_FAILED', 'name is empty');
+        throw sdkError(
+          SpeakerEmbeddingErrorCode.MANAGER_FAILED,
+          'name is empty'
+        );
       }
       const result = await SherpaOnnx.speakerEmbeddingManagerGetEmbedding(
         managerId,
@@ -144,10 +159,10 @@ export async function createSpeakerEmbeddingManager(
       }
       return new Float32Array(result.embedding);
     },
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroySpeakerEmbeddingManager(managerId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(() =>
+        SherpaOnnx.destroySpeakerEmbeddingManager(managerId)
+      );
     },
   };
 }

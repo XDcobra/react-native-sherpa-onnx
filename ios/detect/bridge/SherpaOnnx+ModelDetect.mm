@@ -10,15 +10,9 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "SoObjC.h"
 
 namespace {
-
-std::optional<std::string> OptionalUtf8String(NSString *value) {
-    if (value == nil || [value length] == 0) {
-        return std::nullopt;
-    }
-    return std::string([value UTF8String]);
-}
 
 std::vector<sherpaonnx::UnifiedModelDetectInput> InputsFromNSArray(NSArray *inputs) {
     std::vector<sherpaonnx::UnifiedModelDetectInput> out;
@@ -38,20 +32,6 @@ std::vector<sherpaonnx::UnifiedModelDetectInput> InputsFromNSArray(NSArray *inpu
             input.quantization = *q;
         }
         out.push_back(std::move(input));
-    }
-    return out;
-}
-
-std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict) {
-    std::map<std::string, std::string> out;
-    if (![dict isKindOfClass:[NSDictionary class]]) {
-        return out;
-    }
-    for (NSString *key in dict) {
-        id value = dict[key];
-        if ([value isKindOfClass:[NSString class]] && [(NSString *)value length] > 0) {
-            out[std::string([key UTF8String])] = std::string([(NSString *)value UTF8String]);
-        }
     }
     return out;
 }
@@ -115,7 +95,7 @@ std::map<std::string, std::string> StringMapFromNSDictionary(NSDictionary *dict)
             reject(@"DETECT_VALIDATE_FAILED", @"category and modelType are required", nil);
             return;
         }
-        auto pathMap = StringMapFromNSDictionary(paths);
+        auto pathMap = StringMapFromDictionary(paths);
         auto result = sherpaonnx::ValidateCustomModelPaths(
             std::string([category UTF8String]),
             std::string([modelType UTF8String]),

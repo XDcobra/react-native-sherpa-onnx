@@ -11,13 +11,17 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/tts',
-    assetName: 'model.onnx',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/tts'),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/tts',
+        assetName: 'model.onnx',
+      })),
+      dir: jest.fn(async () => '/models/tts'),
+    }
+  )
+);
 
 const mockSubscribeLiveAudioBufferEvents = jest.fn();
 jest.mock('../../audiobuffer', () => ({
@@ -27,6 +31,12 @@ jest.mock('../../audiobuffer', () => ({
   subscribeLiveAudioBufferEvents: (...args: unknown[]) =>
     mockSubscribeLiveAudioBufferEvents(...args),
   releasePipelineAudioBuffer: jest.fn(),
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
+  resolveOfflineRunAudioBufferId: jest.fn((value: unknown) =>
+    typeof value === 'string' ? value : (value as { bufferId: string }).bufferId
+  ),
 }));
 
 jest.mock('../../textbuffer', () => ({
@@ -275,8 +285,9 @@ describe('tts live offline overload', () => {
     })) as unknown as TtsPipelineHandle;
 
     await handle.flush();
-    await handle.stop();
-    completionResolve?.({ reason: 'completed' });
+    const stopping = handle.stop();
+    completionResolve?.({ reason: 'stopped' });
+    await stopping;
     await handle.completed;
 
     expect(mockNative.flushStreamingPipeline).toHaveBeenCalledWith(

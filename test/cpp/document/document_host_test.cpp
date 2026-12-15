@@ -650,16 +650,23 @@ TEST(DocumentExtract, LazyComicKeepsItsOwnFd) {
   EXPECT_FALSE(bytes.empty());
 }
 
+// EPUB extraction parses its XHTML with lexbor: with lexbor off (SHERPA_ONNX_HOST_ENABLE_LEXBOR=OFF)
+// the same call is refused with DOCUMENT_LEXBOR_DISABLED, so the build-all run stays green.
 TEST(DocumentExtract, LazyIsIgnoredOutsideComics) {
   const auto path = FixturePath("mixed.epub");
   RequireFixture(path);
   sherpa_onnx::document::ExtractOptions opt;
   opt.lazy = true;
   auto images = sherpa_onnx::document::ExtractDocumentImages(Src(path), opt);
+#if defined(SHERPA_ONNX_HAS_LEXBOR) && SHERPA_ONNX_HAS_LEXBOR
   ASSERT_TRUE(images.ok) << images.error_message;
   ASSERT_FALSE(images.frames.empty());
   EXPECT_FALSE(images.frames[0].load);
   EXPECT_FALSE(images.frames[0].rgb.rgb.empty());
+#else
+  EXPECT_FALSE(images.ok);
+  EXPECT_EQ(images.error_code, "DOCUMENT_LEXBOR_DISABLED");
+#endif
 }
 
 TEST(DocumentExtract, CbrTruncatedIsOpenFailed) {

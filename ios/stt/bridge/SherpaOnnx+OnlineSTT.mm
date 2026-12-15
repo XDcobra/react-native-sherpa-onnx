@@ -9,7 +9,7 @@
 
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
-#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
 #include "PaLiveEntry.h"
@@ -19,9 +19,13 @@
 #include "TextRegistry.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
+#include "SoShutdown.h"
 #include "../pipeline/SttPipelineWorker.h"
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
-#include "sherpa-onnx-model-path-fill.h"
+#include "sherpa-onnx-online-stt-init.h"
+#include "init/SoEngineRegistry.h"
+#include "../../livePipeline/SoInstancePipelines.h"
+#include "SoOptionMap.h"
 
 #include <chrono>
 #include <map>
@@ -30,39 +34,30 @@
 #include <string>
 #include <unordered_map>
 #import "../../provider/SherpaProviderErrors.h"
+#include "SoObjC.h"
+#include "init/SoGuardedReinit.h"
 
-/** Endpoint rule times cross the bridge in ms; sherpa takes seconds. */
-static std::optional<double> SecondsFromMs(std::optional<double> ms) {
-  if (!ms.has_value()) return std::nullopt;
-  return ms.value() / 1000.0;
+namespace {
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): a live pipeline holds one
+// for its run; a re-init or destroy of the id stops the pipeline and waits for the lease.
+sherpaonnx::SoEngineRegistry<sherpaonnx::OnlineSttWrapper> g_online_stt_engines;
+using OnlineSttLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineSttWrapper>;
+
+/** The live pipeline of each online STT instance and the start reservations (common/SoStartReservations.h). */
+SoInstancePipelines &OnlineSttPipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
 }
 
-static std::unordered_map<std::string, std::unique_ptr<sherpaonnx::OnlineSttWrapper>> g_online_stt_instances;
-static std::unordered_map<std::string, std::string> g_online_stt_instance_to_pipeline;
-static std::mutex g_online_stt_mutex;
-
-static void FillOnlineSttModelPathsFromDict(
-    NSDictionary *dict,
-    sherpaonnx::OnlineSttModelPaths &out
-) {
-    if (dict == nil) return;
-    std::map<std::string, std::string> paths;
-    for (NSString *key in dict) {
-        id value = dict[key];
-        if (![value isKindOfClass:[NSString class]]) continue;
-        NSString *str = (NSString *)value;
-        if ([str length] == 0) continue;
-        paths[[key UTF8String]] = [str UTF8String];
-    }
-    sherpaonnx::FillOnlineSttModelPathsFromStringMap(paths, out);
+// The quiesce step of a re-init or a destroy, before the engine is released: revokes the starts that
+// are on their way, stops (joins), records and drops the live pipeline of the instance.
+void StopOnlineSttPipelineForInstance(const std::string &key) {
+  OnlineSttPipelines().stopActive(key);
 }
+}  // namespace
 
-static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) {
-    if (instanceId == nil || [instanceId length] == 0) return nullptr;
-    std::string key = [instanceId UTF8String];
-    std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-    auto it = g_online_stt_instances.find(key);
-    return (it != g_online_stt_instances.end() && it->second != nullptr) ? it->second.get() : nullptr;
+extern "C" void sherpaonnx_online_stt_invalidate_all(void) {
+  SoShutdownEngines("OnlineSTT", g_online_stt_engines);
 }
 
 @implementation SherpaOnnx (OnlineSTT)
@@ -73,174 +68,87 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
                                 reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-    // The codegen options struct only lives for the duration of this call, so
-    // copy every field into an owned local before the block runs on another queue.
-    NSString *initMode = options.initMode();
-    NSString *modelDir = options.modelDir();
-    NSString *modelType = options.modelType();
-    auto enableEndpoint = options.enableEndpoint();
-    NSString *decodingMethod = options.decodingMethod();
-    auto maxActivePaths = options.maxActivePaths();
-    NSString *hotwordsFile = options.hotwordsFile();
-    auto hotwordsScore = options.hotwordsScore();
-    auto numThreads = options.numThreads();
-    NSString *provider = options.provider();
-    NSString *ruleFsts = options.ruleFsts();
-    NSString *ruleFars = options.ruleFars();
-    auto dither = options.dither();
-    auto blankPenalty = options.blankPenalty();
-    auto debug = options.debug();
-    auto rule1MustContainNonSilence = options.rule1MustContainNonSilence();
-    auto rule1MinTrailingSilence = SecondsFromMs(options.rule1MinTrailingSilenceMs());
-    auto rule1MinUtteranceLength = SecondsFromMs(options.rule1MinUtteranceLengthMs());
-    auto rule2MustContainNonSilence = options.rule2MustContainNonSilence();
-    auto rule2MinTrailingSilence = SecondsFromMs(options.rule2MinTrailingSilenceMs());
-    auto rule2MinUtteranceLength = SecondsFromMs(options.rule2MinUtteranceLengthMs());
-    auto rule3MustContainNonSilence = options.rule3MustContainNonSilence();
-    auto rule3MinTrailingSilence = SecondsFromMs(options.rule3MinTrailingSilenceMs());
-    auto rule3MinUtteranceLength = SecondsFromMs(options.rule3MinUtteranceLengthMs());
-    NSString *modelingUnit = options.modelingUnit();
-    NSString *bpeVocab = options.bpeVocab();
-    id pathsRaw = options.modelPaths();
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSttCodes, SoLifecycleGuard::Init};
+  try {
+  const std::string iid = InstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(invalid.kind), invalid.message, "");
+    return;
+  }
+  // The codegen options struct only lives for the duration of this call, so it is converted into
+  // owned typed maps here, before the block runs on another queue. A converter only: the keys are
+  // the public option names (the envelope plus the rows of stt/sherpa-onnx-online-stt-init.h,
+  // guarded by jest against the codegen spec); an option the caller did not set is not in the map.
+  sherpaonnx::OptionMap optionMap;
+  SoPut(optionMap, "initMode", options.initMode());
+  SoPut(optionMap, "modelDir", options.modelDir());
+  SoPut(optionMap, "modelType", options.modelType());
+  SoPut(optionMap, "quantization", options.quantization());
+  SoPut(optionMap, "enableEndpoint", options.enableEndpoint());
+  SoPut(optionMap, "decodingMethod", options.decodingMethod());
+  SoPut(optionMap, "maxActivePaths", options.maxActivePaths());
+  SoPut(optionMap, "hotwordsFile", options.hotwordsFile());
+  SoPut(optionMap, "hotwordsScore", options.hotwordsScore());
+  SoPut(optionMap, "modelingUnit", options.modelingUnit());
+  SoPut(optionMap, "bpeVocab", options.bpeVocab());
+  SoPut(optionMap, "numThreads", options.numThreads());
+  SoPut(optionMap, "provider", options.provider());
+  SoPut(optionMap, "ruleFsts", options.ruleFsts());
+  SoPut(optionMap, "ruleFars", options.ruleFars());
+  SoPut(optionMap, "dither", options.dither());
+  SoPut(optionMap, "blankPenalty", options.blankPenalty());
+  SoPut(optionMap, "debug", options.debug());
+  SoPut(optionMap, "rule1MustContainNonSilence", options.rule1MustContainNonSilence());
+  SoPut(optionMap, "rule1MinTrailingSilenceMs", options.rule1MinTrailingSilenceMs());
+  SoPut(optionMap, "rule1MinUtteranceLengthMs", options.rule1MinUtteranceLengthMs());
+  SoPut(optionMap, "rule2MustContainNonSilence", options.rule2MustContainNonSilence());
+  SoPut(optionMap, "rule2MinTrailingSilenceMs", options.rule2MinTrailingSilenceMs());
+  SoPut(optionMap, "rule2MinUtteranceLengthMs", options.rule2MinUtteranceLengthMs());
+  SoPut(optionMap, "rule3MustContainNonSilence", options.rule3MustContainNonSilence());
+  SoPut(optionMap, "rule3MinTrailingSilenceMs", options.rule3MinTrailingSilenceMs());
+  SoPut(optionMap, "rule3MinUtteranceLengthMs", options.rule3MinUtteranceLengthMs());
+  sherpaonnx::OptionMap pathMap;
+  std::string pathError;
+  if (!SoModelPathsFromObject(options.modelPaths(), &pathMap, &pathError)) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
+                            pathError, "");
+    return;
+  }
 
-    SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"STT_INVALID_ARGUMENT", @"instanceId is required", nil);
-        return;
-    }
-
-    const bool isCustomInit = initMode.length > 0 && [initMode isEqualToString:@"custom"];
-    if (!isCustomInit && (modelDir == nil || [modelDir length] == 0)) {
-        reject(@"STT_INIT_FAILED", @"modelDir is required for initMode auto", nil);
-        return;
-    }
-    if (isCustomInit && (modelType == nil || [modelType length] == 0)) {
-        reject(@"STT_INIT_FAILED", @"modelType is required for initMode custom", nil);
-        return;
-    }
-
-    std::string instanceIdStr = [instanceId UTF8String];
-    std::string modelDirStr = modelDir != nil ? [modelDir UTF8String] : "";
-    std::string modelTypeStr = (modelType != nil && [modelType length] > 0) ? [modelType UTF8String] : "transducer";
-
-    std::string modelingUnitStr = modelingUnit != nil ? [modelingUnit UTF8String] : "";
-    std::string bpeVocabStr = bpeVocab != nil ? [bpeVocab UTF8String] : "";
-
+  guard.enqueue(@"streamingStt", ^{
+  // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
+  // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
+  sherpaonnx::OnlineSttEngineConfig config;
+  sherpaonnx::SoInitError error = sherpaonnx::ResolveOnlineSttInit(optionMap, pathMap, &config);
+  sherpaonnx::OnlineSttInitResult load;
+  if (!error.failed()) {
     @try {
-        // The model load below takes seconds; g_online_stt_mutex is held only for the
-        // lookups before and the insert after it, so other instances stay reachable.
-        {
-            std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-            if (g_online_stt_instances.find(instanceIdStr) != g_online_stt_instances.end()) {
-                reject(@"STT_INIT_FAILED", @"Online STT instance already exists", nil);
-                return;
-            }
-        }
-
-        auto wrapper = std::make_unique<sherpaonnx::OnlineSttWrapper>();
-        sherpaonnx::OnlineSttInitResult result;
-        if (isCustomInit) {
-            NSDictionary *pathsDict =
-                [pathsRaw isKindOfClass:[NSDictionary class]] ? (NSDictionary *)pathsRaw : nil;
-            if (pathsDict == nil || pathsDict.count == 0) {
-                reject(@"STT_INIT_FAILED", @"modelPaths is required for initMode custom", nil);
-                return;
-            }
-            sherpaonnx::OnlineSttModelPaths paths;
-            FillOnlineSttModelPathsFromDict(pathsDict, paths);
-            result = wrapper->initializeCustom(
-                modelTypeStr,
-                paths,
-                enableEndpoint.has_value() && enableEndpoint.value(),
-                decodingMethod != nil ? [decodingMethod UTF8String] : "greedy_search",
-                maxActivePaths.has_value() ? (int32_t)maxActivePaths.value() : 4,
-                hotwordsFile != nil ? [hotwordsFile UTF8String] : "",
-                hotwordsScore.has_value() ? (float)hotwordsScore.value() : 1.5f,
-                numThreads.has_value() ? (int32_t)numThreads.value() : 1,
-                provider != nil ? [provider UTF8String] : "cpu",
-                ruleFsts != nil ? [ruleFsts UTF8String] : "",
-                ruleFars != nil ? [ruleFars UTF8String] : "",
-                dither.has_value() ? (float)dither.value() : 0.f,
-                blankPenalty.has_value() ? (float)blankPenalty.value() : 0.f,
-                debug.has_value() && debug.value(),
-                rule1MustContainNonSilence.has_value() && rule1MustContainNonSilence.value(),
-                rule1MinTrailingSilence.has_value() ? (float)rule1MinTrailingSilence.value() : 2.4f,
-                rule1MinUtteranceLength.has_value() ? (float)rule1MinUtteranceLength.value() : 0.f,
-                rule2MustContainNonSilence.has_value() && rule2MustContainNonSilence.value(),
-                rule2MinTrailingSilence.has_value() ? (float)rule2MinTrailingSilence.value() : 1.2f,
-                rule2MinUtteranceLength.has_value() ? (float)rule2MinUtteranceLength.value() : 0.f,
-                rule3MustContainNonSilence.has_value() && rule3MustContainNonSilence.value(),
-                rule3MinTrailingSilence.has_value() ? (float)rule3MinTrailingSilence.value() : 0.f,
-                rule3MinUtteranceLength.has_value() ? (float)rule3MinUtteranceLength.value() : 20.f,
-                modelingUnitStr,
-                bpeVocabStr
-            );
-        } else {
-            result = wrapper->initialize(
-                modelDirStr,
-                modelTypeStr,
-                enableEndpoint.has_value() && enableEndpoint.value(),
-                decodingMethod != nil ? [decodingMethod UTF8String] : "greedy_search",
-                maxActivePaths.has_value() ? (int32_t)maxActivePaths.value() : 4,
-                hotwordsFile != nil ? [hotwordsFile UTF8String] : "",
-                hotwordsScore.has_value() ? (float)hotwordsScore.value() : 1.5f,
-                numThreads.has_value() ? (int32_t)numThreads.value() : 1,
-                provider != nil ? [provider UTF8String] : "cpu",
-                ruleFsts != nil ? [ruleFsts UTF8String] : "",
-                ruleFars != nil ? [ruleFars UTF8String] : "",
-                dither.has_value() ? (float)dither.value() : 0.f,
-                blankPenalty.has_value() ? (float)blankPenalty.value() : 0.f,
-                debug.has_value() && debug.value(),
-                rule1MustContainNonSilence.has_value() && rule1MustContainNonSilence.value(),
-                rule1MinTrailingSilence.has_value() ? (float)rule1MinTrailingSilence.value() : 2.4f,
-                rule1MinUtteranceLength.has_value() ? (float)rule1MinUtteranceLength.value() : 0.f,
-                rule2MustContainNonSilence.has_value() && rule2MustContainNonSilence.value(),
-                rule2MinTrailingSilence.has_value() ? (float)rule2MinTrailingSilence.value() : 1.2f,
-                rule2MinUtteranceLength.has_value() ? (float)rule2MinUtteranceLength.value() : 0.f,
-                rule3MustContainNonSilence.has_value() && rule3MustContainNonSilence.value(),
-                rule3MinTrailingSilence.has_value() ? (float)rule3MinTrailingSilence.value() : 0.f,
-                rule3MinUtteranceLength.has_value() ? (float)rule3MinUtteranceLength.value() : 20.f,
-                modelingUnitStr,
-                bpeVocabStr
-            );
-        }
-
-        const std::string providerReport = result.providerReport;
-        if (!result.success) {
-            NSString *message = [NSString stringWithUTF8String:result.error.c_str()];
-            if (result.errorCode == "STT_OUT_OF_MEMORY") {
-                SherpaRejectOutOfMemory(reject, @"STT_OUT_OF_MEMORY", message, providerReport);
-            } else if (result.errorCode == "STT_INVALID_ARGUMENT") {
-                // Invalid paths found natively before any attempt (a QNN context binary that is not a file).
-                reject(@"STT_INVALID_ARGUMENT", message, nil);
-            } else {
-                SherpaRejectInit(reject, @"STT_INIT_FAILED", message, providerReport);
-            }
-            return;
-        }
-
-        {
-            std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-            if (g_online_stt_instances.find(instanceIdStr) != g_online_stt_instances.end()) {
-                wrapper->unload();
-                reject(@"STT_INIT_FAILED", @"Online STT instance already exists", nil);
-                return;
-            }
-            g_online_stt_instances[instanceIdStr] = std::move(wrapper);
-        }
-        resolve(@{
-            @"success": @YES,
-            @"executionProvider": SherpaExecutionProviderString(result.executionProvider),
-            @"providerAttempts": SherpaProviderAttempts(providerReport),
-        });
+      error = sherpaonnx::SoReinitGuarded(
+        g_online_stt_engines, "STT", iid,
+        [&](sherpaonnx::OnlineSttWrapper &engine) {
+            load = engine.initialize(config);
+            return load.success;
+          },
+        [&] { StopOnlineSttPipelineForInstance(iid); }, [&] { return sherpaonnx::OnlineSttLoadError(load); });
     } @catch (NSException *exception) {
-        NSString *errorMsg = [NSString stringWithFormat:@"Online STT init failed: %@", exception.reason];
-        reject(@"STT_INIT_FAILED", errorMsg, nil);
-    } @catch (...) {
-        NSString *errorMsg = [NSString stringWithFormat:@"Online STT init failed: %@", @"unexpected native error"];
-        reject(@"STT_INIT_FAILED", errorMsg, nil);
+      error = sherpaonnx::SoInitError::Of(sherpaonnx::SoInitErrorKind::kLoad, "",
+                                          std::string("Online STT init failed: ") +
+                                              [(exception.reason ?: @"") UTF8String]);
     }
-    });
+  }
+  if (error.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(error.kind), error.message, load.providerReport);
+    return;
+  }
+  resolve(@{
+      @"success": @YES,
+      @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
+      @"providerAttempts": SherpaProviderAttempts(load.providerReport),
+  });
+  });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)startSttPipeline:(NSString *)instanceId
@@ -251,8 +159,15 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
                     reject:(RCTPromiseRejectBlock)reject
 {
   SherpaOnnxRunPipelineStart(@"streamingStt", @"PIPELINE_FAILED", reject, ^{
-    if (instanceId == nil || [instanceId length] == 0) {
-        reject(@"STT_PIPELINE_INSTANCE_NOT_FOUND", @"Online STT instance not found", nil);
+    // The instance first (blank id, no usable engine), leased for the whole run of the pipeline.
+    const std::string instanceKey = InstanceIdOf(instanceId);
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    auto reservation = OnlineSttPipelines().reserve(instanceKey);
+    sherpaonnx::SoRegistryStatus leaseStatus = sherpaonnx::SoRegistryStatus::kOk;
+    OnlineSttLease engine = g_online_stt_engines.acquire(instanceKey, &leaseStatus);
+    if (!engine) {
+        SoRejectInitError(reject, sherpaonnx::kSttCodes, sherpaonnx::SoRegistryError(leaseStatus, "STT", instanceKey));
         return;
     }
     if (audioInLiveBufferId == nil || [audioInLiveBufferId length] == 0) {
@@ -264,22 +179,27 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         return;
     }
 
-    std::string instanceKey = [instanceId UTF8String];
     std::string inputBufferKey = [audioInLiveBufferId UTF8String];
     std::string outputBufferKey = [textOutLiveBufferId UTF8String];
 
-    sherpaonnx::OnlineSttWrapper *wrapper = getOnlineSttInstance(instanceId);
-    if (!wrapper) {
-        reject(@"STT_PIPELINE_INSTANCE_NOT_FOUND", @"Online STT instance not found", nil);
+    // A rate of 0 must not turn into "any rate" in the check below.
+    const int modelSampleRate = engine->getSampleRate();
+    if (modelSampleRate <= 0) {
+        SoRejectInitError(reject, sherpaonnx::kSttCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "STT", instanceKey));
         return;
     }
 
-    // A rate of 0 must not turn into "any rate" in the check below.
-    const int modelSampleRate = wrapper->getSampleRate();
-    if (modelSampleRate <= 0) {
-        reject(@"STT_PIPELINE_INSTANCE_NOT_FOUND", @"Online STT instance not found", nil);
+    // The raw request goes to the shared rule (unset or <= 0 gives the default, a fractional or
+    // too large value is rejected), before any buffer is acquired.
+    int32_t resolvedChunkSize = 0;
+    if (!sherpaonnx::ResolveOnlineSttChunkSize(chunkSize != nil ? [chunkSize doubleValue] : 0,
+                                               modelSampleRate, &resolvedChunkSize)) {
+        reject([NSString stringWithUTF8String:sherpaonnx::kSttCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption)],
+               [NSString stringWithUTF8String:sherpaonnx::StreamingChunkSizeMessage(modelSampleRate).c_str()],
+               nil);
         return;
     }
+    const int safeChunkSize = resolvedChunkSize;
 
     // Buffers, in one shared check (lookup, moved, kind, state, rate) that also opens the input
     // cursor. It holds no lock when it returns, so the reject below runs under none.
@@ -295,54 +215,18 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
     }
 
     // Busy, after the buffers: a running pipeline rejects, a finished one is dropped.
-    std::string existingPipelineId;
-    {
-        std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-        auto pit = g_online_stt_instance_to_pipeline.find(instanceKey);
-        if (pit != g_online_stt_instance_to_pipeline.end()) {
-            existingPipelineId = pit->second;
-        }
+    if (OnlineSttPipelines().isRunning(instanceKey)) {
+        reject(@"STT_PIPELINE_ALREADY_RUNNING",
+               [NSString stringWithFormat:@"STT pipeline already running for instance %@", instanceId],
+               nil);
+        return;
     }
-
-    if (!existingPipelineId.empty()) {
-        std::shared_ptr<StreamingPipelineWorker> staleWorker;
-        bool alreadyRunning = false;
-        {
-            std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-            auto it = g_streaming_pipelines.find(existingPipelineId);
-            if (it != g_streaming_pipelines.end()) {
-                if (it->second && it->second->isRunning()) {
-                    alreadyRunning = true;
-                } else {
-                    staleWorker = it->second;
-                    g_streaming_pipelines.erase(it);
-                }
-            }
-        }
-        // The reject runs after the lock is gone: its callback may re-enter the module.
-        if (alreadyRunning) {
-            reject(@"STT_PIPELINE_ALREADY_RUNNING",
-                   [NSString stringWithFormat:@"STT pipeline already running for instance %@", instanceId],
-                   nil);
-            return;
-        }
-        if (staleWorker) {
-            so_record_stopped_streaming_pipeline(existingPipelineId, staleWorker);
-            staleWorker->release();
-        }
-        std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-        g_online_stt_instance_to_pipeline.erase(instanceKey);
-    }
-
-    int safeChunkSize = 6400;
-    if (chunkSize != nil && [chunkSize intValue] > 0) {
-        safeChunkSize = [chunkSize intValue];
-    }
+    OnlineSttPipelines().replaceActive(instanceKey);
 
     std::string streamId = std::string("stt_pipeline_stream_") +
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 
-    if (!wrapper->createStream(streamId, "")) {
+    if (!engine->createStream(streamId, "")) {
         reject(@"PIPELINE_FAILED", @"Failed to create STT pipeline stream", nil);
         return;
     }
@@ -361,9 +245,16 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         so_drop_streaming_pipeline(startedWorker->pipelineId, startedWorker);
     };
 
+    // A stream whose worker never ran: freed through a fresh lease (the one of the start went into
+    // the worker; the engine may be gone by now, and then its streams went with it).
+    auto releaseUnstartedStream = [&]() {
+        OnlineSttLease again = g_online_stt_engines.acquire(instanceKey);
+        if (again) again->releaseStream(streamId);
+    };
+
     try {
         auto worker = std::make_shared<SttPipelineWorker>(
-            wrapper,
+            std::move(engine),
             streamId,
             lease.liveAudio(0),
             lease.cursor(0),
@@ -388,17 +279,20 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
         startedWorker = worker;
         so_start_streaming_pipeline_completion_watcher(self, worker->pipelineId, worker);
 
-        {
-            std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-            g_online_stt_instance_to_pipeline[instanceKey] = worker->pipelineId;
+        if (!reservation.commit(worker->pipelineId)) {
+            // A destroy or re-init of the id ran since the start began and may have missed the worker.
+            so_stop_pipeline_for_replace(worker->pipelineId, worker);
+            startedWorker = nullptr;
+            SoRejectInitError(reject, sherpaonnx::kSttCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "STT", instanceKey));
+            return;
         }
 
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:worker->pipelineId.c_str()] });
     } catch (const std::exception &e) {
-        if (startedWorker) stopStartedWorker(); else wrapper->releaseStream(streamId);
+        if (startedWorker) stopStartedWorker(); else releaseUnstartedStream();
         reject(@"PIPELINE_FAILED", [NSString stringWithUTF8String:e.what()], nil);
     } catch (...) {
-        if (startedWorker) stopStartedWorker(); else wrapper->releaseStream(streamId);
+        if (startedWorker) stopStartedWorker(); else releaseUnstartedStream();
         reject(@"PIPELINE_FAILED", @"Failed to start STT pipeline", nil);
     }
   });
@@ -408,54 +302,31 @@ static sherpaonnx::OnlineSttWrapper* getOnlineSttInstance(NSString* instanceId) 
                 resolve:(RCTPromiseResolveBlock)resolve
                  reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
-    if (instanceId == nil || [instanceId length] == 0) {
-        resolve(nil);
-        return;
-    }
-
-    std::string key = [instanceId UTF8String];
+  const SoLifecycleGuard guard{reject, sherpaonnx::kSttCodes, SoLifecycleGuard::Destroy};
+  try {
+    guard.enqueue(@"streamingStt", ^{
     @try {
-        std::string pipelineId;
-        {
-            std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-            auto pit = g_online_stt_instance_to_pipeline.find(key);
-            if (pit != g_online_stt_instance_to_pipeline.end()) {
-                pipelineId = pit->second;
-            }
+        const std::string key = InstanceIdOf(instanceId);
+        // Deferred-free: the id is gone at once (no new use), its live pipeline is stopped, and the
+        // engine is released when its last running use ends. Never waits, never busy; an
+        // uninitialized id is dropped too, an unknown one is a no-op.
+        sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+        if (!SoRemoveOrReject(reject, sherpaonnx::kSttCodes, g_online_stt_engines, key,
+                              [&] { StopOnlineSttPipelineForInstance(key); }, &status)) return;
+        if (status == sherpaonnx::SoRegistryStatus::kOk || status == sherpaonnx::SoRegistryStatus::kNotFound) {
+            resolve(nil);
+            return;
         }
-
-        if (!pipelineId.empty()) {
-            std::shared_ptr<StreamingPipelineWorker> worker;
-            {
-                std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-                auto wit = g_streaming_pipelines.find(pipelineId);
-                if (wit != g_streaming_pipelines.end()) {
-                    worker = wit->second;
-                }
-            }
-            if (worker) {
-                worker->stop();
-                so_record_stopped_streaming_pipeline(pipelineId, worker);
-                so_drop_streaming_pipeline(pipelineId, worker);
-            }
-        }
-
-        std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-        auto it = g_online_stt_instances.find(key);
-        if (it != g_online_stt_instances.end()) {
-            it->second->unload();
-            g_online_stt_instances.erase(it);
-        }
-        g_online_stt_instance_to_pipeline.erase(key);
-
-        resolve(nil);
+        SoRejectInitError(reject, sherpaonnx::kSttCodes, sherpaonnx::SoRegistryError(status, "STT", key));
     } @catch (NSException *exception) {
-        reject(@"STT_INTERNAL_ERROR", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", exception.reason], nil);
+        reject(@"STT_DESTROY_FAILED", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", exception.reason], nil);
     } @catch (...) {
-        reject(@"STT_INTERNAL_ERROR", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", @"unexpected native error"], nil);
+        reject(@"STT_DESTROY_FAILED", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", @"unexpected native error"], nil);
     }
     });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 @end

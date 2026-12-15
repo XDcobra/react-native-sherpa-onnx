@@ -12,9 +12,13 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/enhancement'),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/enhancement'),
+    }
+  )
+);
 
 jest.mock('../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
@@ -36,6 +40,7 @@ import {
   attachSegmentationEngine,
   detachSegmentationEngine,
 } from '../../segment';
+import { createStreamingPipelineCompletionPromise } from '../../audiobuffer/streamingPipelineCompletion';
 import { createStreamingEnhancement } from '../streaming';
 
 describe('streaming enhancement continuous_frames attach', () => {
@@ -64,6 +69,13 @@ describe('streaming enhancement continuous_frames attach', () => {
   });
 
   it('attaches continuous_frames policy before starting enhancement pipeline', async () => {
+    let settle!: (completion: unknown) => void;
+    (
+      createStreamingPipelineCompletionPromise as jest.Mock
+    ).mockImplementationOnce(() => new Promise((r) => (settle = r)));
+    native.stopStreamingPipeline.mockImplementationOnce(async () => {
+      settle({ pipelineId: 'enh_pipe_1', reason: 'stopped' });
+    });
     const enhancement = await createStreamingEnhancement({
       modelSource: { kind: 'fs', path: '/models/enhancement' },
     });
@@ -93,8 +105,9 @@ describe('streaming enhancement continuous_frames attach', () => {
     await handle.stop();
 
     expect(native.stopStreamingPipeline).toHaveBeenCalledWith('enh_pipe_1');
+    // A stop cancels: the last open segment is not committed.
     expect(detachSegmentationEngine).toHaveBeenCalledWith('eng_continuous_1', {
-      flushFinal: true,
+      flushFinal: false,
     });
   });
 

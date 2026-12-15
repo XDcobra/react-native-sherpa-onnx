@@ -33,8 +33,6 @@ std::string Compute(int kind, const std::string& ref, const std::vector<double>&
  */
 std::string RenderImage(const std::string& peaksId, const std::vector<double>& numbers,
                         const std::string& waveColor, const std::string& backgroundColor);
-/** Stops a running `Compute` with that operation id (if any). */
-void Cancel(const std::string& operationId);
 /** `{"released": bool}`. */
 std::string Release(const std::string& peaksId);
 /** `{"count","bytes"}` of the results held. */

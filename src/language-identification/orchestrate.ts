@@ -1,5 +1,8 @@
+import { reportProgress } from '../pipeline/operationProgress';
+import { callDataConsumer } from '../pipeline/consumerCallback';
+import { dispatchSafely } from '../utils/dispatchSafely';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { segmentOfflineBuffer } from '../segment';
@@ -20,7 +23,6 @@ import type {
 } from '../segmentbuffer/types';
 import {
   DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY,
-  LanguageIdErrorCode,
   type LanguageIdLabelOptions,
   type LanguageIdSegmentEntry,
   type LanguageIdOptions,
@@ -28,6 +30,7 @@ import {
   type LanguageIdLabelResult,
   type SegmentedLanguageIdResult,
 } from './types';
+import { samplesToUs, spanDurationUs } from '../pipeline/time';
 
 export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
   return segments.filter(
@@ -37,19 +40,6 @@ export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
       Number.isFinite(seg.endSample) &&
       seg.endSample > seg.startSample
   );
-}
-
-export function spanDurationUs(span: SegmentMeta): number {
-  if (span.durationUs != null && span.durationUs > 0) {
-    return span.durationUs;
-  }
-  const sampleRate = span.sampleRate;
-  if (sampleRate > 0) {
-    return Math.round(
-      ((span.endSample - span.startSample) * 1_000_000) / sampleRate
-    );
-  }
-  return 0;
 }
 
 export interface EvaluatedSpan {
@@ -74,8 +64,8 @@ export function computeLanguageTimelineAndDistribution(
   for (let i = 0; i < evaluatedSpans.length; i++) {
     const { span, lang } = evaluatedSpans[i]!;
     const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-    const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
-    const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
+    const startUs = samplesToUs(span.startSample, sampleRate);
+    const endUs = samplesToUs(span.endSample, sampleRate);
     const durationUs = spanDurationUs(span);
 
     segments.push({
@@ -143,17 +133,7 @@ export async function runOfflineLanguageIdSegmentation(
   audioIn: OfflineAudioBufferIdSource,
   options?: LanguageIdOptions
 ): Promise<SegmentedLanguageIdResult> {
-  const audioBufferId = resolvePipelineAudioBufferId(audioIn);
-  if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
-    throw new Error(
-      `${
-        LanguageIdErrorCode.INVALID_ARGUMENT
-      }: expected an offline audio buffer (off_...), got ${String(
-        audioBufferId
-      )}`
-    );
-  }
-
+  const audioBufferId = resolveOfflineRunAudioBufferId(audioIn);
   const segmentation = validateSegmentationConfig({
     mode: options?.segmentation?.mode,
     policy: options?.segmentation?.policy,
@@ -245,10 +225,10 @@ export async function runOfflineLanguageIdSegmentation(
       const span = spans[i]!;
       const durationUs = spanDurationUs(span);
       const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-      const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
-      const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
+      const startUs = samplesToUs(span.startSample, sampleRate);
+      const endUs = samplesToUs(span.endSample, sampleRate);
 
-      options?.onProgress?.({
+      reportProgress(options?.onProgress, {
         currentSegment: i,
         totalSegments: spans.length,
         fraction: spans.length > 0 ? i / spans.length : 1,
@@ -268,7 +248,7 @@ export async function runOfflineLanguageIdSegmentation(
 
       evaluatedSpans.push({ span, lang });
 
-      options?.onSegment?.({
+      callDataConsumer('onSegment', options?.onSegment, {
         segmentIndex: i,
         totalSegments: spans.length,
         startUs,
@@ -278,12 +258,14 @@ export async function runOfflineLanguageIdSegmentation(
       });
 
       if (lang && (previousLang === null || lang !== previousLang)) {
-        options?.onLanguageChanged?.({
-          previousLang,
-          currentLang: lang,
-          atUs: startUs,
-          segmentIndex: i,
-        });
+        if (options?.onLanguageChanged) {
+          dispatchSafely(options.onLanguageChanged, {
+            previousLang,
+            currentLang: lang,
+            atUs: startUs,
+            segmentIndex: i,
+          });
+        }
         previousLang = lang;
       }
 
@@ -344,17 +326,7 @@ export async function runOfflineLanguageIdLabeling(
   segmentsOut: OfflineSegmentBufferIdSource,
   options?: LanguageIdLabelOptions
 ): Promise<LanguageIdLabelResult> {
-  const audioBufferId = resolvePipelineAudioBufferId(audioIn);
-  if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
-    throw new Error(
-      `${
-        LanguageIdErrorCode.INVALID_ARGUMENT
-      }: expected an offline audio buffer (off_...), got ${String(
-        audioBufferId
-      )}`
-    );
-  }
-
+  const audioBufferId = resolveOfflineRunAudioBufferId(audioIn);
   const segmentsInId = resolveOfflineSegmentBufferId(segmentsIn);
   const segmentsOutId = resolveOfflineSegmentBufferId(segmentsOut);
   const signal = options?.signal;
@@ -408,10 +380,10 @@ export async function runOfflineLanguageIdLabeling(
       const span = spans[i]!;
       const durationUs = spanDurationUs(span);
       const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-      const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
-      const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
+      const startUs = samplesToUs(span.startSample, sampleRate);
+      const endUs = samplesToUs(span.endSample, sampleRate);
 
-      options?.onProgress?.({
+      reportProgress(options?.onProgress, {
         currentSegment: i,
         totalSegments: spans.length,
         fraction: i / spans.length,
@@ -442,7 +414,7 @@ export async function runOfflineLanguageIdLabeling(
         payload: { source: 'languageId', lang },
       });
 
-      options?.onSegment?.({
+      callDataConsumer('onSegment', options?.onSegment, {
         segmentIndex: i,
         totalSegments: spans.length,
         startUs,
@@ -452,12 +424,14 @@ export async function runOfflineLanguageIdLabeling(
       });
 
       if (lang && (previousLang === null || lang !== previousLang)) {
-        options?.onLanguageChanged?.({
-          previousLang,
-          currentLang: lang,
-          atUs: startUs,
-          segmentIndex: i,
-        });
+        if (options?.onLanguageChanged) {
+          dispatchSafely(options.onLanguageChanged, {
+            previousLang,
+            currentLang: lang,
+            atUs: startUs,
+            segmentIndex: i,
+          });
+        }
         previousLang = lang;
       }
     }

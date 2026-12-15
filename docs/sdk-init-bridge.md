@@ -54,7 +54,7 @@ createStreamingStt({
 });
 
 // Bridge map (internal)
-{ modelDir, modelType, rule1MinTrailingSilence: 2.4, ... }
+{ modelDir, modelType, rule1MinTrailingSilenceMs: 2400, ... }  // only the keys the caller set; native applies the defaults (rule1 2.4 s, rule2 1.4 s + speech, rule3 20 s)
 ```
 
 **TTS — custom init:**
@@ -123,7 +123,8 @@ Bridge fields for VAD init:
 |--------|------------|--------|
 | `initMode: 'custom'` | `initMode`, `modelPaths`, `modelType` | No `modelDir`; single key `model` |
 | `initMode: 'auto'` (default) | `initMode`, `modelDir`, `modelType` | No `modelPaths` |
-| `runtimeOptions.*` | `threshold`, `silenceDurationMs`, `speechDurationMs`, `minSpeechDurationMs`, `maxSpeechDurationS`, `windowSize` | Flattened scalars |
+| `runtimeOptions.*` | `scoreThreshold`, `minSpeechDurationMs`, `minSilenceDurationMs`, `maxSpeechDurationMs`, `windowSize` | Flattened scalars, same names and units as the public options |
+| `quantization`, `sampleRate`, `numThreads`, `provider`, `debug` | same names | Only the keys the caller set cross; native applies the defaults and range rules once for both platforms (see `docs/vad-streaming.md`) |
 
 Bridge fields for Enhancement init:
 

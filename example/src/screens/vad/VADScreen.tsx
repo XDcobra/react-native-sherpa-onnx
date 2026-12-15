@@ -36,7 +36,6 @@ import {
   getLiveSegmentBufferSegments,
   getOfflineSegmentBufferSegments,
   releasePipelineSegmentBuffer,
-  type LiveSegmentBufferErrorEvent,
   type LiveSegmentBufferRef,
   type LiveSegmentBufferSegmentAppendedEvent,
   type OfflineSegmentBufferRef,
@@ -432,11 +431,6 @@ export default function VADScreen() {
               });
             })
             .catch(() => undefined);
-        },
-        onError: (event: LiveSegmentBufferErrorEvent) => {
-          logLiveLifecycle('segment.error', event.message);
-          pushTimeline('segment.error', event.message);
-          setError(event.message);
         },
       });
       liveSegmentRef.current = liveSegment;

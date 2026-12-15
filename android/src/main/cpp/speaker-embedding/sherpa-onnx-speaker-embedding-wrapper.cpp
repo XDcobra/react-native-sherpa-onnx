@@ -1,5 +1,8 @@
 #include "sherpa-onnx-speaker-embedding-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 
+#include "init/SoRequiredPaths.h"
+#include "../ort/ProviderLadder.h"
 #include "sherpa-onnx-validate-speaker-embedding.h"
 
 #include <mutex>
@@ -8,27 +11,6 @@
 
 namespace sherpaonnx {
 namespace {
-
-std::string SpeakerEmbeddingKindToString(SpeakerEmbeddingModelKind kind) {
-  switch (kind) {
-    case SpeakerEmbeddingModelKind::kWespeaker:
-      return "wespeaker";
-    case SpeakerEmbeddingModelKind::k3dSpeaker:
-      return "3d-speaker";
-    case SpeakerEmbeddingModelKind::kNemo:
-      return "nemo";
-    default:
-      return "unknown";
-  }
-}
-
-SpeakerEmbeddingModelKind ParseSpeakerEmbeddingModelTypeFromString(
-    const std::string& modelType) {
-  if (modelType == "wespeaker") return SpeakerEmbeddingModelKind::kWespeaker;
-  if (modelType == "3d-speaker") return SpeakerEmbeddingModelKind::k3dSpeaker;
-  if (modelType == "nemo") return SpeakerEmbeddingModelKind::kNemo;
-  return SpeakerEmbeddingModelKind::kUnknown;
-}
 
 }  // namespace
 
@@ -66,110 +48,63 @@ SpeakerEmbeddingExtractorWrapper::SpeakerEmbeddingExtractorWrapper()
     : pImpl(std::make_unique<Impl>()) {}
 
 SpeakerEmbeddingExtractorWrapper::~SpeakerEmbeddingExtractorWrapper() {
-  release();
+  sherpaonnx::SoReleaseNoThrow([this] { release(); });
+}
+
+bool SpeakerEmbeddingEngineConfigInvariants(const SpeakerEmbeddingEngineConfig& config, std::string* error) {
+  const SpeakerEmbeddingModelKind kind = ParseSpeakerEmbeddingModelType(config.modelType);
+  if (kind == SpeakerEmbeddingModelKind::kUnknown) {
+    *error = "Speaker embedding engine config: modelType must be " + SpeakerEmbeddingModelKindChoices();
+    return false;
+  }
+  const SpeakerEmbeddingValidationResult validation =
+      ValidateSpeakerEmbeddingPaths(kind, config.paths, "the engine config");
+  if (!validation.ok) {
+    *error = validation.error;
+    return false;
+  }
+  const char* broken = nullptr;
+  if (config.numThreads < 1) broken = "numThreads >= 1";
+  else if (config.provider.empty()) broken = "a provider";
+  if (broken != nullptr) {
+    *error = std::string("Speaker embedding engine config breaks an invariant (") + broken + ")";
+    return false;
+  }
+  return true;
 }
 
 SpeakerEmbeddingInitializeResult SpeakerEmbeddingExtractorWrapper::initialize(
-    const std::string& modelDir, const std::string& modelType,
-    int32_t numThreads, const std::optional<std::string>& provider,
-    bool debug) {
+    const SpeakerEmbeddingEngineConfig& config) {
   SpeakerEmbeddingInitializeResult result;
   if (pImpl->initialized) {
     release();
   }
   pImpl->ClearError();
-  if (modelDir.empty()) {
-    result.error = "Speaker embedding model directory is empty";
-    result.errorCode = speaker_embedding::kErrInvalidArgument;
-    pImpl->SetError(result.errorCode, result.error);
+  // The config is resolved (ResolveSpeakerEmbeddingInit, or a caller that builds it itself): its
+  // invariants are checked, never clamped or detected again.
+  std::string invalid;
+  if (!SpeakerEmbeddingEngineConfigInvariants(config, &invalid)) {
+    result.error = invalid;
+    pImpl->SetError(speaker_embedding::kErrInvalidArgument, result.error);
     return result;
   }
-
-  auto detect = DetectSpeakerEmbeddingModel(
-      std::optional<std::string>(modelDir), std::nullopt, modelType);
-  result.detectedModels = detect.detectedModels;
-  result.modelType = SpeakerEmbeddingKindToString(detect.selectedKind);
-  if (!detect.ok) {
-    result.error = detect.error;
-    result.errorCode = speaker_embedding::kErrInit;
-    pImpl->SetError(result.errorCode, result.error);
-    return result;
-  }
-  if (detect.paths.model.empty()) {
-    result.error = "Speaker embedding detect did not return paths.model";
-    result.errorCode = speaker_embedding::kErrInit;
-    pImpl->SetError(result.errorCode, result.error);
-    return result;
-  }
+  result.modelType =
+      SpeakerEmbeddingModelKindToString(ParseSpeakerEmbeddingModelType(config.modelType));
+  result.detectedModels = config.detectedModels;
 
   speaker_embedding::EmbeddingRunnerOptions opts;
-  opts.model_path = detect.paths.model;
-  opts.num_threads = numThreads > 0 ? numThreads : 1;
-  opts.provider =
-      provider.has_value() && !provider->empty() ? *provider : "cpu";
-  opts.debug = debug;
+  opts.model_path = config.paths.model;
+  opts.num_threads = config.numThreads;
+  opts.provider = config.provider;
+  opts.debug = config.debug;
 
   auto st = pImpl->runner.Acquire(opts);
   result.providerReport = pImpl->runner.providerReport();
   if (!st.ok) {
     result.error = st.message;
-    result.errorCode = st.code.empty() ? speaker_embedding::kErrInit : st.code;
-    pImpl->SetError(result.errorCode, result.error);
-    return result;
-  }
-
-  pImpl->dim = pImpl->runner.dim();
-  result.executionProvider = pImpl->runner.executionProvider();
-  pImpl->initialized = true;
-  result.success = true;
-  result.dim = pImpl->dim;
-  return result;
-}
-
-SpeakerEmbeddingInitializeResult
-SpeakerEmbeddingExtractorWrapper::initializeCustom(
-    const std::string& modelType, const SpeakerEmbeddingModelPaths& paths,
-    int32_t numThreads, const std::optional<std::string>& provider,
-    bool debug) {
-  SpeakerEmbeddingInitializeResult result;
-  if (pImpl->initialized) {
-    release();
-  }
-  pImpl->ClearError();
-
-  const SpeakerEmbeddingModelKind selectedKind =
-      ParseSpeakerEmbeddingModelTypeFromString(modelType);
-  if (selectedKind == SpeakerEmbeddingModelKind::kUnknown) {
-    result.error = "Unsupported custom speaker embedding model type";
-    result.errorCode = speaker_embedding::kErrInvalidArgument;
-    pImpl->SetError(result.errorCode, result.error);
-    return result;
-  }
-
-  auto validation =
-      ValidateSpeakerEmbeddingPaths(selectedKind, paths, "custom");
-  if (!validation.ok) {
-    result.error = validation.error;
-    result.errorCode = speaker_embedding::kErrInit;
-    pImpl->SetError(result.errorCode, result.error);
-    return result;
-  }
-
-  result.modelType = SpeakerEmbeddingKindToString(selectedKind);
-  result.detectedModels.push_back({result.modelType, "custom"});
-
-  speaker_embedding::EmbeddingRunnerOptions opts;
-  opts.model_path = paths.model;
-  opts.num_threads = numThreads > 0 ? numThreads : 1;
-  opts.provider =
-      provider.has_value() && !provider->empty() ? *provider : "cpu";
-  opts.debug = debug;
-
-  auto st = pImpl->runner.Acquire(opts);
-  if (!st.ok) {
-    result.error = st.message;
-    result.errorCode = st.code.empty() ? speaker_embedding::kErrInit : st.code;
-    pImpl->SetError(result.errorCode, result.error);
+    result.outOfMemory = st.code == speaker_embedding::kErrOutOfMemory;
+    result.providerFailed = pImpl->runner.providerResult().provider_failed;
+    pImpl->SetError(st.code.empty() ? speaker_embedding::kErrInit : st.code, result.error);
     return result;
   }
 
@@ -186,7 +121,7 @@ std::vector<float> SpeakerEmbeddingExtractorWrapper::computeFromSamples(
     const speaker_embedding::CancelToken* cancel) {
   pImpl->ClearError();
   if (!pImpl->initialized || !pImpl->runner.isReady()) {
-    pImpl->SetError(speaker_embedding::kErrNotInitialized,
+    pImpl->SetError(speaker_embedding::kErrInstanceNotFound,
                     "Speaker embedding extractor is not initialized");
     return {};
   }
@@ -247,11 +182,13 @@ class SpeakerEmbeddingManagerWrapper::Impl {
 SpeakerEmbeddingManagerWrapper::SpeakerEmbeddingManagerWrapper()
     : pImpl(std::make_unique<Impl>()) {}
 
-SpeakerEmbeddingManagerWrapper::~SpeakerEmbeddingManagerWrapper() { release(); }
+SpeakerEmbeddingManagerWrapper::~SpeakerEmbeddingManagerWrapper() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
-bool SpeakerEmbeddingManagerWrapper::create(int32_t dim) {
+bool SpeakerEmbeddingManagerWrapper::create(int32_t dim, bool* outOfMemory) {
   std::lock_guard<std::mutex> lock(pImpl->mu);
-  return pImpl->core.Create(dim).ok;
+  const auto st = pImpl->core.Create(dim);
+  if (outOfMemory != nullptr) *outOfMemory = !st.ok && st.code == speaker_embedding::kErrOutOfMemory;
+  return st.ok;
 }
 
 bool SpeakerEmbeddingManagerWrapper::add(const std::string& name,

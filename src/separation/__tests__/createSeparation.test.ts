@@ -45,13 +45,17 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/separation',
-    assetName: 'model.onnx',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/separation'),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/separation',
+        assetName: 'model.onnx',
+      })),
+      dir: jest.fn(async () => '/models/separation'),
+    }
+  )
+);
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),
@@ -62,6 +66,10 @@ jest.mock('../../audiobuffer', () => ({
   getPipelineAudioBufferInfo: jest.fn(),
   releasePipelineAudioBuffer: jest.fn(),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
+  resolveOfflineRunAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
 jest.mock('../orchestrate', () => ({

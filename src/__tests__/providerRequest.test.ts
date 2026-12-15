@@ -7,17 +7,19 @@ jest.mock('../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({ modelDir: '/m' })),
-  resolveFileSourceForModelInit: jest.fn(async (source: any) =>
-    typeof source === 'string' ? source : source.path ?? '/resolved'
-  ),
-  resolveModelFileSources: jest.fn(async () => ({})),
-}));
+jest.mock('../detect/resolveModelInput', () =>
+  require('../../test/jest/resolveFileSourceMock').createResolveFileSourceMock({
+    detect: jest.fn(async () => ({ modelDir: '/m' })),
+    dir: jest.fn(async (source: any) =>
+      typeof source === 'string' ? source : source.path ?? '/resolved'
+    ),
+    files: jest.fn(async () => ({})),
+  })
+);
 
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
-  PROVIDER_INVALID_REQUEST,
+  ProviderErrorCode,
   encodeProviderRequest,
   executionProviderOf,
   providerAttemptsOf,
@@ -92,7 +94,7 @@ describe('encodeProviderRequest', () => {
     ['a number', 3 as unknown as string],
   ])('rejects %s', (_name, value) => {
     expect(() => encodeProviderRequest(value as any)).toThrow(
-      expect.objectContaining({ code: PROVIDER_INVALID_REQUEST })
+      expect.objectContaining({ code: ProviderErrorCode.INVALID_REQUEST })
     );
   });
 });
@@ -203,7 +205,7 @@ describe('create* passes the request through', () => {
         modelType: 'ced',
         provider: [],
       } as any)
-    ).rejects.toMatchObject({ code: PROVIDER_INVALID_REQUEST });
+    ).rejects.toMatchObject({ code: ProviderErrorCode.INVALID_REQUEST });
     expect(SherpaOnnx.initializeAudioTagging).not.toHaveBeenCalled();
   });
 });

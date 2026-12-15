@@ -174,7 +174,9 @@ Options:
   - `> 0` → resample to that exact rate
 - `forceMono`: downmix during decode; default `true`. With `false` the source channels are kept: `info.channelCount` is the source count and the buffer holds interleaved samples (L, R, L, R, ...). `info.numSamples` counts all interleaved samples (frames × `channelCount`); `info.durationUs` is `numSamples / channelCount / sampleRate` in µs (computed natively from the frames). Offline resample, range merge, speech segmentation (`segmentOfflineBuffer`, and so the offline audio pipelines and offline VAD built on it) accept mono buffers only: a multi-channel buffer rejects with `AUDIO_INVALID_ARGUMENT` (there is no downmix of a finished buffer, decode with the default `forceMono: true`). `getOfflineAudioBufferSamplesSlice` counts frames, not interleaved samples
 - `onProgress`: receives `DecodeProgressEvent`
-- `signal`: aborts decode and rejects with `DECODE_CANCELLED`
+- `signal`: aborts decode and rejects with `DECODE_CANCELLED`.
+
+Cancel registry: a cancel (this one, `cancelAudioSave`, the file, image, TTS, OCR, peaks, speaker-embedding and archive cancels) ends in one native cancel registry on both platforms: it takes effect at once and no thread polls for it. A decode, save, ingest, video extract, file copy, image create, TTS synthesis and archive extract registers its id on the calling thread before its work is queued, so a cancel that arrives while the work waits applies when it starts; a cancel that came before the call belongs to an older run of the id and is dropped. Audio peaks, speaker embedding and (on Android) OCR register when their worker starts and keep a cancel that arrived first (at most 64 ids, 60 s).
 
 #### `createOfflineAudioBufferFromSamples(samples, inputSampleRateHz, channelCountOrOptions?, options?)`
 
@@ -620,7 +622,6 @@ Asynchronous functions reject with an `Error` that has a `code` string property.
 | --- | --- |
 | `AUDIO_BUFFER_NOT_FOUND` | Referenced pipeline audio buffer id does not exist |
 | `AUDIO_BUFFER_KIND_MISMATCH` | Buffer kind does not match the called API (offline vs live) |
-| `AUDIO_BUFFER_EMPTY` | Buffer has no samples for the requested operation |
 | `AUDIO_INVALID_ARGUMENT` | Invalid buffer id/argument passed to API; for `createOfflineAudioBufferFromRanges` also a multi-channel source or no range left inside the source |
 | `AUDIO_SAMPLE_RATE_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different sample rates |
 | `AUDIO_CHANNEL_COUNT_MISMATCH` | `createOfflineAudioBufferFromDifference`: the two sources have different channel counts |
@@ -638,9 +639,27 @@ Asynchronous functions reject with an `Error` that has a `code` string property.
 | `DECODE_CODEC_UNSUPPORTED` | Codec could not be initialized/decoded |
 | `DECODE_FAILED` | Decode loop failed while reading audio frames |
 | `DECODE_RESAMPLE_FAILED` | Resample/downmix stage failed |
-| `DECODE_CANCELLED` | Decode cancelled via `AbortSignal` or cancel call |
-| `DECODE_PERMISSION_DENIED` | Platform denied permission to read source |
+| `DECODE_CANCELLED` | Decode cancelled via `AbortSignal` or cancel call (`name: 'AbortError'`) |
 | `DECODE_INTERNAL_ERROR` | Generic native decode failure |
+| `DECODE_EMPTY` | Decoding produced no samples. |
+| `DECODE_FORMAT_UNSUPPORTED` | This FFmpeg build has no demuxer for the container format of the source. |
+| `DECODE_INVALID_SOURCE` | The source cannot be decoded (for example a non-seekable file descriptor). |
+| `DECODE_UNSUPPORTED` | Decoding is not available in this build (FFmpeg is disabled). |
+| `AUDIO_APPEND_CANCELLED` | An append that waited for room in the live buffer was cancelled. |
+| `AUDIO_CURSOR_LAG_EXCEEDED` | A cursor fell behind the data the live buffer still retains. |
+| `AUDIO_FILE_NOT_FOUND` | The file to ingest does not exist. |
+| `AUDIO_INTERNAL_ERROR` | An unexpected native failure (for example when the microphone capture starts). |
+| `AUDIO_JSI_NOT_INSTALLED` | The JSI bindings are not available (the native module is not installed). |
+| `AUDIO_SPOOL_CREATE_FAILED` | The temporary spool for a file ingest could not be created. |
+| `PROBE_DURATION_UNKNOWN` | The container does not report a duration. |
+| `PROBE_FORMAT_UNSUPPORTED` | This FFmpeg build has no demuxer for the container format of the source. |
+| `PROBE_INTERNAL_ERROR` | The native container probe failed unexpectedly. |
+| `PROBE_INVALID_SOURCE` | The source cannot be probed (for example a non-seekable file descriptor). |
+| `PROBE_NOT_FOUND` | No file path or file descriptor was given, or the file does not exist. |
+| `PROBE_NO_AUDIO_STREAM` | The container has no audio stream. |
+| `PROBE_OPEN_FAILED` | The container could not be opened. |
+| `PROBE_STREAM_INFO_FAILED` | The stream information of the container could not be read. |
+| `PROBE_UNSUPPORTED` | Probing is not available in this build (FFmpeg is disabled). |
 
 ---
 

@@ -1,10 +1,10 @@
-import SherpaOnnx from '../NativeSherpaOnnx';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
+import { PunctuationErrorCode } from './customConfig';
 import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
+import SherpaOnnx from '../NativeSherpaOnnx';
 import { validateLiveOfflinePipelineOptions } from '../livePipeline';
 import {
   attachSegmentationEngine,
@@ -26,7 +26,6 @@ import type {
   OfflineTextBufferIdSource,
   OfflineTextBufferRef,
   LiveTextBufferIdSource,
-  LiveTextBufferRef,
   PipelineTextBufferIdSource,
 } from '../textbuffer/types';
 import type {
@@ -47,57 +46,9 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import { isLiveTextSource } from '../livePipeline/sources';
 
-let offlinePunctInstanceCounter = 0;
-
-function isLiveTextSource(buffer: unknown): buffer is LiveTextBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('txt_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveTextBufferRef).info === 'object' &&
-    (buffer as LiveTextBufferRef).info?.kind === 'liveTextBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function createPunctuationPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedEngineId?: string
-): PunctuationPipelineHandle {
-  const completed = createStreamingPipelineCompletionPromise(pipelineId);
-
-  return {
-    instanceId,
-    pipelineId,
-    completed,
-    async stop(): Promise<void> {
-      await runStreamingPipelineStop(pipelineId, () =>
-        SherpaOnnx.stopStreamingPipeline(pipelineId)
-      );
-      if (attachedEngineId) {
-        await detachSegmentationEngine(attachedEngineId).catch(() => undefined);
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus() {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
-}
+const nextOfflinePunctInstanceId = createInstanceIdFactory('punc_off');
 
 async function punctuateLiveOverload(
   instanceId: string,
@@ -168,12 +119,7 @@ async function punctuateLiveOverload(
     throw err;
   }
 
-  const handle = createPunctuationPipelineHandle(
-    instanceId,
-    pipelineId,
-    attached.engineId
-  );
-
+  const removeListeners: Array<() => void> = [];
   if (options.onSegment) {
     const cb = options.onSegment;
     let previousEndOffset = 0;
@@ -197,10 +143,15 @@ async function punctuateLiveOverload(
           .catch(() => undefined);
       },
     });
-    handle.completed.then(unsub, unsub);
+    removeListeners.push(unsub);
   }
 
-  return handle;
+  return createLivePipelineHandle({
+    instanceId,
+    pipelineId,
+    attachedEngineId: attached.engineId,
+    removeListeners,
+  });
 }
 
 /**
@@ -213,7 +164,7 @@ async function punctuateLiveOverload(
 export async function createPunctuation(
   options: PunctuationInitializeOptions
 ): Promise<PunctuationEngine> {
-  const instanceId = `punc_off_${++offlinePunctInstanceCounter}`;
+  const instanceId = nextOfflinePunctInstanceId();
   const bridgeOptions = await buildPunctuationInitBridgeOptions(options);
 
   const init = await SherpaOnnx.initializePunctuation(
@@ -232,15 +183,12 @@ export async function createPunctuation(
     );
   }
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'PUNCTUATION_DESTROYED',
-        `Offline punctuation instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: PunctuationErrorCode.DESTROYED,
+    instanceId,
+    label: 'Offline punctuation instance',
+  });
+  const guard = lifecycle.guard;
 
   const punctuateOffline = async (
     textIn: OfflineTextBufferIdSource,
@@ -326,11 +274,13 @@ export async function createPunctuation(
             'punctuate() overload mismatch. Use (OfflineText, OfflineText, options?) or (LiveText, LiveText, options).'
           );
         }
-        return punctuateLiveOverload(
-          instanceId,
-          textIn,
-          textOut,
-          punctuateOptions as PunctuationLivePipelineOptions
+        return lifecycle.trackPipeline(
+          await punctuateLiveOverload(
+            instanceId,
+            textIn,
+            textOut,
+            punctuateOptions as PunctuationLivePipelineOptions
+          )
         );
       }
 
@@ -373,10 +323,10 @@ export async function createPunctuation(
       );
       return { processingTimeMs: raw.processingTimeMs };
     },
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyPunctuation(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyPunctuation(instanceId);
+      });
     },
   };
 }

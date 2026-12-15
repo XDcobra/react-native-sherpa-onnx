@@ -1,243 +1,111 @@
 #include "sherpa-onnx-detect-jni-common.h"
-#include "sherpa-onnx-model-path-fill.h"
+#include "sherpa-onnx-separation-init.h"
 #include "sherpa-onnx-separation-wrapper.h"
+#include "init/SoEngineRegistry.h"
+#include "jni/jni_coded.h"
+#include "jni/jni_engine_registry.h"
 #include "jni/jni_native_guard.h"
 #include "jni/offline_pcm_view.h"
 
 #include <android/log.h>
 #include <jni.h>
+#include "jni/jni_common.h"
+#include "jni/jni_utf8.h"
 
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <new>
-#include <optional>
 #include <string>
-#include <unordered_map>
+#include <vector>
 
 #define SEPARATION_JNI_TAG "SherpaOnnxSeparationJNI"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, SEPARATION_JNI_TAG, __VA_ARGS__)
-#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, SEPARATION_JNI_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, SEPARATION_JNI_TAG, __VA_ARGS__)
 
 namespace {
 
-std::mutex g_separation_mutex;
-std::unordered_map<std::string, std::unique_ptr<sherpaonnx::SeparationWrapper>>
-    g_separation_instances;
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every entry point below
+// holds a lease while it touches the engine.
+sherpaonnx::SoEngineRegistry<sherpaonnx::SeparationWrapper> g_separation;
+using SeparationLease = sherpaonnx::SoEngineLease<sherpaonnx::SeparationWrapper>;
 
-std::optional<std::string> CopyOptionalJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return std::nullopt;
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return std::nullopt;
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  if (out.empty()) return std::nullopt;
-  return out;
+using sherpaonnx::kSeparationCodes;
+
+SeparationLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
+  return sherpaonnx::JniAcquireOrThrow(env, g_separation, kSeparationCodes, "separation", instanceId);
 }
 
-std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
-jobject SeparationInitializeResultToJava(
-    JNIEnv* env,
-    const sherpaonnx::SeparationInitializeResult& result
-) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) return nullptr;
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut =
-      env->GetMethodID(mapClass, "put",
-                       "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!mapInit || !mapPut) {
-    env->DeleteLocalRef(mapClass);
+/** The stems of a result as a float[][]; null after a throw (out of memory). */
+jobjectArray StemsToJava(JNIEnv* env, const sherpaonnx::SeparationProcessResult& result) {
+  jclass floatArrayClass = env->FindClass("[F");
+  if (!floatArrayClass) return nullptr;
+  jobjectArray out =
+      env->NewObjectArray(static_cast<jsize>(result.stems.size()), floatArrayClass, nullptr);
+  env->DeleteLocalRef(floatArrayClass);
+  if (!out) {
+    sherpaonnx::JniThrowOutOfMemory(
+        env, "Not enough memory for offline source separation (JNI allocation failed)");
     return nullptr;
   }
-  jobject map = env->NewObject(mapClass, mapInit);
-  env->DeleteLocalRef(mapClass);
-  if (!map) return nullptr;
+  for (jsize i = 0; i < static_cast<jsize>(result.stems.size()); ++i) {
+    const auto& stem = result.stems[static_cast<size_t>(i)];
+    jfloatArray stemArray = env->NewFloatArray(static_cast<jsize>(stem.samples.size()));
+    if (!stemArray) {
+      sherpaonnx::JniThrowOutOfMemory(
+          env, "Not enough memory for offline source separation (JNI allocation failed)");
+      return nullptr;
+    }
+    if (!stem.samples.empty()) {
+      env->SetFloatArrayRegion(
+          stemArray, 0, static_cast<jsize>(stem.samples.size()), stem.samples.data());
+    }
+    env->SetObjectArrayElement(out, i, stemArray);
+    env->DeleteLocalRef(stemArray);
+  }
+  return out;
+}
 
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+/** Throws the failure of a process call (out of memory, provider, or the engine's text); false then. */
+bool ThrowIfProcessFailed(JNIEnv* env, const sherpaonnx::SeparationProcessResult& result) {
+  if (result.success) return true;
+  LOGE("process failed: %s", result.error.c_str());
+  // Surface the engine's text to Kotlin instead of a bare null.
   if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+    sherpaonnx::JniThrowOutOfMemory(env, result.error);
+  } else if (!result.errorCode.empty()) {
+    // SEPARATION_PROVIDER_FAILED: the Kotlin side rejects with the code and the provider.
+    sherpaonnx::JniThrowCoded(env, result.errorCode.c_str(), result.error);
+  } else if (!result.error.empty()) {
+    sherpaonnx::JniThrowRuntimeException(env, result.error);
   }
-  sherpaonnx::PutString(env, map, mapPut, "modelType", result.modelType);
-
-  jobject detectedList = sherpaonnx::BuildDetectedModelsList(env, result.detectedModels);
-  if (detectedList) {
-    jstring keyDetected = env->NewStringUTF("detectedModels");
-    env->CallObjectMethod(map, mapPut, keyDetected, detectedList);
-    env->DeleteLocalRef(keyDetected);
-    env->DeleteLocalRef(detectedList);
-  }
-
-  if (result.sampleRate > 0) {
-    jclass intClass = env->FindClass("java/lang/Integer");
-    jmethodID intValueOf = env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-    jobject sampleRateObj = env->CallStaticObjectMethod(intClass, intValueOf, result.sampleRate);
-    jstring keySampleRate = env->NewStringUTF("sampleRate");
-    env->CallObjectMethod(map, mapPut, keySampleRate, sampleRateObj);
-    env->DeleteLocalRef(keySampleRate);
-    env->DeleteLocalRef(sampleRateObj);
-    env->DeleteLocalRef(intClass);
-  }
-
-  if (result.numStems > 0) {
-    jclass intClass = env->FindClass("java/lang/Integer");
-    jmethodID intValueOf = env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-    jobject numStemsObj = env->CallStaticObjectMethod(intClass, intValueOf, result.numStems);
-    jstring keyNumStems = env->NewStringUTF("numStems");
-    env->CallObjectMethod(map, mapPut, keyNumStems, numStemsObj);
-    env->DeleteLocalRef(keyNumStems);
-    env->DeleteLocalRef(numStemsObj);
-    env->DeleteLocalRef(intClass);
-  }
-
-  return map;
-}
-
-sherpaonnx::SeparationWrapper* GetSeparationWrapperOrNull(const std::string& instanceId) {
-  std::lock_guard<std::mutex> lock(g_separation_mutex);
-  auto it = g_separation_instances.find(instanceId);
-  if (it == g_separation_instances.end() || it->second == nullptr) {
-    return nullptr;
-  }
-  return it->second.get();
+  return false;
 }
 
 }  // namespace
 
 extern "C" {
 
+// One call for the whole init (jni/jni_engine_registry.h): the options are resolved first (a
+// failure leaves the old engine untouched), then the registry re-inits the id and `quiesce.run()`
+// stops the live pipeline. Returns success with the model facts, or `code` (the separation code
+// row) and `error`, with the provider fields either way.
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeInitializeSeparationAuto(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId,
-    jstring modelDir,
-    jstring modelType,
-    jint numThreads,
-    jstring provider,
-    jboolean debug
-) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
-  const std::string modelDirStr = CopyRequiredJstring(env, modelDir);
-  const std::string modelTypeStr = CopyRequiredJstring(env, modelType);
-  const auto providerOpt = CopyOptionalJstring(env, provider);
-
-  LOGI(
-      "nativeInitializeSeparationAuto: instanceId=%s modelDir=%s modelType=%s threads=%d",
-      instanceIdStr.c_str(),
-      modelDirStr.c_str(),
-      modelTypeStr.c_str(),
-      numThreads
-  );
-
-  sherpaonnx::SeparationInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_separation_mutex);
-    auto& inst = g_separation_instances[instanceIdStr];
-    if (inst == nullptr) {
-      inst = std::make_unique<sherpaonnx::SeparationWrapper>();
-    } else {
-      inst->release();
-    }
-    result = inst->initialize(
-        modelDirStr,
-        modelTypeStr.empty() ? "auto" : modelTypeStr,
-        numThreads > 0 ? numThreads : 1,
-        providerOpt,
-        debug == JNI_TRUE
-    );
-    if (!result.success) {
-      LOGE(
-          "nativeInitializeSeparationAuto failed: instanceId=%s error=%s",
-          instanceIdStr.c_str(),
-          result.error.c_str()
-      );
-      g_separation_instances.erase(instanceIdStr);
-    } else {
-      LOGI(
-          "nativeInitializeSeparationAuto ok: instanceId=%s sampleRate=%d numStems=%d",
-          instanceIdStr.c_str(),
-          result.sampleRate,
-          result.numStems
-      );
-    }
-  }
-  return SeparationInitializeResultToJava(env, result);
-}
-
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeInitializeSeparationCustom(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId,
-    jstring modelType,
-    jobject modelPaths,
-    jint numThreads,
-    jstring provider,
-    jboolean debug
-) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
-  const std::string modelTypeStr = CopyRequiredJstring(env, modelType);
-  const auto providerOpt = CopyOptionalJstring(env, provider);
-
-  sherpaonnx::SeparationModelPaths paths;
-  sherpaonnx::FillSeparationModelPathsFromStringMap(
-      sherpaonnx::JavaHashMapToStringMap(env, modelPaths),
-      paths
-  );
-
-  LOGI(
-      "nativeInitializeSeparationCustom: instanceId=%s modelType=%s threads=%d",
-      instanceIdStr.c_str(),
-      modelTypeStr.c_str(),
-      numThreads
-  );
-
-  sherpaonnx::SeparationInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_separation_mutex);
-    auto& inst = g_separation_instances[instanceIdStr];
-    if (inst == nullptr) {
-      inst = std::make_unique<sherpaonnx::SeparationWrapper>();
-    } else {
-      inst->release();
-    }
-    result = inst->initializeCustom(
-        modelTypeStr,
-        paths,
-        numThreads > 0 ? numThreads : 1,
-        providerOpt,
-        debug == JNI_TRUE
-    );
-    if (!result.success) {
-      LOGE(
-          "nativeInitializeSeparationCustom failed: instanceId=%s error=%s",
-          instanceIdStr.c_str(),
-          result.error.c_str()
-      );
-      g_separation_instances.erase(instanceIdStr);
-    } else {
-      LOGI(
-          "nativeInitializeSeparationCustom ok: instanceId=%s sampleRate=%d numStems=%d",
-          instanceIdStr.c_str(),
-          result.sampleRate,
-          result.numStems
-      );
-    }
-  }
-  return SeparationInitializeResultToJava(env, result);
+Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeInitialize(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject modelPaths,
+    jobject quiesce) {
+  using Config = sherpaonnx::SeparationEngineConfig;
+  using Result = sherpaonnx::SeparationInitializeResult;
+  return sherpaonnx::JniInitializeEngine<Config, Result>(
+      env, g_separation, kSeparationCodes, "separation", SEPARATION_JNI_TAG, instanceId, options, modelPaths,
+      quiesce, sherpaonnx::ResolveSeparationInit,
+      [](sherpaonnx::SeparationWrapper& engine, const Config& config) { return engine.initialize(config); },
+      [](const Result& r) { return sherpaonnx::SeparationLoadError(r); },
+      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
+        sherpaonnx::PutString(e, map, put, "modelType", r.modelType);
+        sherpaonnx::JniPutDetectedModels(e, map, put, r.detectedModels);
+        sherpaonnx::PutInt(e, map, put, "sampleRate", r.sampleRate);
+        sherpaonnx::PutInt(e, map, put, "numStems", r.numStems);
+      });
 }
 
 JNIEXPORT jobject JNICALL
@@ -249,7 +117,10 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     jint sampleRate
 ) {
   try {
-    const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+    // The instance first (blank id, no usable engine: coded), under a lease for the whole call.
+    SeparationLease lease = AcquireOrThrow(env, instanceId);
+    if (!lease) return nullptr;
+    const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
 
     jsize n = env->GetArrayLength(samples);
     if (n <= 0 || sampleRate <= 0) {
@@ -270,63 +141,16 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     std::vector<float> input(static_cast<size_t>(n));
     env->GetFloatArrayRegion(samples, 0, n, input.data());
 
-    sherpaonnx::SeparationProcessResult result;
-    {
-      std::lock_guard<std::mutex> lock(g_separation_mutex);
-      auto it = g_separation_instances.find(instanceIdStr);
-      if (it == g_separation_instances.end() || it->second == nullptr) {
-        LOGE("nativeProcessSeparation: instance not found: %s", instanceIdStr.c_str());
-        return nullptr;
-      }
-      result = it->second->processMonoSamples(input.data(), static_cast<int32_t>(n), sampleRate);
-    }
-    if (!result.success) {
-      LOGE("nativeProcessSeparation failed: %s", result.error.c_str());
-      // Surface the engine's text to Kotlin instead of a bare null.
-      if (result.outOfMemory) {
-        sherpaonnx::JniThrowOutOfMemory(env, result.error);
-      } else if (!result.errorCode.empty()) {
-        // SEPARATION_PROVIDER_FAILED: the Kotlin side rejects with the code and the provider.
-        sherpaonnx::JniThrowCoded(env, result.errorCode.c_str(), result.error);
-      } else if (!result.error.empty()) {
-        sherpaonnx::JniThrowRuntimeException(env, result.error);
-      }
-      return nullptr;
-    }
+    const sherpaonnx::SeparationProcessResult result =
+        lease->processMonoSamples(input.data(), static_cast<int32_t>(n), sampleRate);
+    if (!ThrowIfProcessFailed(env, result)) return nullptr;
     LOGI(
         "nativeProcessSeparation ok: instanceId=%s stems=%zu",
         instanceIdStr.c_str(),
         result.stems.size()
     );
 
-    jclass floatArrayClass = env->FindClass("[F");
-    if (!floatArrayClass) return nullptr;
-    jobjectArray out =
-        env->NewObjectArray(static_cast<jsize>(result.stems.size()), floatArrayClass, nullptr);
-    env->DeleteLocalRef(floatArrayClass);
-    if (!out) {
-      sherpaonnx::JniThrowOutOfMemory(
-          env, "Not enough memory for offline source separation (JNI allocation failed)");
-      return nullptr;
-    }
-
-    for (jsize i = 0; i < static_cast<jsize>(result.stems.size()); ++i) {
-      const auto& stem = result.stems[static_cast<size_t>(i)];
-      jfloatArray stemArray = env->NewFloatArray(static_cast<jsize>(stem.samples.size()));
-      if (!stemArray) {
-        sherpaonnx::JniThrowOutOfMemory(
-          env, "Not enough memory for offline source separation (JNI allocation failed)");
-        return nullptr;
-      }
-      if (!stem.samples.empty()) {
-        env->SetFloatArrayRegion(
-            stemArray, 0, static_cast<jsize>(stem.samples.size()), stem.samples.data()
-        );
-      }
-      env->SetObjectArrayElement(out, i, stemArray);
-      env->DeleteLocalRef(stemArray);
-    }
-    return out;
+    return StemsToJava(env, result);
   } catch (const std::bad_alloc&) {
     sherpaonnx::JniThrowOutOfMemory(
           env, "Not enough memory for offline source separation (JNI allocation failed)");
@@ -340,20 +164,18 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
     jclass /* clazz */,
     jstring instanceId,
     jstring bufferId,
-    jobject progressCallback
+    jobject progressCallback,
+    jintArray outSampleRate
 ) {
   try {
-    const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
+    // The instance first (blank id, no usable engine: coded), under a lease for the whole run: the
+    // buffer read, the process call and the model rate the stems come back at.
+    SeparationLease lease = AcquireOrThrow(env, instanceId);
+    if (!lease) return nullptr;
+    const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
     PaOfflineSampleView view;
     // The coded failure of the buffer itself (missing, file changed, bad range).
-    if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view,
-                                     "SEPARATION_BUFFER_NOT_FOUND")) {
-      return nullptr;
-    }
-    if (view.data == nullptr || view.count == 0 || view.sampleRate <= 0) {
-      sherpaonnx::JniThrowCoded(env, "SEPARATION_BUFFER_EMPTY",
-                                "Input offline audio buffer is empty: " +
-                                    JniOfflineBufferId(env, bufferId));
+    if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kSeparation, bufferId, -1, -1, &view)) {
       return nullptr;
     }
     const int32_t n = static_cast<int32_t>(view.count);
@@ -388,57 +210,14 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
       };
     }
 
-    sherpaonnx::SeparationProcessResult result;
-    {
-      std::lock_guard<std::mutex> lock(g_separation_mutex);
-      auto it = g_separation_instances.find(instanceIdStr);
-      if (it == g_separation_instances.end() || it->second == nullptr) {
-        LOGE("nativeProcessSeparationFromBuffer: instance not found: %s", instanceIdStr.c_str());
-        return nullptr;
-      }
-      result = it->second->processMonoSamples(view.data, n, view.sampleRate, onProgress);
+    const sherpaonnx::SeparationProcessResult result =
+        lease->processMonoSamples(view.data, n, view.sampleRate, onProgress);
+    if (!ThrowIfProcessFailed(env, result)) return nullptr;
+    if (outSampleRate != nullptr && env->GetArrayLength(outSampleRate) > 0) {
+      const jint rate = static_cast<jint>(lease->getSampleRate());
+      env->SetIntArrayRegion(outSampleRate, 0, 1, &rate);
     }
-    if (!result.success) {
-      LOGE("nativeProcessSeparationFromBuffer failed: %s", result.error.c_str());
-      // Surface the engine's text to Kotlin instead of a bare null.
-      if (result.outOfMemory) {
-        sherpaonnx::JniThrowOutOfMemory(env, result.error);
-      } else if (!result.errorCode.empty()) {
-        // SEPARATION_PROVIDER_FAILED: the Kotlin side rejects with the code and the provider.
-        sherpaonnx::JniThrowCoded(env, result.errorCode.c_str(), result.error);
-      } else if (!result.error.empty()) {
-        sherpaonnx::JniThrowRuntimeException(env, result.error);
-      }
-      return nullptr;
-    }
-
-    jclass floatArrayClass = env->FindClass("[F");
-    if (!floatArrayClass) return nullptr;
-    jobjectArray out =
-        env->NewObjectArray(static_cast<jsize>(result.stems.size()), floatArrayClass, nullptr);
-    env->DeleteLocalRef(floatArrayClass);
-    if (!out) {
-      sherpaonnx::JniThrowOutOfMemory(
-          env, "Not enough memory for offline source separation (JNI allocation failed)");
-      return nullptr;
-    }
-    for (jsize i = 0; i < static_cast<jsize>(result.stems.size()); ++i) {
-      const auto& stem = result.stems[static_cast<size_t>(i)];
-      jfloatArray stemArray = env->NewFloatArray(static_cast<jsize>(stem.samples.size()));
-      if (!stemArray) {
-        sherpaonnx::JniThrowOutOfMemory(
-          env, "Not enough memory for offline source separation (JNI allocation failed)");
-        return nullptr;
-      }
-      if (!stem.samples.empty()) {
-        env->SetFloatArrayRegion(
-            stemArray, 0, static_cast<jsize>(stem.samples.size()), stem.samples.data()
-        );
-      }
-      env->SetObjectArrayElement(out, i, stemArray);
-      env->DeleteLocalRef(stemArray);
-    }
-    return out;
+    return StemsToJava(env, result);
   } catch (const std::bad_alloc&) {
     sherpaonnx::JniThrowOutOfMemory(
           env, "Not enough memory for offline source separation (JNI allocation failed)");
@@ -446,16 +225,16 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeProcessSe
   }
 }
 
+// The model facts of the engine of an id (under a lease); throw coded SEPARATION_INVALID_ARGUMENT /
+// SEPARATION_INSTANCE_NOT_FOUND when the id has no usable engine, so the check and the answer are one call.
 JNIEXPORT jint JNICALL
 Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeGetSeparationSampleRate(
     JNIEnv* env,
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
-  sherpaonnx::SeparationWrapper* wrapper = GetSeparationWrapperOrNull(instanceIdStr);
-  if (wrapper == nullptr) return 0;
-  return wrapper->getSampleRate();
+  SeparationLease lease = AcquireOrThrow(env, instanceId);
+  return lease ? lease->getSampleRate() : 0;
 }
 
 JNIEXPORT jint JNICALL
@@ -464,28 +243,30 @@ Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeGetSepara
     jclass /* clazz */,
     jstring instanceId
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
-  sherpaonnx::SeparationWrapper* wrapper = GetSeparationWrapperOrNull(instanceIdStr);
-  if (wrapper == nullptr) return 0;
-  return wrapper->getNumStems();
+  SeparationLease lease = AcquireOrThrow(env, instanceId);
+  return lease ? lease->getNumStems() : 0;
+}
+
+// Destroy, deferred-free: the id is gone at once (a new use is SEPARATION_INSTANCE_NOT_FOUND),
+// `quiesce.run()` stops its live pipeline, and the engine is released when its last running use
+// ends (at once when none runs). Never waits, never busy.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeUnload(
+    JNIEnv* env,
+    jclass /* clazz */,
+    jstring instanceId,
+    jobject quiesce
+) {
+  sherpaonnx::JniUnloadEngine(env, g_separation, kSeparationCodes, "separation", SEPARATION_JNI_TAG, instanceId,
+                              quiesce);
 }
 
 JNIEXPORT void JNICALL
-Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeReleaseSeparation(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId
+Java_com_sherpaonnx_separation_facade_SherpaOnnxSeparationHelper_nativeShutdownAll(
+    JNIEnv* /* env */,
+    jclass /* clazz */
 ) {
-  const std::string instanceIdStr = CopyRequiredJstring(env, instanceId);
-  LOGI("nativeReleaseSeparation: instanceId=%s", instanceIdStr.c_str());
-  std::lock_guard<std::mutex> lock(g_separation_mutex);
-  auto it = g_separation_instances.find(instanceIdStr);
-  if (it != g_separation_instances.end()) {
-    if (it->second != nullptr) {
-      it->second->release();
-    }
-    g_separation_instances.erase(it);
-  }
+  sherpaonnx::JniShutdownAll(SEPARATION_JNI_TAG, g_separation);
 }
 
 }  // extern "C"

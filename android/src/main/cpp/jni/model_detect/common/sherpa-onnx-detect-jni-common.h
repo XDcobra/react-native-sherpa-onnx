@@ -2,6 +2,7 @@
 #define SHERPA_ONNX_DETECT_JNI_COMMON_H
 
 #include <jni.h>
+#include "jni/jni_common.h"
 #include <string>
 #include <vector>
 
@@ -18,6 +19,8 @@ namespace sherpaonnx {
 // Used by sherpa-onnx-stt-wrapper and sherpa-onnx-tts-wrapper.
 bool PutString(JNIEnv* env, jobject map, jmethodID putId, const char* key, const std::string& value);
 bool PutBoolean(JNIEnv* env, jobject map, jmethodID putId, const char* key, bool value);
+/** Puts a java.lang.Integer; false when a JNI call failed. */
+bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key, jint value);
 jobject BuildDetectedModelsList(JNIEnv* env, const std::vector<DetectedModel>& models);
 /** Build a Java ArrayList<String> from a vector of strings. Returns null on failure. */
 jobject BuildStringList(JNIEnv* env, const std::vector<std::string>& strings);
@@ -42,9 +45,6 @@ jobject BuildPublicLanguageRowList(
 jobject BuildLexiconLanguagesList(
     JNIEnv* env,
     const std::vector<model_detect::LexiconCandidate>& languages);
-
-/** Read a Java HashMap<String,String> into a C++ string map (skips null/empty values). */
-std::map<std::string, std::string> JavaHashMapToStringMap(JNIEnv* env, jobject map);
 
 jobject BuildCustomValidationResultMap(
     JNIEnv* env,

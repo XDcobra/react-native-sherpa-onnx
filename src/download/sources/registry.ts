@@ -1,5 +1,10 @@
+import { sdkError } from '../../sdkError';
 import { ModelCategory } from '../types';
-import { DownloadError, DOWNLOAD_ERROR_CODES } from './errors';
+import {
+  DownloadError,
+  DOWNLOAD_ERROR_CODES,
+  DownloadTaskErrorCode,
+} from './errors';
 import type {
   RequestPolicy,
   SourceFetchContext,
@@ -24,7 +29,8 @@ let builtinsRegistered = false;
 
 function assertValidSourceId(sourceId: string): void {
   if (!/^[A-Za-z0-9_.-]+$/.test(sourceId)) {
-    throw new Error(
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
       `Invalid source id "${sourceId}". Use only letters, digits, _, ., and -.`
     );
   }

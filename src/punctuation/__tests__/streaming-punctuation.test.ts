@@ -12,11 +12,13 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForModelInit: jest.fn(
-    async () => '/models/punctuation-online'
-  ),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/punctuation-online'),
+    }
+  )
+);
 
 jest.mock('../../audiobuffer/streamingPipelineCompletion', () => ({
   createStreamingPipelineCompletionPromise: jest.fn(() => Promise.resolve({})),

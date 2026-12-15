@@ -50,13 +50,13 @@ import { createStt, sttSupportsHotwords } from 'react-native-sherpa-onnx/stt';
 const stt = await createStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/sherpa-onnx-streaming-zipformer-en' },
   modelType: 'transducer',
-  hotwordsFile: '/path/to/hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/path/to/hotwords.txt' },
   hotwordsScore: 2.0,
 });
 
 // Update hotwords at runtime
 await stt.setConfig({
-  hotwordsFile: '/path/to/updated-hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/path/to/updated-hotwords.txt' },
   hotwordsScore: 1.5,
 });
 ```
@@ -99,7 +99,7 @@ Pass these in `createStt()` (or `createStreamingStt()`):
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `hotwordsFile` | `FileSource` (`createStt`) / `string` (`createStreamingStt`) | — | Hotwords text file |
+| `hotwordsFile` | `FileSource` (`createStt`, `createStreamingStt`, `setConfig`) | — | Hotwords text file |
 | `hotwordsScore` | `number` | `1.5` | Global boost score (higher = stronger bias) |
 | `modelingUnit` | `'cjkchar' \| 'bpe' \| 'cjkchar+bpe'` | from the model when hotwords are set (see below) | How hotword phrases are split into model tokens; see [Modeling Unit & BPE Vocab](#modeling-unit--bpe-vocab) |
 | `bpeVocab` | `FileSource` | — | BPE vocab file; needed when `modelingUnit` includes `'bpe'` unless the model directory has a `bpe.vocab` |
@@ -114,29 +114,35 @@ Update hotwords without recreating the engine:
 
 ```typescript
 await stt.setConfig({
-  hotwordsFile: '/new/path/hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/new/path/hotwords.txt' },
   hotwordsScore: 2.0,
 });
 ```
 
-Both `hotwordsFile` and `hotwordsScore` can be set independently via `setConfig()`.
+Both `hotwordsFile` and `hotwordsScore` can be set independently via `setConfig()`. `hotwordsFile`, `ruleFsts` and `ruleFars` take a `FileSource` there too; a plain string path rejects with `STT_INVALID_ARGUMENT` naming the option.
 
 ---
 
 ### Validation
 
-The native layer validates the hotwords file on init and `setConfig()`:
+The native layer validates the hotwords file on init and `setConfig()`. The two `STT_HOTWORDS_*` names are **message prefixes**, not error codes: they start the message of the rejection, which carries the module's existing code (`STT_INVALID_ARGUMENT` when the engine is created, before anything is released or loaded, so a running engine of the instance stays as it was; `STT_CONFIG_FAILED` for `setConfig()`).
 
-| Error Code | Meaning |
+| Message prefix | Meaning |
 | --- | --- |
 | `STT_HOTWORDS_UNSUPPORTED` | Model type doesn't support hotwords |
-| `STT_HOTWORDS_FILE_INVALID` | File doesn't exist, isn't readable, or contains null bytes |
+| `STT_HOTWORDS_FILE_INVALID` | The file failed one of the checks below |
 
-Validation checks (native side):
-1. File exists
-2. File is a regular file (not a directory)
-3. File is readable
-4. File contains no null bytes (must be valid text)
+Checks (native side, in this order; the first failure is reported):
+1. The model type supports hotwords (`transducer` or `nemo_transducer`), else `STT_HOTWORDS_UNSUPPORTED`
+2. File exists
+3. File is a regular file (not a directory)
+4. File is readable
+5. File contains no null bytes (must be valid text)
+6. A line with `<TAB><number>` (token, score) is a sentencepiece `.vocab` file, not a hotwords file
+7. A trailing ` :score` must be a number
+8. The hotword part of a line is not empty
+9. The hotword part contains at least one letter: an ASCII letter or any non-ASCII character (so `深度学习` or `Müller` is valid, `12345` is not)
+10. The file has at least one valid line
 
 ## Types and constants
 
@@ -155,12 +161,12 @@ import type {
 
 ## Error codes
 
-The native STT layer validates hotword configuration during initialization and runtime updates.
+The native STT layer validates hotword configuration during initialization and runtime updates. The two `STT_HOTWORDS_*` names are message prefixes inside `STT_INVALID_ARGUMENT` (create) or `STT_CONFIG_FAILED` (`setConfig()`), not codes of their own; the two below are likewise prefixes of an `STT_INVALID_ARGUMENT` message.
 
-| Code | Meaning |
+| Message prefix | Meaning |
 | --- | --- |
 | `STT_HOTWORDS_UNSUPPORTED` | Model type does not support hotwords (`transducer`/`nemo_transducer` only) |
-| `STT_HOTWORDS_FILE_INVALID` | Hotwords file does not exist, is unreadable, is not a regular file, or contains null bytes |
+| `STT_HOTWORDS_FILE_INVALID` | Hotwords file failed a check (see [Validation](#validation)): missing, unreadable, not a regular file, null bytes, malformed line, no letter, or no valid line |
 | `STT_BPE_VOCAB_REQUIRED` | `modelingUnit` is `'bpe'` / `'cjkchar+bpe'` but no BPE vocab was given or found |
 | `STT_MODELING_UNIT_INVALID` | `modelingUnit` is not `'cjkchar'`, `'bpe'` or `'cjkchar+bpe'` |
 
@@ -210,7 +216,7 @@ The BPE vocabulary is usually shipped with the model as `bpe.vocab`. It is taken
 2. `customConfig.bpeVocab` (custom init; transducer / nemo_transducer),
 3. a `bpe.vocab` file in the model directory (auto init).
 
-When `modelingUnit` is `'bpe'` or `'cjkchar+bpe'` and none of these is available, init fails with `STT_BPE_VOCAB_REQUIRED`. An unknown `modelingUnit` fails with `STT_MODELING_UNIT_INVALID`. Both options work the same for `createStt` and `createStreamingStt`.
+When `modelingUnit` is `'bpe'` or `'cjkchar+bpe'` and none of these is available, init rejects with `STT_INVALID_ARGUMENT` (message prefix `STT_BPE_VOCAB_REQUIRED`). An unknown `modelingUnit` rejects the same way (prefix `STT_MODELING_UNIT_INVALID`). Both options work the same for `createStt` and `createStreamingStt`.
 
 ```typescript
 const stt = await createStt({
@@ -225,7 +231,7 @@ const streaming = await createStreamingStt({
   modelSource: { kind: 'fs', path: '/path/to/streaming-zipformer-en' },
   modelType: 'transducer',
   decodingMethod: 'modified_beam_search',
-  hotwordsFile: '/path/to/hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/path/to/hotwords.txt' },
   modelingUnit: 'bpe', // bpe.vocab is picked up from the model directory
 });
 ```
@@ -268,7 +274,7 @@ import {
 const recognizer = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-zipformer-en' },
   modelType: 'transducer',
-  hotwordsFile: '/path/to/hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/path/to/hotwords.txt' },
   hotwordsScore: 2.0,
 });
 
@@ -315,11 +321,11 @@ import RNFS from 'react-native-fs';
 const hotwordsPath = `${RNFS.CachesDirectoryPath}/session-hotwords.txt`;
 await RNFS.writeFile(hotwordsPath, 'customer name :3.0\nproduct code :2.5\n');
 
-await stt.setConfig({ hotwordsFile: hotwordsPath, hotwordsScore: 2.0 });
+await stt.setConfig({ hotwordsFile: { kind: 'fs', path: hotwordsPath }, hotwordsScore: 2.0 });
 
 // After session, update for next context
 await RNFS.writeFile(hotwordsPath, 'different context :3.0\n');
-await stt.setConfig({ hotwordsFile: hotwordsPath });
+await stt.setConfig({ hotwordsFile: { kind: 'fs', path: hotwordsPath } });
 ```
 
 ---
@@ -329,7 +335,7 @@ await stt.setConfig({ hotwordsFile: hotwordsPath });
 | Issue | Solution |
 | --- | --- |
 | `STT_HOTWORDS_UNSUPPORTED` | Model type is not transducer/nemo_transducer — hotwords only work with these |
-| `STT_HOTWORDS_FILE_INVALID` | Check file path, readability, and that it's a valid text file (no null bytes) |
+| `STT_HOTWORDS_FILE_INVALID` | Check file path, readability, and the line format (see [Validation](#validation)); the message after the prefix names the failed check |
 | Hotwords not boosting | Increase `hotwordsScore`; verify file format (one phrase per line) |
 | Over-boosting (hallucinations) | Lower `hotwordsScore`; a value of 1.0–2.0 is usually sufficient |
 | CJK hotwords not working | Set `modelingUnit: 'cjkchar'` or `'cjkchar+bpe'` |
@@ -369,7 +375,7 @@ const stt = await createStt({
   modelSource: { kind: 'fs', path: modelDir },
   modelType: 'auto',
   ...(supportsHotwords
-    ? { hotwordsFile: '/path/to/hotwords.txt', hotwordsScore: 1.8 }
+    ? { hotwordsFile: { kind: 'fs', path: '/path/to/hotwords.txt' }, hotwordsScore: 1.8 }
     : {}),
 });
 ```
@@ -381,12 +387,12 @@ const stt = await createStt({
 
 ```ts
 await stt.setConfig({
-  hotwordsFile: '/tmp/session-hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/tmp/session-hotwords.txt' },
   hotwordsScore: 2.0,
 });
 
 await stt.setConfig({
-  hotwordsFile: '/tmp/session-hotwords-updated.txt',
+  hotwordsFile: { kind: 'fs', path: '/tmp/session-hotwords-updated.txt' },
 });
 ```
 

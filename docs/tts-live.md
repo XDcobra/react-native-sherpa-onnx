@@ -113,7 +113,7 @@ Same control surface as other streaming / live-overload features ([streaming-pip
 | `flush()` | Synthesize **already-committed** text spans. Open tail emits on `stop` / input finalize. |
 | `reset()` | No effect on a running synthesis: the pipeline keeps running and a span in progress is not cancelled. |
 | `getStatus()` | `{ pipelineId, isRunning, chunksProcessed, unitsRead, unitsWritten, error }` |
-| `completed` | Resolves on graceful finalize (`completed`), `stop()` (`stopped`), or when the live audio output is finalized while the pipeline runs (`outputFinalized`). A second live `synthesize` on the same engine rejects with `TTS_PIPELINE_ALREADY_RUNNING`. Rejects on fatal errors with the module code of the failure (`TTS_OUT_OF_MEMORY`, `TTS_GENERATE_FAILED`, `TTS_LEXICON_MISSING`, `TTS_NOT_INITIALIZED`, ...; `PIPELINE_FAILED` only when native sends no code). |
+| `completed` | Resolves on graceful finalize (`completed`), `stop()` (`stopped`), or when the live audio output is finalized while the pipeline runs (`outputFinalized`). A second live `synthesize` on the same engine rejects with `TTS_PIPELINE_ALREADY_RUNNING`. Rejects on fatal errors with the module code of the failure (`TTS_OUT_OF_MEMORY`, `TTS_GENERATE_FAILED`, `TTS_LEXICON_MISSING`, `TTS_INSTANCE_NOT_FOUND`, ...; `PIPELINE_FAILED` only when native sends no code). |
 
 ### Stop inside a span
 
@@ -215,6 +215,10 @@ const handle = await tts.synthesize(textIn, audioOut, {
 
 Model types, offline `synthesize` options, and detect results: [tts-offline.md](tts-offline.md#types).
 
+## Engine registry
+
+Batch, streaming and live synthesis of one instance share one native engine registry. A live pipeline holds the engine for its whole run; creating the engine again stops the pipeline, waits for the running segment, releases the old engine and then loads the new one, and destroying it stops the pipeline and frees the engine when its running segment ends (see [tts-offline.md](tts-offline.md#createttsoptions) and the shared [engine lifecycle](engine-lifecycle.md)). `updateParams` never stops a pipeline: while one runs on the instance it rejects with `TTS_INSTANCE_BUSY`. A pipeline whose engine is destroyed or re-created under it ends as `stopped`, without an error. A start checks in one order on both platforms: the instance, the buffers, a pipeline already running on the instance (`TTS_PIPELINE_ALREADY_RUNNING`), the reference audio (`TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND`), then the options against the model type (`TTS_NUM_STEPS_*`, `TTS_PIPELINE_VOICE_CLONE_UNSUPPORTED`, `TTS_INVALID_ARGUMENT`). The reference audio is held for the whole run: releasing its buffer afterwards does not change the voice of the running pipeline. The generation options (`sid`, `speed`, `silenceScale`, `lang`, `numSteps`, `voiceClone`) are parsed by the same native code as `synthesize` of the offline engine, so `silenceScale` and `lang` act the same on every path.
+
 ## Error codes
 
 | Error code | Typical reason |
@@ -222,7 +226,7 @@ Model types, offline `synthesize` options, and detect results: [tts-offline.md](
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or `mode` is `'off'`. |
 | `TTS_INVALID_ARGUMENT` | Live/offline overload mismatch (mixed buffer kinds). |
 | `TTS_DESTROYED` | A method was called after `destroy()`. |
-| `TTS_PIPELINE_INSTANCE_NOT_FOUND` | Unknown or destroyed TTS engine instance. |
+| `TTS_INSTANCE_NOT_FOUND` | No usable engine for the instance: unknown, destroyed, or its re-create failed. A re-create or a destroy of the instance stops its running pipeline (it completes with reason `stopped`). A method of an engine object after its own `destroy()` throws `TTS_DESTROYED` in JS instead (no native call). |
 | `TTS_BUFFER_NOT_FOUND` | Input live text, output live audio or segment buffer id is missing, unknown or released. |
 | `TTS_BUFFER_KIND_MISMATCH` | A buffer is not the required kind. |
 | `AUDIO_BUFFER_INVALIDATED` | The output live audio buffer was moved into an offline buffer before the pipeline started; the start rejects and nothing runs. |

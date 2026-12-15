@@ -1,5 +1,6 @@
-import { exists, mkdir, readDir, unlink } from '@dr.pogodin/react-native-fs';
+import { exists, mkdir, readDir } from '@dr.pogodin/react-native-fs';
 import { ESPEAK_DATA_DIR } from './sources/espeak-rules';
+import { removeFileTree } from './removeFileTree';
 
 /**
  * Removes the contents of the top-level `espeak-ng-data` directory of an extracted pack
@@ -20,7 +21,7 @@ export async function pruneEspeakData(modelDir: string): Promise<boolean> {
     return false;
   }
   for (const entry of entries) {
-    await unlink(entry.path);
+    await removeFileTree(entry.path);
   }
   // Defensive: a platform that failed to keep the directory still leaves the marker.
   if (!(await exists(dir))) {

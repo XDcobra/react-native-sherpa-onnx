@@ -1,5 +1,5 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { ModelCategory } from '../download/types';
 import type { QuantizationPreference } from '../download/types';
 import type { FileSource } from '../fileio/types';
@@ -14,6 +14,10 @@ import {
   type DetectionSource,
 } from '../types/modelDetect';
 import type { AudioTaggingModelType } from './types';
+import {
+  pickDetectPaths,
+  AUDIO_TAGGING_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 export type AudioTaggingDetectOptions = {
   assetName?: string;
@@ -33,7 +37,7 @@ export async function detectAudioTaggingModel(
   source: FileSource,
   options?: AudioTaggingDetectOptions
 ): Promise<AudioTaggingDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0
@@ -55,12 +59,7 @@ export async function detectAudioTaggingModel(
     modelType: raw.modelType,
     rawRows: readPublicLanguageRows(raw.languages),
   });
-  const paths = Object.fromEntries(
-    Object.entries(raw.paths ?? {}).filter(
-      (entry): entry is [string, string] =>
-        typeof entry[1] === 'string' && entry[1].trim().length > 0
-    )
-  );
+  const paths = pickDetectPaths(raw.paths, AUDIO_TAGGING_DETECT_PATH_KEYS);
   return {
     success: raw.success,
     isStreaming: false,
@@ -72,6 +71,6 @@ export async function detectAudioTaggingModel(
       ? { quantization: normalizeQuantization(raw.quantization) }
       : {}),
     ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(Object.keys(paths).length > 0 ? { paths } : {}),
+    ...(paths ? { paths } : {}),
   };
 }

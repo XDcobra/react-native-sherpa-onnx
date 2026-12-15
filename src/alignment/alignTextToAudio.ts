@@ -1,5 +1,6 @@
+import { AlignmentErrorCode } from './customConfig';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import {
   getOfflineSegmentBufferSegments,
@@ -53,7 +54,8 @@ function assertAlignmentGranularityForMode(
   granularity: AlignmentGranularity
 ): void {
   if (granularity === 'character' && mode !== 'aligned') {
-    throw new Error(
+    throw sdkError(
+      AlignmentErrorCode.GRANULARITY_INVALID,
       "Character granularity is only supported when alignment mode is 'accurate' (CTC)."
     );
   }
@@ -70,7 +72,10 @@ function toNativeMode(
   ) {
     return mode;
   }
-  throw new Error(`Unsupported alignment mode: ${String(mode)}`);
+  throw sdkError(
+    AlignmentErrorCode.INVALID_ARGUMENT,
+    `Unsupported alignment mode: ${String(mode)}`
+  );
 }
 
 function emitSingleStepNativeAlignmentStart(
@@ -88,7 +93,7 @@ function buildNativeOptions(
   if (options.mode === 'accurate') {
     if (options.segmentation?.mode !== 'off' && options.segmentation != null) {
       throw sdkError(
-        'ALIGNMENT_OPTIONS_INVALID',
+        'ALIGNMENT_INVALID_ARGUMENT',
         'accurate segmentation options are routed by the strategy drivers and cannot be sent through native options directly.'
       );
     }
@@ -223,7 +228,7 @@ export async function runAlignTextToAudio(
   }
 
   const textInBufferId = resolvePipelineTextBufferId(textIn);
-  const audioInBufferId = resolvePipelineAudioBufferId(audioIn);
+  const audioInBufferId = resolveOfflineRunAudioBufferId(audioIn);
   const segmentOutBufferId = resolveOfflineSegmentBufferId(segmentOut);
 
   const nativeOptions = buildNativeOptions(options);

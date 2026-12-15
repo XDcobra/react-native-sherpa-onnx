@@ -328,7 +328,6 @@ Promise rejections use `AUDIO_SAVE_*` codes:
 
 | Error code | Explanation |
 | --- | --- |
-| `AUDIO_SAVE_INVALID_ARGUMENT` | Invalid input arguments or malformed source/destination objects. |
 | `AUDIO_SAVE_BUFFER_NOT_FOUND` | The referenced audio buffer does not exist in the native registry. |
 | `AUDIO_SAVE_BUFFER_NOT_FINALIZED` | A live buffer is still recording and must be finalized first. |
 | `AUDIO_SAVE_BUFFER_INVALIDATED` | A live buffer became invalid after transfer/disposal and can no longer be saved. |
@@ -336,12 +335,26 @@ Promise rejections use `AUDIO_SAVE_*` codes:
 | `AUDIO_SAVE_SOURCE_NOT_FOUND` | A `FileSource` input could not be resolved or decoded. |
 | `AUDIO_SAVE_UNSUPPORTED_FORMAT` | The requested output format is not supported. |
 | `AUDIO_SAVE_INVALID_SAMPLE_RATE` | `outputSampleRateHz` is invalid for the selected codec. |
-| `AUDIO_SAVE_INVALID_QUALITY` | `quality` or `bitrate` values are invalid. |
 | `AUDIO_SAVE_INVALID_RANGE` | A range is NaN or inverted (`toUs` must be greater than `fromUs`). |
 | `AUDIO_SAVE_ENCODE_FAILED` | Native decode or encode processing failed. |
 | `AUDIO_SAVE_FILE_WRITE_FAILED` | The destination file could not be written. |
 | `AUDIO_SAVE_DESTINATION_INVALID` | Destination resolution produced an invalid output path. |
-| `AUDIO_SAVE_CANCELLED` | The operation was cancelled via `AbortSignal`. |
+| `AUDIO_SAVE_CANCELLED` | The operation was cancelled via `AbortSignal` (`name: 'AbortError'`). |
+| `ENCODE_ALREADY_FINISHED` | An encode session was written to after it finished. |
+| `ENCODE_CANCELLED` | The encode was cancelled. |
+| `ENCODE_CODEC_INIT_FAILED` | The encoder could not be allocated or opened. |
+| `ENCODE_CODEC_NOT_FOUND` | The encoder for the requested format is not part of this FFmpeg build. |
+| `ENCODE_FFMPEG_UNAVAILABLE` | FFmpeg is not available in this build. |
+| `ENCODE_FILE_OPEN_FAILED` | The output file could not be opened for writing. |
+| `ENCODE_FILE_WRITE_FAILED` | Writing the output file failed. |
+| `ENCODE_FORMAT_INIT_FAILED` | The output container or stream could not be created. |
+| `ENCODE_FORMAT_UNSUPPORTED` | This FFmpeg build has no muxer for the requested output format. |
+| `ENCODE_INVALID_CHANNEL_COUNT` | The input channel count is invalid. |
+| `ENCODE_INVALID_SAMPLE_RATE` | The input sample rate is invalid. |
+| `ENCODE_INVALID_SESSION` | The encode session is not initialized. |
+| `ENCODE_NO_OUTPUT_PATH` | No output path was resolved. |
+| `ENCODE_RESAMPLE_INIT_FAILED` | The resampler could not be initialized. |
+| `ENCODE_RESAMPLE_UNAVAILABLE` | Resampling needs FFmpeg, which is not available in this build. |
 
 Use `AudioSaveErrorCode` from `react-native-sherpa-onnx/audio` for stable comparisons.
 

@@ -1,4 +1,5 @@
-import { NativeEventEmitter, NativeModules } from 'react-native';
+import { sdkError } from '../sdkError';
+import { withNativeOperation } from '../pipeline/operationProgress';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type {
   FileSource,
@@ -42,25 +43,13 @@ export type {
 } from './types';
 
 export { FileIOErrorCode } from './types';
+export { isFileSource } from './isFileSource';
 export {
   assertFileDestinationSupportedOnPlatform,
   assertFileLocationsSupportedOnPlatform,
   assertFileSourceSupportedOnPlatform,
   createFileIOError,
 } from './platformValidation';
-
-let eventEmitter: NativeEventEmitter | null = null;
-function getEventEmitter(): NativeEventEmitter {
-  if (!eventEmitter) {
-    eventEmitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
-  }
-  return eventEmitter;
-}
-
-let idCounter = 0;
-function generateOperationId(): string {
-  return `fio_${Date.now()}_${++idCounter}`;
-}
 
 function parseResolvedFileRef(result: {
   outputKind: string;
@@ -95,71 +84,48 @@ export async function copyFile(
   options?: CopyFileOptions
 ): Promise<CopyFileResult> {
   if (input.kind === 'auto') {
-    throw Object.assign(
-      new Error(
-        "FileSource kind 'auto' is for model path resolution only. Pass a concrete source to copyFile."
-      ),
-      { code: FileIOErrorCode.INVALID_ARGUMENT }
+    throw sdkError(
+      FileIOErrorCode.INVALID_ARGUMENT,
+      "FileSource kind 'auto' is for model path resolution only. Pass a concrete source to copyFile."
     );
   }
   assertFileLocationsSupportedOnPlatform(input, output);
 
-  const operationId = generateOperationId();
   const overwrite = options?.overwrite ?? true;
   const createParentDirectories = options?.createParentDirectories ?? false;
 
-  let progressSubscription: { remove: () => void } | null = null;
-  let abortHandler: (() => void) | null = null;
-
-  try {
-    // Set up progress listener
-    if (options?.onProgress) {
-      const emitter = getEventEmitter();
-      const onProgress = options.onProgress;
-      progressSubscription = emitter.addListener('fileIOProgress', ((
-        event: FileIOProgressEvent & { operationId: string }
-      ) => {
-        if (event.operationId === operationId) {
-          onProgress({
-            bytesTransferred: event.bytesTransferred,
-            totalBytes: event.totalBytes,
-            percent: event.percent,
-          });
-        }
-      }) as any);
-    }
-
-    // Set up AbortSignal
-    if (options?.signal) {
-      if (options.signal.aborted) {
-        throw Object.assign(new Error('Operation cancelled'), {
-          code: 'FILEIO_CANCELLED',
-        });
-      }
-      abortHandler = () => {
-        SherpaOnnx.cancelFileIO(operationId);
+  return withNativeOperation<FileIOProgressEvent, CopyFileResult>({
+    prefix: 'fio',
+    signal: options?.signal,
+    cancelledCode: 'FILEIO_CANCELLED',
+    eventName: 'fileIOProgress',
+    mapEvent: (raw, operationId) => {
+      const event = raw as
+        | (FileIOProgressEvent & { operationId?: string })
+        | null;
+      if (event?.operationId !== operationId) return null;
+      return {
+        bytesTransferred: event.bytesTransferred,
+        totalBytes: event.totalBytes,
+        percent: event.percent,
       };
-      options.signal.addEventListener('abort', abortHandler);
-    }
-
-    const result = await SherpaOnnx.copyFile(
-      input as any,
-      output as any,
-      overwrite,
-      createParentDirectories,
-      operationId
-    );
-
-    return {
-      bytesCopied: result.bytesCopied,
-      output: parseResolvedFileRef(result),
-    };
-  } finally {
-    progressSubscription?.remove();
-    if (abortHandler && options?.signal) {
-      options.signal.removeEventListener('abort', abortHandler);
-    }
-  }
+    },
+    onProgress: options?.onProgress,
+    cancel: (operationId) => SherpaOnnx.cancelFileIO(operationId),
+    run: async (operationId) => {
+      const result = await SherpaOnnx.copyFile(
+        input as any,
+        output as any,
+        overwrite,
+        createParentDirectories,
+        operationId
+      );
+      return {
+        bytesCopied: result.bytesCopied,
+        output: parseResolvedFileRef(result),
+      };
+    },
+  });
 }
 
 /**
@@ -238,11 +204,9 @@ export async function saveText(
  */
 function assertShareable(input: FileSource): void {
   if (input.kind === 'auto') {
-    throw Object.assign(
-      new Error(
-        "FileSource kind 'auto' is for model path resolution only. Pass a concrete source to shareFile."
-      ),
-      { code: FileIOErrorCode.INVALID_ARGUMENT }
+    throw sdkError(
+      FileIOErrorCode.INVALID_ARGUMENT,
+      "FileSource kind 'auto' is for model path resolution only. Pass a concrete source to shareFile."
     );
   }
   assertFileSourceSupportedOnPlatform(input);

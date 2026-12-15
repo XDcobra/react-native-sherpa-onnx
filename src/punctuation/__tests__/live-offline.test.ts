@@ -12,11 +12,13 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForModelInit: jest.fn(
-    async () => '/models/punctuation-offline'
-  ),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/punctuation-offline'),
+    }
+  )
+);
 
 const mockSubscribeLiveTextBufferEvents = jest.fn();
 const mockReadLiveTextSegment = jest.fn();
@@ -234,7 +236,9 @@ describe('offline punctuation live overload', () => {
       },
     })) as unknown as PunctuationPipelineHandle;
 
-    await handle.stop();
+    const stopping = handle.stop();
+    completionResolve?.({ reason: 'stopped' });
+    await stopping;
     expect(mockNative.stopStreamingPipeline).toHaveBeenCalledWith(
       'punc_pipe_1'
     );

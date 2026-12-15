@@ -1,13 +1,12 @@
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { resolvePipelineSegmentBufferId } from '../segmentbuffer';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
-import type { StreamingPipelineStatus } from '../audiobuffer/streamingPipelineTypes';
 import {
   assertDiarizationCustomConfig,
   resolveDiarizationCustomConfigPaths,
@@ -30,52 +29,19 @@ import type {
 } from '../audiobuffer/types';
 import type { LiveSegmentBufferIdSource } from '../segmentbuffer/types';
 import {
-  encodeProviderRequest,
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
 
-let streamingDiarizationInstanceCounter = 0;
+const nextStreamingDiarizationInstanceId =
+  createInstanceIdFactory('diar_stream');
 
 /** A native result's code when it is one of this module's, else `fallback`. */
 function diarizationCode(code: unknown, fallback: string): string {
   return typeof code === 'string' && code.startsWith('DIARIZATION_')
     ? code
     : fallback;
-}
-
-function createDiarizationPipelineHandle(
-  instanceId: string,
-  pipelineId: string
-): DiarizationPipelineHandle {
-  const completed = createStreamingPipelineCompletionPromise(pipelineId);
-
-  return {
-    instanceId,
-    get pipelineId() {
-      return pipelineId;
-    },
-    completed,
-    async stop(): Promise<void> {
-      await runStreamingPipelineStop(pipelineId, () =>
-        SherpaOnnx.stopStreamingPipeline(pipelineId)
-      );
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus(): Promise<StreamingPipelineStatus> {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
 }
 
 /**
@@ -86,7 +52,7 @@ function createDiarizationPipelineHandle(
 export async function createStreamingDiarization(
   options: StreamingDiarizationInitializeOptions
 ): Promise<StreamingDiarizationEngine> {
-  const instanceId = `diar_stream_${++streamingDiarizationInstanceCounter}`;
+  const instanceId = nextStreamingDiarizationInstanceId();
 
   let modelPath: string;
   let metadataPath: string | undefined;
@@ -129,47 +95,61 @@ export async function createStreamingDiarization(
     metadataPath = detected.paths.metadata;
   }
 
+  // The options go to native as the caller set them (an unset one is left out): the defaults and
+  // the value rules live in the shared native init (diarization/sherpa-onnx-diarization-streaming-init.h).
   const initResult = await SherpaOnnx.initializeStreamingDiarization(
     instanceId,
     {
       model: modelPath,
-      metadata: metadataPath,
-      numThreads: options.numThreads ?? 1,
-      provider: encodeProviderRequest(options.provider),
-      debug: options.debug ?? false,
-      onset: options.onset ?? 0.5,
-      offset: options.offset ?? 0.5,
-      padOnsetUs: options.padOnsetUs ?? 0,
-      padOffsetUs: options.padOffsetUs ?? 0,
-      minDurationOnMs: options.minDurationOnMs ?? 0,
-      minDurationOffMs: options.minDurationOffMs ?? 500,
-      medianWindow: options.medianWindow ?? 11,
-      chunkLen: options.chunkLen,
-      rightContext: options.rightContext,
-      fifoLen: options.fifoLen,
-      latencyPreset: options.latencyPreset,
+      ...(metadataPath !== undefined ? { metadata: metadataPath } : {}),
+      ...sharedInitBridgeFields(options),
+      ...(options.onset !== undefined ? { onset: options.onset } : {}),
+      ...(options.offset !== undefined ? { offset: options.offset } : {}),
+      ...(options.padOnsetUs !== undefined
+        ? { padOnsetUs: options.padOnsetUs }
+        : {}),
+      ...(options.padOffsetUs !== undefined
+        ? { padOffsetUs: options.padOffsetUs }
+        : {}),
+      ...(options.minDurationOnMs !== undefined
+        ? { minDurationOnMs: options.minDurationOnMs }
+        : {}),
+      ...(options.minDurationOffMs !== undefined
+        ? { minDurationOffMs: options.minDurationOffMs }
+        : {}),
+      ...(options.medianWindow !== undefined
+        ? { medianWindow: options.medianWindow }
+        : {}),
+      ...(options.chunkLen !== undefined ? { chunkLen: options.chunkLen } : {}),
+      ...(options.rightContext !== undefined
+        ? { rightContext: options.rightContext }
+        : {}),
+      ...(options.fifoLen !== undefined ? { fifoLen: options.fifoLen } : {}),
+      ...(options.latencyPreset !== undefined
+        ? { latencyPreset: options.latencyPreset }
+        : {}),
     }
   );
 
   if (!initResult.success) {
+    const code = diarizationCode(
+      initResult.errorCode,
+      DiarizationErrorCode.INIT_FAILED
+    );
     throw sdkInitError(
-      diarizationCode(initResult.errorCode, DiarizationErrorCode.INIT_FAILED),
+      code,
       initResult.error ??
         'Failed to initialize streaming diarization native engine',
       initResult
     );
   }
 
-  let released = false;
-
-  const assertNotReleased = () => {
-    if (released) {
-      throw sdkError(
-        DiarizationErrorCode.DESTROYED,
-        `StreamingDiarizationEngine [${instanceId}] has already been destroyed`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: DiarizationErrorCode.DESTROYED,
+    instanceId,
+    label: 'Streaming diarization engine',
+  });
+  const assertNotReleased = lifecycle.guard;
 
   const executionProvider = executionProviderOf(initResult);
 
@@ -212,7 +192,12 @@ export async function createStreamingDiarization(
         pipelineOptions as unknown as Record<string, unknown>
       );
 
-      return createDiarizationPipelineHandle(instanceId, res.pipelineId);
+      return lifecycle.trackPipeline(
+        createLivePipelineHandle({
+          instanceId,
+          pipelineId: res.pipelineId,
+        })
+      );
     },
 
     async feed(
@@ -227,8 +212,12 @@ export async function createStreamingDiarization(
         audioInId
       );
       if (!res.success) {
+        const code = diarizationCode(
+          res.errorCode,
+          DiarizationErrorCode.FAILED
+        );
         throw sdkRunError(
-          diarizationCode(res.errorCode, DiarizationErrorCode.FAILED),
+          code,
           res.error ?? 'Feed streaming diarization failed',
           executionProvider
         );
@@ -243,8 +232,12 @@ export async function createStreamingDiarization(
       throwIfOrchestrationAborted(flushOptions?.signal);
       const res = await SherpaOnnx.flushStreamingDiarization(instanceId);
       if (!res.success) {
+        const code = diarizationCode(
+          res.errorCode,
+          DiarizationErrorCode.FAILED
+        );
         throw sdkRunError(
-          diarizationCode(res.errorCode, DiarizationErrorCode.FAILED),
+          code,
           res.error ?? 'Flush streaming diarization failed',
           executionProvider
         );
@@ -257,10 +250,10 @@ export async function createStreamingDiarization(
       await SherpaOnnx.resetStreamingDiarization(instanceId);
     },
 
-    async destroy(): Promise<void> {
-      if (released) return;
-      released = true;
-      await SherpaOnnx.destroyStreamingDiarization(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(() =>
+        SherpaOnnx.destroyStreamingDiarization(instanceId)
+      );
     },
   };
 }

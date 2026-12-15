@@ -1,5 +1,10 @@
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
+import {
+  assertInitBridgeShape,
+  KWS_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import type { KwsInitBridgeOptions } from '../NativeSherpaOnnx';
-import { encodeProviderRequest, sdkInitError } from '../provider';
+import { sdkInitError } from '../provider';
 import type { KwsInitializeOptions } from './types';
 
 export type KwsDetectedPaths = {
@@ -10,7 +15,7 @@ export type KwsDetectedPaths = {
   keywords?: string;
 };
 
-export function buildKwsInitBridgeOptions(
+function buildKwsInitBridgeOptionsUnchecked(
   detectedPaths: KwsDetectedPaths,
   options: Pick<
     KwsInitializeOptions,
@@ -51,16 +56,30 @@ export function buildKwsInitBridgeOptions(
     joiner: required.joiner!,
     tokens: required.tokens!,
     keywords: required.keywords!,
-    keywordsScore: options.keywordsScore ?? 1.5,
-    keywordsThreshold: options.keywordsThreshold ?? 0.25,
-    numTrailingBlanks: options.numTrailingBlanks ?? 2,
-    maxActivePaths: options.maxActivePaths ?? 4,
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
+    // Only what the caller set crosses: the native defaults are applied once, in shared C++.
+    ...(options.keywordsScore !== undefined
+      ? { keywordsScore: options.keywordsScore }
       : {}),
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
+    ...(options.keywordsThreshold !== undefined
+      ? { keywordsThreshold: options.keywordsThreshold }
       : {}),
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...(options.numTrailingBlanks !== undefined
+      ? { numTrailingBlanks: options.numTrailingBlanks }
+      : {}),
+    ...(options.maxActivePaths !== undefined
+      ? { maxActivePaths: options.maxActivePaths }
+      : {}),
+    ...sharedInitBridgeFields(options),
   };
+}
+
+export function buildKwsInitBridgeOptions(
+  ...args: Parameters<typeof buildKwsInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildKwsInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    buildKwsInitBridgeOptionsUnchecked(...args),
+    KWS_INIT_SHAPE,
+    'KWS_INVALID_ARGUMENT',
+    'KWS init'
+  );
 }

@@ -12,7 +12,10 @@ const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 
 /** Body of a Kotlin `fun <name>(` up to the next member at the same indent. */
 function kotlinFunction(src: string, name: string): string {
-  const start = src.indexOf(`  fun ${name}(`);
+  // A start that reserves its instance (liveStartReservationOrder.test.ts) is a public wrapper
+  // plus a private function whose first parameter is the reservation: the body is the latter.
+  const impl = src.indexOf(`  private fun ${name}(\n    reservation:`);
+  const start = impl >= 0 ? impl : src.indexOf(`  fun ${name}(`);
   if (start < 0) throw new Error(`fun ${name} not found`);
   const rest = src.slice(start + 1);
   const next =
@@ -181,37 +184,43 @@ describe('cursor starters acquire their buffers through the shared C++', () => {
     }
   });
 
-  it.each([
-    [iosStarters[0]![0], iosStarters[0]![1]],
-    [iosStarters[1]![0], iosStarters[1]![1]],
-  ])('iOS %s %s rejects under no pipeline lock', (file, method) => {
-    const body = objcMethod(read(file), method);
-    const lockRe = /std::lock_guard<std::mutex>\s+\w+\(\s*\w+_mutex\s*\)/g;
-    let found = 0;
-    for (const m of body.matchAll(lockRe)) {
-      found++;
-      // The scope the guard lives in: from the guard to its closing brace.
-      let depth = 0;
-      let end = body.length;
-      for (let i = m.index! + m[0].length; i < body.length; i++) {
-        const c = body[i];
-        if (c === '{') depth++;
-        else if (c === '}') {
-          if (depth === 0) {
-            end = i;
-            break;
-          }
-          depth--;
-        }
-      }
-      const scope = body.slice(m.index!, end);
-      expect({ lock: m[0], rejects: /\breject\s*\(/.test(scope) }).toEqual({
-        lock: m[0],
-        rejects: false,
-      });
-    }
-    expect(found).toBeGreaterThan(0);
+  it('iOS the keyword spotting start holds no mutex at all (the engine registry and the pipeline tracker own the state)', () => {
+    const body = objcMethod(read(iosStarters[1]![0]), iosStarters[1]![1]);
+    expect(body).not.toMatch(/std::lock_guard|std::unique_lock/);
+    expect(body).toContain('KwsPipelines().reserve(');
   });
+
+  it.each([[iosStarters[0]![0], iosStarters[0]![1]]])(
+    'iOS %s %s rejects under no pipeline lock',
+    (file, method) => {
+      const body = objcMethod(read(file), method);
+      const lockRe = /std::lock_guard<std::mutex>\s+\w+\(\s*\w+_mutex\s*\)/g;
+      let found = 0;
+      for (const m of body.matchAll(lockRe)) {
+        found++;
+        // The scope the guard lives in: from the guard to its closing brace.
+        let depth = 0;
+        let end = body.length;
+        for (let i = m.index! + m[0].length; i < body.length; i++) {
+          const c = body[i];
+          if (c === '{') depth++;
+          else if (c === '}') {
+            if (depth === 0) {
+              end = i;
+              break;
+            }
+            depth--;
+          }
+        }
+        const scope = body.slice(m.index!, end);
+        expect({ lock: m[0], rejects: /\breject\s*\(/.test(scope) }).toEqual({
+          lock: m[0],
+          rejects: false,
+        });
+      }
+      expect(found).toBeGreaterThan(0);
+    }
+  );
 
   const androidWorkers = [
     'stt/pipeline/SttPipelineWorker.kt',
@@ -393,25 +402,6 @@ describe('segment-driven starters, the TTS writer and the PCM player use the sha
     expect(ios).toContain('spec.startUs = startAtUs;');
     expect(ios).toContain('lease.claimCursor(0)');
   });
-
-  it.each([
-    [
-      'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
-      'startEnhancementOfflineLivePipeline',
-    ],
-    [
-      'separation/facade/SherpaOnnxSeparationHelper.kt',
-      'startSeparationOfflineLivePipeline',
-    ],
-  ])(
-    'Android %s %s drops its active pipeline id when the worker does not start',
-    (file, fn) => {
-      const body = kotlinFunction(read(J + file), fn);
-      expect(body).toMatch(
-        /catch \(e: Throwable\) \{[\s\S]*?activeLivePipelineByInstance\.remove\(instanceId, pipelineId\)[\s\S]*?throw e/
-      );
-    }
-  );
 });
 
 describe('a worker that started is not cleaned up by its starter', () => {
@@ -438,7 +428,7 @@ describe('a worker that started is not cleaned up by its starter', () => {
       src.indexOf('private fun watchCompletion(')
     );
     expect(fn).toMatch(
-      /watchCompletion\(worker\)\s*\} catch \(e: Throwable\) \{[\s\S]*?worker\.stop\(\)/
+      /watchCompletion\(worker, moduleInvalidated\)\s*\} catch \(e: Throwable\) \{[\s\S]*?worker\.stop\(\)/
     );
   });
 
@@ -452,14 +442,24 @@ describe('a worker that started is not cleaned up by its starter', () => {
       /running\.(set\(false\)|store\(false\));?[\s\S]*?detachCommitListeners?\(\)[\s\S]*?releaseCursors\(\)/
     );
   });
-  it.each([
-    'ios/stt/bridge/SherpaOnnx+OnlineSTT.mm',
-    'ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm',
-  ])('%s stops a started worker instead of releasing its stream', (file) => {
-    const src = read(file);
-    expect(src).toMatch(/startedWorker = worker;/);
-    expect(src).toMatch(
-      /if \(startedWorker\) stopStartedWorker\(\); else wrapper->releaseStream\(streamId\);/
+  it.each(['ios/stt/bridge/SherpaOnnx+OnlineSTT.mm'])(
+    '%s stops a started worker instead of releasing its stream',
+    (file) => {
+      const src = read(file);
+      expect(src).toMatch(/startedWorker = worker;/);
+      expect(src).toMatch(
+        /if \(startedWorker\) stopStartedWorker\(\); else (?:wrapper->releaseStream\(streamId\)|releaseUnstartedStream\(\));/
+      );
+    }
+  );
+
+  it('the iOS keyword spotting worker owns its stream and engine lease: it releases both itself, a starter never does', () => {
+    const start = read('ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm');
+    const body = start.slice(start.indexOf('- (void)startKwsPipeline:'));
+    expect(body).not.toMatch(/releaseStream\(/);
+    const worker = read('ios/kws/pipeline/KwsStreamingPipelineWorker.mm');
+    expect(worker).toMatch(
+      /wrapper_->releaseStream\(streamId_\);[\s\S]*?wrapper_\.reset\(\);/
     );
   });
 

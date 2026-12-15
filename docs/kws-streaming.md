@@ -60,7 +60,7 @@ if (!det.isStreaming) {
 const engine = await createKws({
   modelSource: source,
   // Optional: replace pack keywords.txt
-  // keywordsPath: '/absolute/path/to/my-keywords.txt',
+  // keywordsPath: { kind: 'fs', path: '/absolute/path/to/my-keywords.txt' },
   keywordsScore: 1.5,
   keywordsThreshold: 0.25,
   numTrailingBlanks: 2,
@@ -164,10 +164,10 @@ sherpa-onnx-cli text2token \
 | Goal | How | Engine lifecycle |
 | --- | --- | --- |
 | Default keywords from the pack | Omit overrides; detect uses `<modelDir>/keywords.txt` | — |
-| Different keywords file at engine create | `createKws({ keywordsPath })` — body applied on each `spot` via `createStream` (pack `keywords.txt` still used for spotter construction) | Create once; path must exist on disk; tokens must match pack `tokens.txt` |
+| Different keywords file at engine create | `createKws({ keywordsPath })` — body applied on each `spot` via `createStream` (pack `keywords.txt` still used for spotter construction) | Create once; `keywordsPath` is a `FileSource` (a string rejects with `KWS_INVALID_ARGUMENT`) that must resolve to a non-empty file, checked and read before the model is detected (a missing file rejects with `FILEIO_NOT_FOUND`); tokens must match pack `tokens.txt` |
 | New phrases for **one** `spot` session | `spot(..., { keywords })` → native `createStream(keywords)` | **Same engine** — no destroy |
 | Change phrases **mid** listening | `await pipeline.stop()` then `spot(..., { keywords: next })` again | Same engine |
-| Change `keywordsScore` / `keywordsThreshold` / `numTrailingBlanks` | `await engine.destroy()` then `createKws` again | Re-init required (init-time config) |
+| Change `keywordsScore` / `keywordsThreshold` / `numTrailingBlanks` | Initialize the instance again (native module level: the same instance id re-inits in place), or `await engine.destroy()` then `createKws` again | Re-init required (init-time config) |
 
 `spot({ keywords })` accepts the **same textual format as a `keywords.txt` body** (one or more lines). Empty / omit → use the keywords file from engine init.
 
@@ -181,7 +181,27 @@ There is **no** separate `engine.reloadKeywords()` API in MVP; the patterns abov
 | `keywordsThreshold` | init | `0.25` | Global threshold when per-line `#threshold` is absent |
 | `numTrailingBlanks` | init | `2` | Lower → sooner fire, more false triggers |
 | `maxActivePaths` | init | `4` | Beam width |
-| `chunkSize` | `spot` | **1600** (~100 ms @ 16 kHz) | Samples per drain from the live ring; smaller → lower wake latency, more wakeups |
+| `chunkSize` | `spot` | **1600** (~100 ms @ 16 kHz) | Samples per drain from the live ring; smaller → lower wake latency, more wakeups; a value `<= 0` also gives 1600; a value that is not a whole number, or above 30 s of audio, rejects the start with `KWS_INVALID_ARGUMENT` |
+
+### Init option rules
+
+All init options are applied once in native code (`kws/sherpa-onnx-kws-init.h`), identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `keywordsScore` | number, default 1.5; a negative score is valid and passed through as given |
+| `keywordsThreshold` | number, default 0.25; passed through as given |
+| `numTrailingBlanks` | whole number, default 2 (below 0 = default) |
+| `maxActivePaths` | whole number, default 4 (below 1 = default) |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+
+An option value that is not usable rejects with `KWS_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, or a value of the wrong type; so does a model path (`encoder`, `decoder`, `joiner`, `tokens`, `keywords`) that is missing, and a `keywordsPath` that is not a `FileSource` or names an empty file. A `keywordsPath` that does not exist rejects with `FILEIO_NOT_FOUND` (other `FILEIO_*` codes for an unusable source); a `contentUri` / `securityScoped` source is copied to a temporary file for the read and the copy is deleted afterwards. The quantization of an auto init is applied by the model detection (`detectKwsModel`) that resolves the model files before the native init; a model that cannot be found or loaded rejects with `KWS_INIT_FAILED`, `KWS_PROVIDER_FAILED` or `KWS_OUT_OF_MEMORY`. Option keys the native side does not know are ignored.
+
+Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `KWS_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `KWS_INSTANCE_BUSY`.
+
+**Re-init and destroy while a run is going on.** A stream call (`feed`, `flush`, `reset`) has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A re-init waits for it, a destroy does not ([engine lifecycle](engine-lifecycle.md#destroy)).
 
 ## LiveTextBuffer spooling
 
@@ -249,7 +269,7 @@ function createKws(
 ```ts
 const engine = await createKws({
   modelSource: { kind: 'fs', path: '/absolute/path/to/kws-pack' },
-  keywordsPath: '/absolute/path/to/keywords.txt', // optional
+  keywordsPath: { kind: 'fs', path: '/absolute/path/to/keywords.txt' }, // optional, a FileSource
   keywordsScore: 1.5,
   keywordsThreshold: 0.25,
   numTrailingBlanks: 2,
@@ -279,7 +299,7 @@ const pipeline = await engine.spot(audioIn, textOut, {
 
 ### `engine.destroy()`
 
-Stops any active pipeline and unloads the native KeywordSpotter. Idempotent.
+Releases the native KeywordSpotter. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `KWS_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `KWS_DESTROYED` in JS), the active pipeline ends as `stopped`, and the engine is released when its last running use ends. Idempotent; destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -377,7 +397,7 @@ const pipeline = await engine.spot(audioIn, textOut, {
 | `KwsEngine` | `spot`, `destroy`, readonly `instanceId` |
 | `KwsCustomConfig` | `{ encoder, decoder, joiner, tokens, keywords }` — all `FileSource` |
 | `KwsCustomPathKey` | `'encoder' \| 'decoder' \| 'joiner' \| 'tokens' \| 'keywords'` |
-| `KwsErrorCode` | `{ INVALID_ARGUMENT: 'KWS_INVALID_ARGUMENT' }` |
+| `KwsErrorCode` | The `KWS_*` code constants (`INVALID_ARGUMENT`, `INSTANCE_NOT_FOUND`, `INSTANCE_BUSY`, ...) |
 | `KwsDetectedPaths` | Paths resolved by native detection (encoder, decoder, joiner, tokens, keywords) |
 
 ### Related buffer types
@@ -396,13 +416,14 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 
 | Code | Typical reason |
 | --- | --- |
-| `KWS_INVALID_ARGUMENT` | Custom config / keywords override malformed or not a `FileSource` |
-| `KWS_INIT_FAILED` | Native keyword spotter init failed (invalid model files or an engine problem). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `KWS_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, a required model path missing), custom config / keywords override malformed or not a `FileSource` |
+| `KWS_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed (also when that happens while a pipeline starts; `getStatus()` carries it as `errorCode` in that case). A running pipeline whose engine is destroyed or re-initialized ends quietly with completion reason `stopped`. A method of an engine object after its own `destroy()` throws `KWS_DESTROYED` in JS instead (no native call). |
+| `KWS_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
+| `KWS_INIT_FAILED` | Native keyword spotter init failed (model files that cannot be found or loaded, or an engine problem). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `KWS_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `KWS_DESTROYED` | A method was called after `destroy()`. |
 | `KWS_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model, creating the keyword stream or running the pipeline; for a running pipeline it stops and `getStatus()` carries it as `errorCode` |
-| `KWS_PIPELINE_INSTANCE_NOT_FOUND` | The instance is not known, or it was released before the pipeline started (`getStatus()` carries it as `errorCode` in that case) |
 | `KWS_BUFFER_NOT_FOUND` | Input live audio or output live text buffer id is unknown or released |
 | `KWS_BUFFER_KIND_MISMATCH` | A buffer id names a buffer of another kind |
 | `KWS_BUFFER_NOT_RECORDING` | The input or output live buffer is already finalized |
@@ -412,8 +433,10 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 | `PIPELINE_NOT_FOUND` | Unknown pipeline handle id. A pipeline that already completed or stopped answers stop, flush and status (final state) as a no-op; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |
 | `KWS_INTERNAL_ERROR` | Fatal pipeline worker exception; `completed` rejects with this `code`. |
 | `PIPELINE_FAILED` | The pipeline could not be started; also the `completed` fallback when native sends no code. |
+| `KWS_DESTROY_FAILED` | The native release failed unexpectedly. On both platforms, a destroy that runs out of memory rejects with `KWS_OUT_OF_MEMORY`. |
+| `KWS_DETECT_FAILED` | `detectKwsModel`: native model detection failed. |
 
-Additional `FILEIO_*` / detect errors can occur during model path resolution before native init.
+Additional `FILEIO_*` / detect errors can occur during model path resolution before native init, and for `keywordsPath` (`FILEIO_NOT_FOUND` when the file is missing) before the model is detected.
 
 ## Troubleshooting
 

@@ -10,7 +10,7 @@ SttOfflineLivePipelineWorker::SttOfflineLivePipelineWorker(
   std::shared_ptr<PaLiveEntry> audioInput,
   std::string audioSegmentInputBufferId,
   std::shared_ptr<TxtLiveEntry> textOutput,
-  std::shared_ptr<sherpaonnx::SttWrapper> wrapper
+  sherpaonnx::SoEngineLease<sherpaonnx::SttWrapper> engine
 )
   : OfflineLivePipelineWorker(
       std::move(pipelineId),
@@ -20,17 +20,21 @@ SttOfflineLivePipelineWorker::SttOfflineLivePipelineWorker(
       nullptr
     ),
     textOutput_(std::move(textOutput)),
-    wrapper_(std::move(wrapper))
+    engine_(std::move(engine))
 {
   setLiveOutputs(SoLiveOutputs(StartCodesId::Stt)
                      .add(SoInputKind::Text, textOutput_ ? textOutput_->bufferId : std::string()));
+}
+
+void SttOfflineLivePipelineWorker::onRunEnded() {
+  engine_.reset();
 }
 
 void SttOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment
 ) {
   if (!std::holds_alternative<CommittedSegmentSpeech>(segment)) return;
-  if (!audioInput() || !textOutput_ || !wrapper_) {
+  if (!audioInput() || !textOutput_ || !engine_) {
     throw std::runtime_error("Invalid STT live pipeline worker state");
   }
 
@@ -41,7 +45,7 @@ void SttOfflineLivePipelineWorker::onSegmentCommitted(
   auto samples = audioInput()->getSamplesSlice(speech.startSample, frameCount);
   if (samples.empty()) return;
 
-  auto result = wrapper_->transcribeSamples(
+  auto result = engine_->transcribeSamples(
     samples,
     static_cast<int32_t>(speech.sampleRate)
   );

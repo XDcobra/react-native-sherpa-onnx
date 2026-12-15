@@ -1,6 +1,9 @@
 #ifndef SHERPA_ONNX_SLID_WRAPPER_H
 #define SHERPA_ONNX_SLID_WRAPPER_H
 
+#include "sherpa-onnx-language-id-init-defaults.h"
+#include "sherpa-onnx-model-detect.h"
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -14,6 +17,8 @@ struct SlidInitializeResult {
   bool success = false;
   // The engine failed with a C++ std::bad_alloc (map to LANGUAGE_ID_OUT_OF_MEMORY).
   bool outOfMemory = false;
+  // Every provider attempt failed and the last one was not cpu (SoInitErrorKind::kProvider).
+  bool providerFailed = false;
   std::string error;
   /**
    * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
@@ -33,7 +38,30 @@ struct SlidComputeResult {
 };
 
 /**
- * Shared Whisper SLID engine (C API). Paths are resolved by JS/detect before init.
+ * The resolved engine config (ResolveLanguageIdInit fills it; the defaults are the single source,
+ * sherpa-onnx-language-id-init-defaults.h): the model kind and its paths, the shared rows and what
+ * the init reports back (the detected models). initialize() checks its invariants and rejects a
+ * config that breaks one instead of clamping it.
+ */
+struct LanguageIdEngineConfig {
+  /** The canonical model kind ("whisper"). */
+  std::string modelType;
+  LanguageIdModelPaths paths;
+  int32_t tailPaddings = LanguageIdInitDefaults::kTailPaddings;
+  int32_t numThreads = LanguageIdInitDefaults::kNumThreads;
+  std::string provider = LanguageIdInitDefaults::kProvider;
+  bool debug = LanguageIdInitDefaults::kDebug;
+  std::vector<DetectedModel> detectedModels;
+};
+
+/**
+ * True when `config` holds every invariant initialize() needs (a known model kind, tailPaddings
+ * >= -1 (-1 = the model's own), the encoder and decoder paths, numThreads >= 1, a provider); else false with `*error` naming the broken one.
+ */
+bool LanguageIdEngineConfigInvariants(const LanguageIdEngineConfig& config, std::string* error);
+
+/**
+ * Shared Whisper SLID engine (C API). The config is resolved before init (ResolveLanguageIdInit).
  */
 class SpokenLanguageIdWrapper {
  public:
@@ -43,12 +71,7 @@ class SpokenLanguageIdWrapper {
   SpokenLanguageIdWrapper(const SpokenLanguageIdWrapper&) = delete;
   SpokenLanguageIdWrapper& operator=(const SpokenLanguageIdWrapper&) = delete;
 
-  SlidInitializeResult initialize(const std::string& encoder,
-                                  const std::string& decoder,
-                                  int32_t tailPaddings = -1,
-                                  int32_t numThreads = 1,
-                                  const std::string& provider = "cpu",
-                                  bool debug = false);
+  SlidInitializeResult initialize(const LanguageIdEngineConfig& config);
 
   SlidComputeResult compute(const float* samples, int32_t numSamples,
                             int32_t sampleRate);

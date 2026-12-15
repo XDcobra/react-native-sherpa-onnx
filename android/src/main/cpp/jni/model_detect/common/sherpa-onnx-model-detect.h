@@ -3,6 +3,7 @@
 
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect-helper.h"
+#include "sherpa-onnx-model-kinds.inc.h"
 #include <optional>
 #include <map>
 #include <string>
@@ -20,43 +21,10 @@ inline bool operator==(const PublicLanguageRow& a, const PublicLanguageRow& b) {
     return a.iso6391Hint == b.iso6391Hint && a.id == b.id;
 }
 
-enum class SttModelKind {
-    kUnknown,
-    kTransducer,
-    kNemoTransducer,
-    kParaformer,
-    kNemoCtc,
-    kWenetCtc,
-    kSenseVoice,
-    kZipformerCtc,
-    kWhisper,
-    kFunAsrNano,
-    kQwen3Asr,
-    kCohereTranscribe,
-    kFireRedAsr,
-    kMoonshine,
-    kMoonshineV2,
-    kDolphin,
-    kCanary,
-    kOmnilingual,
-    kMedAsr,
-    kTeleSpeechCtc,
-    kToneCtc
-};
+/** Model kinds, their strings and parsers come from sherpa-onnx-model-kinds.inc.h (single table). */
+SO_DEFINE_MODEL_KIND(SttModelKind, Stt, STT)
 
-/** Parse public model type string to {@link SttModelKind}. Returns kUnknown when unrecognized. */
-SttModelKind ParseSttModelType(const std::string& modelType);
-
-enum class TtsModelKind {
-    kUnknown,
-    kVits,
-    kMatcha,
-    kKokoro,
-    kKitten,
-    kPocket,
-    kZipvoice,
-    kSupertonic
-};
+SO_DEFINE_MODEL_KIND(TtsModelKind, Tts, TTS)
 
 /** Traces how model kind was chosen; shared across all features (TTS, Alignment, etc.).
  *  Serialized to JS as stable string literals (see DetectionSourceToLiteral). */
@@ -75,7 +43,7 @@ enum class DetectionSource {
     kCuratedCatalog,
 };
 
-/** Stable literals for JNI / NSDictionary / TypeScript (must match src/types/modelDetect.ts). */
+/** Stable literals for JNI / NSDictionary / TypeScript (must match `DETECTION_SOURCES` in src/types/modelDetect.ts). */
 inline const char* DetectionSourceToLiteral(DetectionSource s) {
     switch (s) {
         case DetectionSource::kFileListing: return "fileListing";
@@ -88,83 +56,17 @@ inline const char* DetectionSourceToLiteral(DetectionSource s) {
     return "fileListing";
 }
 
-enum class EnhancementModelKind {
-    kUnknown,
-    kGtcrn,
-    kDpdfNet,
-    kVoxLock
-};
+SO_DEFINE_MODEL_KIND(EnhancementModelKind, Enhancement, ENHANCEMENT)
 
 /** Offline=CT-Transformer (ct_transformer); online=CNN-BiLSTM (cnn_bilstm + bpe.vocab) per sherpa-onnx. */
-enum class PunctuationModelKind {
-    kUnknown,
-    kCtTransformer,
-    kCnnBilstm
-};
+SO_DEFINE_MODEL_KIND(PunctuationModelKind, Punctuation, PUNCTUATION)
 
-enum class VadModelKind {
-    kUnknown,
-    kSileroVad,
-    kTenVad
-};
+SO_DEFINE_MODEL_KIND(VadModelKind, Vad, VAD)
 
-enum class AlignmentModelKind {
-    kUnknown,
-    kWav2Vec2
-};
+SO_DEFINE_MODEL_KIND(AlignmentModelKind, Alignment, ALIGNMENT)
 
 /** Offline OCR families: ppocr, doctr, doc_vlm, nemotron_parse, paddleocr_vl. */
-enum class OcrModelKind {
-    kUnknown,
-    kPpocr,
-    /** docTR / OnnxTR Det+Rec packs (`ocr_manifest.json`). */
-    kDoctr,
-    /** Granite-Docling packs: vision encoder, embed tokens, merged decoder, tokenizer, manifest. */
-    kDocVlm,
-    /** Nemotron-3.5-Parse: granite octet plus patch_embed + pos_embed.npy. */
-    kNemotronParse,
-    /** PaddleOCR-VL: vision_encoder + embedding + decoder (not embed_tokens / decoder_model_merged). */
-    kPaddleocrVl
-};
-
-/** Canonical family token. Alias only `paddleocr-vl` (never bare `paddleocr`). */
-inline OcrModelKind ParseOcrModelType(const std::string& modelType) {
-    const std::string t = model_detect::ToLower(modelType);
-    if (t == "paddleocr_vl" || t == "paddleocr-vl") {
-        return OcrModelKind::kPaddleocrVl;
-    }
-    if (t == "ppocr" || t == "paddleocr" || t == "pp-ocr") {
-        return OcrModelKind::kPpocr;
-    }
-    if (t == "nemotron_parse" || t == "nemotron-parse") {
-        return OcrModelKind::kNemotronParse;
-    }
-    if (t == "doc_vlm" || t == "docvlm" || t == "doc-vlm" ||
-        t == "granite-docling" || t == "docling") {
-        return OcrModelKind::kDocVlm;
-    }
-    if (t == "doctr" || t == "onnxtr" || t == "doc-tr" || t == "doc_tr") {
-        return OcrModelKind::kDoctr;
-    }
-    return OcrModelKind::kUnknown;
-}
-
-inline const char* OcrModelKindToLiteral(OcrModelKind kind) {
-    switch (kind) {
-        case OcrModelKind::kPpocr:
-            return "ppocr";
-        case OcrModelKind::kDoctr:
-            return "doctr";
-        case OcrModelKind::kDocVlm:
-            return "doc_vlm";
-        case OcrModelKind::kNemotronParse:
-            return "nemotron_parse";
-        case OcrModelKind::kPaddleocrVl:
-            return "paddleocr_vl";
-        default:
-            return "unknown";
-    }
-}
+SO_DEFINE_MODEL_KIND(OcrModelKind, Ocr, OCR)
 
 inline bool IsOcrVlmKind(OcrModelKind kind) {
     return kind == OcrModelKind::kDocVlm || kind == OcrModelKind::kNemotronParse ||
@@ -172,46 +74,22 @@ inline bool IsOcrVlmKind(OcrModelKind kind) {
 }
 
 /** Offline source separation: Spleeter (vocals+accompaniment) or UVR (single MDX-Net ONNX). */
-enum class SeparationModelKind {
-    kUnknown,
-    kSpleeter,
-    kUvr
-};
+SO_DEFINE_MODEL_KIND(SeparationModelKind, Separation, SEPARATION)
 
 /** Speaker embedding extractors (WeSpeaker / 3D-Speaker / NeMo); release tag speaker-recongition-models. */
-enum class SpeakerEmbeddingModelKind {
-    kUnknown,
-    kWespeaker,
-    k3dSpeaker,
-    kNemo
-};
+SO_DEFINE_MODEL_KIND(SpeakerEmbeddingModelKind, SpeakerEmbedding, SPEAKER_EMBEDDING)
 
 /** Speaker diarization packs (pyannote / ReVerb offline; sortformer streaming). */
-enum class DiarizationModelKind {
-    kUnknown,
-    kPyannote,
-    kReverb,
-    kSortformer
-};
+SO_DEFINE_MODEL_KIND(DiarizationModelKind, Diarization, DIARIZATION)
 
 /** Spoken language identification (Whisper multilingual). */
-enum class LanguageIdModelKind {
-    kUnknown,
-    kWhisper
-};
+SO_DEFINE_MODEL_KIND(LanguageIdModelKind, LanguageId, LANGUAGE_ID)
 
 /** Keyword spotting uses an online Zipformer2 transducer. */
-enum class KwsModelKind {
-    kUnknown,
-    kTransducer
-};
+SO_DEFINE_MODEL_KIND(KwsModelKind, Kws, KWS)
 
 /** Offline audio tagging (zipformer or CED) + class_labels_indices.csv. */
-enum class AudioTaggingModelKind {
-    kUnknown,
-    kZipformer,
-    kCed
-};
+SO_DEFINE_MODEL_KIND(AudioTaggingModelKind, AudioTagging, AUDIO_TAGGING)
 
 /**
  * QNN context binaries of a speech recognizer, by role (customConfig keys qnnModel, qnnEncoder,

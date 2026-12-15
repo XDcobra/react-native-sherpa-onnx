@@ -34,8 +34,8 @@ SpeakerIdentificationOfflineLivePipelineWorker::SpeakerIdentificationOfflineLive
   std::string audioSegmentInputBufferId,
   std::string audioInBufferId,
   std::string segmentsOutBufferId,
-  std::shared_ptr<sherpaonnx::SpeakerEmbeddingExtractorWrapper> extractor,
-  std::shared_ptr<sherpaonnx::SpeakerEmbeddingManagerWrapper> manager,
+  sherpaonnx::SoEngineLease<sherpaonnx::SpeakerEmbeddingExtractorWrapper> extractor,
+  sherpaonnx::SoEngineLease<sherpaonnx::SpeakerEmbeddingManagerWrapper> manager,
   float threshold
 )
   : OfflineLivePipelineWorker(
@@ -53,6 +53,11 @@ SpeakerIdentificationOfflineLivePipelineWorker::SpeakerIdentificationOfflineLive
 {
   setLiveOutputs(SoLiveOutputs(StartCodesId::SpeakerIdentification)
                      .add(SoInputKind::Segment, segmentsOutBufferId_));
+}
+
+void SpeakerIdentificationOfflineLivePipelineWorker::onRunEnded() {
+  extractor_.reset();
+  manager_.reset();
 }
 
 void SpeakerIdentificationOfflineLivePipelineWorker::onSegmentCommitted(

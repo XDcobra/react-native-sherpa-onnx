@@ -3,7 +3,6 @@ export type { KwsDetectOptions } from './detectKwsModel';
 export type { KwsDetectModelResult } from '../types/modelDetect';
 export { createKws } from './createKws';
 export { KWS_MODEL_TYPES } from './types';
-export { buildKwsInitBridgeOptions } from './kwsNativeBridge';
 export type { KwsDetectedPaths } from './kwsNativeBridge';
 export {
   assertKwsCustomConfig,

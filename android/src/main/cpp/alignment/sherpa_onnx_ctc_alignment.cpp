@@ -1123,14 +1123,14 @@ std::shared_ptr<CtcAlignmentSession> CtcAlignmentSession::Create(
 #else
   // Invalid options are rejected before anything is built.
   if (model_path.empty()) {
-    throw SoCodedError("ALIGNMENT_OPTIONS_INVALID", "modelPath is required.");
+    throw SoCodedError("ALIGNMENT_INVALID_ARGUMENT", "modelPath is required.");
   }
   if (num_threads < 0) {
-    throw SoCodedError("ALIGNMENT_OPTIONS_INVALID", "numThreads must be an integer >= 1.");
+    throw SoCodedError("ALIGNMENT_INVALID_ARGUMENT", "numThreads must be 0 or a whole number >= 1.");
   }
   OrtEnvHolder& env = ProcessOrtEnv();
   if (num_threads >= 1 && env.api->SetIntraOpNumThreads == nullptr) {
-    throw SoCodedError("ALIGNMENT_OPTIONS_INVALID", "SetIntraOpNumThreads is unavailable.");
+    throw SoCodedError("ALIGNMENT_INIT_FAILED", "SetIntraOpNumThreads is unavailable.");
   }
 
   auto impl = std::make_unique<Impl>();
@@ -1288,52 +1288,6 @@ CtcAlignmentResult CtcAlignmentSession::Align(
   out.chars = std::move(charItems);
   return out;
 #endif
-}
-
-CtcAlignmentSessionRegistry& CtcAlignmentSessionRegistry::Instance() {
-  static CtcAlignmentSessionRegistry instance;
-  return instance;
-}
-
-void CtcAlignmentSessionRegistry::Add(const std::string& id,
-                                      std::shared_ptr<CtcAlignmentSession> session) {
-  std::shared_ptr<CtcAlignmentSession> replaced;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = sessions_.find(id);
-    if (it != sessions_.end()) replaced = std::move(it->second);
-    sessions_[id] = std::move(session);
-  }
-}
-
-bool CtcAlignmentSessionRegistry::Lookup(const std::string& id,
-                                         std::shared_ptr<CtcAlignmentSession>* session) const {
-  std::lock_guard<std::mutex> lock(mutex_);
-  auto it = sessions_.find(id);
-  if (it == sessions_.end()) return false;
-  if (session != nullptr) *session = it->second;
-  return true;
-}
-
-void CtcAlignmentSessionRegistry::Remove(const std::string& id) {
-  std::shared_ptr<CtcAlignmentSession> dropped;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = sessions_.find(id);
-    if (it == sessions_.end()) return;
-    dropped = std::move(it->second);
-    sessions_.erase(it);
-  }
-  // The session is freed here, outside the registry lock, unless a run still holds it.
-}
-
-void CtcAlignmentSessionRegistry::Clear() {
-  std::unordered_map<std::string, std::shared_ptr<CtcAlignmentSession>> dropped;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    dropped.swap(sessions_);
-  }
-  // The sessions are freed here, outside the registry lock, unless a run still holds one.
 }
 
 }  // namespace ctc_alignment

@@ -167,6 +167,20 @@ describe('createOfflineAudioBufferFromRanges', () => {
     }
   });
 
+  it('ignores an onProgress that throws', async () => {
+    const onProgress = jest.fn(() => {
+      throw new Error('listener failed');
+    });
+    await expect(
+      createOfflineAudioBufferFromRanges(
+        SOURCE,
+        [{ fromUs: 1_000_000, toUs: 2_000_000 }],
+        { onProgress }
+      )
+    ).resolves.toBeDefined();
+    expect(onProgress).toHaveBeenCalled();
+  });
+
   it('inserts gapUs of silence between ranges and maps around it', async () => {
     const result = await createOfflineAudioBufferFromRanges(
       SOURCE,

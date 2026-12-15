@@ -3,6 +3,8 @@
 #include "engine/TtsEngineStore.h"
 #include "pipeline/TtsOfflineLivePipelineWorker.h"
 #include "options/TtsGenerationOptionsHelpers.h"
+#include "SoOptionMap.h"
+#include "sherpa-onnx-tts-generation-options.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "AudioRegistry.h"
@@ -11,10 +13,7 @@
 #include "TextRegistry.h"
 #include "SegmentRegistry.h"
 #include "PaLiveEntry.h"
-
-// Instance → active pipeline tracking
-static std::unordered_map<std::string, std::string> g_tts_instance_to_pipeline;
-static std::mutex g_tts_pipeline_mutex;
+#include "SoObjC.h"
 
 @interface SherpaOnnx (TTSOnlineInternal)
 - (void)so_createPcmPlayer:(NSString *)playerId
@@ -71,10 +70,13 @@ static std::mutex g_tts_pipeline_mutex;
   const auto tokensValue = options.tokens();
 
   SherpaOnnxRunPipelineStart(@"tts", @"TTS_OFFLINE_LIVE_PIPELINE_FAILED", reject, ^{
-    if (!instanceId || [instanceId length] == 0) {
-        reject(@"TTS_PIPELINE_INSTANCE_NOT_FOUND", @"TTS engine instance not found", nil);
-        return;
-    }
+    // The instance first: its engine, leased for the whole run of the pipeline (a blank id or an id
+    // without a usable engine is a coded failure of the shared registry).
+    // Reserved before any lease: a destroy or re-create that runs from here on revokes the start,
+    // so it can never miss the pipeline (common/SoStartReservations.h).
+    auto reservation = TtsLivePipelines().reserve(InstanceIdOf(instanceId));
+    TtsLease engine = AcquireTtsOrReject(InstanceIdOf(instanceId), reject);
+    if (!engine) return;
     if (!textInLiveBufferId || [textInLiveBufferId length] == 0) {
         reject(@"TTS_BUFFER_NOT_FOUND", @"Input live text buffer id is required", nil);
         return;
@@ -102,25 +104,7 @@ static std::mutex g_tts_pipeline_mutex;
     std::string segmentBufferKey =
       segmentLiveBufferId ? std::string([segmentLiveBufferId UTF8String]) : "";
 
-    std::shared_ptr<TtsInstanceState> inst;
-    {
-        std::lock_guard<std::mutex> lock(g_tts_mutex);
-        auto it = g_tts_instances.find(instanceKey);
-        if (it == g_tts_instances.end() || !it->second || !it->second->wrapper || !it->second->wrapper->isInitialized()) {
-            reject(@"TTS_PIPELINE_INSTANCE_NOT_FOUND",
-                   [NSString stringWithFormat:@"TTS engine instance not found: %@", instanceId], nil);
-            return;
-        }
-        inst = it->second;
-    }
-
-    // A rate of 0 never means "any rate": an engine without one is gone.
-    const int ttsSampleRate = inst->wrapper->getSampleRate();
-    if (ttsSampleRate <= 0) {
-        reject(@"TTS_PIPELINE_INSTANCE_NOT_FOUND",
-               [NSString stringWithFormat:@"TTS engine instance not found: %@", instanceId], nil);
-        return;
-    }
+    const int ttsSampleRate = engine->getSampleRate();
 
     // Buffers, in one shared check (lookup, moved, kind, state, output rate; no cursor: the
     // worker reads committed text segments). In-roles first: text in, the optional segment
@@ -139,117 +123,68 @@ static std::mutex g_tts_pipeline_mutex;
     }
 
     // Busy, after the buffers: a running pipeline of the instance refuses the start; a finished
-    // one is dropped. The reject runs with no lock held.
-    bool alreadyRunning = false;
-    {
-        std::lock_guard<std::mutex> tpLock(g_tts_pipeline_mutex);
-        auto pit = g_tts_instance_to_pipeline.find(instanceKey);
-        if (pit != g_tts_instance_to_pipeline.end()) {
-            std::string existingPipelineId = pit->second;
-            std::shared_ptr<StreamingPipelineWorker> staleWorker;
-            {
-                std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-                auto it = g_streaming_pipelines.find(existingPipelineId);
-                if (it != g_streaming_pipelines.end()) {
-                    if (it->second && it->second->isRunning()) {
-                        alreadyRunning = true;
-                    } else {
-                        staleWorker = it->second;
-                        g_streaming_pipelines.erase(it);
-                    }
-                }
-            }
-            if (!alreadyRunning) {
-                if (staleWorker) {
-                    so_record_stopped_streaming_pipeline(existingPipelineId, staleWorker);
-                    staleWorker->release();
-                }
-                g_tts_instance_to_pipeline.erase(pit);
-            }
-        }
-    }
-    if (alreadyRunning) {
+    // one is dropped (the shared per-instance pipeline tracking).
+    if (TtsLivePipelines().isRunning(instanceKey)) {
         reject(@"TTS_PIPELINE_ALREADY_RUNNING",
                [NSString stringWithFormat:@"TTS pipeline already running for instance %@", instanceId],
                nil);
         return;
     }
+    TtsLivePipelines().replaceActive(instanceKey);
 
-    int32_t defaultSid = 0;
-    float defaultSpeed = 1.0f;
-    if (auto sidOpt = sidValue) defaultSid = static_cast<int32_t>(sidOpt.value());
-    if (auto speedOpt = speedValue) defaultSpeed = static_cast<float>(speedOpt.value());
-
-    std::optional<std::string> defaultLang;
-    NSString *langStr = langValue;
-    if (langStr != nil && [langStr length] > 0) {
-        defaultLang = std::string([langStr UTF8String]);
-    }
-
-    std::optional<int32_t> defaultNumSteps;
-    if (auto stepsOpt = numStepsValue) {
-        defaultNumSteps = static_cast<int32_t>(stepsOpt.value());
-    }
-
-    std::optional<sherpaonnx::VoiceCloneOptions> voiceClone;
-    NSString *refBufferId = referenceAudioBufferIdValue;
-    if (refBufferId != nil && [refBufferId length] > 0) {
-        auto modelKind = inst->wrapper->getModelKind();
-        if (modelKind != sherpaonnx::TtsModelKind::kPocket) {
-            reject(@"TTS_PIPELINE_VOICE_CLONE_UNSUPPORTED",
-                   @"Voice cloning in pipeline mode is only supported for Pocket TTS", nil);
-            return;
-        }
-        PaOfflineSampleView refView;
+    // The check order of a start, the same on both platforms: the instance, the buffers, busy, then the
+    // reference audio (held below for the whole run), then the options against the model type (policy).
+    PaOfflineSampleView refView;
+    bool hasReference = false;
+    NSString *referenceId = [referenceAudioBufferIdValue
+        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (referenceId != nil && [referenceId length] > 0) {
         std::string refErrCode;
         std::string refErrMsg;
-        if (!pa_acquire_offline_sample_view(std::string([refBufferId UTF8String]), -1, -1, &refView,
-                                            &refErrCode, &refErrMsg) ||
+        if (!pa_acquire_offline_sample_view([referenceId UTF8String], -1, -1, &refView, &refErrCode, &refErrMsg) ||
             refView.count == 0 || refView.data == nullptr) {
             reject(@"TTS_PIPELINE_VOICE_CLONE_REF_NOT_FOUND",
-                   [NSString stringWithFormat:@"Reference audio buffer not found: %@", refBufferId], nil);
+                   [NSString stringWithFormat:@"Reference audio buffer not found: %@", referenceId], nil);
             return;
         }
+        hasReference = true;
+    }
 
-        sherpaonnx::VoiceCloneOptions clone;
-        clone.reference_pcm = refView.data;
-        clone.reference_pcm_count = static_cast<int32_t>(refView.count);
-        clone.reference_keepalive = refView.entry;
-        clone.reference_sample_rate = static_cast<int32_t>(refView.sampleRate);
-        NSString *refText = referenceTextValue;
-        clone.reference_text = refText != nil ? std::string([refText UTF8String] ?: "") : "";
-        if (auto silenceOpt = silenceScaleValue) {
-            clone.silence_scale = static_cast<float>(silenceOpt.value());
-        } else {
-            clone.silence_scale = 0.2f;
-        }
-        if (defaultNumSteps.has_value()) {
-            clone.num_steps = *defaultNumSteps;
-            clone.apply_num_steps = true;
-        } else {
-            clone.num_steps = kDefaultVoiceCloneNumSteps;
-        }
-        clone.phoneme_codepoints = PhonemeCodepointsFromId(phonemeCodepointsValue);
-        clone.tokens = TokensFromId(tokensValue);
-        voiceClone = std::move(clone);
-    } else if (defaultNumSteps.has_value()) {
-        auto modelKind = inst->wrapper->getModelKind();
-        if (!TtsModelKindSupportsNumSteps(modelKind)) {
-            reject(@"TTS_NUM_STEPS_UNSUPPORTED",
-                   [NSString stringWithFormat:
-                    @"numSteps is not supported for model type \"%@\". Supported: supertonic, zipvoice, pocket.",
-                    TtsModelKindToNSString(modelKind)],
-                   nil);
-            return;
-        }
-        if (TtsModelKindRequiresVoiceCloneForNumSteps(modelKind)) {
-            reject(@"TTS_NUM_STEPS_REQUIRES_VOICE_CLONE",
-                   [NSString stringWithFormat:
-                    @"numSteps for \"%@\" requires voiceClone.referenceAudio (referenceAudioBufferId).",
-                    TtsModelKindToNSString(modelKind)],
-                   nil);
-            return;
-        }
+    // The generation options, from the start options: the same shared parser and model type
+    // policy (numSteps support, voice clone only for Pocket) every segment of a batch run uses.
+    sherpaonnx::OptionMap scalarMap;
+    if (sidValue.has_value()) scalarMap["sid"] = sherpaonnx::OptionValue::Number(*sidValue);
+    if (speedValue.has_value()) scalarMap["speed"] = sherpaonnx::OptionValue::Number(*speedValue);
+    if (numStepsValue.has_value()) scalarMap["numSteps"] = sherpaonnx::OptionValue::Number(*numStepsValue);
+    if (silenceScaleValue.has_value()) {
+        scalarMap["silenceScale"] = sherpaonnx::OptionValue::Number(*silenceScaleValue);
+    }
+    if (langValue != nil) scalarMap["lang"] = sherpaonnx::OptionValue::String([langValue UTF8String]);
+    if (referenceAudioBufferIdValue != nil) {
+        scalarMap["referenceAudioBufferId"] =
+            sherpaonnx::OptionValue::String([referenceAudioBufferIdValue UTF8String]);
+    }
+    if (referenceTextValue != nil) {
+        scalarMap["referenceText"] = sherpaonnx::OptionValue::String([referenceTextValue UTF8String]);
+    }
+    sherpaonnx::TtsGenerationOptions generation;
+    const sherpaonnx::TtsGenerationError resolveError = sherpaonnx::ResolveTtsGenerationOptions(
+        scalarMap, {}, engine->getModelKind(), sherpaonnx::TtsGenerationMode::kLivePipeline, &generation);
+    if (resolveError.failed()) {
+        reject([NSString stringWithUTF8String:resolveError.code.c_str()],
+               [NSString stringWithUTF8String:resolveError.message.c_str()], nil);
+        return;
+    }
+    generation.phonemeCodepoints = PhonemeCodepointsFromId(phonemeCodepointsValue);
+    generation.tokens = TokensFromId(tokensValue);
+
+    std::optional<sherpaonnx::VoiceCloneOptions> cloning =
+        sherpaonnx::MakeTtsVoiceCloneOptions(generation, engine->config().silenceScale);
+    if (hasReference && generation.hasVoiceClone()) {
+        cloning->reference_pcm = refView.data;
+        cloning->reference_pcm_count = static_cast<int32_t>(refView.count);
+        cloning->reference_keepalive = refView.entry;
+        cloning->reference_sample_rate = static_cast<int32_t>(refView.sampleRate);
     }
 
     try {
@@ -260,22 +195,19 @@ static std::mutex g_tts_pipeline_mutex;
           attachedEngineKey,
           lease.liveText(0),
           lease.liveAudio(2),
-          inst->wrapper,
-          defaultSid,
-          defaultSpeed,
-          std::move(voiceClone),
-          std::move(defaultLang),
-          std::move(defaultNumSteps),
-          PhonemeCodepointsFromId(phonemeCodepointsValue),
-          TokensFromId(tokensValue)
+          std::move(engine),
+          std::move(generation),
+          std::move(cloning)
         );
 
         // A start() that throws leaves no registered pipeline behind.
         so_register_and_start_streaming_pipeline(self, pipelineId, worker);
 
-        {
-            std::lock_guard<std::mutex> tpLock(g_tts_pipeline_mutex);
-            g_tts_instance_to_pipeline[instanceKey] = pipelineId;
+        if (!reservation.commit(pipelineId)) {
+            // A destroy or re-create of the id ran since the start began and may have missed the worker.
+            so_stop_pipeline_for_replace(pipelineId, worker);
+            SoRejectInitError(reject, sherpaonnx::kTtsCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "TTS", instanceKey));
+            return;
         }
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
     } catch (const std::exception &e) {

@@ -3,6 +3,7 @@
 
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-stt-model-options.h"
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -12,6 +13,7 @@
 namespace sherpaonnx {
 
 struct SttOfflineConfigOptions;
+struct SttEngineConfig;
 
 /**
  * Result of STT initialization.
@@ -29,6 +31,8 @@ struct SttInitializeResult {
     std::string decodingMethod;
     /** The execution provider that runs: the bare name of the attempt that created the engine. */
     std::string executionProvider = "cpu";
+    /** When success is false: every provider attempt failed and the last was not cpu (STT_PROVIDER_FAILED). */
+    bool providerFailed = false;
     /**
      * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
      * attempt list ran (the init failed before it). The bridge reads it from here.
@@ -63,59 +67,6 @@ struct SttRuntimeConfigOptions {
     std::optional<std::string> rule_fars;
 };
 
-/** Model-specific options: Whisper (matches JS `modelOptions.whisper` / Android). */
-struct SttWhisperOptions {
-    std::optional<std::string> language;
-    std::optional<std::string> task;
-    std::optional<int32_t> tail_paddings;
-    std::optional<bool> enable_token_timestamps;
-    std::optional<bool> enable_segment_timestamps;
-};
-
-/** Model-specific options: SenseVoice. */
-struct SttSenseVoiceOptions {
-    std::optional<std::string> language;
-    std::optional<bool> use_itn;
-};
-
-/** Model-specific options: Canary. */
-struct SttCanaryOptions {
-    std::optional<std::string> src_lang;
-    std::optional<std::string> tgt_lang;
-    std::optional<bool> use_pnc;
-};
-
-/** Model-specific options: FunASR Nano. */
-struct SttFunAsrNanoOptions {
-    std::optional<std::string> system_prompt;
-    std::optional<std::string> user_prompt;
-    std::optional<int32_t> max_new_tokens;
-    std::optional<float> temperature;
-    std::optional<float> top_p;
-    std::optional<int32_t> seed;
-    std::optional<std::string> language;
-    std::optional<bool> itn;
-    std::optional<std::string> hotwords;
-};
-
-/** Model-specific options: Qwen3 ASR (sherpa-onnx OfflineQwen3ASRModelConfig). */
-struct SttQwen3AsrOptions {
-    std::optional<int32_t> max_total_len;
-    std::optional<int32_t> max_new_tokens;
-    std::optional<float> temperature;
-    std::optional<float> top_p;
-    std::optional<int32_t> seed;
-    /** Comma-separated phrases; applied per stream via SetOption (not hotwords_file). Optional. */
-    std::optional<std::string> hotwords;
-};
-
-/** Model-specific options: Cohere Transcribe (OfflineCohereTranscribeModelConfig). */
-struct SttCohereTranscribeOptions {
-    std::optional<std::string> language;
-    std::optional<bool> use_punct;
-    std::optional<bool> use_itn;
-};
-
 /**
  * Wrapper class for sherpa-onnx OfflineRecognizer (STT).
  */
@@ -127,53 +78,13 @@ public:
     /** The execution provider that runs (the attempt that created the engine). */
     const std::string& executionProvider() const;
 
-    SttInitializeResult initialize(
-        const std::string& modelDir,
-        const std::string& quantization = "",
-        const std::optional<std::string>& modelType = std::nullopt,
-        bool debug = false,
-        const std::optional<std::string>& hotwordsFile = std::nullopt,
-        const std::optional<float>& hotwordsScore = std::nullopt,
-        const std::optional<int32_t>& numThreads = std::nullopt,
-        const std::optional<std::string>& provider = std::nullopt,
-        const std::optional<std::string>& ruleFsts = std::nullopt,
-        const std::optional<std::string>& ruleFars = std::nullopt,
-        const std::optional<float>& dither = std::nullopt,
-        const SttWhisperOptions* whisperOpts = nullptr,
-        const SttSenseVoiceOptions* senseVoiceOpts = nullptr,
-        const SttCanaryOptions* canaryOpts = nullptr,
-        const SttFunAsrNanoOptions* funasrNanoOpts = nullptr,
-        const SttQwen3AsrOptions* qwen3AsrOpts = nullptr,
-        const SttCohereTranscribeOptions* cohereTranscribeOpts = nullptr,
-        const std::optional<std::string>& modelingUnit = std::nullopt,
-        const std::optional<std::string>& bpeVocab = std::nullopt
-    );
-
     /**
-     * Skip auto-detection; use explicit resolved model file paths.
-     * `modelingUnit` / `bpeVocab` (also on `initialize`) set how hotwords are tokenized; a non-empty
-     * `bpeVocab` wins over `paths.bpeVocab` and over a detected `bpe.vocab`.
+     * Loads the engine of a resolved config (ResolveSttInit, sherpa-onnx-stt-init.h): the config
+     * is complete, nothing here detects, defaults or clamps. A config that breaks its invariants
+     * (SttEngineConfigInvariants) is rejected. The registry hands this call a fresh wrapper, so
+     * the old engine of the id is already released.
      */
-    SttInitializeResult initializeCustom(
-        const std::string& modelType,
-        const SttModelPaths& paths,
-        bool debug = false,
-        const std::optional<std::string>& hotwordsFile = std::nullopt,
-        const std::optional<float>& hotwordsScore = std::nullopt,
-        const std::optional<int32_t>& numThreads = std::nullopt,
-        const std::optional<std::string>& provider = std::nullopt,
-        const std::optional<std::string>& ruleFsts = std::nullopt,
-        const std::optional<std::string>& ruleFars = std::nullopt,
-        const std::optional<float>& dither = std::nullopt,
-        const SttWhisperOptions* whisperOpts = nullptr,
-        const SttSenseVoiceOptions* senseVoiceOpts = nullptr,
-        const SttCanaryOptions* canaryOpts = nullptr,
-        const SttFunAsrNanoOptions* funasrNanoOpts = nullptr,
-        const SttQwen3AsrOptions* qwen3AsrOpts = nullptr,
-        const SttCohereTranscribeOptions* cohereTranscribeOpts = nullptr,
-        const std::optional<std::string>& modelingUnit = std::nullopt,
-        const std::optional<std::string>& bpeVocab = std::nullopt
-    );
+    SttInitializeResult initialize(const SttEngineConfig& config);
 
     SttRecognitionResult transcribeFile(const std::string& filePath);
 
@@ -199,7 +110,7 @@ private:
     /** Both init paths end here: one config builder, one attempt list. */
     SttInitializeResult createFromPaths(SttModelKind kind, const SttModelPaths& paths,
                                         const SttOfflineConfigOptions& opts,
-                                        const std::optional<std::string>& provider,
+                                        const std::string& provider,
                                         const char* logWhat);
 
     class Impl;

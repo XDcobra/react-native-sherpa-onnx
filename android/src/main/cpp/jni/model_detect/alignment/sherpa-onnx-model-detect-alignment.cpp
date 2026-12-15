@@ -13,11 +13,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-sherpaonnx::AlignmentModelKind ParseAlignmentModelType(const std::string& modelType) {
-    if (modelType == "wav2vec2") return sherpaonnx::AlignmentModelKind::kWav2Vec2;
-    return sherpaonnx::AlignmentModelKind::kUnknown;
-}
-
 static void AppendUniqueDetectionSource(std::vector<sherpaonnx::DetectionSource>& out, sherpaonnx::DetectionSource s) {
     if (std::find(out.begin(), out.end(), s) == out.end()) {
         out.push_back(s);
@@ -43,17 +38,22 @@ sherpaonnx::AlignmentDetectResult DetectAlignmentModelFromFiles(
     const std::string wav2vec2Model =
         FindOnnxByAnyToken(files, {"wav2vec2", "model"}, quantization);
 
-    if (!wav2vec2Model.empty()) {
-        result.detectedModels.push_back({"wav2vec2", modelDir});
+    // A bare model.onnx is claimed only with a wav2vec2 signal: a wav2vec2 file or folder name, or
+    // the vocab.json that comes with the model; any other single ONNX file is not an aligner.
+    const bool hasSignal = !FindOnnxByAnyToken(files, {"wav2vec2"}, quantization).empty() ||
+                           ToLower(DirLeafName(modelDir)).find("wav2vec2") != std::string::npos ||
+                           !FindFileByName(files, "vocab.json").empty();
+    if (!wav2vec2Model.empty() && hasSignal) {
+        result.detectedModels.push_back({sherpaonnx::AlignmentModelKindToString(sherpaonnx::AlignmentModelKind::kWav2Vec2), modelDir});
     }
 
     sherpaonnx::AlignmentModelKind selected = sherpaonnx::AlignmentModelKind::kUnknown;
-    if (modelType == "auto" || modelType.empty()) {
-        if (!wav2vec2Model.empty()) {
+    if (sherpaonnx::model_kinds::IsAutoModelType(modelType)) {
+        if (!wav2vec2Model.empty() && hasSignal) {
             selected = sherpaonnx::AlignmentModelKind::kWav2Vec2;
         }
     } else {
-        selected = ParseAlignmentModelType(modelType);
+        selected = sherpaonnx::ParseAlignmentModelType(modelType);
         if (selected == sherpaonnx::AlignmentModelKind::kUnknown) {
             result.error = "Alignment: unknown model type: " + modelType;
             return result;
@@ -121,9 +121,7 @@ AlignmentDetectResult DetectAlignmentModel(
         }
     }
 
-    const auto pos = modelDir.find_last_of("/\\");
-    const std::string basename =
-        (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
+    const std::string basename = DirLeafName(modelDir);
     AppendCuratedAlignmentLanguageRowsIfEmpty(result, basename);
 
     return result;
@@ -140,10 +138,10 @@ AlignmentDetectResult DetectAlignmentModelFromName(
         result.error = "Alignment: asset name is empty";
         return result;
     }
-    const std::string type = (modelType.empty() || modelType == "auto")
+    const std::string type = sherpaonnx::model_kinds::IsAutoModelType(modelType)
         ? InferAlignmentModelTypeFromKey(assetName)
         : modelType;
-    result.selectedKind = ParseAlignmentModelType(type);
+    result.selectedKind = sherpaonnx::ParseAlignmentModelType(type);
     if (result.selectedKind == AlignmentModelKind::kUnknown) {
         result.error = "Alignment: no model type in name " + assetName;
         return result;
@@ -176,9 +174,7 @@ AlignmentDetectResult DetectAlignmentModelFromFileList(
             result.quantization = fileQuant;
         }
     }
-    const auto pos = modelDir.find_last_of("/\\");
-    const std::string basename =
-        (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
+    const std::string basename = DirLeafName(modelDir);
     AppendCuratedAlignmentLanguageRowsIfEmpty(result, basename);
     return result;
 }

@@ -382,6 +382,9 @@ TEST(SttQnnPaths, ValidationTakesTheQnnSetInsteadOfTheOnnxSet) {
   EXPECT_FALSE(v.ok);
   EXPECT_EQ(v.missingRequired,
             (std::vector<std::string>{"qnnPredictor", "qnnDecoder", "tokens"}));
+  EXPECT_NE(v.error.find(": missing required paths in its QNN context binaries: qnnPredictor, qnnDecoder, tokens"),
+            std::string::npos)
+      << v.error;
   // A single model.bin is no paraformer set (sherpa-onnx needs encoder, predictor and decoder).
   SttModelPaths single = p;
   v = ValidateSttPaths(SttModelKind::kParaformer, single, "custom");

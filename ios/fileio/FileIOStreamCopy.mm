@@ -1,43 +1,14 @@
 #import "FileIOStreamCopy.h"
 #import "FileIOResolver.h"
 
-static NSMutableDictionary<NSString *, NSNumber *> *s_cancelledOps;
-static dispatch_queue_t s_cancelQueue;
+#include <string>
+
+#include "SoCancel.h"
 
 @implementation FileIOStreamCopy
 
-+ (void)initialize {
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    s_cancelledOps = [NSMutableDictionary new];
-    s_cancelQueue = dispatch_queue_create("com.sherpaonnx.fileio.cancel", DISPATCH_QUEUE_SERIAL);
-  });
-}
-
-+ (void)registerOperation:(NSString *)operationId {
-  dispatch_sync(s_cancelQueue, ^{
-    s_cancelledOps[operationId] = @NO;
-  });
-}
-
-+ (void)cancelOperation:(NSString *)operationId {
-  dispatch_sync(s_cancelQueue, ^{
-    s_cancelledOps[operationId] = @YES;
-  });
-}
-
-+ (void)unregisterOperation:(NSString *)operationId {
-  dispatch_sync(s_cancelQueue, ^{
-    [s_cancelledOps removeObjectForKey:operationId];
-  });
-}
-
 + (BOOL)isCancelled:(NSString *)operationId {
-  __block BOOL cancelled = NO;
-  dispatch_sync(s_cancelQueue, ^{
-    cancelled = [s_cancelledOps[operationId] boolValue];
-  });
-  return cancelled;
+  return sherpaonnx::cancel::IsCancelled(std::string([operationId UTF8String]));
 }
 
 + (int64_t)copyFromPath:(NSString *)inputPath

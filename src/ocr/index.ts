@@ -6,16 +6,16 @@
  */
 
 import {
-  NativeEventEmitter,
-  NativeModules,
-  TurboModuleRegistry,
-} from 'react-native';
+  createEngineLifecycle,
+  createInstanceIdFactory,
+} from '../engine/engineLifecycle';
+import { TurboModuleRegistry } from 'react-native';
 import type {
   OcrRecognizeBridgeOptions,
   OcrRecognizeNativeResult,
   Spec,
 } from '../NativeSherpaOnnx';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   readDetectedModels,
   readDetectionSources,
@@ -53,6 +53,7 @@ import type {
   OcrInstructionModelType,
   OcrInstructionOf,
   OcrModelType,
+  OcrProgress,
   OcrProgressNativeEvent,
   OcrRecognizeOptions,
   OcrRecognizeResult,
@@ -64,14 +65,16 @@ import {
 } from './types';
 import { sdkError } from '../sdkError';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
-
-type NativeSubscription = { remove: () => void };
+import { withNativeOperation } from '../pipeline/operationProgress';
+import {
+  pickDetectPaths,
+  OCR_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
 
-let ocrInstanceCounter = 0;
-let opIdCounter = 0;
+const nextOcrInstanceId = createInstanceIdFactory('ocr');
 
 function asOcrFamily(raw: string | undefined): OcrConcreteModelType {
   if (
@@ -83,9 +86,10 @@ function asOcrFamily(raw: string | undefined): OcrConcreteModelType {
   ) {
     return raw;
   }
-  throw Object.assign(new Error(`OCR family unresolved: ${raw ?? '(empty)'}`), {
-    code: OcrErrorCode.INTERNAL_ERROR,
-  });
+  throw sdkError(
+    OcrErrorCode.INTERNAL_ERROR,
+    `OCR family unresolved: ${raw ?? '(empty)'}`
+  );
 }
 
 function assertNativeCapabilities(
@@ -99,33 +103,21 @@ function assertNativeCapabilities(
   const knownTasks = new Set(known.tasks as readonly string[]);
   for (const task of reported.tasks ?? []) {
     if (!knownTasks.has(task)) {
-      throw Object.assign(
-        new Error(
-          `native reported unknown ${family} task ${task} (OCR_CAPABILITIES_MISMATCH)`
-        ),
-        { code: OcrErrorCode.CAPABILITIES_MISMATCH }
+      throw sdkError(
+        OcrErrorCode.CAPABILITIES_MISMATCH,
+        `native reported unknown ${family} task ${task} (OCR_CAPABILITIES_MISMATCH)`
       );
     }
   }
   const knownGran = new Set(known.granularities as readonly string[]);
   for (const gran of reported.granularities ?? []) {
     if (!knownGran.has(gran)) {
-      throw Object.assign(
-        new Error(
-          `native reported unknown ${family} granularity ${gran} (OCR_CAPABILITIES_MISMATCH)`
-        ),
-        { code: OcrErrorCode.CAPABILITIES_MISMATCH }
+      throw sdkError(
+        OcrErrorCode.CAPABILITIES_MISMATCH,
+        `native reported unknown ${family} granularity ${gran} (OCR_CAPABILITIES_MISMATCH)`
       );
     }
   }
-}
-
-function cancelledError(): Error & { code: typeof OcrErrorCode.CANCELLED } {
-  const err = new Error('OCR recognize cancelled') as Error & {
-    code: typeof OcrErrorCode.CANCELLED;
-  };
-  err.code = OcrErrorCode.CANCELLED;
-  return err;
 }
 
 function normalizeSizeTier(raw: string | undefined): SizeTier | undefined {
@@ -141,14 +133,13 @@ function normalizeSizeTier(raw: string | undefined): SizeTier | undefined {
   return undefined;
 }
 
-function beginRecognizeProgressCancel(options?: OcrRecognizeOptions): {
-  nativeOptions: OcrRecognizeBridgeOptions & {
-    operationId: string;
-    progressMinIntervalMs: number;
-  };
-  cleanup: () => void;
+function buildRecognizeNativeOptions(
+  operationId: string,
+  options?: OcrRecognizeOptions
+): OcrRecognizeBridgeOptions & {
+  operationId: string;
+  progressMinIntervalMs: number;
 } {
-  const operationId = `ocr_rec_${Date.now()}_${++opIdCounter}`;
   const rawInterval = options?.progressMinIntervalMs;
   const progressMinIntervalMs =
     typeof rawInterval === 'number' && Number.isFinite(rawInterval)
@@ -168,64 +159,19 @@ function beginRecognizeProgressCancel(options?: OcrRecognizeOptions): {
   if (options?.readingDirection !== undefined) {
     nativeOptions.readingDirection = options.readingDirection;
   }
-
-  let progressSubscription: NativeSubscription | null = null;
-  let abortHandler: (() => void) | null = null;
-
-  if (options?.onProgress) {
-    const emitter = new NativeEventEmitter(
-      NativeModules.SherpaOnnx as {
-        addListener: (eventType: string) => void;
-        removeListeners: (count: number) => void;
-      }
-    );
-    const onProgress = options.onProgress;
-    progressSubscription = emitter.addListener(
-      'SherpaOnnxOcrProgress',
-      (...args: readonly Object[]) => {
-        const event = args[0] as OcrProgressNativeEvent;
-        if (event?.operationId === operationId) {
-          onProgress({
-            done: event.done,
-            total: event.total,
-            phase: event.phase,
-            frameIndex: event.frameIndex ?? 0,
-            frameCount: event.frameCount ?? 1,
-          });
-        }
-      }
-    );
-  }
-
-  if (options?.signal) {
-    if (options.signal.aborted) {
-      progressSubscription?.remove();
-      throw cancelledError();
-    }
-    abortHandler = () => {
-      getNative()
-        .cancelOcrRecognize(operationId)
-        .catch(() => {});
-    };
-    options.signal.addEventListener('abort', abortHandler);
-  }
-
-  return {
-    nativeOptions,
-    cleanup: () => {
-      progressSubscription?.remove();
-      if (abortHandler && options?.signal) {
-        options.signal.removeEventListener('abort', abortHandler);
-      }
-    },
-  };
+  return nativeOptions;
 }
 
-function pathFromRaw(value: unknown): string | undefined {
-  if (typeof value === 'string' && value.trim().length > 0) {
-    return value.trim();
-  }
-  return undefined;
+function mapOcrProgress(raw: unknown, operationId: string): OcrProgress | null {
+  const event = raw as OcrProgressNativeEvent | null;
+  if (event?.operationId !== operationId) return null;
+  return {
+    done: event.done,
+    total: event.total,
+    phase: event.phase,
+    frameIndex: event.frameIndex ?? 0,
+    frameCount: event.frameCount ?? 1,
+  };
 }
 
 /**
@@ -240,7 +186,7 @@ export async function detectOcrModel(
   source: FileSource,
   options?: { modelType?: OcrModelType; quantization?: QuantizationPreference }
 ): Promise<OcrDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const modelDir = resolved.modelDir;
   if (!modelDir) {
     return {
@@ -289,65 +235,7 @@ export async function detectOcrModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
 
-  const pathsRaw = raw.paths ?? {};
-  const det = pathFromRaw(pathsRaw.det);
-  const rec = pathFromRaw(pathsRaw.rec);
-  const cls = pathFromRaw(pathsRaw.cls);
-  const recDict = pathFromRaw(pathsRaw.rec_dict);
-  const manifest = pathFromRaw(pathsRaw.manifest);
-  const visionEncoder = pathFromRaw(pathsRaw.vision_encoder);
-  const visionEncoderData = pathFromRaw(pathsRaw.vision_encoder_data);
-  const embedTokens = pathFromRaw(pathsRaw.embed_tokens);
-  const embedTokensData = pathFromRaw(pathsRaw.embed_tokens_data);
-  const embedding = pathFromRaw(pathsRaw.embedding);
-  const embeddingData = pathFromRaw(pathsRaw.embedding_data);
-  const decoder = pathFromRaw(pathsRaw.decoder);
-  const decoderData = pathFromRaw(pathsRaw.decoder_data);
-  const tokenizer = pathFromRaw(pathsRaw.tokenizer);
-  const patchEmbed = pathFromRaw(pathsRaw.patch_embed);
-  const patchEmbedData = pathFromRaw(pathsRaw.patch_embed_data);
-  const posEmbed = pathFromRaw(pathsRaw.pos_embed);
-
-  const paths =
-    det ||
-    rec ||
-    cls ||
-    recDict ||
-    manifest ||
-    visionEncoder ||
-    visionEncoderData ||
-    embedTokens ||
-    embedTokensData ||
-    embedding ||
-    embeddingData ||
-    decoder ||
-    decoderData ||
-    tokenizer ||
-    patchEmbed ||
-    patchEmbedData ||
-    posEmbed
-      ? {
-          ...(det ? { det } : {}),
-          ...(rec ? { rec } : {}),
-          ...(cls ? { cls } : {}),
-          ...(recDict ? { rec_dict: recDict } : {}),
-          ...(manifest ? { manifest } : {}),
-          ...(visionEncoder ? { vision_encoder: visionEncoder } : {}),
-          ...(visionEncoderData
-            ? { vision_encoder_data: visionEncoderData }
-            : {}),
-          ...(embedTokens ? { embed_tokens: embedTokens } : {}),
-          ...(embedTokensData ? { embed_tokens_data: embedTokensData } : {}),
-          ...(embedding ? { embedding } : {}),
-          ...(embeddingData ? { embedding_data: embeddingData } : {}),
-          ...(decoder ? { decoder } : {}),
-          ...(decoderData ? { decoder_data: decoderData } : {}),
-          ...(tokenizer ? { tokenizer } : {}),
-          ...(patchEmbed ? { patch_embed: patchEmbed } : {}),
-          ...(patchEmbedData ? { patch_embed_data: patchEmbedData } : {}),
-          ...(posEmbed ? { pos_embed: posEmbed } : {}),
-        }
-      : undefined;
+  const paths = pickDetectPaths(raw.paths, OCR_DETECT_PATH_KEYS);
 
   return {
     success: successFlag,
@@ -391,9 +279,10 @@ const OCR_ELEMENT_KINDS = new Set<string>([
 ]);
 
 function missingExtras(): never {
-  throw Object.assign(new Error('OCR recognize result missing extras'), {
-    code: OcrErrorCode.INTERNAL_ERROR,
-  });
+  throw sdkError(
+    OcrErrorCode.INTERNAL_ERROR,
+    'OCR recognize result missing extras'
+  );
 }
 
 function readVlmBase(
@@ -431,11 +320,9 @@ function readInstruction<F extends OcrInstructionModelType>(
       : encodeOcrRecognizeSpec(family);
   const decoded = decodeOcrRecognizeSpec(spec);
   if (decoded.modelType !== family) {
-    throw Object.assign(
-      new Error(
-        `instructionSpec model type ${decoded.modelType} does not match ${family}`
-      ),
-      { code: OcrErrorCode.INSTRUCTION_MODEL_TYPE_MISMATCH }
+    throw sdkError(
+      OcrErrorCode.INSTRUCTION_MODEL_TYPE_MISMATCH,
+      `instructionSpec model type ${decoded.modelType} does not match ${family}`
     );
   }
   return decoded.instruction as OcrInstructionOf<F>;
@@ -479,9 +366,10 @@ function readElements(raw: OcrRecognizeNativeResult): OcrElement[] {
   if (!Array.isArray(raw.elements)) missingExtras();
   return raw.elements.map((item) => {
     if (!item || !OCR_ELEMENT_KINDS.has(item.kind)) {
-      throw Object.assign(new Error(`OCR parse unknown kind: ${item?.kind}`), {
-        code: OcrErrorCode.PARSE_UNKNOWN_KIND,
-      });
+      throw sdkError(
+        OcrErrorCode.PARSE_UNKNOWN_KIND,
+        `OCR parse unknown kind: ${item?.kind}`
+      );
     }
     const utf16Start =
       typeof item.utf16Start === 'number' ? item.utf16Start : null;
@@ -510,14 +398,16 @@ function readRecognizeResult(
     family !== 'nemotron_parse' &&
     family !== 'paddleocr_vl'
   ) {
-    throw Object.assign(new Error('OCR recognize result missing family'), {
-      code: OcrErrorCode.INTERNAL_ERROR,
-    });
+    throw sdkError(
+      OcrErrorCode.INTERNAL_ERROR,
+      'OCR recognize result missing family'
+    );
   }
   if (typeof raw.spanCount !== 'number' || !Number.isFinite(raw.spanCount)) {
-    throw Object.assign(new Error('OCR recognize result missing spanCount'), {
-      code: OcrErrorCode.INTERNAL_ERROR,
-    });
+    throw sdkError(
+      OcrErrorCode.INTERNAL_ERROR,
+      'OCR recognize result missing spanCount'
+    );
   }
   if (
     family === 'paddleocr_vl' ||
@@ -548,7 +438,7 @@ function readRecognizeResult(
 export async function createOcr<O extends OcrInitializeOptions>(
   options: O
 ): Promise<OcrEngineForInit<O>> {
-  const instanceId = `ocr_${++ocrInstanceCounter}`;
+  const instanceId = nextOcrInstanceId();
   const bridge = await buildOcrInitBridgeOptions(options);
   if (__DEV__) {
     console.log(
@@ -559,10 +449,9 @@ export async function createOcr<O extends OcrInitializeOptions>(
   }
   const initResult = await getNative().initializeOcr(instanceId, bridge);
   const returnedFamily = initResult?.modelType;
+  // The native init returns the canonical family it loaded (aliases and case resolved there).
   const resolvedFamily = asOcrFamily(
-    bridge.modelType && bridge.modelType !== 'auto'
-      ? bridge.modelType
-      : returnedFamily && returnedFamily !== 'auto'
+    returnedFamily && returnedFamily !== 'auto'
       ? returnedFamily
       : bridge.modelType
   );
@@ -571,7 +460,11 @@ export async function createOcr<O extends OcrInitializeOptions>(
     granularities: initResult?.granularities,
   });
 
-  let destroyed = false;
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: OcrErrorCode.DESTROYED,
+    instanceId,
+    label: 'OCR engine',
+  });
 
   const engine = {
     instanceId,
@@ -584,22 +477,15 @@ export async function createOcr<O extends OcrInitializeOptions>(
       textOut: Parameters<OcrEngine['recognize']>[1],
       recognizeOptions?: OcrRecognizeOptions
     ) {
-      if (destroyed) {
-        throw Object.assign(new Error('OCR engine destroyed'), {
-          code: OcrErrorCode.INSTANCE_NOT_FOUND,
-        });
-      }
+      lifecycle.guard();
       const imageId = resolveOfflineImageBufferId(imageBuffer);
       const textId = resolveOfflineTextBufferId(textOut);
       if (imageId.startsWith('img_live_')) {
         const liveInfo = await getNative().getOfflineImageBufferInfo(imageId);
         if (liveInfo.state !== 'finished') {
-          throw Object.assign(
-            sdkError(
-              'IMAGE_INVALID_STATE',
-              `OCR requires a finished live image buffer`
-            ),
-            { code: 'IMAGE_INVALID_STATE' }
+          throw sdkError(
+            'IMAGE_INVALID_STATE',
+            `OCR requires a finished live image buffer`
           );
         }
       }
@@ -607,11 +493,9 @@ export async function createOcr<O extends OcrInitializeOptions>(
         const allowed = OCR_CAPABILITIES[resolvedFamily]
           .granularities as readonly string[];
         if (!allowed.includes(recognizeOptions.granularity)) {
-          throw Object.assign(
-            new Error(
-              `granularity is not produced by ${resolvedFamily}: ${recognizeOptions.granularity}`
-            ),
-            { code: OcrErrorCode.UNSUPPORTED_GRANULARITY }
+          throw sdkError(
+            OcrErrorCode.UNSUPPORTED_GRANULARITY,
+            `granularity is not produced by ${resolvedFamily}: ${recognizeOptions.granularity}`
           );
         }
       }
@@ -620,9 +504,9 @@ export async function createOcr<O extends OcrInitializeOptions>(
           .tasks as readonly string[];
         const task = recognizeOptions.instruction.task;
         if (!allowed.includes(task)) {
-          throw Object.assign(
-            new Error(`instruction.task is not enabled: ${task}`),
-            { code: OcrErrorCode.INSTRUCTION_UNSUPPORTED }
+          throw sdkError(
+            OcrErrorCode.INSTRUCTION_UNSUPPORTED,
+            `instruction.task is not enabled: ${task}`
           );
         }
       }
@@ -630,30 +514,37 @@ export async function createOcr<O extends OcrInitializeOptions>(
         resolvedFamily,
         recognizeOptions
       );
-      const { nativeOptions, cleanup } =
-        beginRecognizeProgressCancel(recognizeOptions);
-      nativeOptions.recognizeSpec = recognizeSpec;
-      try {
-        if (__DEV__) {
-          console.log(
-            `[SherpaOnnx:ocr] recognize instance=${instanceId} image=${imageId} textOut=${textId} spec=${recognizeSpec}`
+      return withNativeOperation<OcrProgress, OcrRecognizeResult>({
+        prefix: 'ocr_rec',
+        signal: recognizeOptions?.signal,
+        cancelledCode: OcrErrorCode.CANCELLED,
+        eventName: 'SherpaOnnxOcrProgress',
+        mapEvent: mapOcrProgress,
+        onProgress: recognizeOptions?.onProgress,
+        cancel: (operationId) => getNative().cancelOcrRecognize(operationId),
+        run: async (operationId) => {
+          const nativeOptions = buildRecognizeNativeOptions(
+            operationId,
+            recognizeOptions
           );
-        }
-        const raw = await getNative().ocrRecognize(
-          instanceId,
-          imageId,
-          textId,
-          nativeOptions
-        );
-        return readRecognizeResult(raw);
-      } finally {
-        cleanup();
-      }
+          nativeOptions.recognizeSpec = recognizeSpec;
+          if (__DEV__) {
+            console.log(
+              `[SherpaOnnx:ocr] recognize instance=${instanceId} image=${imageId} textOut=${textId} spec=${recognizeSpec}`
+            );
+          }
+          const raw = await getNative().ocrRecognize(
+            instanceId,
+            imageId,
+            textId,
+            nativeOptions
+          );
+          return readRecognizeResult(raw);
+        },
+      });
     },
     async destroy() {
-      if (destroyed) return;
-      destroyed = true;
-      await getNative().destroyOcr(instanceId);
+      await lifecycle.destroyOnce(() => getNative().destroyOcr(instanceId));
       if (__DEV__) {
         console.log(`[SherpaOnnx:ocr] destroy instance=${instanceId}`);
       }

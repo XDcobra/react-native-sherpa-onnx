@@ -1,5 +1,6 @@
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-detect-helper.h"
+#include "onnx-model-metadata.h"
 #include "sherpa-onnx-speaker-embedding-online-guard.h"
 #include "sherpa-onnx-validate-speaker-embedding.h"
 #include "sherpa-onnx-catalog-metadata.h"
@@ -16,30 +17,6 @@ using namespace sherpaonnx::model_detect;
 using sherpaonnx::speaker_embedding::online_guard::LooksLikeAbsolutePath;
 using sherpaonnx::speaker_embedding::online_guard::RunOnlineCompatibilityGuard;
 
-sherpaonnx::SpeakerEmbeddingModelKind ParseSpeakerEmbeddingModelType(
-    const std::string& modelType
-) {
-    if (modelType == "wespeaker") return sherpaonnx::SpeakerEmbeddingModelKind::kWespeaker;
-    if (modelType == "3d-speaker" || modelType == "3dspeaker") {
-        return sherpaonnx::SpeakerEmbeddingModelKind::k3dSpeaker;
-    }
-    if (modelType == "nemo") return sherpaonnx::SpeakerEmbeddingModelKind::kNemo;
-    return sherpaonnx::SpeakerEmbeddingModelKind::kUnknown;
-}
-
-const char* SpeakerEmbeddingKindToTag(sherpaonnx::SpeakerEmbeddingModelKind kind) {
-    switch (kind) {
-        case sherpaonnx::SpeakerEmbeddingModelKind::kWespeaker:
-            return "wespeaker";
-        case sherpaonnx::SpeakerEmbeddingModelKind::k3dSpeaker:
-            return "3d-speaker";
-        case sherpaonnx::SpeakerEmbeddingModelKind::kNemo:
-            return "nemo";
-        default:
-            return "unknown";
-    }
-}
-
 void AppendUniqueDetectionSource(
     std::vector<sherpaonnx::DetectionSource>& out,
     sherpaonnx::DetectionSource s
@@ -53,9 +30,7 @@ std::vector<sherpaonnx::SpeakerEmbeddingModelKind> GetKindsFromDirNameSpeakerEmb
     const std::string& modelDir
 ) {
     std::vector<sherpaonnx::SpeakerEmbeddingModelKind> out;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 
     auto add = [&out](sherpaonnx::SpeakerEmbeddingModelKind k) {
         if (std::find(out.begin(), out.end(), k) == out.end()) {
@@ -86,21 +61,21 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
 ) {
     sherpaonnx::SpeakerEmbeddingDetectResult result;
 
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
         std::vector<sherpaonnx::SpeakerEmbeddingModelKind> nameKinds =
             GetKindsFromDirNameSpeakerEmbedding(modelDir);
         for (sherpaonnx::SpeakerEmbeddingModelKind k : nameKinds) {
-            result.detectedModels.push_back({SpeakerEmbeddingKindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::SpeakerEmbeddingModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "SpeakerEmbedding: heuristic name-only detection cannot validate model files; "
             "run filesystem-backed detection for full validation and metadata guard checks.";
         if (requestedModelType != "auto") {
             sherpaonnx::SpeakerEmbeddingModelKind selected =
-                ParseSpeakerEmbeddingModelType(requestedModelType);
+                sherpaonnx::ParseSpeakerEmbeddingModelType(requestedModelType);
             if (selected == sherpaonnx::SpeakerEmbeddingModelKind::kUnknown) {
                 result.error = "SpeakerEmbedding: unknown model type: " + requestedModelType;
                 return result;
@@ -110,7 +85,7 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
             result.selectedKind = selected;
             result.isStreaming = false;
             result.detectedModels.clear();
-            result.detectedModels.push_back({SpeakerEmbeddingKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::SpeakerEmbeddingModelKindToString(selected), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             return result;
@@ -140,27 +115,31 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
     std::string genericModel =
         FindOnnxByAnyToken(files, {"model"}, quantization);
     if (genericModel.empty()) {
-        std::vector<std::string> onnxCandidates;
+        std::vector<std::string> onnxPaths;
+        std::vector<std::string> onnxNames;
         for (const auto& f : files) {
             bool isOnnx = (f.nameLower.size() > 5 && f.nameLower.substr(f.nameLower.size() - 5) == ".onnx") ||
                           (f.nameLower.size() > 4 && f.nameLower.substr(f.nameLower.size() - 4) == ".ort");
-            if (isOnnx && (quantization.empty() || quantization == "auto" || MatchesQuantization(f.nameLower, quantization))) {
-                onnxCandidates.push_back(f.path);
+            if (isOnnx) {
+                onnxPaths.push_back(f.path);
+                onnxNames.push_back(f.nameLower);
             }
         }
-        if (onnxCandidates.size() == 1) {
-            genericModel = onnxCandidates[0];
+        // A single model of the requested variant, else a single model of the pack.
+        const std::vector<size_t> preferred = PreferQuantizedIndices(onnxNames, quantization);
+        if (preferred.size() == 1) {
+            genericModel = onnxPaths[preferred[0]];
         }
     }
 
     if (!wespeakerModel.empty()) {
-        result.detectedModels.push_back({"wespeaker", modelDir});
+        result.detectedModels.push_back({sherpaonnx::SpeakerEmbeddingModelKindToString(sherpaonnx::SpeakerEmbeddingModelKind::kWespeaker), modelDir});
     }
     if (!threeDSpeakerModel.empty()) {
-        result.detectedModels.push_back({"3d-speaker", modelDir});
+        result.detectedModels.push_back({sherpaonnx::SpeakerEmbeddingModelKindToString(sherpaonnx::SpeakerEmbeddingModelKind::k3dSpeaker), modelDir});
     }
     if (!nemoModel.empty()) {
-        result.detectedModels.push_back({"nemo", modelDir});
+        result.detectedModels.push_back({sherpaonnx::SpeakerEmbeddingModelKindToString(sherpaonnx::SpeakerEmbeddingModelKind::kNemo), modelDir});
     }
 
     sherpaonnx::SpeakerEmbeddingModelKind selected =
@@ -209,14 +188,29 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
             AppendUniqueDetectionSource(
                 result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
         } else if (!genericModel.empty()) {
-            // Default generic single model to 3d-speaker if no name kind is matched
-            selected = sherpaonnx::SpeakerEmbeddingModelKind::k3dSpeaker;
-            threeDSpeakerModel = genericModel;
-            AppendUniqueDetectionSource(
-                result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
+            // A bare model.onnx / single .onnx is claimed only when its metadata `framework`
+            // names the speaker-embedding kind; any other single ONNX file is not.
+            sherpaonnx::model_detect::OnnxMetadataCache metadata;
+            const auto& props = metadata.Props(genericModel);
+            const auto it = props.find("framework");
+            const auto metaKind = it == props.end()
+                ? sherpaonnx::SpeakerEmbeddingModelKind::kUnknown
+                : sherpaonnx::ParseSpeakerEmbeddingModelType(it->second);
+            if (metaKind == sherpaonnx::SpeakerEmbeddingModelKind::kWespeaker) {
+                wespeakerModel = genericModel;
+            } else if (metaKind == sherpaonnx::SpeakerEmbeddingModelKind::k3dSpeaker) {
+                threeDSpeakerModel = genericModel;
+            } else if (metaKind == sherpaonnx::SpeakerEmbeddingModelKind::kNemo) {
+                nemoModel = genericModel;
+            }
+            if (metaKind != sherpaonnx::SpeakerEmbeddingModelKind::kUnknown) {
+                selected = metaKind;
+                AppendUniqueDetectionSource(
+                    result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
+            }
         }
     } else {
-        selected = ParseSpeakerEmbeddingModelType(requestedModelType);
+        selected = sherpaonnx::ParseSpeakerEmbeddingModelType(requestedModelType);
         if (selected == sherpaonnx::SpeakerEmbeddingModelKind::kUnknown) {
             result.error = "SpeakerEmbedding: unknown model type: " + requestedModelType;
             return result;
@@ -262,7 +256,7 @@ sherpaonnx::SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModelFromFiles(
         const auto guard = RunOnlineCompatibilityGuard(selected, result.paths.model);
         if (!guard.passed) {
             result.error = "SpeakerEmbedding: metadata compatibility guard failed for " +
-                           std::string(SpeakerEmbeddingKindToTag(selected)) + " model '" +
+                           std::string(sherpaonnx::SpeakerEmbeddingModelKindToString(selected)) + " model '" +
                            result.paths.model + "': " +
                            (guard.error.empty() ? "unknown reason" : guard.error);
             return result;
@@ -303,7 +297,7 @@ SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModel(
 
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "SpeakerEmbedding: modelDir and assetName are both empty";
@@ -343,7 +337,7 @@ SpeakerEmbeddingDetectResult DetectSpeakerEmbeddingModel(
         ApplyCuratedSpeakerEmbeddingLanguageRows(result, *asset_name_opt);
     } else {
         ApplyCuratedSpeakerEmbeddingLanguageRows(
-            result, BasenameLastPathComponent(modelDir));
+            result, model_detect::DirLeafName(modelDir));
     }
     return result;
 }

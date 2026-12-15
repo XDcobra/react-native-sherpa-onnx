@@ -235,7 +235,7 @@ export interface OfflineSegmentBufferRef {
 export interface LiveSegmentBufferRef {
   info: LiveSegmentBufferInfo;
   bufferId: LiveSegmentBufferHandleRecording;
-  /** Unsubscribe from live segment buffer `onSegmentAppended` / `onError` listeners created with this ref. */
+  /** Unsubscribe from live segment buffer `onSegmentAppended` listeners created with this ref. */
   unsubscribeEvents: () => void;
 }
 
@@ -286,12 +286,6 @@ export interface LiveSegmentBufferSegmentAppendedEvent {
   confidence?: number;
 }
 
-/** Error tied to a live segment buffer (e.g. spool I/O in future paths). */
-export interface LiveSegmentBufferErrorEvent {
-  segmentBufferId?: string;
-  message: string;
-}
-
 export interface CreateEmptyLiveSegmentBufferOptions {
   sourceAudioBufferId?: PipelineAudioBufferIdSource;
   maxSegments?: number;
@@ -303,7 +297,6 @@ export interface CreateEmptyLiveSegmentBufferOptions {
     segmentAppended?: StreamEventSpec;
   };
   onSegmentAppended?: (event: LiveSegmentBufferSegmentAppendedEvent) => void;
-  onError?: (event: LiveSegmentBufferErrorEvent) => void;
 }
 
 export interface CreateEmptyOfflineSegmentBufferOptions {
@@ -322,6 +315,10 @@ export const PipelineSegmentErrorCode = {
   SPOOL_READ_FAILED: 'SEGMENT_SPOOL_READ_FAILED',
   SPOOL_CORRUPTED: 'SEGMENT_SPOOL_CORRUPTED',
   INTERNAL_ERROR: 'SEGMENT_INTERNAL_ERROR',
+  COMMIT_FAILED: 'SEGMENT_COMMIT_FAILED',
+  INDEX_OUT_OF_RANGE: 'SEGMENT_INDEX_OUT_OF_RANGE',
+  INVALID: 'SEGMENT_INVALID',
+  NOT_AVAILABLE: 'SEGMENT_NOT_AVAILABLE',
 } as const;
 
 export type PipelineSegmentErrorCodeValue =

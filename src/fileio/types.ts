@@ -45,7 +45,7 @@ export type FileSourceAutoTryTarget = 'fs' | AppBaseDir | { pad: string };
  * Discriminated union describing where to read a file from.
  * Native resolvers map each kind to platform-appropriate I/O.
  *
- * Use `kind: 'auto'` only for model detect/init resolution (see `resolveFileSourceForDetect`).
+ * Use `kind: 'auto'` only for model detect/init resolution (see `resolveFileSource`).
  * It is not supported by `copyFile` / `shareFile` — resolve to a concrete source first.
  */
 export type FileSource =

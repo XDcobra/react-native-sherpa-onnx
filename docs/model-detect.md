@@ -19,6 +19,7 @@ Inspect model folders, validate required files, and choose how to pass paths to 
 - [Unified vs feature-specific detection](#unified-vs-feature-specific-detection)
 - [Init modes: auto vs custom](#init-modes-auto-vs-custom)
 - [Custom path validation](#custom-path-validation)
+- [Quantization preference](#quantization-preference)
 - [Required files per feature](#required-files-per-feature)
 - [Unified detector order](#unified-detector-order)
 - [QNN and ModelCategory](#qnn-and-modelcategory)
@@ -295,6 +296,10 @@ Validation checks **non-empty resolved path strings** — not ONNX correctness o
 
 ---
 
+## Quantization preference
+
+`quantization` (`'int8'`, `'fp32'`, `'fp16'`, ...) is a preference, applied **per file**. For each model role (encoder, decoder, joiner, acoustic model, ...) detection takes the largest file of the requested variant; if that role has no such file it falls back to the largest file of any other variant. A mixed pack (for example a decoder that only ships fp32 and a joiner that only ships int8) therefore still forms a complete set under either preference. Without a preference the largest file of each role wins. The variant of the chosen files is reported in `quantization`.
+
 ## Required files per feature
 
 Each feature doc has the full per-`modelType` table. Summary of where to look:
@@ -317,6 +322,8 @@ Each feature doc has the full per-`modelType` table. Summary of where to look:
 
 **How native detection picks files:** scans the resolved directory recursively, maps filenames to engine roles, lists all matching families in `detectedModels`, then validates the highest-probability one as `modelType`. Same rules as `create*` with `modelType: 'auto'`.
 
+**`modelType` strings:** every model kind has one canonical lower-case string (`tone_ctc`, `3d-speaker`, `silero_vad`, ...). Native code reads a `modelType` input the same way for every feature: surrounding whitespace is ignored, letters are case-insensitive, and a few aliases are accepted (`ctc` for `zipformer_ctc`, `3dspeaker` for `3d-speaker`, the spellings of the OCR families such as `docling` for `doc_vlm`). The `auto` sentinel is read the same way: an empty value, or `auto` in any case with surrounding whitespace. The punctuation engine (offline or streaming) comes from the API you call, not from a `modelType` alias. Results always carry the canonical string, and a type the native side does not know is rejected there (the detect or validate error), not by a second list in Kotlin or Swift.
+
 ---
 
 ## Unified detector order
@@ -327,18 +334,31 @@ Native unified detection (`detectModel` / `detectModelsBatch`) tries domains in 
 flowchart LR
   input["DetectModelInput"] --> tts[TTS]
   tts -->|no match| kws[KWS]
-  kws -->|no match| stt[STT]
+  kws -->|no match| audiotagging[AudioTagging]
+  audiotagging -->|no match| stt[STT]
   stt -->|no match| vad[VAD]
   vad -->|no match| punct[Punctuation]
-  punct -->|no match| audiotagging[AudioTagging]
-  audiotagging -->|no match| enh[Enhancement]
+  punct -->|no match| enh[Enhancement]
   enh -->|no match| sep[Separation]
   sep -->|no match| sid[SpeakerEmbedding]
-  sid -->|no match| align[Alignment]
-  align -->|no match| none["matched: false"]
+  sid -->|no match| diar[Diarization]
+  diar -->|no match| align[Alignment]
+  align -->|no match| ocr[OCR]
+  ocr -->|no match| lid[LanguageId]
+  lid -->|no match| none["matched: false"]
 ```
 
-KWS runs **before** STT because keyword packs are online transducers with `keywords.txt` and would otherwise be claimed as ASR. Audio tagging runs after punctuation and before enhancement so dedicated CED / Zipformer AT packs (plus labels CSV) are claimed before generic enhancement heuristics.
+KWS runs **before** STT because keyword packs are online transducers with `keywords.txt` and would otherwise be claimed as ASR. Audio tagging also runs before STT so dedicated CED / Zipformer AT packs (plus labels CSV) are not claimed as zipformer ASR, and before the generic enhancement and speaker heuristics.
+
+TTS runs first, so a VITS-shaped folder (one model `.onnx` plus `tokens.txt`, which single-file ASR packs such as SenseVoice, NeMo CTC and Paraformer also have) needs a TTS signal to count as VITS. Order of the checks:
+
+1. An `espeak-ng-data` folder, or `vits` in the folder name: VITS (cheap checks, the model file is not opened).
+2. The ONNX `model_type` metadata: `vits` or `melo-vits` is VITS; any other value (for example `zipformer2`) rules VITS out.
+3. No `model_type`: a `tokens.txt` that looks like an ASR vocabulary (`<blk>`, `<sos/eos>`, `<unk>`, the Whisper token `IQ==`) is not VITS, also when a lexicon is next to it (streaming ASR packs ship an HLG lexicon), and detection continues with the later domains. Other token files, such as melo, ARPAbet or pinyin symbol tables, keep the VITS claim.
+
+A single `model.onnx` (or the only `.onnx`) is not claimed by the generic enhancement, speaker-embedding or alignment fallbacks without a signal: ONNX `model_type` `gtcrn` / `dpdfnet` for enhancement, metadata `framework` (`wespeaker`, `3d-speaker`, `nemo`) for speaker embedding, a `wav2vec2` name or a `vocab.json` for alignment. A name hint in the folder or file name still counts, and so does an explicit `modelType`.
+
+Name hints use the model folder name and the file names only, never parent folders: a pack inside `vad-cache/` or `nemo-models/` is not a VAD or NeMo model because of where it lives. Hardware-specific builds (RK35xx, Ascend/CANN) are recognised from whole words of the folder name and file names (split at every character that is not a letter or digit, so `rknn` matches `model.rknn` but not a longer word that contains it) and from the `.rknn` / `.om` file extensions.
 
 A domain counts as a hit when native detection succeeds and `modelType !== 'unknown'`. No match → `{ matched: false }` (no thrown error).
 
@@ -409,7 +429,7 @@ const r = await detectModel({ kind: 'fs', path: '/path/to/model' });
 if (r.matched) console.log(r.category, r.modelType);
 ```
 
-Single unified detect call after input resolution. On folder scans, matched results may include `paths`, `detectionSources`, and `detectedModels` when native file-based detection resolves them. `paths` holds only the non-empty entries and is left out when a detect resolves none, the same on Android and iOS, for the unified and every per-feature detect.
+Single unified detect call after input resolution. On folder scans, matched results may include `paths`, `detectionSources`, and `detectedModels` when native file-based detection resolves them. `paths` holds only the non-empty entries and is left out when a detect resolves none, the same on Android and iOS, for the unified and every per-feature detect. The path keys of each feature live in one list per category, `src/detect/detectPathKeys.ts`, which a jest guard keeps equal to the native `PATH_TABLE` rows (`sherpa-onnx-model-path-fill.cpp`); every per-feature detect picks its `paths` through `pickDetectPaths` (trimmed values, keys outside the category's list are dropped). The unified detect keeps every non-empty key of the native map.
 
 ---
 
@@ -454,16 +474,15 @@ Shared naming check for QNN context-binary releases (`sherpa-onnx-qnn-<SoC>-bina
 
 ---
 
-### `resolveFileSourceForDetect(source)`
+### `resolveFileSource(source, mode)`
 
 ```typescript
-function resolveFileSourceForDetect(source: FileSource): Promise<{
-  modelDir: string;
-  assetName: string | null;
-}>;
+resolveFileSource(source, 'detect'): Promise<{ modelDir: string; assetName: string | null }>;
+resolveFileSource(source, 'dir' | 'file'): Promise<string>;
+resolveFileSource(sources, 'files'): Promise<Record<string, string>>;
 ```
 
-Maps `FileSource` to native detect inputs. Same resolution path used internally by unified and feature detect. `resolveFileSourceForModelInit` uses the same mapping for engine init.
+The one resolver of a `FileSource` (`kind: 'auto'` included): `'detect'` gives the native detect inputs, `'dir'` the model directory for engine init, `'file'` the path of one model file and `'files'` the same for every value of a map. Unified and feature detect, engine init and custom configs all use it.
 
 Invalid paths reject with `FILEIO_*` before native detection runs.
 
@@ -594,3 +613,10 @@ The download module uses unified batch detection internally. App catalog code sh
 - [Memory & models](memory-and-models.md) — detect before heavy init
 - [Execution providers](execution-providers.md) — running QNN packs, the pre-check reasons, the QNN runtime
 - [File I/O](fileio.md) — `FileSource` type reference
+
+## Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `DETECT_FAILED` | `detectModel`: native model detection failed. |
+| `DETECT_VALIDATE_FAILED` | Native custom model path validation failed. |

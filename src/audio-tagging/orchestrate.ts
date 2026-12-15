@@ -1,3 +1,5 @@
+import { reportProgress } from '../pipeline/operationProgress';
+import { callDataConsumer } from '../pipeline/consumerCallback';
 import SherpaOnnx, {
   type AudioTaggingProcessNativeResult,
 } from '../NativeSherpaOnnx';
@@ -16,6 +18,7 @@ import {
   resolveOfflineSegmentBufferId,
 } from '../segmentbuffer';
 import type { SegmentMeta } from '../segmentbuffer/types';
+import { sdkError } from '../sdkError';
 import {
   AudioTaggingErrorCode,
   DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY,
@@ -25,6 +28,7 @@ import {
   type AudioTaggingTagOptions,
   type SegmentedAudioTaggingResult,
 } from './types';
+import { samplesToUs, spanDurationUs } from '../pipeline/time';
 
 export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
   return segments.filter(
@@ -37,22 +41,13 @@ export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
 }
 
 /** Length of a speech span in µs (its `durationUs`, else from its samples). */
-export function spanDurationUs(span: SegmentMeta): number {
-  if (span.durationUs != null && span.durationUs > 0) {
-    return span.durationUs;
-  }
-  const sampleRate = span.sampleRate;
-  if (sampleRate > 0) {
-    return Math.round(
-      ((span.endSample - span.startSample) * 1_000_000) / sampleRate
-    );
-  }
-  return 0;
-}
-
+/**
+ * The native result of one tag call. `topK` is the effective top-K the engine used (the call's own
+ * or the engine default, read under the compute lease): the native layer always reports it, so a
+ * result without it is a broken native answer, never papered over with a guessed number.
+ */
 export function normalizeAudioTaggingNativeResult(
-  res: AudioTaggingProcessNativeResult | null | undefined,
-  fallbackTopK: number
+  res: AudioTaggingProcessNativeResult | null | undefined
 ): AudioTaggingResult {
   const events: AudioTaggingEvent[] = [];
   const raw = res?.events;
@@ -71,6 +66,12 @@ export function normalizeAudioTaggingNativeResult(
       events.push({ name, index, prob });
     }
   }
+  if (typeof res?.topK !== 'number') {
+    throw sdkError(
+      AudioTaggingErrorCode.TAG_FAILED,
+      'The native audio tagging result carries no effective topK'
+    );
+  }
   const primary = events.length > 0 ? events[0] : undefined;
   return {
     events,
@@ -80,7 +81,7 @@ export function normalizeAudioTaggingNativeResult(
         ? Math.round(res.audioDurationUs)
         : 0,
     elapsedMs: typeof res?.elapsedMs === 'number' ? res.elapsedMs : 0,
-    topK: typeof res?.topK === 'number' ? res.topK : fallbackTopK,
+    topK: res.topK,
   };
 }
 
@@ -90,16 +91,6 @@ export async function runOfflineAudioTaggingSegmentation(
   options?: AudioTaggingTagOptions
 ): Promise<SegmentedAudioTaggingResult> {
   const audioBufferId = resolvePipelineAudioBufferId(audioIn);
-  if (typeof audioBufferId !== 'string' || !audioBufferId.startsWith('off_')) {
-    throw new Error(
-      `${
-        AudioTaggingErrorCode.INVALID_ARGUMENT
-      }: expected an offline audio buffer (off_...), got ${String(
-        audioBufferId
-      )}`
-    );
-  }
-
   const segmentation = validateSegmentationConfig({
     mode: options?.segmentation?.mode,
     policy: options?.segmentation?.policy,
@@ -119,7 +110,6 @@ export async function runOfflineAudioTaggingSegmentation(
     options?.topK !== undefined && Number.isFinite(options.topK)
       ? options.topK
       : null;
-  const fallbackTopK = topK ?? 5;
   const signal = options?.signal;
 
   throwIfOrchestrationAborted(signal);
@@ -152,10 +142,10 @@ export async function runOfflineAudioTaggingSegmentation(
       const span = spans[i]!;
       const durationUs = spanDurationUs(span);
       const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-      const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
-      const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
+      const startUs = samplesToUs(span.startSample, sampleRate);
+      const endUs = samplesToUs(span.endSample, sampleRate);
 
-      options?.onProgress?.({
+      reportProgress(options?.onProgress, {
         currentSegment: i,
         totalSegments: spans.length,
         fraction: spans.length > 0 ? i / spans.length : 1,
@@ -172,7 +162,7 @@ export async function runOfflineAudioTaggingSegmentation(
         span.startSample,
         span.endSample
       );
-      const result = normalizeAudioTaggingNativeResult(nativeRes, fallbackTopK);
+      const result = normalizeAudioTaggingNativeResult(nativeRes);
 
       const event: AudioTaggingSegmentEvent = {
         segmentIndex: i,
@@ -183,7 +173,7 @@ export async function runOfflineAudioTaggingSegmentation(
         result,
       };
       segments.push(event);
-      options?.onSegment?.(event);
+      callDataConsumer('onSegment', options?.onSegment, event);
 
       if (stagingLiveBufferId != null) {
         await appendLiveSegment(stagingLiveBufferId, {

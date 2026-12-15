@@ -6,6 +6,7 @@
 #include <mutex>
 
 #include "ort/OrtProviderLog.h"
+#include "../common/AsciiCase.h"
 
 #if defined(__has_include)
 #if __has_include(<onnxruntime/core/session/onnxruntime_c_api.h>)
@@ -29,6 +30,8 @@
 
 namespace sherpa_onnx {
 namespace {
+
+using sherpaonnx::ToLower;
 
 std::mutex& StateMutex() {
   static std::mutex m;
@@ -97,12 +100,6 @@ std::string Trim(const std::string& s) {
   while (b < e && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
   while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1]))) --e;
   return s.substr(b, e - b);
-}
-
-std::string ToLower(std::string_view raw) {
-  std::string out(raw);
-  for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return out;
 }
 
 // sherpa-onnx's ParseConfigFile format: key=value per line, # comments.

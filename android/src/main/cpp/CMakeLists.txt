@@ -132,7 +132,7 @@ else()
     message(STATUS "lexbor disabled (default). Set sherpaOnnxEnableLexbor=true to link document HTML extract.")
 endif()
 
-# Source files by domain (see docs/NATIVE_NAMING_CONVENTION.md). model_detect: subdirs common/stt/tts/enhancement/alignment; flat #includes via multiple include paths below.
+# Source files by domain (files in a feature directory are named sherpa-onnx-<feature>-<part>; the shared helpers in common/ use their own names). model_detect: subdirs common/stt/tts/enhancement/alignment; flat #includes via multiple include paths below.
 set(SOURCES
     ort/ApplyOrtProvider.cpp
     ort/CoreMlConfig.cpp
@@ -142,10 +142,15 @@ set(SOURCES
     ort/ProviderLadder.cpp
     alignment/sherpa_onnx_ctc_alignment.cpp
     alignment/sherpa_onnx_alignment_engine.cpp
+    alignment/alignment-engine.cpp
+    alignment/sherpa-onnx-alignment-init.cpp
     jni/alignment/sherpa-onnx-alignment-jni.cpp
     jni/module/sherpa-onnx-module-jni.cpp
-    jni/archive/sherpa-onnx-archive-helper.cpp
+    archive/sherpa-onnx-archive-extractor.cpp
+    archive/sherpa-onnx-archive-remove-tree.cpp
     jni/archive/sherpa-onnx-archive-jni.cpp
+    jni/cancel/so_cancel_jni.cpp
+    jni/jni_so_value.cpp
     jni/model_detect/common/sherpa-onnx-model-detect-helper.cpp
     jni/model_detect/common/sherpa-onnx-detect-jni-common.cpp
     jni/model_detect/common/sherpa-onnx-model-detect-unified.cpp
@@ -178,6 +183,7 @@ set(SOURCES
     jni/model_detect/enhancement/sherpa-onnx-validate-enhancement.cpp
     jni/model_detect/enhancement/sherpa-onnx-enhancement-detect-wrapper.cpp
     enhancement/sherpa-onnx-enhancement-wrapper.cpp
+    enhancement/sherpa-onnx-enhancement-init.cpp
     jni/enhancement/sherpa-onnx-enhancement-jni.cpp
     jni/model_detect/separation/sherpa-onnx-model-detect-separation.cpp
     jni/model_detect/separation/sherpa-onnx-validate-separation.cpp
@@ -190,6 +196,7 @@ set(SOURCES
     jni/model_detect/diarization/sherpa-onnx-validate-diarization.cpp
     jni/model_detect/diarization/sherpa-onnx-diarization-detect-wrapper.cpp
     separation/sherpa-onnx-separation-wrapper.cpp
+    separation/sherpa-onnx-separation-init.cpp
     jni/separation/sherpa-onnx-separation-jni.cpp
     diarization/powerset.cpp
     diarization/pyannote-segmentation-model.cpp
@@ -199,6 +206,8 @@ set(SOURCES
     diarization/diarization-session.cpp
     diarization/pyannote-segmentation-session.cpp
     diarization/sherpa-onnx-diarization-wrapper.cpp
+    diarization/sherpa-onnx-diarization-offline-init.cpp
+    diarization/sherpa-onnx-diarization-streaming-init.cpp
     diarization/sortformer-fbank.cpp
     diarization/sortformer-post-processor.cpp
     diarization/sortformer-streaming-model.cpp
@@ -209,6 +218,7 @@ set(SOURCES
     speaker-embedding/speaker-embedding-runner.cpp
     speaker-embedding/speaker-embedding-manager.cpp
     speaker-embedding/sherpa-onnx-speaker-embedding-wrapper.cpp
+    speaker-embedding/sherpa-onnx-speaker-embedding-init.cpp
     jni/speaker-embedding/sherpa-onnx-speaker-embedding-jni.cpp
     jni/model_detect/punctuation/sherpa-onnx-punctuation-catalog-metadata.cpp
     jni/model_detect/punctuation/sherpa-onnx-punctuation-online-guard.cpp
@@ -228,6 +238,7 @@ set(SOURCES
     jni/model_detect/slid/sherpa-onnx-validate-slid.cpp
     jni/model_detect/slid/sherpa-onnx-slid-detect-wrapper.cpp
     slid/sherpa-onnx-slid-wrapper.cpp
+    slid/sherpa-onnx-language-id-init.cpp
     jni/slid/sherpa-onnx-slid-jni.cpp
     jni/model_detect/kws/sherpa-onnx-model-detect-kws.cpp
     jni/model_detect/kws/sherpa-onnx-validate-kws.cpp
@@ -237,25 +248,35 @@ set(SOURCES
     jni/model_detect/audio_tagging/sherpa-onnx-validate-audio-tagging.cpp
     jni/model_detect/audio_tagging/sherpa-onnx-audio-tagging-detect-wrapper.cpp
     audio_tagging/sherpa-onnx-audio-tagging-wrapper.cpp
+    audio_tagging/sherpa-onnx-audio-tagging-init.cpp
     jni/audio_tagging/sherpa-onnx-audio-tagging-jni.cpp
     punctuation/sherpa-onnx-punct-engine-wrapper.cpp
+    punctuation/sherpa-onnx-punctuation-init.cpp
     jni/punctuation/sherpa-onnx-punctuation-jni.cpp
     vad/sherpa-onnx-vad-engine-wrapper.cpp
+    vad/sherpa-onnx-vad-init.cpp
     jni/vad/sherpa-onnx-vad-jni.cpp
     kws/sherpa-onnx-kws-engine-wrapper.cpp
+    kws/sherpa-onnx-kws-init.cpp
     jni/kws/sherpa-onnx-kws-jni.cpp
     stt/sherpa-onnx-stt-engine-wrapper.cpp
+    stt/sherpa-onnx-stt-init.cpp
+    stt/sherpa-onnx-stt-model-options.cpp
     stt/sherpa-onnx-stt-offline-config.cpp
+    stt/sherpa-onnx-stt-text-options.cpp
     stt/sherpa-onnx-stt-qnn-config.cpp
     jni/stt/sherpa-onnx-stt-jni.cpp
     stt/sherpa-onnx-online-stt-engine-wrapper.cpp
+    stt/sherpa-onnx-online-stt-init.cpp
     jni/stt/sherpa-onnx-online-stt-jni.cpp
     tts/sherpa-onnx-tts-engine-wrapper.cpp
+    tts/sherpa-onnx-tts-init.cpp
+    tts/sherpa-onnx-tts-generation-options.cpp
     jni/tts/sherpa-onnx-tts-jni.cpp
     audiobuffer/AudioRegistry.cpp
     audiobuffer/ByteBufferPool.cpp
     audiobuffer/PaResample.cpp
-    jni/audiobuffer/SherpaOnnxJSI.cpp
+    audiobuffer/SherpaOnnxJSI.cpp
     jni/audiobuffer/SherpaOnnxJSIInstall.cpp
     jni/audiobuffer/sherpa-onnx-audiobuffer-jni.cpp
     textbuffer/TextRegistry.cpp
@@ -268,10 +289,11 @@ set(SOURCES
     common/BufAccess.cpp
     common/CodedSplit.cpp
     common/LiveStartWire.cpp
+    common/events/LiveSegmentAppendedJsValue.cpp
+    common/events/LiveTextEventsJsValue.cpp
     jni/livestart/sherpa-onnx-livestart-jni.cpp
     jni/segmentbuffer/sherpa-onnx-segmentbuffer-jni.cpp
     jni/segmentbuffer/sherpa-onnx-segengine-jni.cpp
-    jni/audio/audio_f32le_to_format.cpp
     jni/audio/AudioDecodeSession.cpp
     jni/audio/AudioVisualization.cpp
     jni/audio/AudioVisualizationSidecar.cpp
@@ -300,10 +322,12 @@ set(SOURCES
     ocr/OcrDetect.cpp
     ocr/OcrTextUtils.cpp
     ocr/OcrEngine.cpp
+    ocr/sherpa-onnx-ocr-init.cpp
     ocr/OcrBackendLoad.cpp
     ocr/OcrReadingOrder.cpp
     ocr/OcrTextData.cpp
     ocr/OcrTextPopulate.cpp
+    ocr/OcrRecognizeJsValue.cpp
     ocr/OcrRecognizeContext.cpp
     ocr/OcrRecognizeSpec.cpp
     ocr/OcrCapabilities.cpp
@@ -766,12 +790,12 @@ target_include_directories(sherpaonnx PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/textbuffer
     ${CMAKE_CURRENT_SOURCE_DIR}/segmentbuffer
     ${CMAKE_CURRENT_SOURCE_DIR}/common
+    ${CMAKE_CURRENT_SOURCE_DIR}/common/events
     ${ORT_INCLUDE_DIR}
     # Flat ORT C++ API includes (onnxruntime_cxx_api.h) used by diarization + ort_guard_utils
     ${ORT_INCLUDE_DIR}/onnxruntime/core/session
     ${CMAKE_CURRENT_SOURCE_DIR}/jni
     ${CMAKE_CURRENT_SOURCE_DIR}/jni/module
-    ${CMAKE_CURRENT_SOURCE_DIR}/jni/archive
     ${CMAKE_CURRENT_SOURCE_DIR}/jni/model_detect/common
     ${CMAKE_CURRENT_SOURCE_DIR}/jni/model_detect/stt
     ${CMAKE_CURRENT_SOURCE_DIR}/jni/model_detect/tts

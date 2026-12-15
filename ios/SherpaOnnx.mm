@@ -18,6 +18,16 @@
 #import <React/RCTLog.h>
 #import <AVFoundation/AVFoundation.h>
 #import "audio/session/PaAudioSessionCoordinator.h"
+#include "SoShutdown.h"
+#include "pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
+#include "audio-tagging/core/AudioTaggingBridgeState.h"
+#include "diarization/core/DiarizationBridgeState.h"
+#include "enhancement/core/EnhancementBridgeState.h"
+#include "kws/core/KwsBridgeState.h"
+#include "ocr/core/OcrBridgeState.h"
+#include "slid/core/LanguageIdBridgeState.h"
+#include "speaker-embedding-registry.h"
+#include "tts/engine/TtsEngineStore.h"
 #include "pcm/PcmPlayerRegistry.h"
 #include "AudioRegistry.h"
 #include "TextRegistry.h"
@@ -33,10 +43,6 @@
 // Defined in SherpaOnnx+PipelineAudioMic.mm
 extern void paMicStopQueue(void);
 extern void paMicInstallSessionHandler(SherpaOnnx *module);
-// ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm
-extern "C" void sherpaonnx_punct_offline_invalidate_all(void);
-extern "C" void sherpaonnx_punct_online_invalidate_all(void);
-extern "C" void sherpaonnx_alignment_invalidate(SherpaOnnx *module);
 extern "C" void paCancelAllDecodes(void);
 // ios/textbuffer/bridge/SherpaOnnx+TextBuffer.mm
 extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
@@ -56,6 +62,12 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 {
     self = [super initWithDisabledObservation];
     if (self) {
+        try {
+            _pipelineInvalidated = sherpaonnx::SoNewPipelineInvalidation();
+        } catch (...) {
+            NSLog(@"[SherpaOnnx] Failed to allocate pipeline invalidation token");
+            return nil;
+        }
         txt_set_partial_event_module(self);
         paMicInstallSessionHandler(self);
         [self autoInstallJSI];
@@ -79,19 +91,43 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 
 - (void)invalidate
 {
-    SherpaMemoryPressureSetHandler(nil);
-    txt_set_partial_event_module(nil);
-    paMicInstallSessionHandler(nil);
-    paMicStopQueue();
-    paCancelAllDecodes();
+    // Watchers stop their workers off the module method queue, including late starts.
+    if (_pipelineInvalidated) _pipelineInvalidated->store(true);
+    SoInvalidateStep("memory pressure", [] { SherpaMemoryPressureSetHandler(nil); });
+    SoInvalidateStep("text events", [] { txt_set_partial_event_module(nil); });
+    SoInvalidateStep("mic events", [] { paMicInstallSessionHandler(nil); });
+    SoInvalidateStep("mic", paMicStopQueue);
+    SoInvalidateStep("decodes", paCancelAllDecodes);
+
+    SoInvalidateStep("TTS runs", [] { sherpaonnx::TtsRuns().StopEverything(); });
+    SoInvalidateStep("diarization runs", [] { sherpaonnx::DiarizationRuns().StopEverything(); });
+    SoInvalidateStep("embedding runs", [] { sherpaonnx::SpeakerEmbeddingRuns().StopEverything(); });
+    SoInvalidateStep("OCR runs", [] { sherpa_onnx::ocr::OcrRuns().StopEverything(); });
+
+    sherpaonnx_stt_invalidate_all();
+    sherpaonnx_online_stt_invalidate_all();
+    SoShutdownEngines("TTS", g_tts_engines);
+    sherpaonnx_vad_invalidate_all();
+    SoShutdownEngines("KWS", KwsEngines());
+    SoShutdownEngines("language ID", SlidEngines());
+    SoShutdownEngines("audio tagging", AudioTaggingEngines());
+    SoShutdownEngines("enhancement offline", sherpaonnx::enhancement::bridge::g_enhancement_engines);
+    SoShutdownEngines("enhancement online", sherpaonnx::enhancement::bridge::g_online_enhancement_engines);
+    sherpaonnx_separation_invalidate_all();
+    SoShutdownEngines("diarization offline", DiarizationOfflineEngines());
+    SoShutdownEngines("diarization streaming", DiarizationStreamingEngines());
+    SoShutdownEngines("OCR", OcrEngines());
+    SoShutdownEngines("speaker embedding extractors", sherpaonnx::SpeakerEmbeddingExtractors());
+    SoShutdownEngines("speaker embedding managers", sherpaonnx::SpeakerEmbeddingManagers());
     sherpaonnx_punct_offline_invalidate_all();
     sherpaonnx_punct_online_invalidate_all();
-    sherpaonnx_alignment_invalidate(self);
-    txt_release_all_entries();
-    seg_release_all_entries();
-    slm_release_all_link_maps();
-    pcmPlayerDestroyAll();
-    [[PaAudioSessionCoordinator shared] resetAll];
+    sherpaonnx_alignment_invalidate();
+
+    SoInvalidateStep("text buffers", [] { txt_release_all_entries(); });
+    SoInvalidateStep("segment buffers", [] { seg_release_all_entries(); });
+    SoInvalidateStep("segment link maps", [] { slm_release_all_link_maps(); });
+    SoInvalidateStep("PCM players", [] { pcmPlayerDestroyAll(); });
+    SoInvalidateStep("audio session", [] { [[PaAudioSessionCoordinator shared] resetAll]; });
     [super invalidate];
 }
 
@@ -109,7 +145,7 @@ extern "C" void txt_set_partial_event_module(SherpaOnnx *module);
 
 - (NSArray<NSString *> *)supportedEvents
 {
-    return @[ @"extractArchiveProgress", @"pipelineLiveAudioChunk", @"pipelineLiveAudioError", @"pipelineLiveMicEvent", @"pipelineAudioInputsChanged", @"pipelineLiveTextPartial", @"pipelineLiveTextError", @"pipelineLiveTextSegmentAppended", @"pipelineLiveSegmentAppended", @"pipelineLiveSegmentError", @"fileIOProgress", @"decodeProgress", @"decodeComplete", @"audioSaveProgress", @"visualizationProgress", @"ttsGenerateProgress", @"streamingPipelineCompleted", @"pcmPlayerEnded", @"pcmPlayerPosition", @"vadEvent", @"diarizationProgress", @"separationProgress", @"SherpaOnnxDiarizationEvent", @"sherpaForegroundDownloadBegin", @"sherpaForegroundDownloadProgress", @"sherpaForegroundDownloadComplete", @"sherpaForegroundDownloadError", @"sherpaAssetPackDeliveryProgress", @"SherpaOnnxImageProgress", @"SherpaOnnxImageLiveEvent", @"SherpaOnnxOcrProgress", @"SherpaOnnxPdfProgress", @"SherpaOnnxDocProgress", @"SherpaOnnxVideoEvent", @"SherpaOnnxVideoPreviewEvent", @"SherpaOnnxCodecEvent", @"sherpaMemoryPressure" ];
+    return @[ @"extractArchiveProgress", @"pipelineLiveAudioChunk", @"pipelineLiveAudioError", @"pipelineLiveMicEvent", @"pipelineAudioInputsChanged", @"pipelineLiveTextPartial", @"pipelineLiveTextSegmentAppended", @"pipelineLiveSegmentAppended", @"fileIOProgress", @"decodeProgress", @"decodeComplete", @"audioSaveProgress", @"visualizationProgress", @"ttsGenerateProgress", @"streamingPipelineCompleted", @"pcmPlayerEnded", @"pcmPlayerPosition", @"vadEvent", @"diarizationProgress", @"separationProgress", @"SherpaOnnxDiarizationEvent", @"sherpaForegroundDownloadBegin", @"sherpaForegroundDownloadProgress", @"sherpaForegroundDownloadComplete", @"sherpaForegroundDownloadError", @"sherpaAssetPackDeliveryProgress", @"SherpaOnnxImageProgress", @"SherpaOnnxImageLiveEvent", @"SherpaOnnxOcrProgress", @"SherpaOnnxPdfProgress", @"SherpaOnnxDocProgress", @"SherpaOnnxVideoEvent", @"SherpaOnnxVideoPreviewEvent", @"SherpaOnnxCodecEvent", @"sherpaMemoryPressure" ];
 }
 
 - (void)addListener:(NSString *)eventName
@@ -310,14 +346,23 @@ static std::vector<uint8_t> SherpaDecodeModelBase64(NSString *modelBase64) {
     SherpaProbeProvider(@"coreml", @"COREML", modelBase64, provider, hasANE ? 1 : 0, resolve, reject);
 }
 
+/** Archive work runs here, off the module's serial method queue, so a cancel (and every other call)
+ * is not blocked behind a long extraction. */
+static dispatch_queue_t SherpaArchiveWorkQueue(void)
+{
+    return dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
+}
+
 - (void)probeArchive:(NSString *)sourcePath
        expectedBytes:(NSNumber *)expectedBytes
              resolve:(RCTPromiseResolveBlock)resolve
               reject:(RCTPromiseRejectBlock)reject
 {
     (void)reject;
-    SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
-    resolve([helper probe:sourcePath expectedBytes:expectedBytes]);
+    dispatch_async(SherpaArchiveWorkQueue(), ^{
+        SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
+        resolve([helper probe:sourcePath expectedBytes:expectedBytes]);
+    });
 }
 
 - (void)extractArchive:(NSString *)sourcePath
@@ -335,24 +380,30 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
     (void)showNotificationsEnabled;
     (void)notificationTitle;
     (void)notificationText;
+    (void)reject;
     const BOOL skipProbe = skipIntegrityProbe != nil && [skipIntegrityProbe boolValue];
-    SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
-    NSDictionary *result = [helper extract:sourcePath
-                                targetPath:targetPath
-                                     force:force
-                               skipEntries:(int)skipEntries
-                               operationId:operationId
-                        skipIntegrityProbe:skipProbe
-                                  progress:^(long long bytes, long long totalBytes, double percent, int entryIndex) {
-        [self sendEventWithName:@"extractArchiveProgress"
-                           body:@{ @"sourcePath": sourcePath,
-                                   @"operationId": operationId ?: @"",
-                                   @"bytes": @(bytes),
-                                   @"totalBytes": @(totalBytes),
-                                   @"percent": @(percent),
-                                   @"entryIndex": @(entryIndex) }];
-    }];
-    resolve(result);
+    // Registered on the method queue before the work is queued: a cancelExtraction that arrives
+    // before the extraction starts is honoured (it then resolves paused).
+    [SherpaOnnxArchiveHelper beginOperation:operationId];
+    dispatch_async(SherpaArchiveWorkQueue(), ^{
+        SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
+        NSDictionary *result = [helper extract:sourcePath
+                                    targetPath:targetPath
+                                         force:force
+                                   skipEntries:(int)skipEntries
+                                   operationId:operationId
+                            skipIntegrityProbe:skipProbe
+                                      progress:^(long long bytes, long long totalBytes, double percent, int entryIndex) {
+            [self sendEventWithName:@"extractArchiveProgress"
+                               body:@{ @"sourcePath": sourcePath,
+                                       @"operationId": operationId ?: @"",
+                                       @"bytes": @(bytes),
+                                       @"totalBytes": @(totalBytes),
+                                       @"percent": @(percent),
+                                       @"entryIndex": @(entryIndex) }];
+        }];
+        resolve(result);
+    });
 }
 
 - (void)extractArchiveFromAsset:(NSString *)assetPath
@@ -394,14 +445,31 @@ showNotificationsEnabled:(NSNumber *)showNotificationsEnabled
              resolve:(RCTPromiseResolveBlock)resolve
              reject:(RCTPromiseRejectBlock)reject
 {
-    SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
-    NSError *error = nil;
-    NSString *digest = [helper computeFileSha256:filePath error:&error];
-    if (error || !digest) {
-        reject(@"DOWNLOAD_CHECKSUM_FAILED", error.localizedDescription ?: @"Failed to compute SHA-256", error);
-        return;
-    }
-    resolve(digest);
+    dispatch_async(SherpaArchiveWorkQueue(), ^{
+        SherpaOnnxArchiveHelper *helper = [SherpaOnnxArchiveHelper new];
+        NSError *error = nil;
+        NSString *digest = [helper computeFileSha256:filePath error:&error];
+        if (error || !digest) {
+            reject(@"DOWNLOAD_CHECKSUM_FAILED", error.localizedDescription ?: @"Failed to compute SHA-256", error);
+            return;
+        }
+        resolve(digest);
+    });
+}
+
+- (void)removeFileTree:(NSString *)path
+               resolve:(RCTPromiseResolveBlock)resolve
+                reject:(RCTPromiseRejectBlock)reject
+{
+    dispatch_async(SherpaArchiveWorkQueue(), ^{
+        NSError *error = [SherpaOnnxArchiveHelper removeFileTree:path];
+        if (error != nil) {
+            NSString *code = error.userInfo[@"code"];
+            reject(code.length > 0 ? code : @"FILEIO_WRITE_FAILED", error.localizedDescription, error);
+            return;
+        }
+        resolve(nil);
+    });
 }
 
 - (void)getAssetPackPath:(NSString *)packName

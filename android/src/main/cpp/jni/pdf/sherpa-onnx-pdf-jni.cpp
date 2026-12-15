@@ -14,25 +14,11 @@
 #include "pdf/PdfTextLayerExtractor.h"
 #include "pdf/PdfTextPopulate.h"
 #include "pdf/PdfTypes.h"
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
 
 namespace {
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) return nullptr;
-  jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID put = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!init || !put) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jobject map = env->NewObject(mapClass, init);
-  env->DeleteLocalRef(mapClass);
-  if (outPut) *outPut = put;
-  return map;
-}
 
 void PutString(JNIEnv* env, jobject map, jmethodID put, const char* key,
                const std::string& value) {
@@ -81,14 +67,6 @@ void PutBool(JNIEnv* env, jobject map, jmethodID put, const char* key,
   env->DeleteLocalRef(boolClass);
 }
 
-std::string JstringToStd(JNIEnv* env, jstring js) {
-  if (!js) return {};
-  const char* c = env->GetStringUTFChars(js, nullptr);
-  std::string s = c ? c : "";
-  if (c) env->ReleaseStringUTFChars(js, c);
-  return s;
-}
-
 }  // namespace
 
 extern "C" {
@@ -126,13 +104,13 @@ Java_com_sherpaonnx_pdf_PdfNative_nativeExtractTextLayer(
       env->GetIntArrayRegion(pagesOrNull, 0, pn, opts.pages.data());
     }
   }
-  opts.password = JstringToStd(env, passwordOrNull);
-  if (JstringToStd(env, layoutOrNull) == "paragraphs") {
+  opts.password = sherpaonnx::JStringToUtf8(env, passwordOrNull);
+  if (sherpaonnx::JStringToUtf8(env, layoutOrNull) == "paragraphs") {
     opts.layout = sherpa_onnx::pdf::PdfTextLayout::kParagraphs;
   }
 
   const auto result = sherpa_onnx::pdf::ExtractPdfTextLayer(
-      sherpa_onnx::fileio::MakeSeekableSource(JstringToStd(env, jpath), fd),
+      sherpa_onnx::fileio::MakeSeekableSource(sherpaonnx::JStringToUtf8(env, jpath), fd),
       opts);
   if (!result.ok) {
     PutBool(env, map, put, "ok", JNI_FALSE);
@@ -143,7 +121,7 @@ Java_com_sherpaonnx_pdf_PdfNative_nativeExtractTextLayer(
     return map;
   }
   std::string popErr;
-  if (!sherpa_onnx::pdf::PopulateTextFromPdf(JstringToStd(env, textOutBufferId), result,
+  if (!sherpa_onnx::pdf::PopulateTextFromPdf(sherpaonnx::JStringToUtf8(env, textOutBufferId), result,
                                              &popErr)) {
     PutBool(env, map, put, "ok", JNI_FALSE);
     PutString(env, map, put, "errorCode", sherpa_onnx::pdf::kErrInvalidArgument);
@@ -196,7 +174,7 @@ Java_com_sherpaonnx_pdf_PdfNative_nativeRasterizePages(
   if (!map) return nullptr;
 
   const auto src =
-      sherpa_onnx::fileio::MakeSeekableSource(JstringToStd(env, jpath), fd);
+      sherpa_onnx::fileio::MakeSeekableSource(sherpaonnx::JStringToUtf8(env, jpath), fd);
 
   std::vector<int> pages;
   if (pagesOrNull != nullptr) {
@@ -208,14 +186,10 @@ Java_com_sherpaonnx_pdf_PdfNative_nativeRasterizePages(
   }
 
   const int useDpi = dpi > 0 ? dpi : 144;
-  const std::string password = JstringToStd(env, passwordOrNull);
+  const std::string password = sherpaonnx::JStringToUtf8(env, passwordOrNull);
   bool lazy = false;
   if (strategyOrNull != nullptr) {
-    const char* raw = env->GetStringUTFChars(strategyOrNull, nullptr);
-    if (raw) {
-      lazy = std::string(raw) == "lazy-lru";
-      env->ReleaseStringUTFChars(strategyOrNull, raw);
-    }
+    lazy = sherpaonnx::JStringToUtf8(env, strategyOrNull) == "lazy-lru";
   }
 
   if (lazy) {

@@ -7,8 +7,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
@@ -35,7 +33,9 @@ import com.sherpaonnx.audiotagging.facade.SherpaOnnxAudioTaggingHelper
 import com.sherpaonnx.audiotagging.facade.SherpaOnnxAudioTaggingLivePipelineHelper
 import com.sherpaonnx.enhancement.facade.SherpaOnnxEnhancementHelper
 import com.sherpaonnx.separation.facade.SherpaOnnxSeparationHelper
+import com.sherpaonnx.speakerembedding.core.SpeakerEmbeddingErrorCodes
 import com.sherpaonnx.speakerembedding.facade.SherpaOnnxSpeakerEmbeddingHelper
+import com.sherpaonnx.speakeridentification.core.SpeakerIdentificationErrorCodes
 import com.sherpaonnx.speakeridentification.facade.SherpaOnnxSpeakerIdentificationLivePipelineHelper
 import com.sherpaonnx.diarization.facade.SherpaOnnxDiarizationHelper
 import com.sherpaonnx.punctuation.facade.SherpaOnnxOfflinePunctuationLivePipelineHelper
@@ -51,19 +51,20 @@ import com.sherpaonnx.stt.facade.SherpaOnnxOfflineSttLivePipelineHelper
 import com.sherpaonnx.stt.facade.SherpaOnnxOnlineSttHelper
 import com.sherpaonnx.stt.facade.SherpaOnnxSttHelper
 import com.sherpaonnx.tts.core.SherpaOnnxTtsCoordinator
+import com.sherpaonnx.tts.core.TtsErrorCodes
 import com.sherpaonnx.tts.facade.SherpaOnnxCommonTtsHelper
 import com.sherpaonnx.tts.facade.SherpaOnnxOfflineTtsHelper
 import com.sherpaonnx.vad.facade.SherpaOnnxVadHelper
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 @ReactModule(name = SherpaOnnxModule.NAME)
 class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   NativeSherpaOnnxSpec(reactContext) {
 
-  private val mainHandler = Handler(Looper.getMainLooper())
 
   private val memoryPressureMonitor =
     com.sherpaonnx.memory.MemoryPressureMonitor(reactContext)
@@ -72,41 +73,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     SherpaOnnxNativeLoader.ensureLoaded()
     instance = this
     memoryPressureMonitor.install()
-    com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge.emitSegmentAppended = { segmentBufferId, rec, segIdx, totalSeg ->
-      try {
-        val eventEmitter = reactApplicationContext
-          .getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        val annotation = com.sherpaonnx.segment.engine.SegmentationEngineRegistry
-          .peekSegmentAnnotation(rec.id)
-        val m = com.facebook.react.bridge.Arguments.createMap()
-        m.putString("segmentBufferId", segmentBufferId)
-        m.putString("segmentId", rec.id)
-        m.putString("kind", rec.kind)
-        m.putInt("segmentIndex", segIdx)
-        m.putInt("totalSegments", totalSeg)
-        m.putString("sourceAudioBufferId", rec.sourceAudioBufferId)
-        m.putInt("startSample", rec.startSample)
-        m.putInt("endSample", rec.endSample)
-        m.putInt("sampleRate", rec.sampleRate)
-        m.putDouble("durationUs", rec.durationUs.toDouble())
-        if (annotation != null) {
-          m.putString("reason", annotation.reason)
-          m.putString("source", annotation.source)
-          m.putDouble("createdAtMs", annotation.createdAtMs.toDouble())
-        } else {
-          m.putString("reason", "manual_commit")
-          m.putString("source", "manual")
-          m.putDouble("createdAtMs", System.currentTimeMillis().toDouble())
-        }
-        rec.confidence?.let { m.putDouble("confidence", it) }
-        // Notify-only: pull payload via getLiveSegmentBufferSegments / readLiveSegment.
-        eventEmitter.emit("pipelineLiveSegmentAppended", m)
-      } catch (_: Exception) {
-      }
+    com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge.emitSegmentAppended = { payload ->
+      // Notify-only: pull payload via getLiveSegmentBufferSegments / readLiveSegment.
+      com.sherpaonnx.events.LiveEvents.emitSegmentAppended(reactApplicationContext, payload)
     }
-    com.sherpaonnx.text.pipeline.TextPipelineRegistry.liveTextPartialEmitter = { entry, source ->
-      maybeEmitLiveTextPartial(entry, source)
-    }
+    com.sherpaonnx.textbuffer.LiveTextPartialDelivery.install(reactApplicationContext)
     tryInstallJsiBindings()
     installForegroundDownloadEvents()
   }
@@ -178,16 +149,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  private val pipelinesInvalidated = AtomicBoolean(false)
   private val assetHelper = SherpaOnnxAssetHelper(reactApplicationContext, NAME)
-  private val sttHelper = SherpaOnnxSttHelper(
-    reactApplicationContext,
-    { modelDir, assetName, modelType, quantization, debug ->
-      Companion.nativeDetectSttModel(modelDir, assetName, modelType, quantization, debug)
-    },
-    NAME
-  )
-  private val onlineSttHelper = SherpaOnnxOnlineSttHelper(reactApplicationContext, NAME)
-  private val kwsHelper = SherpaOnnxKwsHelper(reactApplicationContext)
+  private val sttHelper = SherpaOnnxSttHelper(pipelinesInvalidated, reactApplicationContext, NAME)
+  private val onlineSttHelper = SherpaOnnxOnlineSttHelper(pipelinesInvalidated, reactApplicationContext, NAME)
+  private val kwsHelper = SherpaOnnxKwsHelper(pipelinesInvalidated, reactApplicationContext)
   private val offlineSttLivePipelineHelper = SherpaOnnxOfflineSttLivePipelineHelper(
     reactApplicationContext,
     sttHelper,
@@ -221,6 +187,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
   private val ttsHelper = SherpaOnnxTtsCoordinator(
+    pipelinesInvalidated,
     reactApplicationContext,
     { modelDir, assetName, modelType, quantization -> Companion.nativeDetectTtsModel(modelDir, assetName, modelType, quantization) },
   )
@@ -231,14 +198,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     ConcurrentHashMap<String, com.sherpaonnx.fileio.DemuxableOpenedSource>()
   private val alignmentHelper = SherpaOnnxAlignmentHelper()
   private val enhancementHelper = SherpaOnnxEnhancementHelper(
+    pipelinesInvalidated,
     reactApplicationContext,
     { modelDir, assetName, modelType, quantization -> Companion.nativeDetectEnhancementModel(modelDir, assetName, modelType, quantization) }
   )
   private val separationHelper = SherpaOnnxSeparationHelper(
+    pipelinesInvalidated,
     reactApplicationContext,
     { modelDir, assetName, modelType, quantization -> Companion.nativeDetectSeparationModel(modelDir, assetName, modelType, quantization) }
   )
   private val speakerEmbeddingHelper = SherpaOnnxSpeakerEmbeddingHelper(
+    pipelinesInvalidated,
     { modelDir, assetName, modelType, quantization ->
       Companion.nativeDetectSpeakerEmbeddingModel(modelDir, assetName, modelType, quantization)
     }
@@ -250,23 +220,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       NAME,
     )
   private val diarizationHelper = SherpaOnnxDiarizationHelper(
+    pipelinesInvalidated,
     reactApplicationContext,
     { modelDir, assetName, modelType, quantization ->
       Companion.nativeDetectDiarizationModel(modelDir, assetName, modelType, quantization)
     }
   )
-  private val languageIdHelper = SherpaOnnxLanguageIdHelper()
+  private val languageIdHelper = SherpaOnnxLanguageIdHelper(pipelinesInvalidated)
   private val languageIdLivePipelineHelper =
     SherpaOnnxLanguageIdLivePipelineHelper(
       reactApplicationContext,
       languageIdHelper,
       NAME,
     )
-  private val audioTaggingHelper = SherpaOnnxAudioTaggingHelper(
-    { modelDir, assetName, modelType, quantization ->
-      Companion.nativeDetectAudioTaggingModel(modelDir, assetName, modelType, quantization)
-    }
-  )
+  private val audioTaggingHelper = SherpaOnnxAudioTaggingHelper(pipelinesInvalidated)
   private val audioTaggingLivePipelineHelper =
     SherpaOnnxAudioTaggingLivePipelineHelper(
       reactApplicationContext,
@@ -275,12 +242,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
   private val archiveHelper = SherpaOnnxArchiveHelper()
   private val vadHelper = SherpaOnnxVadHelper(
+    pipelinesInvalidated,
     reactApplicationContext,
     { modelDir, assetName, modelType, quantization ->
       Companion.nativeDetectVadModel(modelDir, assetName, modelType, quantization)
     }
   )
   private val punctuationHelper = SherpaOnnxPunctuationHelper(
+    pipelinesInvalidated,
     { modelDir, assetName, modelType, quantization ->
       Companion.nativeDetectPunctuationModel(modelDir, assetName, modelType, quantization)
     }
@@ -295,12 +264,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     com.sherpaonnx.document.facade.SherpaOnnxDocumentHelper(reactApplicationContext)
   private val readerHelper =
     com.sherpaonnx.reader.facade.SherpaOnnxReaderHelper(reactApplicationContext)
-  private val onlinePunctuationHelper = SherpaOnnxOnlinePunctuationHelper(
-    reactApplicationContext,
-    { modelDir, assetName, modelType, quantization ->
-      Companion.nativeDetectPunctuationModel(modelDir, assetName, modelType, quantization)
-    }
-  )
+  private val onlinePunctuationHelper = SherpaOnnxOnlinePunctuationHelper(pipelinesInvalidated, reactApplicationContext)
   private val offlinePunctuationLivePipelineHelper =
     SherpaOnnxOfflinePunctuationLivePipelineHelper(
       reactApplicationContext,
@@ -309,51 +273,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
   private var inputDevicesListenerRemove: (() -> Unit)? = null
   @Volatile private var micToLiveSink: com.sherpaonnx.audio.pipeline.MicToLiveBufferSink? = null
-  private fun maybeEmitLiveTextPartial(
-    entry: com.sherpaonnx.text.pipeline.LiveTextEntry,
-    source: String,
-  ) {
-    com.sherpaonnx.textbuffer.LiveTextPartialEmitPolicy.maybeEmit(
-      reactApplicationContext,
-      entry,
-      source,
-    )
-  }
-
   private fun emitLiveTextSegment(
     liveBufferId: String,
     segment: com.sherpaonnx.text.pipeline.TextSegment,
     totalSegments: Int,
   ) {
-    // Notify-only: pull text/meta via getLiveTextBufferSegments.
-    val snapshotSource = segment.source
-    val snapshotIndex = segment.segmentIndex
-    val utf16Length = segment.text.length
-
-    val emit = Runnable {
-      try {
-        val eventEmitter = reactApplicationContext
-          .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        val payload = Arguments.createMap().apply {
-          putString("liveBufferId", liveBufferId)
-          putInt("totalSegments", totalSegments)
-          putString("source", snapshotSource)
-          putInt("segmentIndex", snapshotIndex)
-          putInt("utf16Length", utf16Length)
-        }
-        eventEmitter.emit("pipelineLiveTextSegmentAppended", payload)
-      } catch (e: Exception) {
-        android.util.Log.w(
-          "SherpaOnnxText",
-          "[SherpaOnnx:text] emitLiveTextSegment failed: ${e.message}",
-        )
-      }
-    }
-    if (Looper.myLooper() == Looper.getMainLooper()) {
-      emit.run()
-    } else {
-      mainHandler.post(emit)
-    }
+    com.sherpaonnx.events.LiveEvents.emitTextSegmentAppended(
+      reactApplicationContext,
+      liveBufferId,
+      segment,
+      totalSegments,
+      onMainThread = true,
+    )
   }
 
   private fun normalizeInputDeviceKind(type: Int): String =
@@ -429,24 +360,26 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun invalidate() {
+    StreamingPipelineRegistry.invalidate(pipelinesInvalidated)
     super.invalidate()
     // A JS reload ends every running decode / ingest: an ingest blocked behind a reader that
     // stopped would otherwise keep its decode thread (and the buffer) for good.
-    decodeCancelFlags.values.forEach { it.set(true) }
+    com.sherpaonnx.cancel.NativeCancel.cancelGroup(com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
     memoryPressureMonitor.uninstall()
     inputDevicesListenerRemove?.invoke()
     inputDevicesListenerRemove = null
     micToLiveSink?.stop()
     micToLiveSink = null
-    com.sherpaonnx.text.pipeline.TextPipelineRegistry.liveTextPartialEmitter = null
-    com.sherpaonnx.textbuffer.LiveTextPartialEmitPolicy.clearThrottleState()
+    com.sherpaonnx.textbuffer.LiveTextPartialDelivery.uninstall(reactApplicationContext)
     modelLifecycleRunner.shutdown()
     detectExecutor.shutdown()
+    sttHelper.shutdown()
     onlineSttHelper.shutdown()
     kwsHelper.shutdown()
     commonTtsHelper.shutdown()
     alignmentHelper.shutdown()
     enhancementHelper.shutdown()
+    separationHelper.shutdown()
     speakerEmbeddingHelper.shutdown()
     diarizationHelper.shutdown()
     languageIdHelper.shutdown()
@@ -889,6 +822,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     archiveHelper.computeFileSha256(filePath, promise)
   }
 
+  override fun removeFileTree(path: String, promise: Promise) {
+    archiveHelper.removeFileTree(path, promise)
+  }
+
   override fun startForegroundDownload(
     id: String,
     url: String,
@@ -1081,6 +1018,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         if (!quantization.isNullOrBlank()) {
           resultMap.putString("quantization", quantization)
         }
+        DetectPaths.putInto(resultMap, result)
         promise.resolve(resultMap)
       } catch (e: Exception) {
         android.util.Log.e(NAME, "STT_DETECT_FAILED: STT model detection failed: ${e.message}", e)
@@ -1132,12 +1070,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     chunkSize: Double?,
     promise: Promise
   ) {
-    runOffModuleThread("streamingStt:$instanceId", promise, "PIPELINE_FAILED") {
+    runOffModuleRun("streamingStt:$instanceId", promise, "PIPELINE_FAILED") {
       onlineSttHelper.startSttPipeline(
         instanceId = instanceId,
         audioInLiveBufferId = audioInLiveBufferId,
         textOutLiveBufferId = textOutLiveBufferId,
-        chunkSize = chunkSize?.toInt(),
+        chunkSize = chunkSize,
         promise = promise,
       )
     }
@@ -1150,7 +1088,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    runOffModuleThread("stt:$instanceId", promise, "STT_TRANSCRIBE_FAILED") {
+    runOffModuleRun("stt:$instanceId", promise, "STT_TRANSCRIBE_FAILED") {
       offlineSttLivePipelineHelper.startSttOfflineLivePipeline(
         instanceId = instanceId,
         audioInLiveBufferId = audioInLiveBufferId,
@@ -1163,51 +1101,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   // ==================== Pipeline Audio Buffers ====================
 
-  // Map of operationId → cancel flag for active decode operations
-  private val decodeCancelFlags = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
-
-  /**
-   * Mirrors [cancelFlag] into the native std::atomic<bool> at [cancelFlagAddr].
-   * Writes the native flag only on a real cancel, never on interrupt, and must be
-   * stopped via [stopNativeCancelBridge] before nativeFreeCancelFlag.
-   */
-  private fun startNativeCancelBridge(
-    cancelFlag: java.util.concurrent.atomic.AtomicBoolean,
-    cancelFlagAddr: Long,
-    operationId: String,
-  ): Thread {
-    val checker = Thread {
-      var interrupted = false
-      while (!cancelFlag.get()) {
-        try {
-          Thread.sleep(50)
-        } catch (_: InterruptedException) {
-          interrupted = true
-          break
-        }
-      }
-      if (!interrupted && cancelFlag.get()) {
-        android.util.Log.i("SherpaOnnx:cancel", "bridge set op=$operationId")
-        nativeSetCancelFlag(cancelFlagAddr, true)
-      }
-    }
-    checker.isDaemon = true
-    checker.start()
-    return checker
-  }
-
-  private fun stopNativeCancelBridge(checker: Thread, operationId: String) {
-    checker.interrupt()
-    var callerInterrupted = false
-    while (checker.isAlive) {
-      try {
-        checker.join()
-      } catch (_: InterruptedException) {
-        callerInterrupted = true
-      }
-    }
-    if (callerInterrupted) Thread.currentThread().interrupt()
-  }
   // Map of ingestId → ingest status for active file ingest operations
   private val fileIngestStatuses = java.util.concurrent.ConcurrentHashMap<String, FileIngestStatus>()
   private val decodeExecutor = java.util.concurrent.Executors.newCachedThreadPool { runnable ->
@@ -1226,6 +1119,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     "sherpa-model-lifecycle",
   ) { t -> android.util.Log.e(NAME, "model lifecycle task failed: ${t.message}", t) }
 
+  // All engine modules: init/re-init/destroy of an instance share one queue, its runs another, so a
+  // destroy never waits for a run (the engine is freed when the run's lease ends) but still
+  // follows a queued init of the same id.
+  private val instanceQueues = com.sherpaonnx.lifecycle.InstanceQueues(modelLifecycleRunner)
+
   /**
    * Runs [block] (which settles [promise] itself) off the module thread. [failCode] is only
    * used if something escapes the block, e.g. an OutOfMemoryError during a model load, so the
@@ -1241,7 +1139,44 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   private fun runOffModuleThread(key: String, promise: Promise, failCode: String, block: () -> Unit) {
-    val accepted = modelLifecycleRunner.run(key) {
+    runQueued(promise, failCode, block) { onDropped, task -> instanceQueues.lifecycle(key, onDropped, task) }
+  }
+
+  /** [runOffModuleThread] for a run of an instance: its own queue, not the init/destroy one. */
+  private fun runOffModuleRun(key: String, promise: Promise, failCode: String, block: () -> Unit) {
+    runQueued(promise, failCode, block) { onDropped, task -> instanceQueues.run(key, onDropped, task) }
+  }
+
+  /**
+   * [runOffModuleRun] that says whether the run was queued (a caller that holds a resource frees it
+   * when not), and frees that resource through [onDropped] when the module shuts down while the run
+   * is still queued (the promise rejects either way, once: [onDropped] returns true when a cancel or
+   * quiesce already rejected it).
+   */
+  private fun runOffModuleRunAccepted(
+    key: String,
+    promise: Promise,
+    failCode: String,
+    onDropped: () -> Boolean,
+    block: () -> Unit,
+  ): Boolean =
+    runQueued(promise, failCode, block, onDropped) { dropped, task -> instanceQueues.run(key, dropped, task) }
+
+  private fun runQueued(
+    promise: Promise,
+    failCode: String,
+    block: () -> Unit,
+    onDropped: () -> Boolean = { false },
+    submit: (onDropped: () -> Unit, task: () -> Unit) -> Boolean,
+  ): Boolean {
+    val reject = { promise.reject(failCode, "module is shutting down") }
+    val accepted = submit(
+      {
+        // The module shut down while the block was queued: it never runs, so what it was to hold is
+        // freed and its promise settles (unless a cancel / quiesce rejected it before).
+        com.sherpaonnx.lifecycle.settleDropped(onDropped, reject)
+      },
+    ) {
       try {
         block()
       } catch (t: Throwable) {
@@ -1249,7 +1184,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject(failCode, "${t.message}", t)
       }
     }
-    if (!accepted) promise.reject(failCode, "module is shutting down")
+    // Never queued: the same drop (frees what the run holds, rejects unless already rejected).
+    if (!accepted) com.sherpaonnx.lifecycle.settleDropped(onDropped, reject)
+    return accepted
   }
 
   // Model detection and capability probes read and sometimes load model files (seconds on a
@@ -1270,6 +1207,24 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
     } catch (e: java.util.concurrent.RejectedExecutionException) {
       promise.reject(failCode, "module is shutting down")
+    }
+  }
+
+  /**
+   * Queues [block] on the decode pool. A pool that refuses it (the module is shutting down)
+   * would leave the operation's cancel lease registered for good, so the lease is closed here
+   * and [onRejected] reports the failure.
+   */
+  private fun executeOrRelease(
+    cancelLease: com.sherpaonnx.cancel.NativeCancel.Lease?,
+    onRejected: (java.util.concurrent.RejectedExecutionException) -> Unit,
+    block: () -> Unit,
+  ) {
+    try {
+      decodeExecutor.execute { block() }
+    } catch (e: java.util.concurrent.RejectedExecutionException) {
+      cancelLease?.close()
+      onRejected(e)
     }
   }
 
@@ -1671,7 +1626,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
     val value = options.getDouble(key)
     if (!value.isFinite()) {
-      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "$key must be a finite number")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "$key must be a finite number")
     }
     return value
   }
@@ -1679,7 +1634,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   private fun parseVisualizationOptions(options: ReadableMap): VisualizationOptions {
     val kind = options.getString("kind") ?: "spectrum_bars"
     if (kind != "spectrum_bars") {
-      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "kind must be 'spectrum_bars'")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "kind must be 'spectrum_bars'")
     }
 
     val timeAggregate = options.getString("timeAggregate") ?: "max_hold"
@@ -1689,7 +1644,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       else -> -1
     }
     if (aggregateCode < 0) {
-      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "timeAggregate must be 'max_hold' or 'mean'")
+      throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "timeAggregate must be 'max_hold' or 'mean'")
     }
 
     val requestedBars = if (options.hasKey("barCount") && !options.isNull("barCount")) {
@@ -1728,7 +1683,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     if (hasFrameCount) {
       frameCount = frameCountRaw.toInt()
       if (frameCount < 8 || frameCount > 512) {
-        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameCount must be between 8 and 512")
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "frameCount must be between 8 and 512")
       }
     }
 
@@ -1737,7 +1692,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val raw = parseOptionalNumber(options, "frameDurationUs") ?: 0.0
       frameDurationUs = raw
       if (frameDurationUs < 50_000.0 || frameDurationUs > 10_000_000.0) {
-        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "frameDurationUs must be between 50000 and 10000000")
+        throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "frameDurationUs must be between 50000 and 10000000")
       }
     }
 
@@ -1768,7 +1723,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           raw == 0.0 -> 0.0
           raw in 4000.0..96000.0 -> raw
           else ->
-            throw com.sherpaonnx.errors.NativeCodedException("AUDIO_VISUALIZATION_INVALID_OPTIONS", "analysisSampleRateHz must be 0 or between 4000 and 96000")
+            throw com.sherpaonnx.errors.NativeCodedException("AUDIO_INVALID_ARGUMENT", "analysisSampleRateHz must be 0 or between 4000 and 96000")
         }
       } else {
         0.0
@@ -2112,7 +2067,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       try {
         val destination = persist.getMap("destination")
           ?: throw com.sherpaonnx.errors.NativeCodedException(
-            "AUDIO_VISUALIZATION_INVALID_OPTIONS", "persist.destination is required",
+            "AUDIO_INVALID_ARGUMENT", "persist.destination is required",
           )
         val includeFramesExplicit =
           persist.hasKey("includeFrames") && !persist.isNull("includeFrames")
@@ -2282,10 +2237,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String,
     promise: Promise,
   ) {
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    decodeCancelFlags[operationId] = cancelFlag
+    // Registered before the work is queued: a cancel that comes while it waits is honoured.
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
 
-    decodeExecutor.execute {
+    executeOrRelease(cancelLease, { promise.reject("DECODE_INTERNAL_ERROR", "module is shutting down", it) }) {
       var readHandle: com.sherpaonnx.fileio.FileIOResolver.ReadHandle? = null
       var tempSourceFile: File? = null
 
@@ -2308,15 +2263,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val targetRate = if (targetSampleRateHz > 0) targetSampleRateHz.toInt() else 0
 
         // Use AudioDecodeSession via JNI (C++ FFmpeg + WAV fast path)
-        val cancelFlagAddr = nativeAllocateCancelFlag()
-        if (cancelFlag.get()) {
-          nativeFreeCancelFlag(cancelFlagAddr)
+        val cancelFlagAddr = cancelLease.address
+        if (cancelLease.isCancelled) {
           throw com.sherpaonnx.errors.NativeCodedException("DECODE_CANCELLED", "Operation cancelled")
         }
-        // Link our AtomicBoolean to the native flag
-        val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
 
-        try {
+        run {
           // Streaming decode: write float32 chunks directly to a temp .f32 file,
           // avoiding any large heap allocation (OOM fix for big files).
           val dir = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.cacheDir
@@ -2391,9 +2343,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           }
 
           promise.resolve(entry.toWritableMap())
-        } finally {
-          stopNativeCancelBridge(cancelChecker, operationId)
-          nativeFreeCancelFlag(cancelFlagAddr)
         }
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
         promise.reject(e.code, e.message, e)
@@ -2409,7 +2358,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } catch (e: Exception) {
         promise.reject("DECODE_INTERNAL_ERROR", e.message, e)
       } finally {
-        decodeCancelFlags.remove(operationId)
+        cancelLease.close()
         try { readHandle?.close() } catch (_: Exception) {}
         try { tempSourceFile?.delete() } catch (_: Exception) {}
       }
@@ -2603,8 +2552,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
 
     // Registered after validation, so a rejected start leaves nothing behind.
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    decodeCancelFlags[operationId] = cancelFlag
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
     val status = FileIngestStatus()
     pruneFinishedIngests()
     fileIngestStatuses[ingestId] = status
@@ -2623,13 +2571,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       tempSourceFile = decodableSource.tempFile
       nativePath = nativePathArg(decodableSource)
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
-      decodeCancelFlags.remove(operationId)
+      cancelLease.close()
       fileIngestStatuses.remove(ingestId)
       ingestingLiveBuffers.remove(liveBufferId)
       promise.reject(e.code, e.message, e)
       return
     } catch (e: Exception) {
-      decodeCancelFlags.remove(operationId)
+      cancelLease.close()
       fileIngestStatuses.remove(ingestId)
       ingestingLiveBuffers.remove(liveBufferId)
       promise.reject("DECODE_INTERNAL_ERROR", e.message, e)
@@ -2641,9 +2589,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     resultMap.putString("ingestId", ingestId)
     promise.resolve(resultMap)
 
-    decodeExecutor.execute {
-      var cancelFlagAddr = 0L
-      var cancelChecker: Thread? = null
+    executeOrRelease(cancelLease, {
+      status.isRunning = false
+      status.error = "module is shutting down"
+      ingestingLiveBuffers.remove(liveBufferId)
+    }) {
+      val cancelFlagAddr = cancelLease.address
 
       var srcSampleRate = 0
       var srcChannels = 0
@@ -2653,16 +2604,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       var completion: (() -> Unit)? = null
 
       try {
-        cancelFlagAddr = nativeAllocateCancelFlag()
-        cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
-
         // Decode and resample straight to the live buffer's rate.
         val targetRate = liveEntry.sampleRate
 
         // Streaming decode: chunks are appended to live buffer as they arrive
         val chunkCallback = object {
           fun onChunk(samples: FloatArray, frameCount: Int) {
-            if (cancelFlag.get()) return
+            if (cancelLease.isCancelled) return
             try {
               val outcome = liveEntry.tryAppendSamplesCounted(
                 samples,
@@ -2679,11 +2627,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
               if (outcome.result !=
                 com.sherpaonnx.audio.pipeline.LiveEntry.AppendResult.APPENDED
               ) {
-                cancelFlag.set(true)
+                com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
               }
             } catch (_: Throwable) {
               // Listener/spool/segmentation hooks must not crash native decode thread / JNI.
-              cancelFlag.set(true)
+              com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
             }
           }
         }
@@ -2779,9 +2727,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } finally {
         // Each release on its own, so one failing never keeps the ingest slot or the cancel
         // flag: the slot is freed before the completion event goes out.
-        try { cancelChecker?.let { stopNativeCancelBridge(it, operationId) } } catch (_: Throwable) {}
-        try { if (cancelFlagAddr != 0L) nativeFreeCancelFlag(cancelFlagAddr) } catch (_: Throwable) {}
-        decodeCancelFlags.remove(operationId)
+        try { cancelLease.close() } catch (_: Throwable) {}
         ingestingLiveBuffers.remove(liveBufferId)
         try { readHandle.close() } catch (_: Exception) {}
         try { tempSourceFile?.delete() } catch (_: Exception) {}
@@ -2813,10 +2759,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun cancelDecode(operationId: String, promise: Promise) {
-    val flag = decodeCancelFlags[operationId]
-    if (flag != null) {
-      flag.set(true)
-    }
+    com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
     promise.resolve(null)
   }
 
@@ -3174,9 +3117,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       }
     }
   }
-
-  // Map of operationId → cancel flag for active audio save operations
-  private val saveCancelFlags = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
 
   private fun validateAudioSaveParams(format: String, rate: Int, promise: Promise): Boolean {
     val supportedFormats = setOf("wav", "mp3", "flac", "aac", "m4a", "opus", "webm", "mkv", "ogg")
@@ -3688,10 +3628,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
 
     val fmt = format.lowercase()
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    saveCancelFlags[operationId] = cancelFlag
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId)
 
-    decodeExecutor.execute {
+    executeOrRelease(cancelLease, { promise.reject("AUDIO_SAVE_ENCODE_FAILED", "module is shutting down", it) }) {
       var dest: ResolvedDestination? = null
       // Null until the encoder is about to open the output: a request that fails its checks
       // must leave a file that is already at the destination alone. Afterwards it records what
@@ -3700,16 +3639,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       try {
         dest = resolveDestinationForSave(destination, fmt)
 
-        // Allocate native cancel flag
-        val cancelFlagAddr = nativeAllocateCancelFlag()
-        if (cancelFlag.get()) {
-          nativeFreeCancelFlag(cancelFlagAddr)
+        val cancelFlagAddr = cancelLease.address
+        if (cancelLease.isCancelled) {
           throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_CANCELLED", "Operation cancelled")
         }
-        val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
         val progress = newAudioSaveProgressReporter(operationId)
 
-        try {
+        run {
           if (bufferId.startsWith("off_")) {
             saveOfflineBuffer(
               bufferId, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
@@ -3725,9 +3661,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           } else {
             throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_SOURCE_NOT_FOUND", "Invalid buffer ID prefix: expected off_ or live_")
           }
-        } finally {
-          stopNativeCancelBridge(cancelChecker, operationId)
-          nativeFreeCancelFlag(cancelFlagAddr)
         }
 
         copyTmpToStreamIfNeeded(dest)
@@ -3761,7 +3694,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         cleanupOutputFile(dest?.outputPath, before)
         promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
       } finally {
-        saveCancelFlags.remove(operationId)
+        cancelLease.close()
         cleanupSaveDestination(dest)
       }
     }
@@ -3878,10 +3811,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
 
     val fmt = format.lowercase()
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    saveCancelFlags[operationId] = cancelFlag
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId)
 
-    decodeExecutor.execute {
+    executeOrRelease(cancelLease, { promise.reject("AUDIO_SAVE_ENCODE_FAILED", "module is shutting down", it) }) {
       var readHandle: com.sherpaonnx.fileio.FileIOResolver.ReadHandle? = null
       var dest: ResolvedDestination? = null
       // Null until the encoder is about to open the output (see saveAudioBufferToFile).
@@ -3909,23 +3841,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
         dest = resolveDestinationForSave(destination, fmt)
 
-        val cancelFlagAddr = nativeAllocateCancelFlag()
-        if (cancelFlag.get()) {
-          nativeFreeCancelFlag(cancelFlagAddr)
+        val cancelFlagAddr = cancelLease.address
+        if (cancelLease.isCancelled) {
           throw com.sherpaonnx.errors.NativeCodedException("AUDIO_SAVE_CANCELLED", "Operation cancelled")
         }
-        val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
         val progress = newAudioSaveProgressReporter(operationId)
 
-        try {
+        run {
           before = snapshotOutput(dest.outputPath)
           encodeViaDecodeFile(
             sourcePath, sourceFd, dest.outputPath, fmt, rate, bitrate.toInt(), quality.toInt(),
             operationId, cancelFlagAddr, rangesUs, progress,
           )
-        } finally {
-          stopNativeCancelBridge(cancelChecker, operationId)
-          nativeFreeCancelFlag(cancelFlagAddr)
         }
 
         copyTmpToStreamIfNeeded(dest)
@@ -3953,7 +3880,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         cleanupOutputFile(dest?.outputPath, before)
         promise.reject("AUDIO_SAVE_ENCODE_FAILED", e.message, e)
       } finally {
-        saveCancelFlags.remove(operationId)
+        cancelLease.close()
         try { readHandle?.close() } catch (_: Exception) {}
         cleanupSaveDestination(dest)
       }
@@ -3961,10 +3888,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun cancelAudioSave(operationId: String, promise: Promise) {
-    val flag = saveCancelFlags.remove(operationId)
-    if (flag != null) {
-      flag.set(true)
-    }
+    com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
     promise.resolve(null)
   }
 
@@ -4504,8 +4428,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    runOffModuleThread("ocr:$instanceId", promise, "OCR_RECOGNIZE_FAILED") {
-      ocrHelper.ocrRecognize(instanceId, imageBufferId, textOutBufferId, options, promise)
+    // Started here, on the module thread, in call order: the engine lease and the cancel
+    // registration exist before the run is queued, so a cancel that follows finds the operation
+    // and a destroy resolves at once while the run goes on (and ends cancelled).
+    val pending = ocrHelper.beginRecognize(instanceId, options, promise) ?: return
+    runOffModuleRunAccepted(
+      "ocr:$instanceId",
+      promise,
+      "OCR_RECOGNIZE_FAILED",
+      onDropped = { ocrHelper.dropRecognize(pending) },
+    ) {
+      ocrHelper.ocrRecognize(pending, imageBufferId, textOutBufferId, options, promise)
     }
   }
 
@@ -5199,11 +5132,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } else {
         16000
       }
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    decodeCancelFlags[operationId] = cancelFlag
-    decodeExecutor.execute {
-      val cancelFlagAddr = nativeAllocateCancelFlag()
-      val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
+    executeOrRelease(cancelLease, { promise.reject("VIDEO_INTERNAL_ERROR", "module is shutting down", it) }) {
+      val cancelFlagAddr = cancelLease.address
       // Deleted in finally unless an mmap buffer took it over (also on exceptions/cancel).
       var pendingTmp: java.io.File? = null
       try {
@@ -5225,20 +5156,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         if (raw == null) {
           tmpF32.delete()
           promise.reject("VIDEO_INTERNAL_ERROR", "null extract result")
-          return@execute
+          return@executeOrRelease
         }
         val err = raw["errorCode"] as? String
         if (!err.isNullOrEmpty()) {
           tmpF32.delete()
           promise.reject(err, raw["errorMessage"] as? String ?: err)
-          return@execute
+          return@executeOrRelease
         }
         val numSamples = (raw["numSamples"] as? Long)?.toInt() ?: 0
         val sampleRate = (raw["sampleRate"] as? Long)?.toInt() ?: targetRate
         if (numSamples <= 0) {
           tmpF32.delete()
           promise.reject("VIDEO_AUDIO_DECODE_FAILED", "no samples in range")
-          return@execute
+          return@executeOrRelease
         }
         val rawSize = numSamples.toLong() * 4
         val threshold = com.sherpaonnx.audio.pipeline.MmapThresholdPolicy.thresholdBytes(
@@ -5273,9 +5204,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject(code, msg, e)
       } finally {
         pendingTmp?.delete()
-        stopNativeCancelBridge(cancelChecker, operationId)
-        nativeFreeCancelFlag(cancelFlagAddr)
-        decodeCancelFlags.remove(operationId)
+        cancelLease.close()
       }
     }
   }
@@ -5768,11 +5697,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.reject("VIDEO_INVALID_ARGUMENT", e.message ?: "composition", e)
       return
     }
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    decodeCancelFlags[operationId] = cancelFlag
-    decodeExecutor.execute {
-      val cancelFlagAddr = nativeAllocateCancelFlag()
-      val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
+    executeOrRelease(cancelLease, {
+      overlaySources.forEach { s -> runCatching { s.close() } }
+      cleanupSaveDestination(dest)
+      promise.reject("VIDEO_INTERNAL_ERROR", "module is shutting down", it)
+    }) {
+      val cancelFlagAddr = cancelLease.address
       // A content-URI destination is copied after the encode: hold 100 % until then.
       val copiesAfterEncode = dest.tmpFile != null
       var lastEncodedUs = 0L
@@ -5823,7 +5754,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             "exportVideo null result op=$operationId",
           )
           promise.reject("VIDEO_INTERNAL_ERROR", "null export result")
-          return@execute
+          return@executeOrRelease
         }
         val err = raw["errorCode"] as? String
         if (!err.isNullOrEmpty()) {
@@ -5838,7 +5769,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             "exportVideo err op=$operationId code=$err$codecDetail",
           )
           promise.reject(err, errMsg)
-          return@execute
+          return@executeOrRelease
         }
         copyTmpToStreamIfNeeded(dest)
         if (copiesAfterEncode) {
@@ -5863,9 +5794,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         android.util.Log.w("SherpaOnnx:video", "exportVideo fail op=$operationId: $msg")
         promise.reject(code, msg, e)
       } finally {
-        stopNativeCancelBridge(cancelChecker, operationId)
-        nativeFreeCancelFlag(cancelFlagAddr)
-        decodeCancelFlags.remove(operationId)
+        cancelLease.close()
         cleanupSaveDestination(dest)
         overlaySources.forEach { runCatching { it.close() } }
       }
@@ -6197,11 +6126,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         times = LongArray(arr.size()) { i -> arr.getDouble(i).toLong() }
       }
     }
-    val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
-    decodeCancelFlags[operationId] = cancelFlag
-    decodeExecutor.execute {
-      val cancelFlagAddr = nativeAllocateCancelFlag()
-      val cancelChecker = startNativeCancelBridge(cancelFlag, cancelFlagAddr, operationId)
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId, com.sherpaonnx.cancel.NativeCancel.GROUP_DECODE)
+    executeOrRelease(cancelLease, { promise.reject("VIDEO_INTERNAL_ERROR", "module is shutting down", it) }) {
+      val cancelFlagAddr = cancelLease.address
       try {
         com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
         val progressCallback = object {
@@ -6216,12 +6143,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         ) as? HashMap<String, Any>
         if (raw == null) {
           promise.reject("VIDEO_INTERNAL_ERROR", "null image-from-video result")
-          return@execute
+          return@executeOrRelease
         }
         val err = raw["errorCode"] as? String
         if (!err.isNullOrEmpty()) {
           promise.reject(err, raw["errorMessage"] as? String ?: err)
-          return@execute
+          return@executeOrRelease
         }
         promise.resolve(videoInfoToWritableMap(raw))
       } catch (e: Exception) {
@@ -6229,9 +6156,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "VIDEO_", 0, 6)) e.code else "VIDEO_INTERNAL_ERROR"
         promise.reject(code, msg, e)
       } finally {
-        stopNativeCancelBridge(cancelChecker, operationId)
-        nativeFreeCancelFlag(cancelFlagAddr)
-        decodeCancelFlags.remove(operationId)
+        cancelLease.close()
       }
     }
   }
@@ -6291,15 +6216,27 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise
   ) {
+    // Registered here, before the work is queued, so a cancelOfflineImageBufferCreate call that
+    // comes while it waits finds it (a cancel that came before this call is stale and dropped).
+    val earlyOperationId =
+      if (options != null && options.hasKey("operationId") && !options.isNull("operationId")) options.getString("operationId") else null
+    val cancelLease = if (earlyOperationId.isNullOrEmpty()) null else com.sherpaonnx.cancel.NativeCancel.lease(earlyOperationId)
     // Reads and indexes every file: off the module queue, so other calls (and
     // cancelOfflineImageBufferCreate for this operation) answer meanwhile.
-    decodeExecutor.execute { createOfflineImageBufferFromFilesOnWorker(sources, options, promise) }
+    executeOrRelease(cancelLease, { promise.reject("IMAGE_INTERNAL_ERROR", "module is shutting down", it) }) {
+      try {
+        createOfflineImageBufferFromFilesOnWorker(sources, options, promise, cancelLease)
+      } finally {
+        cancelLease?.close()
+      }
+    }
   }
 
   private fun createOfflineImageBufferFromFilesOnWorker(
     sources: ReadableArray,
     options: ReadableMap?,
-    promise: Promise
+    promise: Promise,
+    cancelLease: com.sherpaonnx.cancel.NativeCancel.Lease?
   ) {
     try {
       if (sources.size() == 0) {
@@ -6346,6 +6283,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           hotFrames,
           operationId,
           decodePolicy,
+          callerLease = cancelLease,
         ) { done, total, phase -> emitImageProgress(operationId, done, total, phase) }
       } else {
         blobs.clear()
@@ -6370,6 +6308,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           fileOrigin = true,
           hotFrames = hotFrames,
           decodePolicy = decodePolicy,
+          callerLease = cancelLease,
         ) { done, total, phase -> emitImageProgress(operationId, done, total, phase) }
       }
       promise.resolve(imageInfoToWritableMap(info))
@@ -6542,7 +6481,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   override fun cancelOfflineImageBufferCreate(operationId: String, promise: Promise) {
     try {
-      com.sherpaonnx.image.ImageBufferService.requestCancel(operationId)
+      com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
@@ -7930,7 +7869,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   // ==================== STT Methods ====================
 
   override fun transcribe(instanceId: String, bufferId: String, textOutBufferId: String, promise: Promise) {
-    runOffModuleThread("stt:$instanceId", promise, "STT_TRANSCRIBE_FAILED") {
+    runOffModuleRun("stt:$instanceId", promise, "STT_TRANSCRIBE_FAILED") {
       sttHelper.transcribe(instanceId, bufferId, textOutBufferId, promise)
     }
   }
@@ -7952,7 +7891,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     promise: Promise
   ) {
     // Init, param update (re-init) and destroy of one instance run serially off the module thread.
-    runOffModuleInit("tts:$instanceId", promise, "TTS_INIT_FAILED") { initPromise ->
+    runOffModuleInit("tts:$instanceId", promise, TtsErrorCodes.INIT_FAILED) { initPromise ->
       commonTtsHelper.initializeTts(instanceId, options, initPromise)
     }
   }
@@ -7982,7 +7921,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     lengthScale: Double?,
     promise: Promise
   ) {
-    runOffModuleThread("tts:$instanceId", promise, "TTS_UPDATE_FAILED") {
+    runOffModuleThread("tts:$instanceId", promise, TtsErrorCodes.INIT_FAILED) {
       offlineTtsHelper.updateTtsParams(instanceId, noiseScale, noiseScaleW, lengthScale, promise)
     }
   }
@@ -8005,6 +7944,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyAlignment(instanceId: String, promise: Promise) {
+    // Lifecycle chain (after a queued init of the id); the runs are on the run chain and a
+    // destroy never waits for them (deferred-free in the native registry).
     runOffModuleThread("alignment:$instanceId", promise, "ALIGNMENT_DESTROY_FAILED") {
       alignmentHelper.destroyAlignment(instanceId, promise)
     }
@@ -8020,16 +7961,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    alignmentHelper.alignOfflineTextToAudio(
-      instanceId,
-      textInBufferId,
-      audioInBufferId,
-      segmentOutBufferId,
-      mode,
-      granularity,
-      options,
-      promise
-    )
+    runOffModuleRun("alignment:$instanceId", promise, "ALIGNMENT_FAILED") {
+      alignmentHelper.alignOfflineTextToAudio(
+        instanceId,
+        textInBufferId,
+        audioInBufferId,
+        segmentOutBufferId,
+        mode,
+        granularity,
+        options,
+        promise
+      )
+    }
   }
 
   override fun alignAccurateForcedCtcFromPcm(
@@ -8041,15 +7984,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     language: String?,
     promise: Promise,
   ) {
-    alignmentHelper.alignAccurateForcedCtcFromPcm(
-      instanceId,
-      windowText,
-      pcm,
-      sampleRate,
-      granularity,
-      language,
-      promise,
-    )
+    runOffModuleRun("alignment:$instanceId", promise, "ALIGNMENT_FORCED_CTC_FAILED") {
+      alignmentHelper.alignAccurateForcedCtcFromPcm(
+        instanceId,
+        windowText,
+        pcm,
+        sampleRate,
+        granularity,
+        language,
+        promise,
+      )
+    }
   }
 
   override fun alignAccurateFromPcm(
@@ -8061,15 +8006,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     language: String?,
     promise: Promise,
   ) {
-    alignmentHelper.alignAccurateFromPcm(
-      instanceId,
-      text,
-      pcm,
-      sampleRate,
-      granularity,
-      language,
-      promise,
-    )
+    runOffModuleRun("alignment:$instanceId", promise, "ALIGNMENT_NATIVE_ACCURATE_FAILED") {
+      alignmentHelper.alignAccurateFromPcm(
+        instanceId,
+        text,
+        pcm,
+        sampleRate,
+        granularity,
+        language,
+        promise,
+      )
+    }
   }
 
   override fun startTtsOfflineLivePipeline(
@@ -8079,7 +8026,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("tts:$instanceId", promise, "TTS_OFFLINE_LIVE_PIPELINE_FAILED") {
+    runOffModuleRun("tts:$instanceId", promise, "TTS_OFFLINE_LIVE_PIPELINE_FAILED") {
       offlineTtsHelper.startTtsOfflineLivePipeline(
         instanceId,
         textInLiveBufferId,
@@ -8185,7 +8132,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     quantization: String?,
     promise: Promise
   ) {
-    runDetect(promise, "SPEAKER_EMBEDDING_DETECT_FAILED") {
+    runDetect(promise, SpeakerEmbeddingErrorCodes.DETECT_FAILED) {
       speakerEmbeddingHelper.detectSpeakerEmbeddingModel(modelDir, assetName, modelType, quantization, promise)
     }
   }
@@ -8421,12 +8368,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     keywords: String?,
     promise: Promise
   ) {
-    runOffModuleThread("kws:$instanceId", promise, "KWS_INTERNAL_ERROR") {
+    runOffModuleRun("kws:$instanceId", promise, "KWS_INTERNAL_ERROR") {
       kwsHelper.startKwsPipeline(
         instanceId,
         audioInLiveBufferId,
         textOutLiveBufferId,
-        chunkSize?.toInt(),
+        chunkSize,
         keywords,
         promise,
       )
@@ -8457,9 +8404,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
       audioTaggingHelper.tagAudioOffline(
         instanceId,
         audioBufferId,
@@ -8484,7 +8430,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
+    runOffModuleRun("audioTagging:$instanceId", promise, "AUDIO_TAGGING_FAILED") {
       audioTaggingLivePipelineHelper.startAudioTaggingOfflineLivePipeline(
         instanceId,
         audioInLiveBufferId,
@@ -8512,9 +8458,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
       languageIdHelper.identifyLanguageOffline(instanceId, audioBufferId, startSample, endSample, promise)
     }
   }
@@ -8535,9 +8480,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     segmentsOutId: String,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
       languageIdHelper.labelLanguageIdOfflineSegments(
         instanceId,
         audioInId,
@@ -8555,7 +8499,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
+    runOffModuleRun("languageId:$instanceId", promise, "LANGUAGE_ID_FAILED") {
       languageIdLivePipelineHelper.startLanguageIdOfflineLivePipeline(
         instanceId,
         audioInLiveBufferId,
@@ -8584,9 +8528,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.diarizeOffline(
         instanceId,
         audioInBufferId,
@@ -8605,9 +8548,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     computeConfidence: Boolean,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.reclusterDiarization(
         instanceId,
         numClusters,
@@ -8619,9 +8561,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun getDiarizationClusterEmbeddings(instanceId: String, promise: Promise) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("diarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.getDiarizationClusterEmbeddings(instanceId, promise)
     }
   }
@@ -8653,7 +8594,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise,
   ) {
-    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    runOffModuleRun("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.startStreamingDiarizationPipeline(
         instanceId,
         audioInBufferId,
@@ -8669,25 +8610,22 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     audioInBufferId: String,
     promise: Promise,
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.feedStreamingDiarization(instanceId, audioInBufferId, promise)
     }
   }
 
   override fun flushStreamingDiarization(instanceId: String, promise: Promise) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.flushStreamingDiarization(instanceId, promise)
     }
   }
 
   override fun resetStreamingDiarization(instanceId: String, promise: Promise) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("streamingDiarization:$instanceId", promise, "DIARIZATION_FAILED") {
       diarizationHelper.resetStreamingDiarization(instanceId, promise)
     }
   }
@@ -8703,7 +8641,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleInit("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_INIT_FAILED") { initPromise ->
+    runOffModuleInit("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.INIT_FAILED) { initPromise ->
       speakerEmbeddingHelper.initializeSpeakerEmbeddingExtractor(instanceId, options, initPromise)
     }
   }
@@ -8716,9 +8654,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.COMPUTE_FAILED) {
       speakerEmbeddingHelper.computeSpeakerEmbeddingOffline(
         instanceId,
         audioBufferId,
@@ -8744,9 +8681,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.COMPUTE_FAILED) {
       speakerEmbeddingHelper.identifySpeakerOffline(
         instanceId,
         managerId,
@@ -8770,7 +8706,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSample: Double?,
     promise: Promise
   ) {
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.COMPUTE_FAILED) {
       speakerEmbeddingHelper.verifySpeakerOffline(
         instanceId,
         managerId,
@@ -8793,7 +8729,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     endSamples: ReadableArray?,
     promise: Promise,
   ) {
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.COMPUTE_FAILED) {
       speakerEmbeddingHelper.enrollSpeakerOffline(
         instanceId,
         managerId,
@@ -8815,9 +8751,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     threshold: Double,
     promise: Promise
   ) {
-    // Queued behind the instance's init (same key), so a call that follows an init is not
-    // reordered ahead of it.
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_COMPUTE_FAILED") {
+    // A run: its own queue, so a destroy of the instance never waits for it.
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.COMPUTE_FAILED) {
       speakerEmbeddingHelper.labelSpeakerIdentificationOfflineSegments(
         instanceId,
         managerId,
@@ -8838,7 +8773,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_IDENTIFICATION_LABEL_FAILED") {
+    runOffModuleRun("speakerEmbedding:$instanceId", promise, SpeakerIdentificationErrorCodes.LABEL_FAILED) {
       speakerIdentificationLivePipelineHelper.startSpeakerIdentificationOfflineLivePipeline(
         instanceId = instanceId,
         managerId = managerId,
@@ -8851,11 +8786,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroySpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_DESTROY_FAILED") {
+    runOffModuleThread("speakerEmbedding:$instanceId", promise, SpeakerEmbeddingErrorCodes.DESTROY_FAILED) {
       speakerEmbeddingHelper.destroySpeakerEmbeddingExtractor(instanceId, promise)
     }
   }
 
+  // The speaker embedding manager operations (create, add, remove, search, verify, queries,
+  // destroy) deliberately do not go through [instanceQueues]. A manager is a small named-speaker
+  // table: every call is short, holds its native lease only around the one table operation (never
+  // around an embedding compute) and settles at once. Queueing them under the extractor's key
+  // would make a search wait behind a running extraction; a key of their own would add a thread
+  // hop to calls that take microseconds. Order is kept by the JS side (each call is awaited) and
+  // the shared native registry (a destroy while an operation runs frees the manager when that
+  // operation ends). See docs/engine-lifecycle.md ("Documented queue exceptions").
   override fun createSpeakerEmbeddingManager(
     managerId: String,
     dim: Double,
@@ -8963,7 +8906,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String?,
     promise: Promise
   ) {
-    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_FAILED") {
+    runOffModuleRun("separation:$instanceId", promise, "SEPARATION_FAILED") {
       separationHelper.separateOfflineAudioBuffers(
         instanceId,
         audioInBufferId,
@@ -8995,7 +8938,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_FAILED") {
+    runOffModuleRun("separation:$instanceId", promise, "SEPARATION_FAILED") {
       separationHelper.startSeparationOfflineLivePipeline(
         instanceId,
         audioInLiveBufferId,
@@ -9076,7 +9019,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     audioOutBufferId: String,
     promise: Promise
   ) {
-    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_FAILED") {
+    runOffModuleRun("enhancement:$instanceId", promise, "ENHANCEMENT_FAILED") {
       enhancementHelper.enhanceOfflineAudioBuffers(instanceId, audioInBufferId, audioOutBufferId, promise)
     }
   }
@@ -9086,7 +9029,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     bufferId: String,
     promise: Promise
   ) {
-    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_FAILED") {
+    runOffModuleRun("enhancement:$instanceId", promise, "ENHANCEMENT_FAILED") {
       enhancementHelper.setVoiceSample(instanceId, bufferId, promise)
     }
   }
@@ -9129,7 +9072,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     outputBufferId: String,
     promise: Promise
   ) {
-    runOffModuleThread("streamingEnhancement:$instanceId", promise, "PIPELINE_FAILED") {
+    runOffModuleRun("streamingEnhancement:$instanceId", promise, "PIPELINE_FAILED") {
       enhancementHelper.startEnhancementPipeline(instanceId, inputBufferId, outputBufferId, promise)
     }
   }
@@ -9141,7 +9084,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise
   ) {
-    runOffModuleThread("enhancement:$instanceId", promise, "PIPELINE_FAILED") {
+    runOffModuleRun("enhancement:$instanceId", promise, "PIPELINE_FAILED") {
       enhancementHelper.startEnhancementOfflineLivePipeline(
         instanceId,
         audioInLiveBufferId,
@@ -9309,7 +9252,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
+    runOffModuleRun("punctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
       punctuationHelper.punctuateOfflineTextBuffers(
         instanceId,
         textInBufferId,
@@ -9327,7 +9270,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
+    runOffModuleRun("punctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
       punctuationHelper.punctuateOfflineString(
         instanceId,
         plain,
@@ -9367,7 +9310,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
+    runOffModuleRun("streamingPunctuation:$instanceId", promise, "PUNCTUATION_FAILED") {
       onlinePunctuationHelper.processStreamingPunctuationChunk(
         instanceId,
         text,
@@ -9393,7 +9336,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     textInputNormalization: String?,
     promise: Promise
   ) {
-    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
+    runOffModuleRun("streamingPunctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
       onlinePunctuationHelper.startStreamingPunctuationPipeline(
         instanceId,
         inputBufferId,
@@ -9411,7 +9354,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap,
     promise: Promise,
   ) {
-    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
+    runOffModuleRun("punctuation:$instanceId", promise, "PUNCTUATION_PIPELINE_FAILED") {
       offlinePunctuationLivePipelineHelper.startPunctuationOfflineLivePipeline(
         instanceId = instanceId,
         textInLiveBufferId = textInLiveBufferId,
@@ -9429,7 +9372,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise
   ) {
-    runOffModuleThread("vad:$instanceId", promise, "VAD_FAILED") {
+    runOffModuleRun("vad:$instanceId", promise, "VAD_FAILED") {
       vadHelper.startVadPipeline(instanceId, audioInBufferId, segmentOutBufferId, options, promise)
     }
   }
@@ -9441,7 +9384,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     options: ReadableMap?,
     promise: Promise
   ) {
-    runOffModuleThread("vad:$instanceId", promise, "VAD_FAILED") {
+    runOffModuleRun("vad:$instanceId", promise, "VAD_FAILED") {
       vadHelper.runVadOffline(instanceId, audioInBufferId, segmentOutBufferId, options, promise)
     }
   }
@@ -9572,7 +9515,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     operationId: String,
     promise: Promise,
   ) {
-    fileIOHelper.copyFile(source, destination, overwrite, createParentDirectories, operationId, promise)
+    // Registered here, before the copy is queued, and run off the module thread so a
+    // cancelFileIO call is answered while it copies.
+    val cancelLease = com.sherpaonnx.cancel.NativeCancel.lease(operationId)
+    executeOrRelease(cancelLease, { promise.reject(com.sherpaonnx.fileio.FileIOErrorCodes.READ_FAILED, "module is shutting down", it) }) {
+      fileIOHelper.copyFile(source, destination, overwrite, createParentDirectories, operationId, cancelLease, promise)
+    }
   }
 
   override fun readText(source: ReadableMap, encoding: String, promise: Promise) {
@@ -9650,7 +9598,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * Scans the platform-specific model directory and returns folder names.
    */
   override fun listAssetModels(promise: Promise) {
-    runDetect(promise, "LIST_MODELS_FAILED") {
+    runDetect(promise, "ASSETS_LIST_MODELS_FAILED") {
       assetHelper.listAssetModels(promise)
     }
   }
@@ -9659,7 +9607,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * List model folders under a specific filesystem path.
    */
   override fun listModelsAtPath(path: String, recursive: Boolean, promise: Promise) {
-    runDetect(promise, "LIST_MODELS_FAILED") {
+    runDetect(promise, "ASSETS_LIST_MODELS_FAILED") {
       assetHelper.listModelsAtPath(path, recursive, promise)
     }
   }
@@ -10287,17 +10235,5 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       levelsMaxStftFrames: Int,
       progressCallback: VisualizationProgressCallback?,
     ): HashMap<String, Any>?
-
-    /** Allocate a native std::atomic<bool> cancel flag. Returns a pointer as Long. */
-    @JvmStatic
-    external fun nativeAllocateCancelFlag(): Long
-
-    /** Set a native cancel flag to the given value. */
-    @JvmStatic
-    external fun nativeSetCancelFlag(ptr: Long, value: Boolean)
-
-    /** Free a previously allocated native cancel flag. */
-    @JvmStatic
-    external fun nativeFreeCancelFlag(ptr: Long)
   }
 }

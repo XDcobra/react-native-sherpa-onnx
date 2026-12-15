@@ -6,6 +6,8 @@
  */
 
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
+#include "sherpa-onnx-online-stt-init.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
 #include "sherpa-onnx-online-stt-result-json.h"
@@ -56,95 +58,13 @@ namespace sherpaonnx {
 using namespace model_detect;
 
 int32_t OnlineSttCtcEncoderChunkFrames(const std::string& modelType, const std::string& modelPath) {
-  if (modelType != "zipformer2_ctc" && modelType != "nemo_ctc") return 0;
+  const OnlineSttModelKind kind = ParseOnlineSttModelType(modelType);
+  if (kind != OnlineSttModelKind::kZipformer2Ctc && kind != OnlineSttModelKind::kNemoCtc) return 0;
   return sherpaonnx::model_detect::ReadOnnxMetadataInt(
-      modelPath, modelType == "zipformer2_ctc" ? "T" : "window_size", 0);
+      modelPath, kind == OnlineSttModelKind::kZipformer2Ctc ? "T" : "window_size", 0);
 }
 
 namespace {
-
-/** Scan model directory for online model type; returns paths map. */
-std::unordered_map<std::string, std::string> scanOnlineModelPaths(
-    const std::string& modelDir, const std::string& modelType) {
-  std::unordered_map<std::string, std::string> out;
-  const int kMaxDepth = 4;
-  std::vector<FileEntry> files = ListFilesRecursive(modelDir, kMaxDepth);
-
-  auto firstOnnx = [&files](const std::vector<std::string>& tokens) -> std::string {
-    return FindOnnxByAnyToken(files, tokens, std::nullopt);
-  };
-  std::string tokensPath = FindFileEndingWith(files, "tokens.txt");
-
-  if (modelType == "transducer" || modelType == "nemo_transducer") {
-    std::string enc = firstOnnx({"encoder"});
-    std::string dec = firstOnnx({"decoder"});
-    std::string join = firstOnnx({"joiner"});
-    if (enc.empty() || dec.empty() || join.empty()) {
-      // A streaming QNN context-binary pack: encoder.bin, decoder.bin, joiner.bin (the same pack
-      // finder as the detection). Its ONNX slots stay empty.
-      const QnnPackInfo pack = FindQnnPack(files, modelDir);
-      const SttQnnPaths roles = QnnPackRolePaths(pack);
-      if (!pack.Found() || roles.encoder.empty() || roles.decoder.empty() || roles.joiner.empty()) {
-        return {};
-      }
-      out["qnnEncoder"] = roles.encoder;
-      out["qnnDecoder"] = roles.decoder;
-      out["qnnJoiner"] = roles.joiner;
-      out["tokens"] = tokensPath;
-      return out;
-    }
-    out["encoder"] = enc;
-    out["decoder"] = dec;
-    out["joiner"] = join;
-    out["tokens"] = tokensPath;
-    // Optional: lets a BPE modelingUnit tokenize hotwords without an explicit bpeVocab.
-    std::string bpeVocab = FindFileByName(files, "bpe.vocab");
-    if (!bpeVocab.empty()) out["bpeVocab"] = bpeVocab;
-    return out;
-  }
-  if (modelType == "paraformer") {
-    std::string enc = firstOnnx({"encoder"});
-    std::string dec = firstOnnx({"decoder"});
-    if (enc.empty() || dec.empty()) return {};
-    out["encoder"] = enc;
-    out["decoder"] = dec;
-    out["tokens"] = tokensPath;
-    return out;
-  }
-  if (modelType == "zipformer2_ctc" || modelType == "nemo_ctc" ||
-      modelType == "tone_ctc") {
-    std::string modelPath = firstOnnx({"model"});
-    if (modelPath.empty()) {
-      std::vector<std::string> exclude = {
-          "encoder", "decoder", "joiner", "vocoder", "acoustic", "embedding",
-          "llm"};
-      modelPath = FindLargestOnnxExcludingTokens(files, exclude);
-    }
-    if (modelPath.empty()) return {};
-    out["model"] = modelPath;
-    out["tokens"] = tokensPath;
-    return out;
-  }
-  return {};
-}
-
-static std::unordered_map<std::string, std::string> onlinePathsToMap(
-    const OnlineSttModelPaths& paths) {
-  std::unordered_map<std::string, std::string> out = {
-      {"encoder", paths.encoder},
-      {"decoder", paths.decoder},
-      {"joiner", paths.joiner},
-      {"tokens", paths.tokens},
-      {"model", paths.model},
-      {"bpeVocab", paths.bpeVocab},
-  };
-  if (!paths.qnn.Empty()) {
-    out["qnnEncoder"] = paths.qnn.encoder;
-    out["qnnDecoder"] = paths.qnn.decoder;
-    out["qnnJoiner"] = paths.qnn.joiner;
-  }
-  return out;
-}
 
 static std::string mapValue(const std::unordered_map<std::string, std::string>& paths,
                             const char* key) {
@@ -164,13 +84,12 @@ static SttQnnPaths qnnPathsOf(const std::unordered_map<std::string, std::string>
 /**
  * Sets how hotwords are tokenized. A non-empty `bpeVocab` wins over the one in `paths`; the one in
  * `paths` (custom config or found in the model directory) is used only for a BPE modeling unit.
- * Returns false with `error` set when the unit is unknown or its BPE vocabulary is missing.
+ * The values were checked before (ResolveOnlineSttInit: CheckHotwordsModelingUnit).
  */
-static bool applyHotwordsModelingUnit(
+static void applyHotwordsModelingUnit(
     const std::unordered_map<std::string, std::string>& paths,
     const std::string& requestedUnit, const std::string& bpeVocab,
-    bool hasHotwords, sherpa_onnx::cxx::OnlineModelConfig& modelConfig,
-    std::string& error) {
+    bool hasHotwords, sherpa_onnx::cxx::OnlineModelConfig& modelConfig) {
   if (!bpeVocab.empty()) {
     modelConfig.bpe_vocab = bpeVocab;
   }
@@ -184,29 +103,15 @@ static bool applyHotwordsModelingUnit(
     modelingUnit = AutoHotwordsModelingUnit(modelConfig.tokens, vocab);
   }
   if (modelingUnit.empty()) {
-    return true;
+    return;
   }
   const bool needsBpe =
       modelingUnit == "bpe" || modelingUnit == "cjkchar+bpe";
-  if (!needsBpe && modelingUnit != "cjkchar") {
-    error =
-        "STT_MODELING_UNIT_INVALID: modelingUnit must be 'cjkchar', 'bpe' or "
-        "'cjkchar+bpe', got '" +
-        modelingUnit + "'";
-    return false;
-  }
   if (needsBpe && modelConfig.bpe_vocab.empty()) {
     auto it = paths.find("bpeVocab");
     if (it != paths.end()) modelConfig.bpe_vocab = it->second;
   }
-  if (needsBpe && modelConfig.bpe_vocab.empty()) {
-    error = "STT_BPE_VOCAB_REQUIRED: modelingUnit '" + modelingUnit +
-            "' needs bpeVocab (the model's bpe.vocab); none was given or "
-            "found in the model directory";
-    return false;
-  }
   modelConfig.modeling_unit = modelingUnit;
-  return true;
 }
 
 static bool GuardOnlineTransducerPaths(
@@ -274,38 +179,30 @@ static bool applyOnlineModelPathsToConfig(
 
 static OnlineSttInitResult createOnlineRecognizerFromPaths(
     const std::unordered_map<std::string, std::string>& paths,
-    const std::string& modelType, bool enableEndpoint,
-    const std::string& decodingMethod, int32_t maxActivePaths,
-    const std::string& hotwordsFile, float hotwordsScore, int32_t numThreads,
-    const std::string& provider, const std::string& ruleFsts,
-    const std::string& ruleFars, float dither, float blankPenalty, bool debug,
-    float rule1MinTrailingSilence, float rule2MinTrailingSilence,
-    float rule3MinUtteranceLength, const std::string& modelingUnit,
-    const std::string& bpeVocab,
+    const OnlineSttEngineConfig& settings,
     std::unique_ptr<sherpa_onnx::cxx::OnlineRecognizer>& recognizerOut,
     int32_t& sampleRateOut, int32_t& encoderChunkFramesOut) {
+  const std::string& modelType = settings.modelType;
+  const std::string& hotwordsFile = settings.hotwordsFile;
+  const std::string& provider = settings.provider;
   OnlineSttInitResult result;
   sherpa_onnx::cxx::OnlineRecognizerConfig config;
   config.feat_config.sample_rate = 16000;
   config.feat_config.feature_dim = 80;
-  (void)dither;
-  config.decoding_method =
-      decodingMethod.empty() ? "greedy_search" : decodingMethod;
-  config.max_active_paths = maxActivePaths;
-  config.enable_endpoint = enableEndpoint;
-  config.rule1_min_trailing_silence =
-      rule1MinTrailingSilence > 0 ? rule1MinTrailingSilence : 2.4f;
-  config.rule2_min_trailing_silence =
-      rule2MinTrailingSilence > 0 ? rule2MinTrailingSilence : 1.4f;
-  config.rule3_min_utterance_length =
-      rule3MinUtteranceLength > 0 ? rule3MinUtteranceLength : 20.f;
+  // dither is not on the CXX FeatureConfig; settings.dither is kept for the day it is.
+  config.decoding_method = settings.decodingMethod;
+  config.max_active_paths = settings.maxActivePaths;
+  config.enable_endpoint = settings.enableEndpoint;
+  config.rule1_min_trailing_silence = settings.rule1MinTrailingSilenceSeconds;
+  config.rule2_min_trailing_silence = settings.rule2MinTrailingSilenceSeconds;
+  config.rule3_min_utterance_length = settings.rule3MinUtteranceLengthSeconds;
   config.hotwords_file = hotwordsFile;
-  config.hotwords_score = hotwordsScore;
-  config.rule_fsts = ruleFsts;
-  config.rule_fars = ruleFars;
-  config.blank_penalty = blankPenalty;
-  config.model_config.num_threads = numThreads <= 0 ? 1 : numThreads;
-  config.model_config.debug = debug;
+  config.hotwords_score = settings.hotwordsScore;
+  config.rule_fsts = settings.ruleFsts;
+  config.rule_fars = settings.ruleFars;
+  config.blank_penalty = settings.blankPenalty;
+  config.model_config.num_threads = settings.numThreads;
+  config.model_config.debug = settings.debug;
   config.model_config.tokens =
       paths.count("tokens") ? paths.at("tokens") : "";
 
@@ -323,12 +220,8 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   if (!applyOnlineModelPathsToConfig(paths, modelType, config, result.error)) {
     return result;
   }
-  if (!applyHotwordsModelingUnit(paths, modelingUnit, bpeVocab,
-                                 !hotwordsFile.empty(), config.model_config,
-                                 result.error)) {
-    LOGE("%s", result.error.c_str());
-    return result;
-  }
+  applyHotwordsModelingUnit(paths, settings.modelingUnit, settings.bpeVocab,
+                            !hotwordsFile.empty(), config.model_config);
   // Upstream calls exit(-1) when the encoder metadata does not match the model
   // class it picks. Check the metadata first and return a coded error instead.
   int32_t encoderChunkFrames = 0;
@@ -351,7 +244,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   const OnlineSttModelKind onlineKind = ParseOnlineSttModelType(modelType);
   const bool qnnSet = !qnn.Empty();
   const auto ladder = sherpa_onnx::RunProviderLadder(
-      provider.empty() ? "cpu" : provider, "streaming stt",
+      provider, "streaming stt",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.model_config.provider = step.engine_provider;
         const bool qnnAttempt = qnnSet && step.engine_provider == "qnn";
@@ -391,6 +284,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
       result.error = "Not enough memory to load the speech-to-text model: " + ladder.error;
     } else {
       result.error = "OnlineRecognizer Create failed: " + ladder.error;
+      result.providerFailed = ladder.provider_failed;
     }
     LOGE("[SherpaOnnx:init] online-stt Create failed: %s", result.error.c_str());
     return result;
@@ -431,93 +325,18 @@ struct OnlineSttWrapper::Impl {
 
 OnlineSttWrapper::OnlineSttWrapper() : pImpl(std::make_unique<Impl>()) {}
 
-OnlineSttWrapper::~OnlineSttWrapper() { unload(); }
+OnlineSttWrapper::~OnlineSttWrapper() { sherpaonnx::SoReleaseNoThrow([this] { unload(); }); }
 
-OnlineSttInitResult OnlineSttWrapper::initialize(
-    const std::string& modelDir, const std::string& modelType,
-    bool enableEndpoint, const std::string& decodingMethod,
-    int32_t maxActivePaths, const std::string& hotwordsFile,
-    float hotwordsScore, int32_t numThreads, const std::string& provider,
-    const std::string& ruleFsts, const std::string& ruleFars, float dither,
-    float blankPenalty, bool debug,
-    // NOTE: rule*MustContainNonSilence, rule1/2MinUtteranceLength, and
-    // rule3MinTrailingSilence are not exposed by the sherpa-onnx C++ CXX API
-    // (cxx-api.h). Only rule1_min_trailing_silence, rule2_min_trailing_silence,
-    // and rule3_min_utterance_length are supported.
-    bool /* rule1MustContainNonSilence */, float rule1MinTrailingSilence,
-    float /* rule1MinUtteranceLength */, bool /* rule2MustContainNonSilence */,
-    float rule2MinTrailingSilence, float /* rule2MinUtteranceLength */,
-    bool /* rule3MustContainNonSilence */, float /* rule3MinTrailingSilence */,
-    float rule3MinUtteranceLength, const std::string& modelingUnit,
-    const std::string& bpeVocab) {
+OnlineSttInitResult OnlineSttWrapper::initialize(const OnlineSttEngineConfig& config) {
   OnlineSttInitResult result;
-  if (pImpl->initialized) {
-    result.error = "Already initialized";
+  if (const std::string broken = OnlineSttEngineConfigInvariants(config); !broken.empty()) {
+    // A broken invariant is an internal error (a caller built the config wrongly), not an option.
+    result.error = broken;
+    LOGE("%s", result.error.c_str());
     return result;
   }
-  if (!FileExists(modelDir) || !IsDirectory(modelDir)) {
-    result.error =
-        "Model directory does not exist or is not a directory: " + modelDir;
-    return result;
-  }
-
-  auto paths = scanOnlineModelPaths(modelDir, modelType);
-  if (paths.empty()) {
-    result.error =
-        "Unsupported or invalid online STT model type or missing files: " +
-        modelType;
-    return result;
-  }
-
   auto initResult = createOnlineRecognizerFromPaths(
-      paths, modelType, enableEndpoint, decodingMethod, maxActivePaths,
-      hotwordsFile, hotwordsScore, numThreads, provider, ruleFsts, ruleFars,
-      dither, blankPenalty, debug, rule1MinTrailingSilence,
-      rule2MinTrailingSilence, rule3MinUtteranceLength, modelingUnit, bpeVocab,
-      pImpl->recognizer, pImpl->sampleRate, pImpl->encoderChunkFrames);
-  if (initResult.success) {
-    pImpl->initialized = true;
-    pImpl->executionProvider = initResult.executionProvider;
-  }
-  return initResult;
-}
-
-OnlineSttInitResult OnlineSttWrapper::initializeCustom(
-    const std::string& modelType, const OnlineSttModelPaths& paths,
-    bool enableEndpoint, const std::string& decodingMethod,
-    int32_t maxActivePaths, const std::string& hotwordsFile,
-    float hotwordsScore, int32_t numThreads, const std::string& provider,
-    const std::string& ruleFsts, const std::string& ruleFars, float dither,
-    float blankPenalty, bool debug, bool /* rule1MustContainNonSilence */,
-    float rule1MinTrailingSilence, float /* rule1MinUtteranceLength */,
-    bool /* rule2MustContainNonSilence */, float rule2MinTrailingSilence,
-    float /* rule2MinUtteranceLength */, bool /* rule3MustContainNonSilence */,
-    float /* rule3MinTrailingSilence */, float rule3MinUtteranceLength,
-    const std::string& modelingUnit, const std::string& bpeVocab) {
-  OnlineSttInitResult result;
-  if (pImpl->initialized) {
-    result.error = "Already initialized";
-    return result;
-  }
-
-  const OnlineSttModelKind kind = ParseOnlineSttModelType(modelType);
-  if (kind == OnlineSttModelKind::kUnknown) {
-    result.error = "Unsupported custom streaming STT model type: " + modelType;
-    return result;
-  }
-
-  const auto validation = ValidateOnlineSttPaths(kind, paths, "custom");
-  if (!validation.ok) {
-    result.error = validation.error;
-    return result;
-  }
-
-  auto initResult = createOnlineRecognizerFromPaths(
-      onlinePathsToMap(paths), modelType, enableEndpoint, decodingMethod,
-      maxActivePaths, hotwordsFile, hotwordsScore, numThreads, provider,
-      ruleFsts, ruleFars, dither, blankPenalty, debug, rule1MinTrailingSilence,
-      rule2MinTrailingSilence, rule3MinUtteranceLength, modelingUnit, bpeVocab,
-      pImpl->recognizer, pImpl->sampleRate, pImpl->encoderChunkFrames);
+      config.paths, config, pImpl->recognizer, pImpl->sampleRate, pImpl->encoderChunkFrames);
   if (initResult.success) {
     pImpl->initialized = true;
     pImpl->executionProvider = initResult.executionProvider;

@@ -32,6 +32,7 @@
 -keep class com.sherpaonnx.image.ImageBufferService { *; }
 -keep class com.sherpaonnx.ocr.OcrNative { *; }
 -keep class com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge { *; }
+-keep class com.sherpaonnx.textbuffer.LiveTextPartialDelivery { *; }
 
 # JNI calls back into Kotlin callback objects by method name (GetObjectClass +
 # GetMethodID): decoded chunks and progress (also visualization progress). Nothing in Kotlin calls these
@@ -98,6 +99,10 @@
     public static void onNativeFramesAppended(java.lang.String, int, int, int, int, int, long);
 }
 -keep class com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge {
+    public static void emitFromNative(...);
+}
+# pipelineLiveTextPartial: the shared C++ calls this with CallStaticVoidMethod.
+-keep class com.sherpaonnx.textbuffer.LiveTextPartialDelivery {
     public static void emitFromNative(...);
 }
 -keep class com.sherpaonnx.ocr.OcrNative {

@@ -1,4 +1,5 @@
 #include "pyannote-segmentation-model.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/ProviderLadder.h"
 #include "ort/NativeRunGuard.h"
@@ -148,7 +149,7 @@ class PyannoteSegmentationModel::Impl {
 };
 
 PyannoteSegmentationModel::PyannoteSegmentationModel() = default;
-PyannoteSegmentationModel::~PyannoteSegmentationModel() { Release(); }
+PyannoteSegmentationModel::~PyannoteSegmentationModel() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 bool PyannoteSegmentationModel::isLoaded() const {
   return impl_ != nullptr && impl_->session != nullptr;
@@ -336,7 +337,7 @@ Status PyannoteSegmentationModel::ForwardWindow(
     const float* samples, int32_t num_samples, std::vector<float>* out_logits,
     int32_t* out_num_frames) const {
   if (!isLoaded()) {
-    return Status::Fail(kErrNotInitialized, "segmentation model not loaded");
+    return Status::Fail(kErrInstanceNotFound, "segmentation model not loaded");
   }
   if (samples == nullptr || out_logits == nullptr || out_num_frames == nullptr) {
     return Status::Fail(kErrInvalidArgument, "null pointer");

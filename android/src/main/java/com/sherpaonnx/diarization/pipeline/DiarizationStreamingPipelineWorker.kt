@@ -6,7 +6,9 @@ import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.diarization.core.DiarizationErrorCodes
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.NativeFailures
+import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.livePipeline.PipelineFailureException
 import com.sherpaonnx.livePipeline.LiveAudioInput
 import com.sherpaonnx.livePipeline.PipelineFailures
@@ -136,7 +138,11 @@ class DiarizationStreamingPipelineWorker internal constructor(
       // No Error may end the worker thread unreported: the status carries the failure.
       // A refused write: a finalized output ends the pipeline normally, a released one fails it.
       val refusal = outputs.refusal(e)
-      if (refusal is OutputRefusal.Finalized) {
+      if (e is NativeCodedException && e.code == DiarizationErrorCodes.DIARIZATION_INSTANCE_NOT_FOUND) {
+        // The engine was destroyed or re-initialized under this worker (the registry closed the id
+        // before the stop reaches it): the pipeline ends as stopped, no error.
+        StreamingPipelineRegistry.noteStopped(pipelineId)
+      } else if (refusal is OutputRefusal.Finalized) {
         outputFinalized = true
       } else {
         val failure = (refusal as? OutputRefusal.Gone)?.failure

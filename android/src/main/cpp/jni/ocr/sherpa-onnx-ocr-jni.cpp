@@ -4,8 +4,16 @@
 #include "jni/jni_utf8.h"
 #include "OcrDetect.h"
 #include "OcrEngine.h"
+#include "OcrRunTracker.h"
+#include "sherpa-onnx-ocr-init.h"
+#include "init/SoEngineRegistry.h"
+#include "jni/jni_coded.h"
+#include "jni/jni_engine_registry.h"
+#include "OcrRecognizeJsValue.h"
 #include "OcrTextPopulate.h"
+#include "jni/jni_so_value.h"
 #include "OcrTypes.h"
+#include "SoCancel.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -14,40 +22,18 @@
 #include <jni.h>
 
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
 
 #define TAG "SherpaOnnx:ocr"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 
 namespace {
-
-std::string JstringToStd(JNIEnv* env, jstring value) {
-  if (!value) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (!chars) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) return nullptr;
-  jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID put = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!init || !put) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jobject map = env->NewObject(mapClass, init);
-  env->DeleteLocalRef(mapClass);
-  if (outPut) *outPut = put;
-  return map;
-}
 
 void PutString(JNIEnv* env, jobject map, jmethodID put, const char* key,
                const std::string& value) {
@@ -56,18 +42,6 @@ void PutString(JNIEnv* env, jobject map, jmethodID put, const char* key,
   env->CallObjectMethod(map, put, jkey, jval);
   env->DeleteLocalRef(jkey);
   env->DeleteLocalRef(jval);
-}
-
-void PutInt(JNIEnv* env, jobject map, jmethodID put, const char* key, jint value) {
-  jclass intClass = env->FindClass("java/lang/Integer");
-  jmethodID valueOf =
-      env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-  jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, value);
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, put, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  env->DeleteLocalRef(intClass);
 }
 
 void PutBool(JNIEnv* env, jobject map, jmethodID put, const char* key,
@@ -83,151 +57,129 @@ void PutBool(JNIEnv* env, jobject map, jmethodID put, const char* key,
   env->DeleteLocalRef(boolClass);
 }
 
-void PutDouble(JNIEnv* env, jobject map, jmethodID put, const char* key,
-               jdouble value) {
-  jclass dblClass = env->FindClass("java/lang/Double");
-  jmethodID valueOf =
-      env->GetStaticMethodID(dblClass, "valueOf", "(D)Ljava/lang/Double;");
-  jobject boxed = env->CallStaticObjectMethod(dblClass, valueOf, value);
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, put, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  env->DeleteLocalRef(dblClass);
-}
-
-jobject NewQuadList(JNIEnv* env, const sherpa_onnx::ocr::OcrQuad& quad) {
-  jclass floatClass = env->FindClass("java/lang/Float");
-  jmethodID floatValueOf =
-      env->GetStaticMethodID(floatClass, "valueOf", "(F)Ljava/lang/Float;");
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  jmethodID listInit = env->GetMethodID(listClass, "<init>", "(I)V");
-  jmethodID listAdd =
-      env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  jobject quadList = env->NewObject(listClass, listInit, 8);
-  for (int i = 0; i < 8; ++i) {
-    jobject f = env->CallStaticObjectMethod(floatClass, floatValueOf, quad.xy[i]);
-    env->CallBooleanMethod(quadList, listAdd, f);
-    env->DeleteLocalRef(f);
-  }
-  env->DeleteLocalRef(floatClass);
-  env->DeleteLocalRef(listClass);
-  return quadList;
-}
-
-const char* SpanLevelName(sherpa_onnx::ocr::OcrSpanLevel level) {
-  switch (level) {
-    case sherpa_onnx::ocr::OcrSpanLevel::kWord:
-      return "word";
-    case sherpa_onnx::ocr::OcrSpanLevel::kBlock:
-      return "block";
-    case sherpa_onnx::ocr::OcrSpanLevel::kLine:
-    default:
-      return "line";
-  }
-}
-
 sherpa_onnx::ocr::OcrGranularity ParseGranularity(const std::string& raw) {
   if (raw == "word") return sherpa_onnx::ocr::OcrGranularity::kWord;
   if (raw == "block") return sherpa_onnx::ocr::OcrGranularity::kBlock;
   return sherpa_onnx::ocr::OcrGranularity::kLine;
 }
 
-void ApplyPathOverrides(JNIEnv* env, jobject pathOverrides,
-                        sherpa_onnx::ocr::OcrLoadOptions& opts) {
-  if (!pathOverrides) return;
-  jclass mapClass = env->GetObjectClass(pathOverrides);
-  jmethodID get = env->GetMethodID(
-      mapClass, "get", "(Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!get) {
-    env->DeleteLocalRef(mapClass);
-    return;
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every entry point below
+// holds a lease while it touches the engine.
+sherpaonnx::SoEngineRegistry<sherpa_onnx::ocr::OcrEngine> g_ocr;
+using OcrLease = sherpaonnx::SoEngineLease<sherpa_onnx::ocr::OcrEngine>;
+
+using sherpaonnx::kOcrCodes;
+
+/**
+ * One recognize between its start on the module thread and its end on the worker: the run
+ * registration (so a destroy or re-init stops it), the engine lease and the cancel registration.
+ * All three are taken on the module thread, before the run is queued (nativeBeginRecognize), so a
+ * cancel that follows finds the operation and a destroy resolves without waiting for the run.
+ */
+struct OcrRecognizeHandle {
+  std::string instanceId;
+  sherpa_onnx::ocr::OcrRunPtr run;
+  OcrLease lease;
+  std::unique_ptr<sherpaonnx::cancel::ScopedCancel> cancel;
+  ~OcrRecognizeHandle() { sherpa_onnx::ocr::OcrRuns().End(instanceId, run); }
+};
+
+void PutStringList(JNIEnv* env, jobject map, jmethodID put, const char* key, const std::vector<std::string>& items) {
+  jclass listClass = env->FindClass("java/util/ArrayList");
+  jmethodID listInit = env->GetMethodID(listClass, "<init>", "()V");
+  jmethodID listAdd = env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
+  jobject list = env->NewObject(listClass, listInit);
+  for (const auto& item : items) {
+    jstring jitem = sherpaonnx::NewJStringUtf8(env, item);
+    env->CallBooleanMethod(list, listAdd, jitem);
+    env->DeleteLocalRef(jitem);
   }
-  auto readKey = [&](const char* key) -> std::string {
-    jstring jkey = env->NewStringUTF(key);
-    jobject val = env->CallObjectMethod(pathOverrides, get, jkey);
-    env->DeleteLocalRef(jkey);
-    if (!val) return {};
-    std::string out = JstringToStd(env, static_cast<jstring>(val));
-    env->DeleteLocalRef(val);
-    return out;
-  };
-  // The keys come from the one OcrModelPaths key list, the same one detect and custom validation use.
-  std::map<std::string, std::string> pathMap;
-  for (const auto& field : sherpaonnx::ModelPathFields<sherpaonnx::OcrModelPaths>()) {
-    std::string value = readKey(field.key);
-    if (!value.empty()) pathMap[field.key] = std::move(value);
-  }
-  sherpaonnx::FillOcrModelPathsFromStringMap(pathMap, opts.paths);
-  env->DeleteLocalRef(mapClass);
+  jstring jkey = env->NewStringUTF(key);
+  env->CallObjectMethod(map, put, jkey, list);
+  env->DeleteLocalRef(jkey);
+  env->DeleteLocalRef(list);
+  env->DeleteLocalRef(listClass);
 }
 
 }  // namespace
 
 extern "C" {
 
+// One call for the whole init (jni/jni_engine_registry.h): the options are resolved first (a
+// failure leaves the old engine untouched), then the registry re-inits the id and `quiesce.run()`
+// stops its recognize runs. Returns success with the model facts (family, tasks, granularities,
+// capabilities), or `code` (the OCR code row) and `error`, with the provider fields either way.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_ocr_OcrNative_nativeInitialize(JNIEnv* env, jclass /*clazz*/, jstring instanceId,
+                                                   jobject options, jobject modelPaths, jobject quiesce) {
+  using Config = sherpa_onnx::ocr::OcrEngineConfig;
+  using Result = sherpa_onnx::ocr::OcrInitializeResult;
+  return sherpaonnx::JniInitializeEngine<Config, Result>(
+      env, g_ocr, kOcrCodes, "OCR", "SherpaOnnx:ocr", instanceId, options, modelPaths, quiesce,
+      sherpaonnx::ResolveOcrInit,
+      [](sherpa_onnx::ocr::OcrEngine& engine, const Config& config) { return engine.Initialize(config); },
+      [](const Result& r) { return sherpaonnx::OcrLoadError(r); },
+      [](JNIEnv* e, jobject map, jmethodID put, const Config& config, const Result&) {
+        sherpaonnx::PutString(e, map, put, "modelType", config.modelType);
+        sherpaonnx::JniPutDetectedModels(e, map, put, config.detectedModels);
+        const auto caps = sherpa_onnx::ocr::CapabilitiesForFamily(config.modelType);
+        PutStringList(e, map, put, "tasks", caps.tasks);
+        std::vector<std::string> granularities;
+        for (const auto g : caps.granularities) granularities.emplace_back(sherpa_onnx::ocr::GranularityName(g));
+        PutStringList(e, map, put, "granularities", granularities);
+        PutBool(e, map, put, "supportsCrop", caps.supports_crop ? JNI_TRUE : JNI_FALSE);
+        PutBool(e, map, put, "producesElements", caps.produces_elements ? JNI_TRUE : JNI_FALSE);
+      });
+}
+
+// Stops the recognize runs of the instance (the quiesce step of a re-init or a destroy runs it
+// through the `quiesce` Runnable); the runs end with OCR_CANCELLED.
 JNIEXPORT void JNICALL
-Java_com_sherpaonnx_ocr_OcrNative_nativeLoad(
-    JNIEnv* env, jclass /*clazz*/, jstring instanceId, jstring modelDir,
-    jstring modelType, jint numThreads, jstring provider, jint maxSideLen,
-    jboolean useOrientationCls, jfloat detBoxThresh, jfloat detBoxScoreThresh,
-    jfloat detUnclipRatio, jint maxNewTokens, jint maxPixels,
-    jstring quantization, jobject pathOverrides) {
-  const std::string id = JstringToStd(env, instanceId);
-  const std::string dir = JstringToStd(env, modelDir);
-  const std::string type = JstringToStd(env, modelType);
-  try {
-    auto& engine = sherpa_onnx::ocr::OcrEngineRegistry::Instance().Create(id);
-    sherpa_onnx::ocr::OcrLoadOptions opts;
-    opts.num_threads = numThreads > 0 ? numThreads : 4;
-    opts.max_side_len = maxSideLen > 0 ? maxSideLen : 960;
-    opts.use_orientation_cls = useOrientationCls == JNI_TRUE;
-    opts.det_box_thresh = detBoxThresh;
-    opts.det_box_score_thresh = detBoxScoreThresh;
-    opts.det_unclip_ratio = detUnclipRatio;
-    opts.max_new_tokens = maxNewTokens;
-    opts.max_pixels = maxPixels;
-    opts.provider = JstringToStd(env, provider);
-    opts.quantization = JstringToStd(env, quantization);
-    ApplyPathOverrides(env, pathOverrides, opts);
-    LOGI("nativeLoad instance=%s type=%s provider=%s threads=%d dir=%s",
-         id.c_str(), type.c_str(),
-         opts.provider.empty() ? "cpu" : opts.provider.c_str(),
-         opts.num_threads, dir.c_str());
-    engine.Load(type.empty() ? "auto" : type, dir, opts);
-  } catch (const std::exception& e) {
-    const char* msg = e.what() ? e.what() : "OCR load failed";
-    LOGI("nativeLoad failed instance=%s: %s", id.c_str(), msg);
-    // A typed std::bad_alloc (or a process allocation failure) is out of memory; the attempt
-    // report (nativeProviderReport) says which attempts failed.
-    if (sherpaonnx::IsOutOfMemory(e)) {
-      sherpaonnx::JniThrowOutOfMemory(env, msg);
-    } else {
-      sherpaonnx::JniThrowRuntimeException(env, msg);
-    }
-  } catch (...) {
-    LOGI("nativeLoad failed instance=%s: unknown exception", id.c_str());
-    jclass ex = env->FindClass("java/lang/RuntimeException");
-    if (ex != nullptr) {
-      env->ThrowNew(ex, "OCR load failed");
-    }
+Java_com_sherpaonnx_ocr_OcrNative_nativeStopRuns(JNIEnv* env, jclass /*clazz*/, jstring instanceId) {
+  sherpa_onnx::ocr::OcrRuns().StopAll(sherpaonnx::JStringToUtf8(env, instanceId));
+}
+
+// Destroy, deferred-free: the id is gone at once (a new use is OCR_INSTANCE_NOT_FOUND),
+// `quiesce.run()` stops its recognize runs, and the engine is released when its last running use
+// ends (at once when none runs). Never waits, never busy.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_ocr_OcrNative_nativeUnload(JNIEnv* env, jclass /*clazz*/, jstring instanceId, jobject quiesce) {
+  sherpaonnx::JniUnloadEngine(env, g_ocr, kOcrCodes, "OCR", "SherpaOnnx:ocr", instanceId, quiesce);
+}
+
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_ocr_OcrNative_nativeShutdownAll(JNIEnv* /*env*/, jclass /*clazz*/) {
+  sherpaonnx::JniStopRunsForShutdown(TAG, [] { sherpa_onnx::ocr::OcrRuns().StopEverything(); });
+  sherpaonnx::JniShutdownAll(TAG, g_ocr);
+}
+
+// Starts a recognize on the module thread: the run registration, the engine lease and the cancel
+// registration (a cancel that came before belongs to an older operation of the id and is dropped:
+// Early::kIgnore, like iOS). Throws coded OCR_INVALID_ARGUMENT / OCR_INSTANCE_NOT_FOUND when the
+// id has no usable engine. Returns the handle nativeRecognize consumes (nativeEndRecognize frees
+// it when the run never starts).
+JNIEXPORT jlong JNICALL
+Java_com_sherpaonnx_ocr_OcrNative_nativeBeginRecognize(JNIEnv* env, jclass /*clazz*/, jstring instanceId,
+                                                       jstring operationId) {
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  auto handle = std::make_unique<OcrRecognizeHandle>();
+  handle->instanceId = id;
+  // Registered before the lease: a quiesce that closes the engine has then seen this run.
+  handle->run = sherpa_onnx::ocr::OcrRuns().Begin(id);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  handle->lease = g_ocr.acquire(id, &status);
+  if (!handle->lease) {
+    sherpaonnx::JniThrowIfInitFailed(env, kOcrCodes, sherpaonnx::SoRegistryError(status, "OCR", id));
+    return 0;
   }
+  handle->cancel = std::make_unique<sherpaonnx::cancel::ScopedCancel>(
+      sherpaonnx::JStringToUtf8(env, operationId), sherpaonnx::cancel::Early::kIgnore);
+  return reinterpret_cast<jlong>(handle.release());
 }
 
 JNIEXPORT void JNICALL
-Java_com_sherpaonnx_ocr_OcrNative_nativeUnload(JNIEnv* env, jclass /*clazz*/,
-                                               jstring instanceId) {
-  const std::string id = JstringToStd(env, instanceId);
-  sherpa_onnx::ocr::OcrEngineRegistry::Instance().Destroy(id);
-  LOGI("unload instance=%s", id.c_str());
-}
-
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_ocr_OcrNative_nativeCancelRecognize(JNIEnv* env,
-                                                        jclass /*clazz*/,
-                                                        jstring operationId) {
-  sherpa_onnx::ocr::OcrCancelRegistry::Instance().RequestCancel(
-      JstringToStd(env, operationId));
+Java_com_sherpaonnx_ocr_OcrNative_nativeEndRecognize(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
+  delete reinterpret_cast<OcrRecognizeHandle*>(handle);
 }
 
 JNIEXPORT jobject JNICALL
@@ -235,10 +187,10 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeDetect(JNIEnv* env, jclass /*clazz*/,
                                                jstring modelDir,
                                                jstring modelType,
                                                jstring quantization) {
-  const std::string type = JstringToStd(env, modelType);
+  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
   auto detect = sherpa_onnx::ocr::DetectOcrModel(
-      JstringToStd(env, modelDir), type.empty() ? "auto" : type,
-      JstringToStd(env, quantization));
+      sherpaonnx::JStringToUtf8(env, modelDir), type.empty() ? "auto" : type,
+      sherpaonnx::JStringToUtf8(env, quantization));
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   if (!map) return nullptr;
@@ -336,24 +288,25 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeDetect(JNIEnv* env, jclass /*clazz*/,
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
-    JNIEnv* env, jclass /*clazz*/, jstring instanceId, jstring imageBufferId,
+    JNIEnv* env, jclass /*clazz*/, jlong handleBits, jstring imageBufferId,
     jintArray frameIndices, jstring granularity, jstring operationId,
     jint progressMinIntervalMs, jstring recognizeSpec, jstring readingDirection,
     jstring textOutBufferId) {
-  const std::string id = JstringToStd(env, instanceId);
-  const std::string imageId = JstringToStd(env, imageBufferId);
-  const std::string opId = JstringToStd(env, operationId);
-  const std::string gran = JstringToStd(env, granularity);
+  // Consumes the handle (nativeBeginRecognize): the run registration, the lease and the cancel
+  // registration end with this call.
+  std::unique_ptr<OcrRecognizeHandle> handle(reinterpret_cast<OcrRecognizeHandle*>(handleBits));
+  const std::string imageId = sherpaonnx::JStringToUtf8(env, imageBufferId);
+  const std::string opId = sherpaonnx::JStringToUtf8(env, operationId);
+  const std::string gran = sherpaonnx::JStringToUtf8(env, granularity);
 
-  auto* engine = sherpa_onnx::ocr::OcrEngineRegistry::Instance().Get(id);
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   if (!map) return nullptr;
-
+  sherpa_onnx::ocr::OcrEngine* engine = handle ? handle->lease.get() : nullptr;
   if (!engine) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "OCR_INSTANCE_NOT_FOUND");
-    PutString(env, map, put, "errorMessage", "OCR instance not found: " + id);
+    PutString(env, map, put, "errorCode", kOcrCodes.instanceNotFound);
+    PutString(env, map, put, "errorMessage", "OCR recognize without a leased engine");
     return map;
   }
 
@@ -361,11 +314,11 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
   opts.granularity = ParseGranularity(gran);
   opts.progress_min_interval_ms =
       progressMinIntervalMs < 0 ? 0 : static_cast<int>(progressMinIntervalMs);
-  opts.recognize_spec = JstringToStd(env, recognizeSpec);
-  if (JstringToStd(env, readingDirection) == "rtl") {
+  opts.recognize_spec = sherpaonnx::JStringToUtf8(env, recognizeSpec);
+  if (sherpaonnx::JStringToUtf8(env, readingDirection) == "rtl") {
     opts.reading_direction = sherpa_onnx::ocr::OcrReadingDirection::kRtl;
   }
-  const std::string textId = JstringToStd(env, textOutBufferId);
+  const std::string textId = sherpaonnx::JStringToUtf8(env, textOutBufferId);
   if (frameIndices != nullptr) {
     const jsize n = env->GetArrayLength(frameIndices);
     jint* elems = env->GetIntArrayElements(frameIndices, nullptr);
@@ -375,11 +328,12 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
     }
   }
 
-  if (!opId.empty()) {
-    sherpa_onnx::ocr::OcrCancelRegistry::Instance().Begin(opId);
-    opts.cancel = [opId]() {
-      return sherpa_onnx::ocr::OcrCancelRegistry::Instance().IsCancelled(opId);
-    };
+  // The cancel flag was registered on the module thread (nativeBeginRecognize); a stop of the
+  // run (destroy or re-init of the instance) ends the recognize the same way.
+  {
+    const auto token = handle->cancel->token();
+    const auto run = handle->run;
+    opts.cancel = [token, run]() { return token->IsCancelled() || run->IsStopped(); };
   }
 
   JavaVM* jvm = nullptr;
@@ -417,9 +371,6 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
 
   auto outcome = engine->RecognizeMulti(imageId, opts);
   if (globalClass) env->DeleteGlobalRef(globalClass);
-  if (!opId.empty()) {
-    sherpa_onnx::ocr::OcrCancelRegistry::Instance().End(opId);
-  }
 
   // Shared with iOS: text, spans with frame metadata, OCR layout.
   if (outcome.ok && !textId.empty()) {
@@ -433,167 +384,36 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
     }
   }
 
+  // The success payload is the one shared so::Value (ocr/OcrRecognizeJsValue.h: no spans, they
+  // stay in the text buffer), converted generically and resolved by Kotlin through JniWritables.
+  // It is built and converted first: a payload the VM cannot build is one coded error, never a
+  // partial result.
+  jobject jpayload = nullptr;
+  if (outcome.ok) {
+    so::Value payload = sherpa_onnx::ocr::BuildOcrRecognizeSuccessValue(
+        outcome.family, std::move(outcome.result));
+    bool converted = false;
+    jpayload = sherpaonnx::SoValueToJObject(env, payload, &converted);
+    if (!converted) {
+      outcome.ok = false;
+      outcome.errorCode = "OCR_INTERNAL_ERROR";
+      outcome.errorMessage = "recognize result could not be converted for the bridge";
+    }
+  }
+
+  // The control fields stay here (Kotlin rejects on them).
   PutBool(env, map, put, "ok", outcome.ok ? JNI_TRUE : JNI_FALSE);
   PutBool(env, map, put, "cancelled", outcome.cancelled ? JNI_TRUE : JNI_FALSE);
   PutString(env, map, put, "errorCode", outcome.errorCode);
   PutString(env, map, put, "errorMessage", outcome.errorMessage);
-  PutInt(env, map, put, "spanCount", static_cast<int>(outcome.result.spans.size()));
-  PutString(env, map, put, "family", outcome.family);
-  PutString(env, map, put, "text", outcome.result.text_utf8);
-  PutString(env, map, put, "raw", outcome.result.raw_utf8);
-  PutString(env, map, put, "instructionSpec", outcome.result.instruction_spec);
-  if (sherpa_onnx::ocr::IsOcrVlmFamily(outcome.family)) {
-    PutString(env, map, put, "stopReason", outcome.result.stop_reason);
-    PutBool(env, map, put, "complete", outcome.result.complete ? JNI_TRUE : JNI_FALSE);
+  if (jpayload) {
+    jstring resultKey = env->NewStringUTF("result");
+    env->CallObjectMethod(map, put, resultKey, jpayload);
+    env->DeleteLocalRef(resultKey);
+    env->DeleteLocalRef(jpayload);
   }
-  if (outcome.result.has_content) {
-    jmethodID contentPut = nullptr;
-    jobject contentMap = NewHashMap(env, &contentPut);
-    if (contentMap) {
-      PutString(env, contentMap, contentPut, "format",
-                sherpa_onnx::ocr::OcrContentFormatName(outcome.result.content.format));
-      PutString(env, contentMap, contentPut, "value", outcome.result.content.value);
-      if (!outcome.result.content.language.empty()) {
-        PutString(env, contentMap, contentPut, "language",
-                  outcome.result.content.language);
-      }
-      jstring contentKey = env->NewStringUTF("content");
-      env->CallObjectMethod(map, put, contentKey, contentMap);
-      env->DeleteLocalRef(contentKey);
-      env->DeleteLocalRef(contentMap);
-    }
-  }
-
-  jclass arrayListClass = env->FindClass("java/util/ArrayList");
-  jmethodID arrayListInit = env->GetMethodID(arrayListClass, "<init>", "()V");
-  jmethodID arrayListAdd =
-      env->GetMethodID(arrayListClass, "add", "(Ljava/lang/Object;)Z");
-  jobject spansList = env->NewObject(arrayListClass, arrayListInit);
-
-  for (const auto& span : outcome.result.spans) {
-    jmethodID spanPut = nullptr;
-    jobject spanMap = NewHashMap(env, &spanPut);
-    if (!spanMap) continue;
-    PutInt(env, spanMap, spanPut, "utf16Start", span.utf16_start);
-    PutInt(env, spanMap, spanPut, "utf16End", span.utf16_end);
-    PutString(env, spanMap, spanPut, "level", SpanLevelName(span.level));
-    PutInt(env, spanMap, spanPut, "frameIndex", span.frame_index);
-    PutDouble(env, spanMap, spanPut, "confidence",
-              static_cast<double>(span.confidence));
-
-    jobject quadList = NewQuadList(env, span.quad);
-    jstring qkey = env->NewStringUTF("quad");
-    env->CallObjectMethod(spanMap, spanPut, qkey, quadList);
-    env->DeleteLocalRef(qkey);
-    env->DeleteLocalRef(quadList);
-
-    env->CallBooleanMethod(spansList, arrayListAdd, spanMap);
-    env->DeleteLocalRef(spanMap);
-  }
-
-  jstring spansKey = env->NewStringUTF("spans");
-  env->CallObjectMethod(map, put, spansKey, spansList);
-  env->DeleteLocalRef(spansKey);
-  env->DeleteLocalRef(spansList);
-
-  jobject elementsList = env->NewObject(arrayListClass, arrayListInit);
-  for (const auto& element : outcome.result.elements) {
-    jmethodID elementPut = nullptr;
-    jobject elementMap = NewHashMap(env, &elementPut);
-    if (!elementMap) continue;
-    PutString(env, elementMap, elementPut, "kind",
-              sherpa_onnx::ocr::OcrElementKindName(element.kind));
-    PutInt(env, elementMap, elementPut, "frameIndex", element.frame_index);
-    if (element.has_quad) {
-      jobject quadList = NewQuadList(env, element.quad);
-      jstring qkey = env->NewStringUTF("quad");
-      env->CallObjectMethod(elementMap, elementPut, qkey, quadList);
-      env->DeleteLocalRef(qkey);
-      env->DeleteLocalRef(quadList);
-    }
-    if (element.has_utf16) {
-      PutInt(env, elementMap, elementPut, "utf16Start", element.utf16_start);
-      PutInt(env, elementMap, elementPut, "utf16End", element.utf16_end);
-    }
-    if (element.heading_level) {
-      PutInt(env, elementMap, elementPut, "headingLevel", *element.heading_level);
-    }
-    if (element.checked) {
-      PutBool(env, elementMap, elementPut, "checked",
-              *element.checked ? JNI_TRUE : JNI_FALSE);
-    }
-    env->CallBooleanMethod(elementsList, arrayListAdd, elementMap);
-    env->DeleteLocalRef(elementMap);
-  }
-  jstring elementsKey = env->NewStringUTF("elements");
-  env->CallObjectMethod(map, put, elementsKey, elementsList);
-  env->DeleteLocalRef(elementsKey);
-  env->DeleteLocalRef(elementsList);
-  env->DeleteLocalRef(arrayListClass);
 
   return map;
-}
-
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_ocr_OcrNative_nativeGetCapabilities(JNIEnv* env,
-                                                        jclass /*clazz*/,
-                                                        jstring instanceId) {
-  const std::string id = JstringToStd(env, instanceId);
-  auto* engine = sherpa_onnx::ocr::OcrEngineRegistry::Instance().Get(id);
-  if (!engine || !engine->IsLoaded()) return nullptr;
-  const char* family = engine->Family();
-  if (!family || family[0] == '\0') return nullptr;
-  const auto caps = sherpa_onnx::ocr::CapabilitiesForFamily(family);
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  if (!map) return nullptr;
-  PutString(env, map, put, "family", family);
-  PutString(env, map, put, "executionProvider", engine->ExecutionProvider());
-  PutString(env, map, put, "providerReport", engine->ProviderReport());
-  PutBool(env, map, put, "supportsCrop",
-          caps.supports_crop ? JNI_TRUE : JNI_FALSE);
-  PutBool(env, map, put, "producesElements",
-          caps.produces_elements ? JNI_TRUE : JNI_FALSE);
-
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  jmethodID listInit = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID listAdd =
-      env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  jobject tasks = env->NewObject(listClass, listInit);
-  for (const auto& task : caps.tasks) {
-    jstring item = sherpaonnx::NewJStringUtf8(env, task);
-    env->CallBooleanMethod(tasks, listAdd, item);
-    env->DeleteLocalRef(item);
-  }
-  jstring tasksKey = env->NewStringUTF("tasks");
-  env->CallObjectMethod(map, put, tasksKey, tasks);
-  env->DeleteLocalRef(tasksKey);
-  env->DeleteLocalRef(tasks);
-
-  jobject granularities = env->NewObject(listClass, listInit);
-  for (const auto g : caps.granularities) {
-    jstring item =
-        env->NewStringUTF(sherpa_onnx::ocr::GranularityName(g));
-    env->CallBooleanMethod(granularities, listAdd, item);
-    env->DeleteLocalRef(item);
-  }
-  jstring granKey = env->NewStringUTF("granularities");
-  env->CallObjectMethod(map, put, granKey, granularities);
-  env->DeleteLocalRef(granKey);
-  env->DeleteLocalRef(granularities);
-  env->DeleteLocalRef(listClass);
-  return map;
-}
-
-// The attempt report (JSON) of the instance's last load, success or failure ("" when the load
-// failed before its attempt list or there is no such instance).
-JNIEXPORT jstring JNICALL
-Java_com_sherpaonnx_ocr_OcrNative_nativeProviderReport(JNIEnv* env, jclass /*clazz*/,
-                                                       jstring instanceId) {
-  const std::string id = JstringToStd(env, instanceId);
-  auto* engine = sherpa_onnx::ocr::OcrEngineRegistry::Instance().Get(id);
-  // Paths and ONNX Runtime messages: not Modified UTF-8 (NewStringUTF would abort under CheckJNI).
-  return sherpaonnx::NewJStringUtf8(env, engine != nullptr ? engine->ProviderReport() : std::string());
 }
 
 }  // extern "C"

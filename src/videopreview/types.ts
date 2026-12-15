@@ -13,6 +13,7 @@ import type {
   ExportVideoSegment,
 } from '../videobuffer/types';
 import type { AudioMixer, MixPlan } from '../audiomix/types';
+import { sdkError } from '../sdkError';
 
 export type VideoPreviewPlayerId = string & {
   readonly __brand: 'VideoPreviewPlayerId';
@@ -316,7 +317,8 @@ export class VideoPreviewError extends Error {
     message: string,
     cause?: unknown
   ) {
-    super(message);
+    // `CODE: detail`, like every coded error (the prefix is not added twice).
+    super(sdkError(code, message).message);
     this.name = 'VideoPreviewError';
     this.code = code;
     this.cause = cause;

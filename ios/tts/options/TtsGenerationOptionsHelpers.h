@@ -1,59 +1,29 @@
 /**
- * NSDictionary options for TTS generation / streaming (parallel to Android TtsGenerationOptionsParser).
+ * NSDictionary -> native converters of the TTS generation options (the twin of Android's
+ * TtsGenerationOptionsBridge). Converters only: the shared C++
+ * (sherpa-onnx-tts-generation-options.h) owns the keys, defaults, ranges, the `extra` and `lang`
+ * merge and the model type policy; nothing is parsed or defaulted here.
  */
 
 #pragma once
 
 #import <Foundation/Foundation.h>
 
-#include "sherpa-onnx-tts-engine-wrapper.h"
-#include <memory>
-#include <optional>
+#include "OptionMap.h"
+
+#include <cstdint>
 #include <string>
 #include <vector>
 
-NSString *TtsModelKindToNSString(sherpaonnx::TtsModelKind kind);
-
-/** When options omit numSteps, matches Android / upstream GenerationConfig default. */
-extern const int32_t kDefaultVoiceCloneNumSteps;
-
 /**
- * Build VoiceCloneOptions from buffer-based reference audio.
- * The caller provides pre-resolved samples and sample rate from the pipeline registry.
+ * The scalar options (every key but extra / phonemeCodepoints / tokens) and the `extra` map of a
+ * synthesize options dictionary as typed OptionMaps. False with `error` when a key is not a string.
  */
-/** Non-owning PCM. `keepalive` must keep `refSamples` valid through generate(). */
-std::optional<sherpaonnx::VoiceCloneOptions> VoiceCloneOptionsFromBuffer(
-    NSDictionary *options,
-    const float *refSamples,
-    int32_t refSampleCount,
-    int32_t refSampleRate,
-    int32_t defaultNumSteps,
-    std::shared_ptr<void> keepalive
-);
-
-/** Check if options contain a buffer-based voice clone (referenceAudioBufferId key). */
-BOOL NSDictionaryHasVoiceCloneBuffer(NSDictionary *options);
-
-BOOL NSDictionaryHasNumSteps(NSDictionary *options);
-
-int32_t NumStepsFromNSDictionary(NSDictionary *options, int32_t defaultNumSteps);
-
-BOOL TtsModelKindSupportsNumSteps(sherpaonnx::TtsModelKind kind);
-
-BOOL TtsModelKindRequiresVoiceCloneForNumSteps(sherpaonnx::TtsModelKind kind);
-
-/**
- * Build VoiceCloneOptions for non-clone GenerationConfig (runtime `lang` / `extra`,
- * `numSteps`, and/or `phonemeCodepoints` / `tokens`).
- */
-std::optional<sherpaonnx::VoiceCloneOptions> GenerationExtraFromOptions(NSDictionary *options);
-
-BOOL NSDictionaryHasPhonemeInput(NSDictionary *options);
-
-void ApplyPhonemeInputFromNSDictionary(
-    NSDictionary *options,
-    sherpaonnx::VoiceCloneOptions *out
-);
+bool TtsGenerationMapsFromDictionary(NSDictionary *options, sherpaonnx::OptionMap *scalars,
+                                     sherpaonnx::OptionMap *extra, std::string *error);
 
 std::vector<std::vector<int32_t>> PhonemeCodepointsFromId(id value);
 std::vector<std::vector<std::string>> TokensFromId(id value);
+
+/** Phonemes or tokens as input (a batch run may then have an empty text). */
+BOOL NSDictionaryHasPhonemeInput(NSDictionary *options);

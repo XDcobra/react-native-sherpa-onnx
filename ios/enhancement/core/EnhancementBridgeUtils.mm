@@ -9,20 +9,6 @@ namespace sherpaonnx {
 namespace enhancement {
 namespace bridge {
 
-NSString *EnhancementKindToNSString(sherpaonnx::EnhancementModelKind kind) {
-  using K = sherpaonnx::EnhancementModelKind;
-  switch (kind) {
-    case K::kGtcrn:
-      return @"gtcrn";
-    case K::kDpdfNet:
-      return @"dpdfnet";
-    case K::kVoxLock:
-      return @"voxlock";
-    default:
-      return @"unknown";
-  }
-}
-
 NSDictionary *EnhancementDetectResultToDict(const sherpaonnx::EnhancementDetectResult &result) {
   NSMutableArray *detectedModelsArray = [NSMutableArray array];
   for (const auto &model : result.detectedModels) {
@@ -36,7 +22,7 @@ NSDictionary *EnhancementDetectResultToDict(const sherpaonnx::EnhancementDetectR
     @"success": @(result.ok),
     @"isStreaming": @(result.isStreaming),
     @"detectedModels": detectedModelsArray,
-    @"modelType": EnhancementKindToNSString(result.selectedKind),
+    @"modelType": @(sherpaonnx::EnhancementModelKindToString(result.selectedKind)),
   } mutableCopy];
 
   if (!result.detectionSources.empty()) {

@@ -70,104 +70,104 @@ describe('busy policy of the pipeline starters', () => {
     [
       J + 'vad/facade/SherpaOnnxVadHelper.kt',
       'promise.withLiveStart(',
-      'ActivePipelineStop.stopForReplace(instanceId, instancePipeline)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       J + 'diarization/facade/SherpaOnnxDiarizationHelper.kt',
       'promise.withLiveStart(',
-      'livePipelines.stopActive(instanceId)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       J + 'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
       'ENHANCEMENT_ONLINE_START,',
-      'ActivePipelineStop.stopForReplace(instanceId, activeOnlinePipelineByInstance)',
+      'onlinePipelines.replaceActive(instanceId)',
     ],
     [
       J + 'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
       'ENHANCEMENT_OFFLINE_LIVE_START,',
-      'stopActiveLivePipeline(instanceId)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       J + 'separation/facade/SherpaOnnxSeparationHelper.kt',
       'promise.withLiveStart(',
-      'stopActiveLivePipeline(instanceId)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       J + 'slid/facade/SherpaOnnxLanguageIdLivePipelineHelper.kt',
       'promise.withLiveStart(',
-      'livePipelines.stopActive(instanceId)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       J + 'audiotagging/facade/SherpaOnnxAudioTaggingLivePipelineHelper.kt',
       'promise.withLiveStart(',
-      'stopActiveLivePipeline(instanceId)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       J +
         'speakeridentification/facade/SherpaOnnxSpeakerIdentificationLivePipelineHelper.kt',
       'promise.withLiveStart(',
-      'livePipelines.stopActive(instanceId)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       J + 'punctuation/facade/SherpaOnnxOnlinePunctuationHelper.kt',
       'promise.withLiveStart(',
-      'livePipelines.stopActive(instanceId)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       J +
         'punctuation/facade/SherpaOnnxOfflinePunctuationLivePipelineHelper.kt',
       'promise.withLiveStart(',
-      'livePipelines.stopActive(instanceId)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       'ios/vad/bridge/SherpaOnnx+VAD.mm',
       'buf_acquire_start(',
-      'so_stop_pipeline_for_replace(',
+      'VadPipelines().replaceActive(',
     ],
     [
       'ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm',
       'buf_acquire_start(',
-      'DiarizationLivePipelines().stopActive(',
+      'DiarizationLivePipelines().replaceActive(',
     ],
     [
       'ios/enhancement/bridge/SherpaOnnx+EnhancementOnline.mm',
       'buf_acquire_start(',
-      'EnhancementOnlinePipelines().stopActive(',
+      'EnhancementOnlinePipelines().replaceActive(',
     ],
     [
       'ios/enhancement/bridge/SherpaOnnx+EnhancementOffline.mm',
       'buf_acquire_start(so_start_codes::kEnhancement',
-      'StopActive',
+      'EnhancementOfflinePipelines().replaceActive(',
     ],
     [
       'ios/separation/bridge/SherpaOnnx+SeparationOffline.mm',
       'buf_acquire_start(',
-      'StopActive',
+      'SeparationLivePipelines().replaceActive(',
     ],
     [
       'ios/slid/bridge/SherpaOnnx+LanguageIdLive.mm',
       'buf_acquire_start(',
-      'SlidLivePipelines().stopActive(',
+      'SlidLivePipelines().replaceActive(',
     ],
     [
       'ios/audio-tagging/bridge/SherpaOnnx+AudioTaggingLive.mm',
       'buf_acquire_start(',
-      'StopActiveAudioTaggingLivePipeline(instanceIdStr)',
+      'AudioTaggingLivePipelines().replaceActive(',
     ],
     [
       'ios/speaker-identification/bridge/SherpaOnnx+SpeakerIdentificationLive.mm',
       'buf_acquire_start(',
-      'SidLivePipelines().stopActive(',
+      'SpeakerIdentificationPipelines().replaceActive(',
     ],
     [
       'ios/punctuation/bridge/SherpaOnnx+OnlinePunctuation.mm',
       'buf_acquire_start(',
-      'StreamingPunctuationPipelines().stopActive(',
+      'StreamingPunctuationPipelines().replaceActive(',
     ],
     [
       'ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm',
       'buf_acquire_start(so_start_codes::kPunctuation, specs, ids, 3',
-      'PunctuationLivePipelines().stopActive(',
+      'PunctuationLivePipelines().replaceActive(',
     ],
   ];
   it.each(stop)(
@@ -188,7 +188,8 @@ describe('busy policy of the pipeline starters', () => {
       const src = read(file);
       const at = src.indexOf(busy, src.indexOf(check));
       const after = src.slice(at, at + 700);
-      expect(after).toMatch(/PIPELINE_ALREADY_RUNNING/);
+      // A code constant of the module (Kotlin `PIPELINE_ALREADY_RUNNING`, C++ `kErrPipelineAlreadyRunning`).
+      expect(after).toMatch(/PIPELINE_ALREADY_RUNNING|PipelineAlreadyRunning/);
     }
   );
 

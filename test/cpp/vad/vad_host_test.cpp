@@ -1,6 +1,8 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
+#include "init/SoEngineRegistry.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -47,7 +49,7 @@ sherpaonnx::VadEngineConfig MakeConfig(const std::string& type,
   cfg.numThreads = 1;
   cfg.provider = "cpu";
   cfg.debug = false;
-  cfg.scoreThreshold = 0.5;
+  cfg.scoreThreshold = 0.5f;
   cfg.minSilenceDurationMs = 250;
   cfg.minSpeechDurationMs = 250;
   cfg.maxSpeechDurationMs = 5000;
@@ -172,12 +174,116 @@ TEST(VadHost, InitRejectsBadModelType) {
   EXPECT_FALSE(vad.isInitialized());
 }
 
+TEST(VadHost, InitReadsTheModelTypeWithTheKindTableRule) {
+  // Mixed case and spacing pass the type check (the failure is the missing file); a wrong type
+  // keeps its own message.
+  for (const char* type : {"SILERO_VAD", " Ten_Vad "}) {
+    sherpaonnx::VadEngineWrapper vad;
+    const auto r = vad.initialize(MakeConfig(type, "/no/such/vad.onnx"));
+    EXPECT_FALSE(r.success) << type;
+    EXPECT_EQ(r.error.find("modelType must be"), std::string::npos) << type << ": " << r.error;
+  }
+  sherpaonnx::VadEngineWrapper vad;
+  const auto bad = vad.initialize(MakeConfig("whisper", "/no/such/vad.onnx"));
+  EXPECT_NE(bad.error.find("modelType must be"), std::string::npos);
+}
+
 TEST(VadHost, InitRejectsMissingFile) {
   sherpaonnx::VadEngineWrapper vad;
   const auto r =
       vad.initialize(MakeConfig("silero_vad", "/no/such/silero.onnx"));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(vad.isInitialized());
+}
+
+TEST(VadHost, InitRejectsAConfigThatBreaksAnInvariant) {
+  // The wrapper checks the resolved config instead of clamping it (no model is needed: the check
+  // runs first).
+  struct Row {
+    const char* name;
+    void (*change)(sherpaonnx::VadEngineConfig&);
+    const char* named;
+  };
+  const Row rows[] = {
+      {"window", [](sherpaonnx::VadEngineConfig& c) { c.windowSize = 0; }, "windowSize"},
+      {"rate", [](sherpaonnx::VadEngineConfig& c) { c.sampleRate = 0; }, "sampleRate"},
+      {"threads", [](sherpaonnx::VadEngineConfig& c) { c.numThreads = 0; }, "numThreads"},
+      {"threshold", [](sherpaonnx::VadEngineConfig& c) { c.scoreThreshold = -0.1f; }, "scoreThreshold"},
+      {"duration", [](sherpaonnx::VadEngineConfig& c) { c.minSilenceDurationMs = -1; }, "durations"},
+      {"type", [](sherpaonnx::VadEngineConfig& c) { c.modelType = "whisper"; }, "silero_vad or ten_vad"},
+      {"path", [](sherpaonnx::VadEngineConfig& c) { c.modelPath.clear(); }, "model"},
+  };
+  for (const Row& r : rows) {
+    sherpaonnx::VadEngineConfig cfg = MakeConfig("silero_vad", "/no/such/silero.onnx");
+    r.change(cfg);
+    sherpaonnx::VadEngineWrapper vad;
+    const auto init = vad.initialize(cfg);
+    EXPECT_FALSE(init.success) << r.name;
+    EXPECT_NE(init.error.find(r.named), std::string::npos) << r.name << ": " << init.error;
+    EXPECT_TRUE(init.providerReport.empty()) << r.name;  // rejected before any attempt
+  }
+}
+
+TEST(VadHost, FailedFirstInitRegistersNothing) {
+  sherpaonnx::SoEngineRegistry<sherpaonnx::VadEngineWrapper> registry;
+  sherpaonnx::VadEngineInitializeResult init;
+  const auto status = registry.reinit("v", [&](sherpaonnx::VadEngineWrapper& engine) {
+    init = engine.initialize(MakeConfig("silero_vad", "/no/such/silero.onnx"));
+    return init.success;
+  });
+  EXPECT_EQ(status, sherpaonnx::SoRegistryStatus::kLoadFailed);
+  EXPECT_FALSE(init.outOfMemory);
+  EXPECT_FALSE(registry.registered("v"));
+}
+
+TEST(VadHost, ReinitUnderLeasesWithTheRealModel) {
+  if (!HostInferenceEnabled()) {
+    GTEST_SKIP() << "Opt-in inference off (set SHERPA_HOST_INFERENCE=1 to enable)";
+  }
+  std::string model;
+  std::string modelType;
+  if (!HaveVadFixture(&model, &modelType)) {
+    GTEST_SKIP() << "Set SHERPA_VAD_MODEL (optional SHERPA_VAD_TYPE=silero_vad|ten_vad)";
+  }
+  sherpaonnx::SoEngineRegistry<sherpaonnx::VadEngineWrapper> registry(std::chrono::milliseconds(200));
+  auto load = [&](const std::string& path, int32_t window) {
+    return [path, modelType, window](sherpaonnx::VadEngineWrapper& engine) {
+      sherpaonnx::VadEngineConfig cfg = MakeConfig(modelType, path);
+      cfg.windowSize = window;
+      return engine.initialize(cfg).success;
+    };
+  };
+  const int32_t window = modelType == "ten_vad" ? 256 : 512;
+  ASSERT_EQ(registry.reinit("v", load(model, window)), sherpaonnx::SoRegistryStatus::kOk);
+  {
+    // A held lease: the re-init answers busy after the drain wait and the engine keeps working.
+    auto lease = registry.acquire("v");
+    ASSERT_TRUE(lease);
+    EXPECT_EQ(registry.reinit("v", load(model, window)), sherpaonnx::SoRegistryStatus::kBusy);
+    std::vector<float> silence(static_cast<size_t>(window) * 4, 0.f);
+    lease->acceptWaveform(silence.data(), static_cast<int32_t>(silence.size()));
+    EXPECT_TRUE(lease->isInitialized());
+    EXPECT_FALSE(lease->isSpeechDetected());
+  }
+  // A re-init replaces the engine (silero v5 takes only a 512 window at 16 kHz, so the same
+  // config); a failed re-init leaves the id uninitialized.
+  const sherpaonnx::VadEngineWrapper* before = registry.acquire("v").get();
+  ASSERT_EQ(registry.reinit("v", load(model, window)), sherpaonnx::SoRegistryStatus::kOk);
+  {
+    auto replaced = registry.acquire("v");
+    ASSERT_TRUE(replaced);
+    EXPECT_NE(replaced.get(), before);
+    EXPECT_EQ(replaced->windowSize(), window);
+  }
+  EXPECT_EQ(registry.reinit("v", load("/no/such/silero.onnx", window)), sherpaonnx::SoRegistryStatus::kLoadFailed);
+  EXPECT_TRUE(registry.registered("v"));
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  EXPECT_FALSE(registry.acquire("v", &status));
+  EXPECT_EQ(status, sherpaonnx::SoRegistryStatus::kNotFound);
+  // A later init of the same id works.
+  ASSERT_EQ(registry.reinit("v", load(model, window)), sherpaonnx::SoRegistryStatus::kOk);
+  EXPECT_TRUE(registry.acquire("v")->isInitialized());
+  EXPECT_EQ(registry.remove("v"), sherpaonnx::SoRegistryStatus::kOk);
 }
 
 TEST(VadHost, AcceptBeforeInitIsNoOp) {

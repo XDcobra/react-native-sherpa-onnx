@@ -47,7 +47,6 @@ import type {
   OfflineTextBufferFromLiveMode,
   LiveTextBufferCallbacks,
   LiveTextBufferPartialEvent,
-  LiveTextBufferErrorEvent,
   LiveTextBufferSegmentEvent,
   LiveTextSegment,
   LiveTextBufferPartialSource,
@@ -58,12 +57,7 @@ import type {
   TextSpatialSpanOrigin,
 } from './types';
 import { sdkError } from '../sdkError';
-
-const DEFAULT_TEXT_SEGMENTATION_POLICY = {
-  evaluator: 'text_synthetic_auto' as const,
-  sentenceBoundary: true,
-  maxLengthChars: 500,
-};
+import { DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -164,10 +158,6 @@ const partialCallbacks = new Map<
   string,
   Set<(event: LiveTextBufferPartialEvent) => void>
 >();
-const textErrorCallbacks = new Map<
-  string,
-  Set<(event: LiveTextBufferErrorEvent) => void>
->();
 const textSegmentCallbacks = new Map<
   string,
   Set<(event: LiveTextBufferSegmentEvent) => void>
@@ -175,7 +165,6 @@ const textSegmentCallbacks = new Map<
 const textLastSegmentIndexByBuffer = new Map<string, number>();
 
 let partialSubscription: NativeSubscription | null = null;
-let textErrorSubscription: NativeSubscription | null = null;
 let textSegmentSubscription: NativeSubscription | null = null;
 
 function normalizeLiveTextPartialSource(
@@ -216,8 +205,7 @@ function dispatchLiveTextSegmentNotify(
 }
 
 function ensureLiveTextEventSubscriptions(): void {
-  if (partialSubscription && textErrorSubscription && textSegmentSubscription)
-    return;
+  if (partialSubscription && textSegmentSubscription) return;
 
   const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
 
@@ -241,32 +229,6 @@ function ensureLiveTextEventSubscriptions(): void {
           source: normalizeLiveTextPartialSource(rawEvent.source),
           utf16Length: Math.max(0, Math.trunc(rawEvent.utf16Length ?? 0)),
           revision: rawEvent.revision ?? 0,
-        };
-
-        for (const cb of callbacks) {
-          try {
-            cb(event);
-          } catch {
-            /* swallow callback errors */
-          }
-        }
-      }
-    );
-  }
-
-  if (!textErrorSubscription) {
-    textErrorSubscription = emitter.addListener(
-      'pipelineLiveTextError',
-      (rawEvent: { liveBufferId?: string; message?: string }) => {
-        const liveBufferId = rawEvent?.liveBufferId;
-        if (!liveBufferId) return;
-
-        const callbacks = textErrorCallbacks.get(liveBufferId);
-        if (!callbacks || callbacks.size === 0) return;
-
-        const event: LiveTextBufferErrorEvent = {
-          liveBufferId,
-          message: rawEvent.message ?? 'Unknown error',
         };
 
         for (const cb of callbacks) {
@@ -330,16 +292,6 @@ function registerLiveTextCallbacks(
     registered = true;
   }
 
-  if (callbacks.onError) {
-    let set = textErrorCallbacks.get(liveBufferId);
-    if (!set) {
-      set = new Set();
-      textErrorCallbacks.set(liveBufferId, set);
-    }
-    set.add(callbacks.onError);
-    registered = true;
-  }
-
   if (callbacks.onSegment) {
     let set = textSegmentCallbacks.get(liveBufferId);
     if (!set) {
@@ -357,13 +309,6 @@ function registerLiveTextCallbacks(
       if (set) {
         set.delete(callbacks.onPartial);
         if (set.size === 0) partialCallbacks.delete(liveBufferId);
-      }
-    }
-    if (callbacks.onError) {
-      const set = textErrorCallbacks.get(liveBufferId);
-      if (set) {
-        set.delete(callbacks.onError);
-        if (set.size === 0) textErrorCallbacks.delete(liveBufferId);
       }
     }
     if (callbacks.onSegment) {
@@ -530,7 +475,7 @@ export async function createEmptyLiveTextBuffer(
       const attached = await getNative().attachSegmentationEngine(
         liveBufferId,
         'text',
-        options.segmentation?.policy ?? DEFAULT_TEXT_SEGMENTATION_POLICY
+        options.segmentation?.policy ?? DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY
       );
       registerAttachedSegmentationEngine(
         liveBufferId,
@@ -550,7 +495,6 @@ export async function createEmptyLiveTextBuffer(
   const unsubscribeEvents = registerLiveTextCallbacks(liveBufferId, {
     onPartial: options.onPartial,
     onSegment: options.onSegment,
-    onError: options.onError,
   });
 
   return {
@@ -701,7 +645,6 @@ export async function releasePipelineTextBuffer(
   const id = resolvePipelineTextBufferId(bufferId);
   // Clean up JS-side callback maps
   partialCallbacks.delete(id);
-  textErrorCallbacks.delete(id);
   textSegmentCallbacks.delete(id);
   textLastSegmentIndexByBuffer.delete(id);
   releaseSegmentationStateForBuffer(id);
@@ -1304,7 +1247,6 @@ export type {
   LiveTextBufferPartialSource,
   LiveTextSegment,
   LiveTextBufferPartialEvent,
-  LiveTextBufferErrorEvent,
   LiveTextBufferCallbacks,
   LiveTextBufferSegmentEvent,
   CreateEmptyLiveTextBufferOptions,

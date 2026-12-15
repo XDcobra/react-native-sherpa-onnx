@@ -93,64 +93,6 @@ int32_t ParseEstimatedSampleRate(
   return fallbackSampleRate;
 }
 
-std::string ParseAlignmentModelPath(NSDictionary *options) {
-  NSString *path = [options[@"modelPath"] isKindOfClass:[NSString class]]
-      ? options[@"modelPath"]
-      : nil;
-  NSString *trimmed = path != nil
-      ? [path stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
-      : @"";
-  if (trimmed == nil || trimmed.length == 0) {
-    return {};
-  }
-  return std::string([trimmed UTF8String]);
-}
-
-std::string ParseAlignmentVocabPath(NSDictionary *options) {
-  NSString *path = [options[@"vocabPath"] isKindOfClass:[NSString class]]
-      ? options[@"vocabPath"]
-      : nil;
-  NSString *trimmed = path != nil
-      ? [path stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
-      : @"";
-  if (trimmed == nil || trimmed.length == 0) {
-    return {};
-  }
-  return std::string([trimmed UTF8String]);
-}
-
-std::string ParseAlignmentProvider(NSDictionary *options) {
-  NSString *value = [options[@"provider"] isKindOfClass:[NSString class]]
-      ? options[@"provider"]
-      : nil;
-  NSString *trimmed = value != nil
-      ? [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
-      : @"";
-  if (trimmed == nil || trimmed.length == 0) {
-    return {};
-  }
-  return std::string([trimmed UTF8String]);
-}
-
-int32_t ParseAlignmentNumThreads(NSDictionary *options) {
-  if (options == nil) {
-    return 0;
-  }
-  id raw = options[@"numThreads"];
-  if (raw == nil) {
-    return 0;
-  }
-  if (![raw isKindOfClass:[NSNumber class]]) {
-    throw SoCodedError("ALIGNMENT_OPTIONS_INVALID", "numThreads must be an integer >= 1.");
-  }
-  const double value = [raw doubleValue];
-  const int32_t intValue = static_cast<int32_t>(value);
-  if (!std::isfinite(value) || value != static_cast<double>(intValue) || intValue < 1) {
-    throw SoCodedError("ALIGNMENT_OPTIONS_INVALID", "numThreads must be an integer >= 1.");
-  }
-  return intValue;
-}
-
 PcmSliceDescriptor ParsePcmSliceDescriptor(NSDictionary *pcm) {
   if (pcm == nil) {
     throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "pcm slice descriptor is required.");

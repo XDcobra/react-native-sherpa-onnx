@@ -6,6 +6,7 @@
  */
 
 #include "PaFileIdentity.h"
+#include "../common/SoReleaseNoThrow.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -51,7 +52,7 @@ struct PaMmapRegion {
   }
   PaMmapRegion &operator=(PaMmapRegion &&o) noexcept {
     if (this != &o) {
-      release();
+      sherpaonnx::SoReleaseNoThrow([this] { release(); });
       addr = o.addr;
       length = o.length;
       dataOffsetBytes = o.dataOffsetBytes;
@@ -66,7 +67,7 @@ struct PaMmapRegion {
     }
     return *this;
   }
-  ~PaMmapRegion() { release(); }
+  ~PaMmapRegion() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
   bool isValid() const { return addr != MAP_FAILED && addr != nullptr && length > dataOffsetBytes; }
   const float *floatPtr() const {

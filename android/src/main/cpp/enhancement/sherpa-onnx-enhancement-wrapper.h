@@ -2,6 +2,7 @@
 #define SHERPA_ONNX_ENHANCEMENT_WRAPPER_H
 
 #include "sherpa-onnx-common.h"
+#include "sherpa-onnx-enhancement-init-defaults.h"
 #include "sherpa-onnx-model-detect.h"
 
 #include <cstdint>
@@ -16,6 +17,8 @@ struct EnhancementInitializeResult {
     bool success = false;
     // The engine failed with a C++ std::bad_alloc (map to ENHANCEMENT_OUT_OF_MEMORY).
     bool outOfMemory = false;
+    // Every provider attempt failed and the last one was not cpu (SoInitErrorKind::kProvider).
+    bool providerFailed = false;
     std::vector<DetectedModel> detectedModels;
     std::string error;
     std::string modelType;
@@ -52,26 +55,35 @@ struct SetVoiceSampleResult {
     std::string errorCode;
 };
 
+/**
+ * The resolved engine config (ResolveEnhancementInit fills it; the defaults are the single source,
+ * sherpa-onnx-enhancement-init-defaults.h): the model kind and its paths, the shared rows and what
+ * the init reports back (the detected models). initialize() checks its invariants and rejects a
+ * config that breaks one instead of clamping it. The offline and the streaming engine take the
+ * same config.
+ */
+struct EnhancementEngineConfig {
+    /** The canonical model kind ("gtcrn", "dpdfnet", "voxlock"). */
+    std::string modelType;
+    EnhancementModelPaths paths;
+    int32_t numThreads = EnhancementInitDefaults::kNumThreads;
+    std::string provider = EnhancementInitDefaults::kProvider;
+    bool debug = EnhancementInitDefaults::kDebug;
+    std::vector<DetectedModel> detectedModels;
+};
+
+/**
+ * True when `config` holds every invariant initialize() needs (a known model kind with its
+ * required paths, numThreads >= 1, a provider); else false with `*error` naming the broken one.
+ */
+bool EnhancementEngineConfigInvariants(const EnhancementEngineConfig& config, std::string* error);
+
 class EnhancementWrapper {
 public:
     EnhancementWrapper();
     ~EnhancementWrapper();
 
-    EnhancementInitializeResult initialize(
-        const std::string& modelDir,
-        const std::string& modelType = "auto",
-        int32_t numThreads = 1,
-        const std::optional<std::string>& provider = std::nullopt,
-        bool debug = false
-    );
-
-    EnhancementInitializeResult initializeCustom(
-        const std::string& modelType,
-        const EnhancementModelPaths& paths,
-        int32_t numThreads = 1,
-        const std::optional<std::string>& provider = std::nullopt,
-        bool debug = false
-    );
+    EnhancementInitializeResult initialize(const EnhancementEngineConfig& config);
 
     EnhancedAudioResult runSamples(const float* samples, int32_t numSamples, int32_t sampleRate);
     EnhancedAudioResult runSamples(const std::vector<float>& samples, int32_t sampleRate);
@@ -100,21 +112,7 @@ public:
     OnlineEnhancementWrapper();
     ~OnlineEnhancementWrapper();
 
-    EnhancementInitializeResult initialize(
-        const std::string& modelDir,
-        const std::string& modelType = "auto",
-        int32_t numThreads = 1,
-        const std::optional<std::string>& provider = std::nullopt,
-        bool debug = false
-    );
-
-    EnhancementInitializeResult initializeCustom(
-        const std::string& modelType,
-        const EnhancementModelPaths& paths,
-        int32_t numThreads = 1,
-        const std::optional<std::string>& provider = std::nullopt,
-        bool debug = false
-    );
+    EnhancementInitializeResult initialize(const EnhancementEngineConfig& config);
 
     EnhancedAudioResult runSamples(const float* samples, int32_t numSamples, int32_t sampleRate);
     EnhancedAudioResult runSamples(const std::vector<float>& samples, int32_t sampleRate);

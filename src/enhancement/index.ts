@@ -1,6 +1,12 @@
+import { EnhancementErrorCode } from './customConfig';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
@@ -18,6 +24,7 @@ import {
   resolvePipelineAudioBufferId,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type {
   DetectedModelEntry,
   DetectionSource,
@@ -31,7 +38,6 @@ import type {
 import type {
   OfflineAudioBufferIdSource,
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
 } from '../audiobuffer/types';
 import { runOfflineEnhancementPipeline } from './orchestrate';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
@@ -43,13 +49,6 @@ import {
   detachSegmentationEngine,
   getSegmentationEngineInfo,
 } from '../segment';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-  markPipelineCompletionHandled,
-} from '../audiobuffer/streamingPipelineControl';
 import { applyVoiceSampleAfterCreate } from './applyVoiceSampleAfterCreate';
 import { buildEnhancementInitBridgeOptions } from './enhancementNativeBridge';
 import { sdkError } from '../sdkError';
@@ -58,73 +57,13 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import { isLiveAudioSource } from '../livePipeline/sources';
+import {
+  pickDetectPaths,
+  ENHANCEMENT_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
-let enhancementInstanceCounter = 0;
-
-function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function createEnhancementPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedEngineId?: string
-): EnhancementPipelineHandle {
-  let detached = false;
-  const detachIfNeeded = async () => {
-    if (!attachedEngineId || detached) return;
-    detached = true;
-    try {
-      await detachSegmentationEngine(attachedEngineId, {
-        flushFinal: true,
-      });
-    } catch {
-      // Best effort: segmentation detach must not mask pipeline shutdown.
-    }
-  };
-
-  const completed = markPipelineCompletionHandled(
-    createStreamingPipelineCompletionPromise(pipelineId).finally(detachIfNeeded)
-  );
-
-  return {
-    instanceId,
-    pipelineId,
-    completed,
-    async stop(): Promise<void> {
-      try {
-        await runStreamingPipelineStop(pipelineId, () =>
-          SherpaOnnx.stopStreamingPipeline(pipelineId)
-        );
-      } finally {
-        await detachIfNeeded();
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus() {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
-}
+const nextEnhancementInstanceId = createInstanceIdFactory('enhancement');
 
 async function enhanceLiveOverload(
   instanceId: string,
@@ -183,21 +122,21 @@ async function enhanceLiveOverload(
     throw err;
   }
 
-  const handle = createEnhancementPipelineHandle(
-    instanceId,
-    pipelineId,
-    attached.engineId
-  );
-
+  const removeListeners: Array<() => void> = [];
   if (options.onSegment) {
     const cb = options.onSegment;
     const unsub = subscribeLiveAudioBufferEvents(outId, {
       onSegment: (event) => cb(liveAudioNotifyToSpeechSegment(event)),
     });
-    handle.completed.then(unsub, unsub);
+    removeListeners.push(unsub);
   }
 
-  return handle;
+  return createLivePipelineHandle({
+    instanceId,
+    pipelineId,
+    attachedEngineId: attached.engineId,
+    removeListeners,
+  });
 }
 
 /**
@@ -216,7 +155,7 @@ export async function detectEnhancementModel(
     quantization?: QuantizationPreference;
   }
 ): Promise<EnhancementDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0
@@ -250,25 +189,7 @@ export async function detectEnhancementModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
   const quantization = normalizeQuantization(raw.quantization);
-  const paths: {
-    model?: string;
-    enrollModel?: string;
-    chunkModel?: string;
-  } = {};
-  const rawPaths = raw.paths;
-  if (rawPaths != null) {
-    const modelFilePath =
-      typeof rawPaths.model === 'string' ? rawPaths.model.trim() : '';
-    const enrollModel =
-      typeof rawPaths.enrollModel === 'string'
-        ? rawPaths.enrollModel.trim()
-        : '';
-    const chunkModel =
-      typeof rawPaths.chunkModel === 'string' ? rawPaths.chunkModel.trim() : '';
-    if (modelFilePath.length > 0) paths.model = modelFilePath;
-    if (enrollModel.length > 0) paths.enrollModel = enrollModel;
-    if (chunkModel.length > 0) paths.chunkModel = chunkModel;
-  }
+  const paths = pickDetectPaths(raw.paths, ENHANCEMENT_DETECT_PATH_KEYS);
   const isStreaming = raw.isStreaming === true;
   return {
     success: raw.success,
@@ -281,7 +202,7 @@ export async function detectEnhancementModel(
     ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
     ...(quantization != null ? { quantization } : {}),
     ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(Object.keys(paths).length > 0 ? { paths } : {}),
+    ...(paths ? { paths } : {}),
   };
 }
 
@@ -296,7 +217,7 @@ export async function detectEnhancementModel(
 export async function createEnhancement<O extends EnhancementInitializeOptions>(
   options: O
 ): Promise<EnhancementEngineForInit<O>> {
-  const instanceId = `enhancement_${++enhancementInstanceCounter}`;
+  const instanceId = nextEnhancementInstanceId();
   const bridgeOptions = await buildEnhancementInitBridgeOptions(options);
   const init = await SherpaOnnx.initializeEnhancement(
     instanceId,
@@ -322,15 +243,12 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
 
   const modelType = resolveEnhancementEngineModelType(options, init.modelType);
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'ENHANCEMENT_DESTROYED',
-        `Enhancement instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: EnhancementErrorCode.DESTROYED,
+    instanceId,
+    label: 'Enhancement instance',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get instanceId() {
@@ -358,19 +276,21 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
             'enhance() overload mismatch. Use (OfflineAudio, OfflineAudio, options?) or (LiveAudio, LiveAudio, options).'
           );
         }
-        return enhanceLiveOverload(
-          instanceId,
-          audioIn as LiveAudioBufferIdSource,
-          audioOut as LiveAudioBufferIdSource,
-          enhanceOptions as EnhancementLivePipelineOptions
+        return lifecycle.trackPipeline(
+          await enhanceLiveOverload(
+            instanceId,
+            audioIn as LiveAudioBufferIdSource,
+            audioOut as LiveAudioBufferIdSource,
+            enhanceOptions as EnhancementLivePipelineOptions
+          )
         );
       }
 
       const startedAtMs = Date.now();
-      const inId = resolvePipelineAudioBufferId(
+      const inId = resolveOfflineRunAudioBufferId(
         audioIn as OfflineAudioBufferIdSource
       );
-      const outId = resolvePipelineAudioBufferId(
+      const outId = resolveOfflineRunAudioBufferId(
         audioOut as OfflineAudioBufferIdSource
       );
 
@@ -438,10 +358,10 @@ export async function createEnhancement<O extends EnhancementInitializeOptions>(
           },
         }
       : {}),
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyEnhancement(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyEnhancement(instanceId);
+      });
     },
   } as EnhancementEngineForInit<O>;
 }

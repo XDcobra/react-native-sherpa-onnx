@@ -1,4 +1,12 @@
 #include "sherpa-onnx-vad-engine-wrapper.h"
+#include "sherpa-onnx-vad-init.h"
+#include "OptionMap.h"
+#include "init/SoEngineRegistry.h"
+#include "init/SoGuardedReinit.h"
+#include "init/SoInitError.h"
+#include "jni/jni_coded.h"
+#include "ort/NativeRunGuard.h"
+#include "jni/jni_engine_registry.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "jni/offline_pcm_view.h"
 #include "jni/jni_native_guard.h"
@@ -11,9 +19,16 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <exception>
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "jni/jni_common.h"
+#include "jni/jni_option_map.h"
+#include "jni/jni_utf8.h"
+
+using sherpaonnx::NewHashMap;
+using sherpaonnx::CopyFloatArray;
 
 #define VAD_JNI_TAG "SherpaOnnx:vad"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, VAD_JNI_TAG, __VA_ARGS__)
@@ -21,36 +36,10 @@
 
 namespace {
 
-std::mutex g_vad_mutex;
-std::unordered_map<std::string, std::shared_ptr<sherpaonnx::VadEngineWrapper>>
-    g_vad;
-
-std::string CopyRequiredJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) return nullptr;
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!mapInit || !mapPut) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jobject map = env->NewObject(mapClass, mapInit);
-  env->DeleteLocalRef(mapClass);
-  if (!map) return nullptr;
-  *outPut = mapPut;
-  return map;
-}
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every entry point below
+// holds a lease while it touches the engine.
+sherpaonnx::SoEngineRegistry<sherpaonnx::VadEngineWrapper> g_vad;
+using VadLease = sherpaonnx::SoEngineLease<sherpaonnx::VadEngineWrapper>;
 
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   jclass listClass = env->FindClass("java/util/ArrayList");
@@ -109,178 +98,26 @@ bool PutLong(JNIEnv* env, jobject map, jmethodID putId, const char* key,
   return true;
 }
 
-std::shared_ptr<sherpaonnx::VadEngineWrapper> Lookup(const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_vad_mutex);
-  auto it = g_vad.find(id);
-  if (it == g_vad.end()) return nullptr;
-  return it->second;
+/** Throws the coded error of a failure (the VAD code row); returns false then. */
+bool ThrowIfFailed(JNIEnv* env, const sherpaonnx::SoInitError& error) {
+  if (!error.failed()) return true;
+  sherpaonnx::JniThrowCoded(env, sherpaonnx::kVadCodes.codeFor(error.kind), error.message);
+  return false;
 }
 
-std::vector<float> CopyFloatArray(JNIEnv* env, jfloatArray arr) {
-  std::vector<float> out;
-  if (arr == nullptr) return out;
-  const jsize n = env->GetArrayLength(arr);
-  if (n <= 0) return out;
-  out.resize(static_cast<size_t>(n));
-  env->GetFloatArrayRegion(arr, 0, n, out.data());
-  return out;
+/** The lease of `instanceId`, or none after throwing VAD_INVALID_ARGUMENT / VAD_INSTANCE_NOT_FOUND. */
+VadLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  VadLease lease = g_vad.acquire(id, &status);
+  if (!lease) ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "VAD", id));
+  return lease;
 }
 
-}  // namespace
-
-extern "C" {
-
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelType,
-    jstring modelPath, jint sampleRate, jint numThreads, jstring provider,
-    jboolean debug, jdouble threshold, jint minSilenceMs, jint minSpeechMs,
-    jint maxSpeechMs, jint windowSize, jfloat bufferSizeSeconds) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  const std::string type = CopyRequiredJstring(env, modelType);
-  const std::string model = CopyRequiredJstring(env, modelPath);
-  const std::string prov = CopyRequiredJstring(env, provider);
-
-  sherpaonnx::VadEngineConfig cfg;
-  cfg.modelType = type;
-  cfg.modelPath = model;
-  cfg.sampleRate = sampleRate > 0 ? sampleRate : 16000;
-  cfg.numThreads = numThreads > 0 ? numThreads : 1;
-  cfg.provider = prov.empty() ? "cpu" : prov;
-  cfg.debug = debug == JNI_TRUE;
-  cfg.scoreThreshold = threshold;
-  cfg.minSilenceDurationMs = minSilenceMs;
-  cfg.minSpeechDurationMs = minSpeechMs;
-  cfg.maxSpeechDurationMs = maxSpeechMs;
-  cfg.windowSize = windowSize > 0 ? windowSize : 512;
-  cfg.bufferSizeSeconds = bufferSizeSeconds > 0.f ? bufferSizeSeconds : 30.f;
-
-  sherpaonnx::VadEngineInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    g_vad.erase(id);
-    auto inst = std::make_shared<sherpaonnx::VadEngineWrapper>();
-    result = inst->initialize(cfg);
-    if (!result.success) {
-      LOGE("nativeInitialize failed id=%s: %s", id.c_str(),
-           result.error.c_str());
-    } else {
-      g_vad[id] = std::move(inst);
-      LOGI("nativeInitialize ok id=%s type=%s", id.c_str(), type.c_str());
-    }
-  }
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  return map;
-}
-
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptWaveform(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  auto inst = Lookup(id);
-  if (!inst) return;
-  const auto pcm = CopyFloatArray(env, samples);
-  if (!pcm.empty()) {
-    sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorAcceptWaveform", [&] {
-      inst->acceptWaveform(pcm.data(), static_cast<int32_t>(pcm.size()));
-    });
-  }
-}
-
-JNIEXPORT jint JNICALL
-Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptOfflineBuffer(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
-    jint windowSize) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  auto inst = Lookup(id);
-  if (!inst) {
-    sherpaonnx::JniThrowCoded(env, "VAD_INVALID_ARGUMENT", "VAD instance not initialized: " + id);
-    return -1;
-  }
-
-  PaOfflineSampleView view;
-  // The coded failure of the buffer itself (missing, file changed, bad range).
-  if (!JniAcquireOfflinePcmOrThrow(env, bufferId, -1, -1, &view, "VAD_BUFFER_NOT_FOUND")) {
-    return -1;
-  }
-
-  const int32_t frame = windowSize > 0 ? static_cast<int32_t>(windowSize) : 1;
-  const int32_t n = static_cast<int32_t>(
-      std::min(view.count, static_cast<size_t>(std::numeric_limits<int32_t>::max())));
-  const float* data = view.data;
-  int32_t idx = 0;
-  jint chunks = 0;
-  const bool fed = sherpaonnx::JniGuardNativeRun(
-      env, "SherpaOnnxVoiceActivityDetectorAcceptWaveform", [&] {
-        while (idx < n) {
-          const int32_t end = std::min(idx + frame, n);
-          const int32_t count = end - idx;
-          // The last window may be partial: the detector keeps the leftover samples. Flush adds
-          // them to an open segment; without one the engine wrapper's flush scores them in a
-          // zero-padded window, so speech starting there is kept.
-          if (data != nullptr) inst->acceptWaveform(data + idx, count);
-          chunks += 1;
-          idx = end;
-        }
-      });
-  return fed ? chunks : -1;
-}
-
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeFlush(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
-  if (inst) {
-    sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorFlush", [&] {
-      inst->flush();
-    });
-  }
-}
-
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeReset(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
-  if (inst) {
-    sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorReset", [&] {
-      inst->reset();
-    });
-  }
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeIsSpeechDetected(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
-  if (!inst) return JNI_FALSE;
-  return inst->isSpeechDetected() ? JNI_TRUE : JNI_FALSE;
-}
-
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativePopSegments(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  auto inst = Lookup(CopyRequiredJstring(env, instanceId));
+jobject SegmentList(JNIEnv* env, const std::vector<sherpaonnx::VadEngineSegment>& segments) {
   jmethodID listAdd = nullptr;
   jobject list = NewArrayList(env, &listAdd);
   if (!list) return nullptr;
-  if (!inst) return list;
-
-  std::vector<sherpaonnx::VadEngineSegment> segments;
-  if (!sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorFront", [&] {
-        segments = inst->popSegments();
-      })) {
-    return list;
-  }
   for (const auto& seg : segments) {
     jmethodID mapPut = nullptr;
     jobject map = NewHashMap(env, &mapPut);
@@ -294,45 +131,202 @@ Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativePopSegments(
   return list;
 }
 
-JNIEXPORT jboolean JNICALL
-Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeHasInstance(
+}  // namespace
+
+extern "C" {
+
+// One call for the whole init. The instance id, the option maps (JavaMapToOptionMap) and the
+// whole config (ResolveVadInit: envelope, rows, detect, validate) are resolved first: a failure
+// there leaves the old engine untouched. Then the registry re-inits the id (busy check, close,
+// `quiesce.run()` stops the live pipeline, drain, release, load; common/init/SoEngineRegistry.h).
+// Returns success, or `code` (the VAD code row) and `error`, with the provider fields.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInitialize(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options,
+    jobject modelPaths, jobject quiesce) try {
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+
+  sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
+  sherpaonnx::VadEngineConfig config;
+  sherpaonnx::VadEngineInitializeResult load;
+  if (!error.failed()) {
+    sherpaonnx::OptionMap optionMap;
+    sherpaonnx::OptionMap pathMap;
+    std::string convert;
+    if (!sherpaonnx::JavaMapToOptionMap(env, options, &optionMap, &convert)) {
+      error = sherpaonnx::SoInitError::Invalid("options", convert);
+    } else if (!sherpaonnx::JavaMapToOptionMap(env, modelPaths, &pathMap, &convert)) {
+      error = sherpaonnx::SoInitError::Invalid("modelPaths", convert);
+    } else {
+      error = sherpaonnx::ResolveVadInit(optionMap, pathMap, &config);
+    }
+  }
+  if (!error.failed()) {
+    error = sherpaonnx::SoReinitGuarded(
+        g_vad, "VAD", id,
+        [&](sherpaonnx::VadEngineWrapper& engine) {
+          load = engine.initialize(config);
+          return load.success;
+        },
+        [&] { sherpaonnx::JniRunRunnable(env, quiesce); }, [&] { return sherpaonnx::VadLoadError(load); });
+  }
+  if (error.failed()) {
+    LOGE("nativeInitialize failed id=%s: %s", id.c_str(), error.message.c_str());
+  } else {
+    LOGI("nativeInitialize ok id=%s type=%s window=%d", id.c_str(), config.modelType.c_str(), config.windowSize);
+  }
+
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  sherpaonnx::PutBoolean(env, map, mapPut, "success", !error.failed());
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", load.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", load.providerReport);
+  if (error.failed()) {
+    sherpaonnx::PutString(env, map, mapPut, "code", sherpaonnx::kVadCodes.codeFor(error.kind));
+    sherpaonnx::PutString(env, map, mapPut, "error", error.message);
+  }
+  return map;
+} catch (const std::exception& e) {
+  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kVadCodes, sherpaonnx::IsOutOfMemory(e));
+} catch (...) {
+  return sherpaonnx::JniInitExceptionResult(env, sherpaonnx::kVadCodes, false);
+}
+
+// What the engine of an id runs with (sampleRate, windowSize, modelType), under a lease; throws
+// VAD_INVALID_ARGUMENT / VAD_INSTANCE_NOT_FOUND. The Kotlin side keeps no copy of it.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeInstanceInfo(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  return Lookup(CopyRequiredJstring(env, instanceId)) != nullptr ? JNI_TRUE
-                                                                 : JNI_FALSE;
+  VadLease lease = AcquireOrThrow(env, instanceId);
+  if (!lease) return nullptr;
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(lease->sampleRate()));
+  PutInt(env, map, mapPut, "windowSize", static_cast<jint>(lease->windowSize()));
+  return map;
 }
 
 JNIEXPORT void JNICALL
-Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeUnload(
+Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeAcceptWaveform(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples) {
+  VadLease lease = AcquireOrThrow(env, instanceId);
+  if (!lease) return;
+  const auto pcm = CopyFloatArray(env, samples);
+  if (!pcm.empty()) {
+    sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorAcceptWaveform", [&] {
+      lease->acceptWaveform(pcm.data(), static_cast<int32_t>(pcm.size()));
+    });
+  }
+}
+
+// The whole offline run under one lease: reset, the buffer in windows of the engine, flush, pop.
+// Returns { chunks, sampleRate, segments }; throws the coded failure of the instance or the
+// buffer (missing, file changed, bad range), or the engine failure.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeRunOffline(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId) {
+  VadLease lease = AcquireOrThrow(env, instanceId);
+  if (!lease) return nullptr;
+
+  PaOfflineSampleView view;
+  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kVad, bufferId, -1, -1, &view)) {
+    return nullptr;
+  }
+
+  const int32_t frame = lease->windowSize();
+  const int32_t n = static_cast<int32_t>(
+      std::min(view.count, static_cast<size_t>(std::numeric_limits<int32_t>::max())));
+  const float* data = view.data;
+  jint chunks = 0;
+  std::vector<sherpaonnx::VadEngineSegment> segments;
+  const bool ran = sherpaonnx::JniGuardNativeRun(
+      env, "SherpaOnnxVoiceActivityDetectorAcceptWaveform", [&] {
+        lease->reset();
+        for (int32_t idx = 0; data != nullptr && idx < n;) {
+          const int32_t end = std::min(idx + frame, n);
+          // The last window may be partial: the detector keeps the leftover samples. Flush adds
+          // them to an open segment; without one the engine wrapper's flush scores them in a
+          // zero-padded window, so speech starting there is kept.
+          lease->acceptWaveform(data + idx, end - idx);
+          chunks += 1;
+          idx = end;
+        }
+        lease->flush();
+        segments = lease->popSegments();
+      });
+  if (!ran) return nullptr;
+
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  PutInt(env, map, mapPut, "chunks", chunks);
+  // The samples the run read (the buffer's own count).
+  PutInt(env, map, mapPut, "frameCount", static_cast<jint>(n));
+  PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(lease->sampleRate()));
+  jobject list = SegmentList(env, segments);
+  if (list != nullptr) {
+    jstring key = env->NewStringUTF("segments");
+    env->CallObjectMethod(map, mapPut, key, list);
+    env->DeleteLocalRef(key);
+    env->DeleteLocalRef(list);
+  }
+  return map;
+}
+
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeFlush(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = CopyRequiredJstring(env, instanceId);
-  std::shared_ptr<sherpaonnx::VadEngineWrapper> removed;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    auto it = g_vad.find(id);
-    if (it != g_vad.end()) {
-      removed = std::move(it->second);
-      g_vad.erase(it);
-    }
+  VadLease lease = AcquireOrThrow(env, instanceId);
+  if (!lease) return;
+  sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorFlush", [&] { lease->flush(); });
+}
+
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeReset(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  VadLease lease = AcquireOrThrow(env, instanceId);
+  if (!lease) return;
+  sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorReset", [&] { lease->reset(); });
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeIsSpeechDetected(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  VadLease lease = AcquireOrThrow(env, instanceId);
+  if (!lease) return JNI_FALSE;
+  return lease->isSpeechDetected() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativePopSegments(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  VadLease lease = AcquireOrThrow(env, instanceId);
+  if (!lease) return nullptr;
+  std::vector<sherpaonnx::VadEngineSegment> segments;
+  if (!sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxVoiceActivityDetectorFront", [&] {
+        segments = lease->popSegments();
+      })) {
+    return nullptr;
   }
-  if (removed) {
-    removed->release();
-    LOGI("nativeUnload id=%s", id.c_str());
-  }
+  return SegmentList(env, segments);
+}
+
+// Destroy, deferred-free: the id is gone at once (a new use is VAD_INSTANCE_NOT_FOUND),
+// `quiesce.run()` stops its live pipeline, and the engine is released when its last running use
+// ends (at once when none runs). Never waits, never busy. An unknown id is a no-op; throws
+// VAD_INVALID_ARGUMENT for a blank id.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeUnload(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
+  sherpaonnx::JniUnloadEngine(env, g_vad, sherpaonnx::kVadCodes, "VAD", VAD_JNI_TAG, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_vad_facade_SherpaOnnxVadHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  std::unordered_map<std::string, std::shared_ptr<sherpaonnx::VadEngineWrapper>>
-      all;
-  {
-    std::lock_guard<std::mutex> lock(g_vad_mutex);
-    all.swap(g_vad);
-  }
-  for (auto& kv : all) {
-    if (kv.second) kv.second->release();
-  }
-  LOGI("nativeShutdownAll count=%zu", all.size());
+  sherpaonnx::JniShutdownAll(VAD_JNI_TAG, g_vad);
 }
 
 }  // extern "C"

@@ -15,15 +15,6 @@ namespace bridge = sherpa_onnx::video::peaks::bridge;
 
 namespace {
 
-std::string ToStd(JNIEnv* env, jstring s) {
-  if (s == nullptr) return {};
-  const char* c = env->GetStringUTFChars(s, nullptr);
-  if (c == nullptr) return {};
-  std::string out(c);
-  env->ReleaseStringUTFChars(s, c);
-  return out;
-}
-
 jstring ToJ(JNIEnv* env, const std::string& s) { return sherpaonnx::NewJStringUtf8(env, s); }
 
 void EnsureDecoder() {
@@ -43,7 +34,7 @@ JNIEXPORT jstring JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_native
     n.resize(static_cast<size_t>(env->GetArrayLength(numbers)));
     env->GetDoubleArrayRegion(numbers, 0, static_cast<jsize>(n.size()), n.data());
   }
-  return ToJ(env, bridge::Compute(kind, ToStd(env, ref), n, ToStd(env, operationId)));
+  return ToJ(env, bridge::Compute(kind, sherpaonnx::JStringToUtf8(env, ref), n, sherpaonnx::JStringToUtf8(env, operationId)));
 }
 
 JNIEXPORT jstring JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_nativeRenderImage(
@@ -54,18 +45,13 @@ JNIEXPORT jstring JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_native
     n.resize(static_cast<size_t>(env->GetArrayLength(numbers)));
     env->GetDoubleArrayRegion(numbers, 0, static_cast<jsize>(n.size()), n.data());
   }
-  return ToJ(env, bridge::RenderImage(ToStd(env, peaksId), n, ToStd(env, waveColor),
-                                      ToStd(env, backgroundColor)));
-}
-
-JNIEXPORT void JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_nativeCancel(
-    JNIEnv* env, jobject, jstring operationId) {
-  bridge::Cancel(ToStd(env, operationId));
+  return ToJ(env, bridge::RenderImage(sherpaonnx::JStringToUtf8(env, peaksId), n, sherpaonnx::JStringToUtf8(env, waveColor),
+                                      sherpaonnx::JStringToUtf8(env, backgroundColor)));
 }
 
 JNIEXPORT jstring JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_nativeRelease(
     JNIEnv* env, jobject, jstring peaksId) {
-  return ToJ(env, bridge::Release(ToStd(env, peaksId)));
+  return ToJ(env, bridge::Release(sherpaonnx::JStringToUtf8(env, peaksId)));
 }
 
 JNIEXPORT jstring JNICALL Java_com_sherpaonnx_audiopeaks_AudioPeaksNative_nativeStats(

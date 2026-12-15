@@ -1,8 +1,15 @@
-import { sdkError } from '../sdkError';
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
+import { isAbortError, sdkAbortError } from './operationProgress';
 /** Error codes thrown by the offline segment orchestrator. */
 export const OrchestrationErrorCode = {
   /** The run was stopped through `signal`. */
   CANCELLED: 'ORCHESTRATION_CANCELLED',
+  CONSUMER_FAILED: 'ORCHESTRATION_CONSUMER_FAILED',
+  INTERNAL_ERROR: 'ORCHESTRATION_INTERNAL_ERROR',
+  INVALID_ARGUMENT: 'ORCHESTRATION_INVALID_ARGUMENT',
+  INVALID_SEGMENT: 'ORCHESTRATION_INVALID_SEGMENT',
+  INVALID_STATE: 'ORCHESTRATION_INVALID_STATE',
+  TRANSFER_FAILED: 'ORCHESTRATION_TRANSFER_FAILED',
 } as const;
 
 /**
@@ -16,13 +23,9 @@ export type OrchestrationCancelledError = Error & {
 
 /** Creates the error thrown when a run is stopped through `signal`. */
 export function createOrchestrationCancelledError(): OrchestrationCancelledError {
-  return Object.assign(
-    sdkError(OrchestrationErrorCode.CANCELLED, `operation cancelled`),
-    {
-      name: 'AbortError' as const,
-      code: OrchestrationErrorCode.CANCELLED,
-    }
-  );
+  return sdkAbortError(
+    OrchestrationErrorCode.CANCELLED
+  ) as OrchestrationCancelledError;
 }
 
 /** True when `err` is the error thrown for a run stopped through `signal`. */
@@ -31,7 +34,7 @@ export function isOrchestrationCancelledError(
 ): err is OrchestrationCancelledError {
   return (
     err instanceof Error &&
-    (err as { code?: unknown }).code === OrchestrationErrorCode.CANCELLED
+    nativeErrorCode(err) === OrchestrationErrorCode.CANCELLED
   );
 }
 
@@ -45,4 +48,13 @@ export function throwIfOrchestrationAborted(
   if (signal?.aborted) {
     throw createOrchestrationCancelledError();
   }
+}
+
+/**
+ * True for any cancellation: the orchestrator's own error or a module's `<MOD>_CANCELLED`
+ * (`name: 'AbortError'`) raised by a consumer. A cancelled segment ends the run; it is never a
+ * segment failure to recover from.
+ */
+export function isCancellationError(err: unknown): boolean {
+  return isOrchestrationCancelledError(err) || isAbortError(err);
 }

@@ -765,7 +765,7 @@ function deleteModel(
 ): Promise<void>;
 ```
 
-Deletes a fully downloaded model and local artifacts.
+Deletes a fully downloaded model and local artifacts. A model id is one folder name: an id that is empty, `.` or `..`, or contains `/`, `\` or a NUL character rejects with `DOWNLOAD_INVALID_ARGUMENT` before anything is deleted (`getModelDir` checks the same).
 
 ### `updateModelLastUsed(category, modelId, options?)`
 
@@ -991,8 +991,19 @@ type ChecksumMismatchInfo = {
 | `DOWNLOAD_LEXICON_NOT_FOUND`           | The source publishes no lexicon with that file name |
 | `DOWNLOAD_DISK_SPACE_INSUFFICIENT`     | Available disk is below required threshold       |
 | `DOWNLOAD_CANCELLED`                   | Explicit cancellation/abort                      |
-| `DOWNLOAD_PAUSED`                      | Explicit pause state                             |
+| `DOWNLOAD_PAUSED`                      | Explicit pause state; the `PauseError` of a paused download or extraction carries it as `error.code` |
 | `DOWNLOAD_INVALID_LAYOUT`              | Source returned invalid layout/assets contract   |
+| `DOWNLOAD_CANCEL_FAILED` | Cancelling a foreground download failed. |
+| `DOWNLOAD_CHECKSUM_FAILED` | The checksum of a downloaded file could not be computed. |
+| `DOWNLOAD_CHECKSUM_MISMATCH` | The checksum of a downloaded file differs from the expected one. |
+| `DOWNLOAD_ASSETS_INCOMPLETE` | Some files of the model failed to download; the retry downloads only those. |
+| `DOWNLOAD_FILES_MISSING` | Files the model needs are missing after the extraction (the validation, or the archive that was to be extracted). |
+| `DOWNLOAD_INTERNAL_ERROR` | An unexpected native failure of the download or extraction. |
+| `DOWNLOAD_INVALID_ARGUMENT` | The download needs an id, a URL and a destination; a model id that is not one folder name, or an asset path that is absolute, has a `..` segment or contains a NUL character, is refused. |
+| `DOWNLOAD_INVALID_URL` | The download URL is not valid. |
+| `DOWNLOAD_PAUSE_FAILED` | Pausing a foreground download failed. |
+| `DOWNLOAD_RESUME_FAILED` | Resuming a foreground download failed. |
+| `DOWNLOAD_START_FAILED` | The foreground download could not be started. |
 
 When handling failures, branch on `isPauseError(error)` / `isPauseCompatibleError(error)` first, then `isDownloadError(error)` and `error.code`.
 

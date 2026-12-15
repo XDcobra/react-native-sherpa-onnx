@@ -5,6 +5,7 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
+import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
@@ -15,7 +16,9 @@ import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
 import com.sherpaonnx.livePipeline.LiveBufferSpec
 import com.sherpaonnx.livePipeline.LiveStartSpec
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.StreamingPipelineEvents
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.livePipeline.claimInput
 import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
@@ -31,9 +34,10 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
 ) {
   /**
    * Busy policy: STT runs one live pipeline per instance; a second start while it runs is
-   * refused with STT_PIPELINE_ALREADY_RUNNING (after its buffer check).
+   * refused with STT_PIPELINE_ALREADY_RUNNING (after its buffer check). The registry's quiesce
+   * step of a re-init or destroy stops this pipeline through the same tracker.
    */
-  private val livePipelines = InstancePipelines()
+  private val livePipelines = sttHelper.livePipelines
 
   fun startSttOfflineLivePipeline(
     instanceId: String,
@@ -42,7 +46,24 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
     options: ReadableMap,
     promise: Promise,
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startSttOfflineLivePipeline(reservation, instanceId, audioInLiveBufferId, textOutLiveBufferId, options, promise)
+    }
+  }
+
+  private fun startSttOfflineLivePipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    audioInLiveBufferId: String,
+    textOutLiveBufferId: String,
+    options: ReadableMap,
+    promise: Promise,
+  ) {
     try {
+      // The instance first: a blank id or an id without a usable engine is a coded failure.
+      sttHelper.requireInstance(instanceId)
       val attachedSegmentationEngineId = options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
         promise.reject(
@@ -61,16 +82,13 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
         return
       }
 
-      if (!sttHelper.hasNativeInstance(instanceId)) {
-        promise.reject("STT_INSTANCE_NOT_FOUND", "Offline STT instance not found: $instanceId")
-        return
-      }
 
       promise.withLiveStart(
         STT_OFFLINE_LIVE_START,
         arrayOf(audioInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId),
       ) { lease ->
         // Check and register under one lock: two starts at once cannot both pass.
+        var revoked = false
         val pipelineId =
           synchronized(livePipelines) {
             if (livePipelines.isRunning(instanceId)) {
@@ -88,14 +106,23 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
                 sttHelper = sttHelper,
                 textOutputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
               )
-              StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+              livePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
                 livePipelines.clear(instanceId, completion.pipelineId)
                 StreamingPipelineEvents.emitCompleted(context, completion)
-              }.also { livePipelines.track(instanceId, it) }
+              }.also { revoked = !reservation.commit(it) }
             }
           }
         if (pipelineId == null) {
           promise.reject("STT_PIPELINE_ALREADY_RUNNING", "STT pipeline already running for instance: $instanceId")
+          return@withLiveStart
+        }
+        if (revoked) {
+          // A destroy or re-create ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(pipelineId)
+          promise.reject(
+            SttErrorCodes.INSTANCE_NOT_FOUND,
+            "STT instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
           return@withLiveStart
         }
 
@@ -103,6 +130,8 @@ internal class SherpaOnnxOfflineSttLivePipelineHelper(
         out.putString("pipelineId", pipelineId)
         promise.resolve(out)
       }
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       Log.e(logTag, "startSttOfflineLivePipeline failed: ${e.message}", e)
       promise.reject("STT_TRANSCRIBE_FAILED", "live offline STT failed: ${e.message}", e)

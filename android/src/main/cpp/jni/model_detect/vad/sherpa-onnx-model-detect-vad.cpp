@@ -14,23 +14,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-sherpaonnx::VadModelKind ParseVadModelType(const std::string& modelType) {
-    if (modelType == "silero_vad") return sherpaonnx::VadModelKind::kSileroVad;
-    if (modelType == "ten_vad") return sherpaonnx::VadModelKind::kTenVad;
-    return sherpaonnx::VadModelKind::kUnknown;
-}
-
-const char* VadKindToTag(sherpaonnx::VadModelKind kind) {
-    switch (kind) {
-        case sherpaonnx::VadModelKind::kSileroVad:
-            return "silero_vad";
-        case sherpaonnx::VadModelKind::kTenVad:
-            return "ten_vad";
-        default:
-            return "unknown";
-    }
-}
-
 void AppendUniqueDetectionSource(
     std::vector<sherpaonnx::DetectionSource>& out,
     sherpaonnx::DetectionSource s
@@ -44,9 +27,7 @@ std::vector<sherpaonnx::VadModelKind> GetKindsFromDirNameVad(
     const std::string& modelDir
 ) {
     std::vector<sherpaonnx::VadModelKind> out;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 
     auto add = [&out](sherpaonnx::VadModelKind k) {
         if (std::find(out.begin(), out.end(), k) == out.end()) {
@@ -82,18 +63,18 @@ sherpaonnx::VadDetectResult DetectVadModelFromFiles(
     const std::string& quantization = ""
 ) {
     sherpaonnx::VadDetectResult result;
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
         std::vector<sherpaonnx::VadModelKind> nameKinds = GetKindsFromDirNameVad(modelDir);
         for (sherpaonnx::VadModelKind k : nameKinds) {
-            result.detectedModels.push_back({VadKindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::VadModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "VAD: heuristic name-only detection cannot validate model files; run filesystem-backed detection for full validation.";
         if (requestedModelType != "auto") {
-            sherpaonnx::VadModelKind selected = ParseVadModelType(requestedModelType);
+            sherpaonnx::VadModelKind selected = sherpaonnx::ParseVadModelType(requestedModelType);
             if (selected == sherpaonnx::VadModelKind::kUnknown) {
                 result.error = "VAD: unknown model type: " + requestedModelType;
                 return result;
@@ -106,7 +87,7 @@ sherpaonnx::VadDetectResult DetectVadModelFromFiles(
             // dedicated VAD online compatibility guard in this SDK.
             result.isStreaming = true;
             result.detectedModels.clear();
-            result.detectedModels.push_back({VadKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::VadModelKindToString(selected), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             FillVadDerivedCatalogMetadata(result, modelDir);
@@ -133,21 +114,24 @@ sherpaonnx::VadDetectResult DetectVadModelFromFiles(
 
     std::vector<std::string> onnxCandidates;
     onnxCandidates.reserve(files.size());
-    for (const auto& file : files) {
-        bool isOnnx = (file.nameLower.size() > 5 && file.nameLower.substr(file.nameLower.size() - 5) == ".onnx") ||
-                      (file.nameLower.size() > 4 && file.nameLower.substr(file.nameLower.size() - 4) == ".ort");
-        if (isOnnx) {
-            if (quantization.empty() || quantization == "auto" || MatchesQuantization(file.nameLower, quantization)) {
-                onnxCandidates.push_back(file.path);
+    {
+        std::vector<std::string> onnxPaths;
+        std::vector<std::string> onnxNames;
+        for (const auto& file : files) {
+            bool isOnnx = (file.nameLower.size() > 5 && file.nameLower.substr(file.nameLower.size() - 5) == ".onnx") ||
+                          (file.nameLower.size() > 4 && file.nameLower.substr(file.nameLower.size() - 4) == ".ort");
+            if (isOnnx) {
+                onnxPaths.push_back(file.path);
+                onnxNames.push_back(file.nameLower);
             }
+        }
+        // The requested variant first; a pack without it falls back to the other variant.
+        for (size_t i : PreferQuantizedIndices(onnxNames, quantization)) {
+            onnxCandidates.push_back(onnxPaths[i]);
         }
     }
     if (onnxCandidates.empty()) {
-        if (!quantization.empty() && quantization != "auto") {
-            result.error = "VAD: requested quantization '" + quantization + "' not found in " + modelDir;
-        } else {
-            result.error = "VAD: no .onnx model file found in " + modelDir;
-        }
+        result.error = "VAD: no .onnx model file found in " + modelDir;
         return result;
     }
 
@@ -179,7 +163,7 @@ sherpaonnx::VadDetectResult DetectVadModelFromFiles(
             }
         }
     } else {
-        selected = ParseVadModelType(requestedModelType);
+        selected = sherpaonnx::ParseVadModelType(requestedModelType);
         if (selected == sherpaonnx::VadModelKind::kUnknown) {
             result.error = "VAD: unknown model type: " + requestedModelType;
             return result;
@@ -219,7 +203,7 @@ sherpaonnx::VadDetectResult DetectVadModelFromFiles(
     // sherpa-onnx adds offline VAD support or we implement our own
     // dedicated VAD online compatibility guard in this SDK.
     result.isStreaming = true;
-    result.detectedModels.push_back({VadKindToTag(selected), modelDir});
+    result.detectedModels.push_back({sherpaonnx::VadModelKindToString(selected), modelDir});
 
     if (result.paths.model.empty()) {
         result.error = "VAD: no compatible model file selected in " + modelDir;
@@ -265,7 +249,7 @@ VadDetectResult DetectVadModel(
     VadDetectResult result;
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "VAD: modelDir and assetName are both empty";

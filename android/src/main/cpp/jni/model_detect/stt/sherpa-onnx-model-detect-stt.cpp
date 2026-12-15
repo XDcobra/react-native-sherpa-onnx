@@ -49,6 +49,7 @@
 #include <cstdlib>
 #include <string>
 #include <algorithm>
+#include <cctype>
 #ifdef __ANDROID__
 #include <android/log.h>
 #define LOG_TAG "SttModelDetect"
@@ -74,32 +75,6 @@
 
 namespace sherpaonnx {
 namespace {
-
-static const char* KindToName(SttModelKind k) {
-    switch (k) {
-        case SttModelKind::kTransducer: return "transducer";
-        case SttModelKind::kNemoTransducer: return "nemo_transducer";
-        case SttModelKind::kParaformer: return "paraformer";
-        case SttModelKind::kNemoCtc: return "nemo_ctc";
-        case SttModelKind::kWenetCtc: return "wenet_ctc";
-        case SttModelKind::kSenseVoice: return "sense_voice";
-        case SttModelKind::kZipformerCtc: return "zipformer_ctc";
-        case SttModelKind::kWhisper: return "whisper";
-        case SttModelKind::kFunAsrNano: return "funasr_nano";
-        case SttModelKind::kQwen3Asr: return "qwen3_asr";
-        case SttModelKind::kCohereTranscribe: return "cohere_transcribe";
-        case SttModelKind::kFireRedAsr: return "fire_red_asr";
-        case SttModelKind::kMoonshine: return "moonshine";
-        case SttModelKind::kMoonshineV2: return "moonshine_v2";
-        case SttModelKind::kDolphin: return "dolphin";
-        case SttModelKind::kCanary: return "canary";
-        case SttModelKind::kOmnilingual: return "omnilingual";
-        case SttModelKind::kMedAsr: return "medasr";
-        case SttModelKind::kTeleSpeechCtc: return "telespeech_ctc";
-        case SttModelKind::kToneCtc: return "tone_ctc";
-        default: return "unknown";
-    }
-}
 
 static const char* EmptyOrPath(const std::string& s) {
     return s.empty() ? "(empty)" : s.c_str();
@@ -190,9 +165,7 @@ static bool NameSaysStreaming(const std::string& name) {
  */
 static std::vector<SttModelKind> GetKindsFromDirName(const std::string& modelDir) {
     using namespace model_detect;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 
     std::vector<SttModelKind> out;
     auto add = [&out](SttModelKind k) {
@@ -389,10 +362,11 @@ static SttCandidatePaths GatherSttCandidatePaths(
     return p;
 }
 
+/** Name hints come from the model folder name only; parent folders ("vad-cache", "nemo-models") must not decide the family. */
 static SttPathHints GetSttPathHints(const std::string& modelDir) {
     using namespace model_detect;
     SttPathHints h;
-    std::string lower = ToLower(modelDir);
+    std::string lower = ToLower(DirLeafName(modelDir));
     h.isLikelyNemo = lower.find("nemo") != std::string::npos || lower.find("parakeet") != std::string::npos ||
                      lower.find("nemotron") != std::string::npos;
     h.isLikelyTdt = lower.find("tdt") != std::string::npos;
@@ -489,17 +463,45 @@ static void QnnPathsForKind(SttModelKind kind, const model_detect::QnnPackInfo& 
 static const char* kHardwareSpecificUnsupportedMessage =
     "This model is built for hardware-specific acceleration (e.g. RK35xx, Ascend, CANN) and is not supported by the React Native SDK. Use an ONNX model for CPU/GPU or a QNN-capable model on supported devices.";
 
-/** True if model dir name indicates a hardware-specific build (e.g. RK3588, Ascend). Not runnable on generic host. QNN is supported by the SDK. */
-static bool IsHardwareSpecificModelDir(const std::string& modelDir) {
+/**
+ * True if the model folder name or a file name of the listing indicates a hardware-specific build
+ * (e.g. RK3588, Ascend), or a file has a vendor extension (.rknn, .om). Not runnable on generic
+ * host. QNN is supported by the SDK. Parent folders are not looked at.
+ */
+static bool IsHardwareSpecificModelDir(const std::string& modelDir,
+                                       const std::vector<model_detect::FileEntry>& files = {}) {
     using namespace model_detect;
-    std::string lower = ToLower(modelDir);
     const char* tokens[] = {
         "rk3588", "rk3576", "rk3568", "rk3566", "rk3562", "rknn",
         "ascend", "cann", "910b", "910b2", "310p3"
     };
-    for (const char* t : tokens) {
-        if (lower.find(t) != std::string::npos)
-            return true;
+    // Whole tokens only: a name is split at every character that is not a letter or digit, so
+    // "rknn" matches "model.rknn" and "yolo-rknn-int8" but not a longer word that contains it.
+    auto hasToken = [&tokens](const std::string& lower) {
+        size_t i = 0;
+        while (i < lower.size()) {
+            while (i < lower.size() && !std::isalnum(static_cast<unsigned char>(lower[i]))) ++i;
+            size_t j = i;
+            while (j < lower.size() && std::isalnum(static_cast<unsigned char>(lower[j]))) ++j;
+            if (j > i) {
+                const std::string word = lower.substr(i, j - i);
+                for (const char* t : tokens) {
+                    if (word == t) return true;
+                }
+            }
+            i = j;
+        }
+        return false;
+    };
+    if (hasToken(ToLower(DirLeafName(modelDir)))) return true;
+    for (const auto& f : files) {
+        const std::string& n = f.nameLower;
+        if (hasToken(n)) return true;
+        auto endsWith = [&n](const char* ext) {
+            const size_t len = std::char_traits<char>::length(ext);
+            return n.size() >= len && n.compare(n.size() - len, len, ext) == 0;
+        };
+        if (endsWith(".rknn") || endsWith(".om")) return true;
     }
     return false;
 }
@@ -553,29 +555,29 @@ static void CollectDetectedModels(
     const std::string& modelDir
 ) {
     if (cap.hasTransducer) {
-        out.push_back({(hints.isLikelyNemo || hints.isLikelyTdt) ? "nemo_transducer" : "transducer", modelDir});
+        out.push_back({SttModelKindToString((hints.isLikelyNemo || hints.isLikelyTdt) ? SttModelKind::kNemoTransducer : SttModelKind::kTransducer), modelDir});
     }
     if (!paths.ctcModel.empty() && (hints.isLikelyNemo || hints.isLikelyWenetCtc || hints.isLikelySenseVoice || hints.isLikelyZipformer)) {
-        if (hints.isLikelyNemo) out.push_back({"nemo_ctc", modelDir});
-        else if (hints.isLikelyWenetCtc) out.push_back({"wenet_ctc", modelDir});
-        else if (hints.isLikelySenseVoice) out.push_back({"sense_voice", modelDir});
-        else out.push_back({"zipformer_ctc", modelDir});
+        if (hints.isLikelyNemo) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kNemoCtc), modelDir});
+        else if (hints.isLikelyWenetCtc) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kWenetCtc), modelDir});
+        else if (hints.isLikelySenseVoice) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kSenseVoice), modelDir});
+        else out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kZipformerCtc), modelDir});
     } else if (cap.hasParaformer) {
-        out.push_back({"paraformer", modelDir});
+        out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kParaformer), modelDir});
     }
-    if (cap.hasWhisper) out.push_back({"whisper", modelDir});
-    if (cap.hasCohereTranscribe) out.push_back({"cohere_transcribe", modelDir});
-    if (cap.hasQwen3Asr) out.push_back({"qwen3_asr", modelDir});
-    if (cap.hasFunAsrNano) out.push_back({"funasr_nano", modelDir});
-    if (cap.hasMoonshine) out.push_back({"moonshine", modelDir});
-    if (cap.hasMoonshineV2) out.push_back({"moonshine_v2", modelDir});
-    if (cap.hasDolphin) out.push_back({"dolphin", modelDir});
-    if (cap.hasFireRedAsr) out.push_back({"fire_red_asr", modelDir});
-    if (cap.hasCanary) out.push_back({"canary", modelDir});
-    if (cap.hasOmnilingual) out.push_back({"omnilingual", modelDir});
-    if (cap.hasMedAsr) out.push_back({"medasr", modelDir});
-    if (cap.hasTeleSpeechCtc) out.push_back({"telespeech_ctc", modelDir});
-    if (cap.hasToneCtc) out.push_back({"tone_ctc", modelDir});
+    if (cap.hasWhisper) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kWhisper), modelDir});
+    if (cap.hasCohereTranscribe) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kCohereTranscribe), modelDir});
+    if (cap.hasQwen3Asr) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kQwen3Asr), modelDir});
+    if (cap.hasFunAsrNano) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kFunAsrNano), modelDir});
+    if (cap.hasMoonshine) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kMoonshine), modelDir});
+    if (cap.hasMoonshineV2) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kMoonshineV2), modelDir});
+    if (cap.hasDolphin) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kDolphin), modelDir});
+    if (cap.hasFireRedAsr) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kFireRedAsr), modelDir});
+    if (cap.hasCanary) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kCanary), modelDir});
+    if (cap.hasOmnilingual) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kOmnilingual), modelDir});
+    if (cap.hasMedAsr) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kMedAsr), modelDir});
+    if (cap.hasTeleSpeechCtc) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kTeleSpeechCtc), modelDir});
+    if (cap.hasToneCtc) out.push_back({sherpaonnx::SttModelKindToString(sherpaonnx::SttModelKind::kToneCtc), modelDir});
 }
 
 static SttModelKind ResolveSttKind(
@@ -845,13 +847,13 @@ static SttDetectResult DetectSttModelFromFiles(
         return result;
     }
 
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, DetectionSource::kNameOnly);
         std::vector<SttModelKind> nameKinds = GetKindsFromDirName(modelDir);
         for (SttModelKind k : nameKinds) {
-            result.detectedModels.push_back({KindToName(k), modelDir});
+            result.detectedModels.push_back({SttModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "STT: Name-only detection cannot validate files; run a full directory scan before createStt.";
@@ -874,7 +876,7 @@ static SttDetectResult DetectSttModelFromFiles(
             result.isStreaming =
                 nameSaysStreaming && sherpaonnx::stt::online_guard::IsStreamingCandidate(sel);
             result.detectedModels.clear();
-            result.detectedModels.push_back({KindToName(sel), modelDir});
+            result.detectedModels.push_back({SttModelKindToString(sel), modelDir});
             result.ok = false;
             result.error = nameOnlyErr;
             return result;
@@ -958,7 +960,7 @@ static SttDetectResult DetectSttModelFromFiles(
     }
 
     if (result.selectedKind == SttModelKind::kUnknown) {
-        if (IsHardwareSpecificModelDir(modelDir)) {
+        if (IsHardwareSpecificModelDir(modelDir, files)) {
             result.ok = false;
             result.isHardwareSpecificUnsupported = true;
             result.error = kHardwareSpecificUnsupportedMessage;
@@ -979,7 +981,7 @@ static SttDetectResult DetectSttModelFromFiles(
         return result;
     }
 
-    LOGI("DetectSttModel: selected kind=%d (%s)", static_cast<int>(result.selectedKind), KindToName(result.selectedKind));
+    LOGI("DetectSttModel: selected kind=%d (%s)", static_cast<int>(result.selectedKind), SttModelKindToString(result.selectedKind));
     result.tokensRequired = (result.selectedKind != SttModelKind::kFunAsrNano &&
                              result.selectedKind != SttModelKind::kQwen3Asr);
     ApplyPathsForSttKind(result.selectedKind, candidate, result.paths);
@@ -1069,7 +1071,7 @@ static SttDetectResult DetectSttModelFromFiles(
         result.isStreaming = guard.passed;
         if (!guard.passed) {
             LOGI("DetectSttModel: online guard failed for kind=%s: %s",
-                 KindToName(result.selectedKind), guard.error.c_str());
+                 SttModelKindToString(result.selectedKind), guard.error.c_str());
         } else {
             LOGI("DetectSttModel: online guard passed — model is streaming-compatible");
         }
@@ -1096,30 +1098,6 @@ static SttDetectResult DetectSttModelFromFiles(
 
 } // namespace
 
-SttModelKind ParseSttModelType(const std::string& modelType) {
-    if (modelType == "transducer") return SttModelKind::kTransducer;
-    if (modelType == "nemo_transducer") return SttModelKind::kNemoTransducer;
-    if (modelType == "paraformer") return SttModelKind::kParaformer;
-    if (modelType == "nemo_ctc") return SttModelKind::kNemoCtc;
-    if (modelType == "wenet_ctc") return SttModelKind::kWenetCtc;
-    if (modelType == "sense_voice") return SttModelKind::kSenseVoice;
-    if (modelType == "zipformer_ctc" || modelType == "ctc") return SttModelKind::kZipformerCtc;
-    if (modelType == "whisper") return SttModelKind::kWhisper;
-    if (modelType == "funasr_nano") return SttModelKind::kFunAsrNano;
-    if (modelType == "qwen3_asr") return SttModelKind::kQwen3Asr;
-    if (modelType == "cohere_transcribe") return SttModelKind::kCohereTranscribe;
-    if (modelType == "fire_red_asr") return SttModelKind::kFireRedAsr;
-    if (modelType == "moonshine") return SttModelKind::kMoonshine;
-    if (modelType == "moonshine_v2") return SttModelKind::kMoonshineV2;
-    if (modelType == "dolphin") return SttModelKind::kDolphin;
-    if (modelType == "canary") return SttModelKind::kCanary;
-    if (modelType == "omnilingual") return SttModelKind::kOmnilingual;
-    if (modelType == "medasr") return SttModelKind::kMedAsr;
-    if (modelType == "telespeech_ctc") return SttModelKind::kTeleSpeechCtc;
-    if (modelType == "tone_ctc") return SttModelKind::kToneCtc;
-    return SttModelKind::kUnknown;
-}
-
 SttDetectResult DetectSttModel(
     const std::optional<std::string>& model_dir_opt,
     const std::optional<std::string>& asset_name_opt,
@@ -1133,7 +1111,7 @@ SttDetectResult DetectSttModel(
 
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "STT: modelDir and assetName are both empty";
@@ -1184,9 +1162,7 @@ SttDetectResult DetectSttModel(
         AppendCuratedSttLanguageRowsIfEmpty(result, *asset_name_opt);
     } else {
         FillSttDerivedCatalogMetadataUsingModelDirBasename(result, modelDir);
-        const auto pos = modelDir.find_last_of("/\\");
-        const std::string basename =
-            (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
+        const std::string basename = model_detect::DirLeafName(modelDir);
         AppendCuratedSttLanguageRowsIfEmpty(result, basename);
     }
 

@@ -2,7 +2,6 @@ import {
   exists,
   readDir,
   readFile,
-  unlink,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import { getDownloadFailedPath, getSourceModelsBaseDir } from './paths';
@@ -12,6 +11,7 @@ import {
   type FailedDownload,
   type ModelCategory,
 } from './types';
+import { removeFileTree } from './removeFileTree';
 
 /**
  * What a failed post-download step leaves on disk, and where a retry continues.
@@ -92,9 +92,7 @@ export async function clearFailedDownload(
 ): Promise<void> {
   const path = getDownloadFailedPath(category, modelId, sourceId);
   try {
-    if (await exists(path)) {
-      await unlink(path);
-    }
+    await removeFileTree(path);
   } catch {
     // non-fatal
   }

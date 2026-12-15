@@ -1,3 +1,10 @@
+jest.mock('react-native', () => ({
+  NativeEventEmitter: jest.fn().mockImplementation(() => ({
+    addListener: () => ({ remove: jest.fn() }),
+  })),
+  NativeModules: { SherpaOnnx: {} },
+}));
+
 jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
@@ -7,7 +14,6 @@ jest.mock('../../NativeSherpaOnnx', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { isOrchestrationCancelledError } from '../../pipeline/cancellation';
 import { synthesizeTtsWithProgress } from '../synthesizeWithProgress';
 
 describe('synthesizeTtsWithProgress cancel', () => {
@@ -45,7 +51,7 @@ describe('synthesizeTtsWithProgress cancel', () => {
     );
 
     const err = await run.catch((e: unknown) => e);
-    expect(isOrchestrationCancelledError(err)).toBe(true);
+    expect(err).toMatchObject({ name: 'AbortError', code: 'TTS_CANCELLED' });
     const sentOptions = native.synthesizeTts.mock.calls[0][3] as {
       operationId: string;
       speed: number;
@@ -101,7 +107,7 @@ describe('synthesizeTtsWithProgress cancel', () => {
       undefined,
       controller.signal
     ).catch((e: unknown) => e);
-    expect(isOrchestrationCancelledError(err)).toBe(true);
+    expect(err).toMatchObject({ name: 'AbortError', code: 'TTS_CANCELLED' });
     expect(native.synthesizeTts).not.toHaveBeenCalled();
   });
 
@@ -116,5 +122,36 @@ describe('synthesizeTtsWithProgress cancel', () => {
       'off_1',
       { sid: 2 }
     );
+  });
+
+  it('shapes a native cancel without a signal (destroy or re-create) as TTS_CANCELLED AbortError', async () => {
+    native.synthesizeTts.mockRejectedValue(
+      Object.assign(new Error('TTS_CANCELLED: cancelled'), {
+        code: 'TTS_CANCELLED',
+      })
+    );
+    const err = await synthesizeTtsWithProgress(
+      'tts_1',
+      'txt_off_1',
+      'off_1',
+      undefined,
+      () => undefined
+    ).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: 'AbortError', code: 'TTS_CANCELLED' });
+  });
+
+  it('rejects an already aborted signal with TTS_CANCELLED before any native call', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const err = await synthesizeTtsWithProgress(
+      'tts_1',
+      'txt_off_1',
+      'off_1',
+      undefined,
+      undefined,
+      controller.signal
+    ).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: 'AbortError', code: 'TTS_CANCELLED' });
+    expect(native.synthesizeTts).not.toHaveBeenCalled();
   });
 });

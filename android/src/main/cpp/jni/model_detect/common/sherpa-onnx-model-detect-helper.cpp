@@ -11,6 +11,8 @@
 #include <cerrno>
 #include <fstream>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #if __cplusplus >= 201703L && __has_include(<filesystem>)
 #include <filesystem>
@@ -49,13 +51,86 @@ std::string BaseName(const std::string& path) {
     return path.substr(pos + 1);
 }
 
+std::string DirLeafName(const std::string& path) {
+    size_t end = path.size();
+    while (end > 0 && (path[end - 1] == '/' || path[end - 1] == '\\')) --end;
+    return BaseName(path.substr(0, end));
+}
+
+bool TokensLookLikeAsrVocabulary(const std::string& tokensPath) {
+    // At most 4 KiB or 64 non-empty lines of the file are looked at.
+    constexpr size_t kMaxBytes = 4096;
+    constexpr size_t kMaxLines = 64;
+    std::ifstream in(tokensPath, std::ios::binary);
+    if (!in) return false;
+    std::string buf(kMaxBytes, '\0');
+    in.read(&buf[0], static_cast<std::streamsize>(kMaxBytes));
+    buf.resize(static_cast<size_t>(in.gcount()));
+    // A cut at 4 KiB may end inside a line: drop that partial last line.
+    const bool cut = buf.size() == kMaxBytes && in.peek() != std::ifstream::traits_type::eof();
+    if (cut) {
+        const size_t lastNl = buf.rfind('\n');
+        buf.resize(lastNl == std::string::npos ? 0 : lastNl + 1);
+    }
+    // A UTF-8 byte order mark belongs to no token.
+    if (buf.compare(0, 3, "\xEF\xBB\xBF") == 0) buf.erase(0, 3);
+
+    struct Line {
+        std::string token;
+        std::string rest;
+    };
+    std::vector<Line> lines;
+    size_t pos = 0;
+    while (pos < buf.size() && lines.size() < kMaxLines) {
+        const size_t nl = buf.find('\n', pos);
+        std::string line = buf.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+        pos = (nl == std::string::npos) ? buf.size() : nl + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t start = line.find_first_not_of(" \t");
+        if (start == std::string::npos) continue;
+        const size_t stop = line.find_first_of(" \t", start);
+        Line l;
+        l.token = line.substr(start, stop == std::string::npos ? std::string::npos : stop - start);
+        if (stop != std::string::npos) {
+            const size_t restStart = line.find_first_not_of(" \t", stop);
+            if (restStart != std::string::npos) l.rest = line.substr(restStart);
+        }
+        lines.push_back(std::move(l));
+    }
+
+    // Piper / melo symbol tables start with "_", "^", "$": TTS-shaped even when later lines look odd.
+    if (lines.size() >= 3 && lines[0].token == "_" && lines[1].token == "^" && lines[2].token == "$") {
+        return false;
+    }
+
+    static const char* const kSpecials[] = {"<blk>", "<blank>", "<sos/eos>", "<sos>", "<eos>",
+                                            "<s>", "</s>", "<unk>", "<pad>", "<eps>"};
+    for (const Line& l : lines) {
+        const std::string lower = ToLower(l.token);
+        for (const char* s : kSpecials) {
+            if (lower == s) return true;
+        }
+        // First byte token of a Whisper vocabulary (base64 "!").
+        if (l.token == "IQ==") return true;
+    }
+
+    return false;
+}
+
 std::string ChooseBestModelFile(
     const std::vector<FileEntry>& files,
     const std::vector<std::string>& excludeTokens,
     const std::string& preferQuant
 ) {
+    // Quantization rule, per call (every detector calls this once per model role): prefer the
+    // largest file of the requested variant; when this role has no file of that variant, fall back
+    // to the largest file of any other variant. A mixed pack (decoder fp32 only, joiner int8 only)
+    // therefore still forms a complete set under either preference.
+    const bool hasPreference = !preferQuant.empty() && preferQuant != "auto";
     std::string chosen;
     std::uint64_t bestSize = 0;
+    std::string fallback;
+    std::uint64_t fallbackSize = 0;
 
     for (const auto& entry : files) {
         if (!IsOnnxOrOrtFile(entry)) continue;
@@ -69,11 +144,12 @@ std::string ChooseBestModelFile(
         }
         if (hasExcluded) continue;
 
-        if (!preferQuant.empty() && preferQuant != "auto") {
-            if (!MatchesQuantization(entry.nameLower, preferQuant)) {
-                continue;
-            }
+        if (entry.size >= fallbackSize) {
+            fallbackSize = entry.size;
+            fallback = entry.path;
         }
+
+        if (hasPreference && !MatchesQuantization(entry.nameLower, preferQuant)) continue;
 
         if (entry.size >= bestSize) {
             bestSize = entry.size;
@@ -81,7 +157,7 @@ std::string ChooseBestModelFile(
         }
     }
 
-    return chosen;
+    return chosen.empty() ? fallback : chosen;
 }
 
 // The throwing std::filesystem overloads raise filesystem_error for any stat failure other than
@@ -232,13 +308,6 @@ std::vector<FileEntry> ListFilesRecursive(const std::string& path, int maxDepth)
     return results;
 }
 
-std::string ToLower(std::string value) {
-    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return value;
-}
-
 std::string FindFileByName(const std::vector<FileEntry>& files, const std::string& fileName) {
     std::string target = ToLower(fileName);
     for (const auto& entry : files) {
@@ -261,6 +330,19 @@ std::string FindFileEndingWith(const std::vector<FileEntry>& files, const std::s
         }
     }
     return "";
+}
+
+std::vector<size_t> PreferQuantizedIndices(
+    const std::vector<std::string>& namesLower,
+    const std::string& preferQuant
+) {
+    std::vector<size_t> preferred;
+    std::vector<size_t> all;
+    for (size_t i = 0; i < namesLower.size(); ++i) {
+        all.push_back(i);
+        if (MatchesQuantization(namesLower[i], preferQuant)) preferred.push_back(i);
+    }
+    return preferred.empty() ? all : preferred;
 }
 
 bool MatchesQuantization(const std::string& nameLower, const std::string& quant) {

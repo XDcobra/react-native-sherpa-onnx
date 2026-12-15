@@ -6,6 +6,7 @@ import type { SegmentLinkMapRef } from '../segment/segment-link';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 import type { ProviderRequest } from '../provider';
+import type { AlignmentErrorCode as AlignmentErrorCodeTable } from './customConfig';
 
 /** Concrete alignment model type (custom init). Currently only char-CTC wav2vec2-family packs. */
 export type AlignmentConcreteModelType = 'wav2vec2';
@@ -32,7 +33,11 @@ export type AlignmentAccurateModelAuto = {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
-  /** ONNX Runtime intra-op threads; an integer >= 1 (default: ONNX Runtime's own). */
+  /**
+   * ONNX Runtime intra-op threads: a whole number. Default: 0 (ONNX Runtime picks its own count,
+   * not 1 like the other engines); 0 and negative values mean the default too. A value that is
+   * not whole or not finite is rejected with `ALIGNMENT_INVALID_ARGUMENT`.
+   */
   numThreads?: number;
 };
 
@@ -46,7 +51,11 @@ export type AlignmentAccurateModelCustom = {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
-  /** ONNX Runtime intra-op threads; an integer >= 1 (default: ONNX Runtime's own). */
+  /**
+   * ONNX Runtime intra-op threads: a whole number. Unset, 0 or negative: 0 (ONNX Runtime picks
+   * its own count, not 1 like the other engines). A value that is not whole or not finite is
+   * rejected with `ALIGNMENT_INVALID_ARGUMENT`.
+   */
   numThreads?: number;
 };
 
@@ -216,7 +225,7 @@ export interface AlignTextToAudioFn {
   /**
    * Duration × text-weight. No model, no VAD.
    * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
-   * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — options are malformed.
+   * @throws {Error} `ALIGNMENT_INVALID_ARGUMENT` — options are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
    * @throws {Error} `ALIGNMENT_BUFFER_NOT_FOUND` — text or audio buffer is unknown.
    * @throws {Error} `ALIGNMENT_BUFFER_KIND_MISMATCH` — text or audio buffer is not offline.
@@ -235,7 +244,7 @@ export interface AlignTextToAudioFn {
   /**
    * Use caller-supplied chunk sample counts.
    * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
-   * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — `chunks` or options are malformed.
+   * @throws {Error} `ALIGNMENT_INVALID_ARGUMENT` — `chunks` or options are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
    * @throws {Error} `ALIGNMENT_CHUNKS_MISSING` — native estimated path has no sample counts.
    * @throws {Error} `ALIGNMENT_BUFFER_NOT_FOUND` — text or audio buffer is unknown.
@@ -255,7 +264,7 @@ export interface AlignTextToAudioFn {
   /**
    * VAD-anchored timing, no CTC model.
    * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
-   * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — `segmentation` is missing or malformed.
+   * @throws {Error} `ALIGNMENT_INVALID_ARGUMENT` — `segmentation` is missing or malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — not `sentence` or `word`.
    * @throws {Error} `ALIGNMENT_FAILED` — VAD helper failed or segmentation is missing.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — `segmentation.mode` is `manual`.
@@ -275,7 +284,7 @@ export interface AlignTextToAudioFn {
   /**
    * wav2vec2 CTC (`accurate`). Linker / forced-CTC / native only on this path.
    * @throws {Error} `ALIGNMENT_DESTROYED` — called after `destroy()`.
-   * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — options or accurate segmentation are malformed.
+   * @throws {Error} `ALIGNMENT_INVALID_ARGUMENT` — options or accurate segmentation are malformed.
    * @throws {Error} `ALIGNMENT_GRANULARITY_INVALID` — granularity is not valid for this accurate path.
    * @throws {Error} `ALIGNMENT_MODEL_MISSING` — the engine was created without a `model`.
    * @throws {Error} `ALIGNMENT_ASR_HYPOTHESIS_MISSING` — `asr_mediated` has no hypothesis buffer.
@@ -304,26 +313,6 @@ export interface AlignTextToAudioFn {
   ): Promise<AlignTextToAudioWriteResult>;
 }
 
+/** Every error code of the alignment API (values of the `AlignmentErrorCode` table). */
 export type AlignmentErrorCode =
-  | 'ALIGNMENT_OUT_OF_MEMORY'
-  | 'ALIGNMENT_OPTIONS_INVALID'
-  | 'ALIGNMENT_MODEL_PATH_INVALID'
-  | 'ALIGNMENT_MODEL_LOAD_FAILED'
-  | 'ALIGNMENT_MODEL_MISSING'
-  | 'ALIGNMENT_INIT_FAILED'
-  | 'ALIGNMENT_GRANULARITY_INVALID'
-  | 'ALIGNMENT_ASR_HYPOTHESIS_MISSING'
-  | 'ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS'
-  | 'ALIGNMENT_LINKER_INPUT_INVALID'
-  | 'ALIGNMENT_LINKER_NO_MAPPING'
-  | 'ALIGNMENT_LINKER_FAILED'
-  | 'ALIGNMENT_ANCHOR_OUT_OF_RANGE'
-  | 'ALIGNMENT_NATIVE_ACCURATE_FAILED'
-  | 'ALIGNMENT_NATIVE_UNKNOWN'
-  | 'ALIGNMENT_PROVIDER_FAILED'
-  | 'ALIGNMENT_FORCED_CTC_FAILED'
-  | 'ALIGNMENT_FORCED_CTC_STUCK'
-  | 'ALIGNMENT_NOT_IMPLEMENTED'
-  | 'ALIGNMENT_DESTROYED'
-  | 'ALIGNMENT_DESTROY_FAILED'
-  | 'ALIGNMENT_INVALID_ARGUMENT';
+  (typeof AlignmentErrorCodeTable)[keyof typeof AlignmentErrorCodeTable];

@@ -33,29 +33,19 @@ import {
   type OfflineTextBufferIdSource,
 } from './types';
 import { sdkError } from '../sdkError';
+import { sdkAbortError, reportProgress } from '../pipeline/operationProgress';
+import { mapNativeError, matchNativeCode } from '../nativeBridge/nativeErrors';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
 
 const DOC_ERROR_CODES = new Set<string>(Object.values(DocumentErrorCode));
 
-function nativeErrorCode(err: unknown): string {
-  if (err && typeof err === 'object' && 'code' in err) {
-    return String((err as { code: unknown }).code);
-  }
-  return '';
-}
-
 function mapDocNativeError(err: unknown): never {
-  const msg = err instanceof Error ? err.message : String(err);
-  const code = nativeErrorCode(err);
-  for (const known of DOC_ERROR_CODES) {
-    if (code === known || msg.includes(known)) {
-      const prefixed = msg.startsWith(known) ? msg : `${known}: ${msg}`;
-      throw Object.assign(new Error(prefixed), { code: known, cause: err });
-    }
-  }
-  throw err;
+  const options = { knownCodes: DOC_ERROR_CODES, matchMessage: true };
+  const code = matchNativeCode(err, options);
+  if (!code) throw err;
+  throw mapNativeError(err, { ...options, fallbackCode: code });
 }
 
 function assertFileSource(source: FileSource): void {
@@ -64,12 +54,9 @@ function assertFileSource(source: FileSource): void {
     typeof source !== 'object' ||
     typeof source.kind !== 'string'
   ) {
-    throw Object.assign(
-      sdkError(
-        DocumentErrorCode.INVALID_ARGUMENT,
-        `source must be a FileSource`
-      ),
-      { code: DocumentErrorCode.INVALID_ARGUMENT }
+    throw sdkError(
+      DocumentErrorCode.INVALID_ARGUMENT,
+      `source must be a FileSource`
     );
   }
 }
@@ -84,7 +71,7 @@ function subscribeDocProgress(
   return emitter.addListener(
     'SherpaOnnxDocProgress',
     (ev: { done?: number; total?: number; phase?: string }) => {
-      onProgress({
+      reportProgress(onProgress, {
         done: Number(ev.done ?? 0),
         total: Number(ev.total ?? 0),
         phase: String(ev.phase ?? ''),
@@ -143,9 +130,7 @@ export async function extractDocumentText(
   const textOutId = resolveOfflineTextBufferId(textOut);
 
   if (options?.signal?.aborted) {
-    throw Object.assign(sdkError(DocumentErrorCode.CANCELLED, `cancelled`), {
-      code: DocumentErrorCode.CANCELLED,
-    });
+    throw sdkAbortError(DocumentErrorCode.CANCELLED);
   }
 
   const progressSub = subscribeDocProgress(options?.onProgress);
@@ -203,9 +188,7 @@ export async function extractDocumentImages(
   assertFileSource(source);
 
   if (options?.signal?.aborted) {
-    throw Object.assign(sdkError(DocumentErrorCode.CANCELLED, `cancelled`), {
-      code: DocumentErrorCode.CANCELLED,
-    });
+    throw sdkAbortError(DocumentErrorCode.CANCELLED);
   }
 
   const nativeOptions: {
@@ -223,12 +206,9 @@ export async function extractDocumentImages(
   const strategy = options?.strategy;
   if (strategy !== undefined) {
     if (strategy !== 'decode-all' && strategy !== 'lazy-lru') {
-      throw Object.assign(
-        sdkError(
-          DocumentErrorCode.INVALID_ARGUMENT,
-          `strategy must be 'decode-all' or 'lazy-lru'`
-        ),
-        { code: DocumentErrorCode.INVALID_ARGUMENT }
+      throw sdkError(
+        DocumentErrorCode.INVALID_ARGUMENT,
+        `strategy must be 'decode-all' or 'lazy-lru'`
       );
     }
     nativeOptions.strategy = strategy;
@@ -252,12 +232,9 @@ export async function extractDocumentImages(
     );
     const bufferId = String(raw.bufferId ?? '') as OfflineImageBufferHandle;
     if (!bufferId) {
-      throw Object.assign(
-        sdkError(
-          DocumentErrorCode.OPEN_FAILED,
-          `extractDocumentImages returned no bufferId`
-        ),
-        { code: DocumentErrorCode.OPEN_FAILED }
+      throw sdkError(
+        DocumentErrorCode.OPEN_FAILED,
+        `extractDocumentImages returned no bufferId`
       );
     }
     return {

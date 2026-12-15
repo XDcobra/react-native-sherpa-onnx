@@ -1,3 +1,11 @@
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
+import { sdkError } from '../sdkError';
+import {
+  nativeDownloadFailure,
+  DownloadTaskErrorCode,
+  DownloadError,
+  DOWNLOAD_ERROR_CODES,
+} from './sources/errors';
 import {
   exists,
   mkdir,
@@ -5,7 +13,6 @@ import {
   readDir,
   readFile,
   stat,
-  unlink,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
 import { makeModelOperationKey } from './activeModelOperations';
@@ -14,12 +21,12 @@ import {
   activeDownloadOperations,
   activeDownloadTasks,
   createAbortError,
-  isAbortError,
   makeDownloadTaskId,
   resolveDownloadHeaders,
   trackAssetDownloadTask,
   verifyDownloadedAssetChecksum,
 } from './assetDownload';
+import { isAbortError, reportProgress } from '../pipeline/operationProgress';
 import { runAssetIndicesWithConcurrency } from './downloadConcurrency';
 import {
   cancelForegroundDownload,
@@ -66,6 +73,7 @@ import {
   removeDirectoryRecursive,
   removeModelTempDirs,
 } from './validation';
+import { removeFileTree } from './removeFileTree';
 
 const DOWNLOAD_STATE_PREFIX = '.download-state-';
 const DOWNLOAD_STATE_SUFFIX = '.json';
@@ -99,13 +107,13 @@ function resolveSourceId(source?: string | 'default'): string {
 let multiAssetParallelLimit = 3;
 
 function toError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
+  return error instanceof Error
+    ? error
+    : sdkError(DownloadTaskErrorCode.INTERNAL_ERROR, String(error));
 }
 
 async function removeIfExists(path: string): Promise<void> {
-  if (await exists(path)) {
-    await unlink(path);
-  }
+  await removeFileTree(path);
 }
 
 function normalizeRelativePath(path: string): string {
@@ -136,8 +144,8 @@ async function cleanupCanceledDownload(
   }
 
   try {
-    if (isArchive && (await exists(modelDir))) {
-      await unlink(modelDir);
+    if (isArchive) {
+      await removeFileTree(modelDir);
     }
   } catch {
     // ignore
@@ -264,7 +272,7 @@ function trackDownloadTask({
           phase: 'downloading' as const,
         };
 
-        opts?.onProgress?.(progress);
+        reportProgress(opts?.onProgress, progress);
         emitDownloadProgress(category, id, progress);
       })
       .done(async () => {
@@ -368,11 +376,7 @@ function trackDownloadTask({
         }
 
         removeIfExists(statePath).catch(() => {});
-        safeReject(
-          new Error(
-            typeof error === 'string' ? error : String(errorCode ?? error)
-          )
-        );
+        safeReject(nativeDownloadFailure(error, errorCode));
       });
 
     if (opts?.signal) {
@@ -424,7 +428,10 @@ async function downloadModelOnce(
     source: requestedSourceId,
   });
   if (!model) {
-    throw new Error(`Unknown model id: ${id}`);
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      `Unknown model id: ${id}`
+    );
   }
 
   const sourceId = resolveSourceId(model.sourceId);
@@ -437,7 +444,10 @@ async function downloadModelOnce(
 
   const primaryAsset = model.assets[0];
   if (!primaryAsset) {
-    throw new Error(`Model ${id} has no downloadable assets`);
+    throw new DownloadError(
+      DOWNLOAD_ERROR_CODES.INVALID_LAYOUT,
+      `Model ${id} has no downloadable assets`
+    );
   }
 
   const baseDir = getSourceModelsBaseDir(category, sourceId);
@@ -462,7 +472,10 @@ async function downloadModelOnce(
 
   const diskSpaceCheck = await checkDiskSpace(model.bytes);
   if (!diskSpaceCheck.success) {
-    throw new Error(`Insufficient disk space: ${diskSpaceCheck.message}`);
+    throw new DownloadError(
+      DOWNLOAD_ERROR_CODES.DISK_SPACE_INSUFFICIENT,
+      `Insufficient disk space: ${diskSpaceCheck.message}`
+    );
   }
 
   if (opts?.overwrite) {
@@ -473,8 +486,8 @@ async function downloadModelOnce(
     const readyMarkerExists = await exists(
       getReadyMarkerPath(category, id, sourceId)
     );
-    if (!readyMarkerExists && isArchive && (await exists(modelDir))) {
-      await unlink(modelDir);
+    if (!readyMarkerExists && isArchive) {
+      await removeFileTree(modelDir);
     }
   }
 
@@ -607,7 +620,7 @@ async function downloadModelOnce(
           assetIndex: activeIndex,
           assetCount: model.assets.length,
         };
-        opts?.onProgress?.(progress);
+        reportProgress(opts?.onProgress, progress);
         emitDownloadProgress(category, id, progress);
       };
 
@@ -700,14 +713,13 @@ async function downloadModelOnce(
           }),
           'utf8'
         );
-        throw new Error(
+        throw sdkError(
+          DownloadTaskErrorCode.ASSETS_INCOMPLETE,
           `Download incomplete: ${failedIndices.size} file(s) failed. Tap retry to download only failed files.`
         );
       }
 
-      if (await exists(modelDir)) {
-        await unlink(modelDir);
-      }
+      await removeFileTree(modelDir);
 
       await moveFile(tempDir, modelDir);
     } catch (error) {
@@ -715,8 +727,8 @@ async function downloadModelOnce(
         throw error;
       }
 
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.startsWith('Download incomplete:')) {
+      // Failed files keep the temp dir and the state, so a retry downloads only those.
+      if (nativeErrorCode(error) === DownloadTaskErrorCode.ASSETS_INCOMPLETE) {
         throw error;
       }
 
@@ -1123,15 +1135,11 @@ export async function deleteIncompleteDownload(
     // ignore
   }
 
-  if (await exists(modelDir)) {
-    await unlink(modelDir);
+  await removeFileTree(modelDir);
+  if (downloadPath) {
+    await removeFileTree(downloadPath);
   }
-  if (downloadPath && (await exists(downloadPath))) {
-    await unlink(downloadPath);
-  }
-  if (await exists(statePath)) {
-    await unlink(statePath);
-  }
+  await removeFileTree(statePath);
   await clearFailedDownload(category, id, sourceId);
 
   await removeModelTempDirs(category, id, sourceId);

@@ -25,45 +25,46 @@ export const STREAMING_DIARIZATION_MODEL_TYPES: readonly StreamingDiarizationMod
   ['sortformer', 'auto'] as const;
 
 export interface StreamingDiarizationInitializeOptionsShared {
+  /** Inference threads (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
-  /**
-   * Execution providers to try, in order (default `'cpu'`). A string is exactly one
+  /** to try, in order (default `'cpu'`). A string is exactly one
    * attempt; a list is tried until one creates the engine. Nothing is added: there is no
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
+  /** Native debug logging. Default: false */
   debug?: boolean;
 
-  /** Onset probability threshold for hysteresis (default 0.5) */
+  /** Onset probability threshold for hysteresis, in [0, 1]. Default: 0.5 */
   onset?: number;
-  /** Offset probability threshold for hysteresis (default 0.5) */
+  /** Offset probability threshold for hysteresis, in [0, 1]. Default: 0.5 */
   offset?: number;
-  /** Padding added before each segment onset, in µs (default 0). */
+  /** Padding added before each segment onset, in µs (whole number >= 0). Default: 0 */
   padOnsetUs?: number;
-  /** Padding added after each segment offset, in µs (default 0). */
+  /** Padding added after each segment offset, in µs (whole number >= 0). Default: 0 */
   padOffsetUs?: number;
-  /** Minimum segment duration to keep, in ms (default 0). */
+  /** Minimum segment duration to keep, in ms. Default: 0 */
   minDurationOnMs?: number;
-  /** Maximum gap between segments to merge, in ms (default 500). */
+  /** Maximum gap between segments to merge, in ms. Default: 500 */
   minDurationOffMs?: number;
-  /** Filter window size for median filter across time (default 11) */
+  /** Filter window size for the median filter across time, in model frames (whole number, below 1 = the default). Default: 11 */
   medianWindow?: number;
 
   /**
    * Number of model frames per processing chunk (e.g. 6 for low latency ~1.04s, 124 for default ~10.0s).
    * Each frame represents 80ms of audio.
-   * Default: derived from model metadata (124).
+   * Default: -1 (derived from the model metadata, 124).
    */
   chunkLen?: number;
   /**
    * Lookahead context frames appended after each chunk (e.g. 7 for low latency, 1 for default).
    * Each frame represents 80ms of audio.
-   * Default: derived from model metadata (1).
+   * Default: -1 (derived from the model metadata, 1).
    */
   rightContext?: number;
   /**
    * Maximum FIFO queue frames before frames are pushed to the speaker cache (e.g. 188, 124).
-   * Default: derived from model metadata (124).
+   * Default: -1 (derived from the model metadata, 124).
    */
   fifoLen?: number;
   /**
@@ -161,7 +162,7 @@ export interface StreamingDiarizationEngine {
    * @throws {Error} `DIARIZATION_FAILED` — native feed failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `DIARIZATION_DESTROYED` — the engine was destroyed.
-   * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — its native instance is gone.
+   * @throws {Error} `DIARIZATION_INSTANCE_NOT_FOUND` — its native instance is gone.
    * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before the call.
    */
   feed(
@@ -174,7 +175,7 @@ export interface StreamingDiarizationEngine {
    * `options.signal` is checked before the native call.
    * @throws {Error} `DIARIZATION_FAILED` — native flush failed.
    * @throws {Error} `DIARIZATION_DESTROYED` — the engine was destroyed.
-   * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — its native instance is gone.
+   * @throws {Error} `DIARIZATION_INSTANCE_NOT_FOUND` — its native instance is gone.
    * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before the call.
    */
   flush(

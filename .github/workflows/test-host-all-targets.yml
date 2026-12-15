@@ -1,0 +1,60 @@
+# Builds EVERY host test target of test/cpp (scripts/host-tests/build-all.sh), so a target that
+# stopped compiling (a missing include directory, a renamed constant) fails here and not only when
+# somebody builds that one target. Linux, no sherpa-onnx host library (the sherpa-dependent targets
+# are skipped by the CMake project itself), libarchive, libwebp, zlib and system FFmpeg present.
+# The tests of the targets run in the feature workflows; this one only builds, then runs the
+# sherpa-free ctest subset that needs no model packs.
+
+name: Test – host all targets build (C++)
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'android/src/main/cpp/**'
+      - 'ios/videobuffer/**'
+      - 'test/cpp/**'
+      - 'scripts/host-tests/**'
+      - '.github/workflows/test-host-all-targets.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-host-all-targets
+  cancel-in-progress: true
+
+jobs:
+  host-all-targets:
+    name: Build all host targets (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # test/cpp/CMakeLists.txt always declares document_host_test (needs pugixml) and
+      # native_run_exception_test (its wrappers include sherpa-onnx/c-api/c-api.h from the
+      # sherpa-onnx submodule; its fake engine replaces the library, so no host library is needed).
+      # The ORT headers come from CMake (file(DOWNLOAD), version from the tracked
+      # third_party/onnxruntime_prebuilt/VERSIONS), so that directory needs no submodule.
+      - name: Init the submodules the always-built targets include
+        run: git submodule update --init --depth 1 third_party/pugixml third_party/sherpa-onnx
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential pkg-config libgtest-dev zlib1g-dev \
+            libarchive-dev libwebp-dev libavcodec-dev libavformat-dev libavutil-dev \
+            libswresample-dev libswscale-dev ffmpeg
+
+      - name: Build every target
+        env:
+          HOST_BUILD_DIR: ${{ github.workspace }}/test/cpp/build-all
+          HOST_JOBS: 4
+          HOST_CMAKE_ARGS: -DCMAKE_BUILD_TYPE=Release -DSHERPA_ONNX_HOST_ENABLE_LEXBOR=OFF -DSHERPA_ONNX_HOST_ENABLE_PDFIUM=OFF
+          HOST_SKIP_CTEST: '1'
+        run: bash scripts/host-tests/build-all.sh
+
+      - name: Run the sherpa-free tests that need no model pack
+        run: |
+          ctest --test-dir test/cpp/build-all --output-on-failure -R \
+            '^(model_detect_test|init_core_host_test|speaker_embedding_core_test|speaker_embedding_cancel_test|so_cancel_test|native_run_exception_test|punctuation_host_test|archive_extract_security_test|archive_remove_tree_test)$'

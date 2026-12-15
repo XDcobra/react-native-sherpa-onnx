@@ -11,7 +11,6 @@ namespace sherpaonnx {
 namespace diarization {
 namespace bridge {
 
-NSString *DiarizationKindToNSString(sherpaonnx::DiarizationModelKind kind);
 
 NSDictionary *DiarizationDetectResultToDict(
     const sherpaonnx::DiarizationDetectResult &result

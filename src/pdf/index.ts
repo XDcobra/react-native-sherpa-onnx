@@ -28,31 +28,27 @@ import {
   type RasterizePdfPagesResult,
 } from './types';
 import { sdkError } from '../sdkError';
+import { sdkAbortError, reportProgress } from '../pipeline/operationProgress';
+import {
+  nativeErrorCode,
+  nativeErrorMessage,
+} from '../nativeBridge/nativeErrors';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
 
-function nativeErrorCode(err: unknown): string {
-  if (err && typeof err === 'object' && 'code' in err) {
-    return String((err as { code: unknown }).code);
-  }
-  return '';
-}
-
 function mapPdfNativeError(err: unknown): never {
-  const msg = err instanceof Error ? err.message : String(err);
+  const msg = nativeErrorMessage(err);
   const code = nativeErrorCode(err);
   if (
     code === PdfErrorCode.PDFIUM_DISABLED ||
     msg.includes(PdfErrorCode.PDFIUM_DISABLED) ||
     msg.includes('PDFium is not linked')
   ) {
-    throw Object.assign(
-      sdkError(
-        PdfErrorCode.PDFIUM_DISABLED,
-        `PDFium is not linked. Rebuild with sherpaOnnxEnablePdfium=true (Android) or SHERPA_ONNX_ENABLE_PDFIUM=1 (iOS) and ensure pdfium prebuilts resolve.`
-      ),
-      { code: PdfErrorCode.PDFIUM_DISABLED, cause: err }
+    throw sdkError(
+      PdfErrorCode.PDFIUM_DISABLED,
+      `PDFium is not linked. Rebuild with sherpaOnnxEnablePdfium=true (Android) or SHERPA_ONNX_ENABLE_PDFIUM=1 (iOS) and ensure pdfium prebuilts resolve.`,
+      { cause: err }
     );
   }
   // RN promise.reject(code, message) puts the code on error.code; message is
@@ -62,12 +58,10 @@ function mapPdfNativeError(err: unknown): never {
     msg.includes(PdfErrorCode.NO_TEXT_LAYER) ||
     /no extractable text layer/i.test(msg)
   ) {
-    throw Object.assign(
-      sdkError(
-        PdfErrorCode.NO_TEXT_LAYER,
-        `No extractable text layer on the selected pages (scan-only PDF or empty)`
-      ),
-      { code: PdfErrorCode.NO_TEXT_LAYER, cause: err }
+    throw sdkError(
+      PdfErrorCode.NO_TEXT_LAYER,
+      `No extractable text layer on the selected pages (scan-only PDF or empty)`,
+      { cause: err }
     );
   }
   throw err;
@@ -79,9 +73,9 @@ function assertFileSource(source: FileSource): void {
     typeof source !== 'object' ||
     typeof source.kind !== 'string'
   ) {
-    throw Object.assign(
-      sdkError(PdfErrorCode.INVALID_ARGUMENT, `source must be a FileSource`),
-      { code: PdfErrorCode.INVALID_ARGUMENT }
+    throw sdkError(
+      PdfErrorCode.INVALID_ARGUMENT,
+      `source must be a FileSource`
     );
   }
 }
@@ -91,10 +85,7 @@ function readPassword(password: unknown): string | undefined {
     return undefined;
   }
   if (typeof password !== 'string') {
-    throw Object.assign(
-      sdkError(PdfErrorCode.INVALID_ARGUMENT, `password must be a string`),
-      { code: PdfErrorCode.INVALID_ARGUMENT }
-    );
+    throw sdkError(PdfErrorCode.INVALID_ARGUMENT, `password must be a string`);
   }
   return password.length > 0 ? password : undefined;
 }
@@ -124,7 +115,7 @@ function subscribePdfProgress(
   return emitter.addListener(
     'SherpaOnnxPdfProgress',
     (ev: { done?: number; total?: number; phase?: string }) => {
-      onProgress({
+      reportProgress(onProgress, {
         done: Number(ev.done ?? 0),
         total: Number(ev.total ?? 0),
         phase: String(ev.phase ?? ''),
@@ -170,9 +161,7 @@ export async function extractPdfTextLayer(
   const textOutId = resolveOfflineTextBufferId(textOut);
 
   if (options?.signal?.aborted) {
-    throw Object.assign(sdkError(PdfErrorCode.CANCELLED, `cancelled`), {
-      code: PdfErrorCode.CANCELLED,
-    });
+    throw sdkAbortError(PdfErrorCode.CANCELLED);
   }
 
   const nativeOptions: {
@@ -191,12 +180,9 @@ export async function extractPdfTextLayer(
   const layout = options?.layout;
   if (layout !== undefined) {
     if (layout !== 'lines' && layout !== 'paragraphs') {
-      throw Object.assign(
-        sdkError(
-          PdfErrorCode.INVALID_ARGUMENT,
-          `layout must be 'lines' or 'paragraphs'`
-        ),
-        { code: PdfErrorCode.INVALID_ARGUMENT }
+      throw sdkError(
+        PdfErrorCode.INVALID_ARGUMENT,
+        `layout must be 'lines' or 'paragraphs'`
       );
     }
     nativeOptions.layout = layout;
@@ -256,9 +242,7 @@ export async function rasterizePdfPages(
   assertFileSource(source);
 
   if (options?.signal?.aborted) {
-    throw Object.assign(sdkError(PdfErrorCode.CANCELLED, `cancelled`), {
-      code: PdfErrorCode.CANCELLED,
-    });
+    throw sdkAbortError(PdfErrorCode.CANCELLED);
   }
 
   const strategy = options?.strategy ?? 'rasterize-all';

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ByteBufferPool.h"
+#include "../common/SoReleaseNoThrow.h"
 
 #include <jsi/jsi.h>
 
@@ -27,7 +28,7 @@ class OwnedBuffer : public facebook::jsi::MutableBuffer {
   OwnedBuffer &operator=(const OwnedBuffer &) = delete;
 
   ~OwnedBuffer() override {
-    sherpaonnx::ByteBufferPool::instance().release(std::move(buf_));
+    sherpaonnx::SoReleaseNoThrow([this] { sherpaonnx::ByteBufferPool::instance().release(std::move(buf_)); });
   }
 
   size_t size() const override { return logical_; }

@@ -183,7 +183,7 @@ describe('saveAudioAsFile progress', () => {
     expect(mockRemove).toHaveBeenCalledTimes(1);
   });
 
-  it('an already aborted signal rejects before native and unsubscribes', async () => {
+  it('an already aborted signal rejects with an AbortError before native, without subscribing', async () => {
     const controller = new AbortController();
     controller.abort();
     await expect(
@@ -191,8 +191,11 @@ describe('saveAudioAsFile progress', () => {
         signal: controller.signal,
         onProgress: () => {},
       })
-    ).rejects.toMatchObject({ code: 'AUDIO_SAVE_CANCELLED' });
+    ).rejects.toMatchObject({
+      code: 'AUDIO_SAVE_CANCELLED',
+      name: 'AbortError',
+    });
     expect(mockSaveBuffer).not.toHaveBeenCalled();
-    expect(mockRemove).toHaveBeenCalledTimes(1);
+    expect(mockRemove).not.toHaveBeenCalled();
   });
 });

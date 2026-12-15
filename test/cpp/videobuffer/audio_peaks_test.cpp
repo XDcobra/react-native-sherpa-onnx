@@ -3,6 +3,7 @@
 // store's copy-into and the bridge. FFmpeg-free (files: audio_peaks_ffmpeg_test).
 
 #include "AudioRegistry.h"
+#include "SoCancel.h"
 #include "peaks/PeaksAccumulator.h"
 #include "peaks/PeaksBridge.h"
 #include "peaks/PeaksCompute.h"
@@ -444,7 +445,7 @@ TEST(AudioPeaksBridge, ComputeReportsItsSizeAndTheStoreHoldsTheData) {
 // instead of decoding everything and resolving.
 TEST(AudioPeaksBridge, ACancelBeforeTheCallStartsCancelsIt) {
   const std::string id = BufferOf(Noise(16000 * 3, 22), 16000, 1);
-  bridge::Cancel("early_op");
+  sherpaonnx::cancel::Cancel("early_op");
   const std::string json = bridge::Compute(0, id, {1, 100000, 0, 0, -1, 0}, "early_op");
   EXPECT_NE(json.find(kErrPeaksCancelled), std::string::npos) << json;
   // Once: the same id later (never reused by JS, but the tombstone is gone).

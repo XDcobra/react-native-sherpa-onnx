@@ -13,8 +13,11 @@
 #import <React/RCTBridgeModule.h>
 
 #include "SoError.h"
+#include "init/SoGuardedReinit.h"
+#include "init/SoInitError.h"
 
 #include <string>
+#include <utility>
 
 /**
  * NSString of native UTF-8 text. Text that is not valid UTF-8 (a model name, a path or a message
@@ -87,10 +90,16 @@ static inline NSError *SoBufferError(const SoError &error) {
 
 /**
  * Rejects with the error's code and message (and the failing buffer in userInfo) and returns
- * YES; returns NO on success.
+ * YES; returns NO on success. A nil `reject` (malformed call) only logs and still returns YES.
  */
 static inline BOOL SoRejectIfFailed(const SoError &error, RCTPromiseRejectBlock reject) {
   if (!error) return NO;
+  if (reject == nil) {
+    // A TurboModule method called with too few arguments gets no promise blocks; a nil call
+    // must never crash the app.
+    NSLog(@"[SherpaOnnx] %s: %s (no reject block, malformed call)", error.code, error.message.c_str());
+    return YES;
+  }
   reject(SoNSString(error.code, @"PIPELINE_FAILED"),
          SoNSString(error.message.c_str(), @"Native error"), SoBufferError(error));
   return YES;
@@ -110,6 +119,48 @@ static inline NSError *SoBufferErrorOf(const SoCodedError &error) {
 
 /** Rejects a caught `SoCodedError` with its code and message (and the buffer it names). */
 static inline void SoRejectCoded(const SoCodedError &error, RCTPromiseRejectBlock reject) {
+  if (reject == nil) {
+    NSLog(@"[SherpaOnnx] %s: %s (no reject block, malformed call)", error.code().c_str(), error.message());
+    return;
+  }
   reject(SoNSString(error.code().c_str(), @"PIPELINE_FAILED"),
          SoNSString(error.message(), @"Native error"), SoBufferErrorOf(error));
+}
+
+// Lifecycle codes are ASCII literals from the same module's code row.
+static inline NSString *SoLifecycleCode(const char *code, const char *fallback) {
+  return [NSString stringWithUTF8String:code != nullptr ? code : fallback];
+}
+
+/**
+ * Rejects with the code of a failed init or instance lookup: the module's code row (`codes`,
+ * e.g. kKwsCodes) picks the code of `error.kind`, never a literal in a bridge. The message keeps all
+ * valid characters (see SoNSString).
+ */
+static inline void SoRejectInitError(RCTPromiseRejectBlock reject, const sherpaonnx::SoModuleCodes &codes,
+                                     const sherpaonnx::SoInitError &error) {
+  if (reject == nil) {
+    NSLog(@"[SherpaOnnx] %s: %s (no reject block, malformed call)", codes.codeFor(error.kind), error.message.c_str());
+    return;
+  }
+  reject(SoLifecycleCode(codes.codeFor(error.kind), codes.initFailed),
+         SoNSString(error.message.c_str(), @"Native error"), nil);
+}
+
+/**
+ * `registry.remove(id, quiesce)` (destroy) for a bridge: YES with `*status`; NO after rejecting
+ * with the module's OOM or destroy code when release or quiesce throws. No C++ exception leaves
+ * the lifecycle block.
+ */
+template <class Engine, class Quiesce>
+static inline BOOL SoRemoveOrReject(RCTPromiseRejectBlock reject, const sherpaonnx::SoModuleCodes &codes,
+                                    sherpaonnx::SoEngineRegistry<Engine> &registry, const std::string &id,
+                                    Quiesce &&quiesce, sherpaonnx::SoRegistryStatus *status) {
+  sherpaonnx::NativeRunFailure failure;
+  if (sherpaonnx::SoRemoveGuarded(registry, id, std::forward<Quiesce>(quiesce), status, &failure)) return YES;
+  if (reject != nil) {
+    reject(SoLifecycleCode(codes.destroyError(failure.outOfMemory), codes.destroyFailed),
+           SoNSString(failure.message.c_str(), @"destroy failed"), nil);
+  }
+  return NO;
 }

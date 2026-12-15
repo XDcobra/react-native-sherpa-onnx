@@ -19,6 +19,7 @@ import type {
   ProviderAttempt,
   ProviderRequest,
 } from '../provider';
+import { DEFAULT_SHORT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 export {
   DETECTION_SOURCES,
@@ -46,19 +47,23 @@ export type LanguageIdDetectOptions = {
   quantization?: QuantizationPreference;
 };
 
-export const DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY: SegmentationPolicy = {
-  evaluator: 'speech_energy_silence',
-  silenceThresholdMs: 500,
-  energyThresholdDb: -40,
-  minSegmentMs: 1500,
-  maxSegmentMs: 25000,
-  hangoverMs: 300,
-};
+export const DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY: SegmentationPolicy =
+  DEFAULT_SHORT_SPEECH_SEGMENTATION_POLICY;
 
 export const LanguageIdErrorCode = {
-  NOT_INITIALIZED: 'LANGUAGE_ID_NOT_INITIALIZED',
-  ALREADY_INITIALIZED: 'LANGUAGE_ID_ALREADY_INITIALIZED',
+  /** A blank instance id, an init option that is not usable, or a malformed input. */
   INVALID_ARGUMENT: 'LANGUAGE_ID_INVALID_ARGUMENT',
+  /**
+   * No usable engine for the instance id: never initialized, destroyed, or its re-init failed
+   * (the id stays registered without an engine until an init succeeds or it is destroyed).
+   */
+  INSTANCE_NOT_FOUND: 'LANGUAGE_ID_INSTANCE_NOT_FOUND',
+  /**
+   * An init of the same instance id already runs, or a running use of its engine did not end
+   * within the wait of a re-init: nothing was released or loaded, the engine is still usable. A
+   * destroy is never busy.
+   */
+  INSTANCE_BUSY: 'LANGUAGE_ID_INSTANCE_BUSY',
   BUFFER_NOT_FOUND: 'LANGUAGE_ID_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'LANGUAGE_ID_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_RECORDING: 'LANGUAGE_ID_BUFFER_NOT_RECORDING',
@@ -84,6 +89,9 @@ export const LanguageIdErrorCode = {
    * attempt list; `error.userInfo.attempts` lists what was tried.
    */
   OUT_OF_MEMORY: 'LANGUAGE_ID_OUT_OF_MEMORY',
+  DESTROY_FAILED: 'LANGUAGE_ID_DESTROY_FAILED',
+  DETECT_FAILED: 'LANGUAGE_ID_DETECT_FAILED',
+  FAILED: 'LANGUAGE_ID_FAILED',
 } as const;
 
 export type LanguageIdErrorCode =
@@ -94,9 +102,9 @@ export interface LanguageIdInitializeOptions {
   modelSource?: FileSource;
   /** Explicit custom model paths for encoder and decoder. */
   customConfig?: LanguageIdCustomConfig;
-  /** Quantization preference ('auto' | 'int8' | 'fp16' | 'fp32'). Defaults to 'auto'. */
+  /** Quantization preference ('auto' | 'int8' | 'fp16' | 'fp32'), honoured by the native model detection. Defaults to 'auto'. */
   quantization?: QuantizationPreference;
-  /** Number of CPU inference threads. Defaults to 1. */
+  /** Inference threads (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -104,9 +112,9 @@ export interface LanguageIdInitializeOptions {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
-  /** Number of tail padding frames for Whisper (defaults to upstream default). */
+  /** Number of tail padding frames for Whisper (whole number, below -1 = the default). Default: -1 (the engine's own default) */
   tailPaddings?: number;
-  /** Enable verbose native logging. */
+  /** Enable verbose native logging. Default: false */
   debug?: boolean;
 }
 
@@ -258,7 +266,7 @@ export interface LanguageIdEngine {
    * @throws {Error} `LANGUAGE_ID_DESTROYED` — engine was destroyed.
    * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — audio or options are invalid.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — native identify failed.
-   * @throws {Error} `LANGUAGE_ID_NOT_INITIALIZED` — engine is not initialized.
+   * @throws {Error} `LANGUAGE_ID_INSTANCE_NOT_FOUND` — no usable engine for this instance (destroyed, or its re-init failed).
    * @throws {Error} `LANGUAGE_ID_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
    * @throws {Error} `LANGUAGE_ID_OUT_OF_MEMORY` — native ran out of memory.
@@ -316,7 +324,7 @@ export interface LanguageIdEngine {
    * @throws {Error} `LANGUAGE_ID_DESTROYED` — engine was destroyed.
    * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — audio or options are invalid.
    * @throws {Error} `LANGUAGE_ID_IDENTIFY_FAILED` — native identify failed.
-   * @throws {Error} `LANGUAGE_ID_NOT_INITIALIZED` — engine is not initialized.
+   * @throws {Error} `LANGUAGE_ID_INSTANCE_NOT_FOUND` — no usable engine for this instance (destroyed, or its re-init failed).
    * @throws {Error} `LANGUAGE_ID_BUFFER_NOT_FOUND` — audio buffer is unknown.
    * @throws {Error} `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` — audio buffer has no samples.
    * @throws {Error} `SEGMENTATION_POLICY_INVALID` — segmented auto policy fields are invalid.

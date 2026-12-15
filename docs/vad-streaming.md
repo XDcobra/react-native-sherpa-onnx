@@ -265,6 +265,22 @@ Creates a `VadEngine`. Init modes: **`auto`** (default — `modelSource` + optio
 function createStreamingVad(options: VadInitializeOptions): Promise<VadEngine>;
 ```
 
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `sampleRate` | whole number, default 16000 (below 1 = default) |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+| `scoreThreshold` | number ≥ 0, default 0.5 |
+| `minSpeechDurationMs` | whole ms ≥ 0, default 250 |
+| `minSilenceDurationMs` | whole ms ≥ 0, default 250 |
+| `maxSpeechDurationMs` | whole ms ≥ 0, default 5000 |
+| `windowSize` | whole number, default 512 for `silero_vad`, 256 for `ten_vad` (below 1 = default) |
+
+An option value that is not usable rejects with `VAD_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, a negative `scoreThreshold` or duration, or a value of the wrong type. So does an unknown `modelType`, a custom init without `modelType` or `customConfig` (or with required paths missing in it), and an `initMode` other than `'auto'` / `'custom'`. With `initMode: 'auto'`, `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `VAD_INIT_FAILED` (a detected model without a model file too: the model directory is never loaded as a file), `VAD_PROVIDER_FAILED` or `VAD_OUT_OF_MEMORY`.
+
 ```ts
 const engine = await createStreamingVad({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/vad' },
@@ -345,7 +361,7 @@ const speechNow = await engine.isSpeechDetected();
 
 ### `engine.destroy()`
 
-Releases the native VAD instance (joins any live workers first).
+Stops the live pipeline of the engine, drops the instance at once (a later use of the id rejects with `VAD_INSTANCE_NOT_FOUND`) and resolves without waiting; a run that is still using the engine finishes on it, and the native VAD instance is released when that last run ends. Concurrent calls share one native call. Other calls after it reject with `VAD_DESTROYED`.
 
 ```ts
 destroy(): Promise<void>;
@@ -397,7 +413,7 @@ getStatus(): Promise<VadPipelineStatus>;
 
 ### `pipeline.completed`
 
-Resolves when the worker has **fully stopped** (normal completion after finalize + auto-flush, `stop()`, output finalized, or error). After `stop()`, a replace or `destroy()` it settles from the native `streamingPipelineCompleted` (reason `stopped`), like every pipeline handle, with the worker's own summary (`segmentCount` and `speechDurationUs` included). Only a worker that ended without a summary gives the completion's counts, with `segmentCount` and `speechDurationUs` at `0`. Speech-state callbacks stop at `stop()`. `reason: 'outputFinalized'` means the live segment output was finalized while the pipeline ran. A second live `process` on the same engine while the previous pipeline is still running rejects with `VAD_INVALID_STATE`. After that pipeline is no longer running, a new start stops any remaining pipeline of the same instance (`completed` resolves with `reason: 'stopped'`) and starts. Use with **`await finalizeLiveAudioBuffer`** in the graceful path shown in the quick start.
+Resolves when the worker has **fully stopped** (normal completion after finalize + auto-flush, `stop()`, output finalized, or error). After `stop()`, a replace or `destroy()` it settles from the native `streamingPipelineCompleted` (reason `stopped`), like every pipeline handle, with the worker's own summary (`segmentCount` and `speechDurationUs` included). Only a worker that ended without a summary gives the completion's counts, with `segmentCount` and `speechDurationUs` at `0`. Speech-state callbacks stop at `stop()`. `reason: 'outputFinalized'` means the live segment output was finalized while the pipeline ran. A second live `process` on the same engine while the previous pipeline is still running rejects with `VAD_PIPELINE_ALREADY_RUNNING`. After that pipeline is no longer running, a new start stops any remaining pipeline of the same instance (`completed` resolves with `reason: 'stopped'`) and starts. Use with **`await finalizeLiveAudioBuffer`** in the graceful path shown in the quick start.
 
 ## Speech payload (`source: 'vad'`)
 
@@ -534,12 +550,16 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | --- | --- |
 | `VAD_BUFFER_NOT_FOUND` | Input/output buffer id is invalid or released |
 | `VAD_BUFFER_KIND_MISMATCH` | Buffer kind does not match live/offline VAD path |
+| `VAD_BUFFER_EMPTY` | The offline audio input buffer holds no samples |
+| `SEGMENT_INVALID_STATE` | An offline run's `seg_off_*` output already holds segments; checked before the run, the same on both platforms |
 | `VAD_BUFFER_NOT_RECORDING` | The live audio buffer or the live segment buffer is already finalized when the live pipeline starts; a streaming pipeline needs both recording, so nothing starts |
-| `VAD_PIPELINE_ALREADY_RUNNING` | The live pipeline that runs on this engine did not stop in time to be replaced (the new start does not run) |
+| `VAD_PIPELINE_ALREADY_RUNNING` | A second live `process` on the same engine while the previous pipeline is still running (checked in JS, before the buffer check), or the live pipeline did not stop in time to be replaced (the new start does not run) |
 | `VAD_SAMPLE_RATE_MISMATCH` | The live input sample rate differs from the model rate; nothing starts |
-| `VAD_INVALID_ARGUMENT` | Invalid `instanceId`, options, or malformed inputs |
-| `VAD_INVALID_STATE` | A second live `process` on the same engine while the previous pipeline is still running |
-| `VAD_INIT_FAILED` | Native model detection/init failed. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `VAD_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (see `createStreamingVad`), a run option that is invalid (for example `onProgress` is not a function), or malformed inputs |
+| `VAD_INSTANCE_NOT_FOUND` | No usable engine for this instance id: never initialized, destroyed natively, or its re-init failed (the same on both platforms). A method of an engine object after its own `destroy()` throws `VAD_DESTROYED` in JS instead (no native call). |
+| `VAD_INSTANCE_BUSY` | An init of the same instance id is already running, or a running use of its engine (an offline run) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy |
+| `VAD_DESTROYED` | A call on an engine after `destroy()` |
+| `VAD_INIT_FAILED` | The model could not be found, detected or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one); every init rejection carries `attempts`. |
 | `VAD_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs. `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
@@ -548,6 +568,9 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 | `VAD_INTERNAL_ERROR` | Unexpected native/runtime failure |
 | `VAD_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model, during an offline run, or while running a live pipeline; for a running pipeline it stops and `getStatus()` carries it as `errorCode` |
 | `ORCHESTRATION_CANCELLED` | Offline `signal` aborted; `name` is `'AbortError'` |
+| `VAD_DESTROY_FAILED` | The native release failed unexpectedly. On both platforms, a destroy that runs out of memory rejects with `VAD_OUT_OF_MEMORY`. |
+| `VAD_DETECT_FAILED` | `detectVadModel`: native model detection failed. |
+| `VAD_FAILED` | Native voice activity detection failed in a way no more specific code covers. |
 
 ## Deterministic lifecycle contract
 
@@ -556,6 +579,9 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline
 - Early abort path: `await pipeline.stop()`
 - Do not call `pipeline.flush()` after finalize (redundant and race-prone)
 - Treat `VAD_PIPELINE_NOT_FOUND` and `PIPELINE_NOT_RUNNING` as real terminal-state signals, not as success
+- Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `VAD_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `VAD_INSTANCE_BUSY`.
+
+- **Re-init and destroy while a run is going on.** An offline detection (`runVadOffline`) or a stream call has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A re-init waits for it, a destroy does not ([engine lifecycle](engine-lifecycle.md#destroy)).
 
 ## Use case examples
 

@@ -13,6 +13,7 @@ import type {
 import { DiarizationErrorCode } from './types';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { sdkError } from '../sdkError';
+import { samplesToUs } from '../pipeline/time';
 
 const DEFAULT_THRESHOLD = 0.5;
 const SEGMENT_PAGE_SIZE = 4096;
@@ -30,7 +31,7 @@ function resolveThreshold(options?: MapDiarizationToNamesOptions): number {
  * enroll and `createDiarization({ embedding })`.
  * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — `diar` or `sid` is missing the required methods.
  * @throws {Error} `DIARIZATION_FAILED` — native cluster embedding read failed.
- * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — diarization engine is not initialized.
+ * @throws {Error} `DIARIZATION_INSTANCE_NOT_FOUND` — no usable diarization engine (destroyed, or its re-init failed).
  * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — segment buffer id is malformed.
  * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — SID `search` failed.
  * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted.
@@ -89,13 +90,8 @@ export async function mapDiarizationToNames(
       }
       const sampleRate = seg.sampleRate > 0 ? seg.sampleRate : 0;
       const startUs =
-        sampleRate > 0
-          ? Math.round((seg.startSample * 1_000_000) / sampleRate)
-          : 0;
-      const endUs =
-        sampleRate > 0
-          ? Math.round((seg.endSample * 1_000_000) / sampleRate)
-          : 0;
+        sampleRate > 0 ? samplesToUs(seg.startSample, sampleRate) : 0;
+      const endUs = sampleRate > 0 ? samplesToUs(seg.endSample, sampleRate) : 0;
       timeline.push({
         startSample: seg.startSample,
         endSample: seg.endSample,

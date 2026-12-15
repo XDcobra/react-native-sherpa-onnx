@@ -82,7 +82,7 @@ class PipelineFailuresTest {
   @Test
   fun aCodedNativeFailureKeepsItsCode() {
     for (code in listOf(
-      "LANGUAGE_ID_NOT_INITIALIZED",
+      "LANGUAGE_ID_INSTANCE_NOT_FOUND",
       "TTS_BUFFER_NOT_FOUND",
       "AUDIO_BUFFER_SOURCE_MODIFIED",
     )) {

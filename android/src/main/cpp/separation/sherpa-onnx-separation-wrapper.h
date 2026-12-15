@@ -3,6 +3,7 @@
 
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-separation-init-defaults.h"
 #include "SeparationProgressThrottle.h"
 #include <cstdint>
 #include <functional>
@@ -19,6 +20,8 @@ struct SeparationInitializeResult {
     bool success = false;
     // The engine failed with a C++ std::bad_alloc (map to SEPARATION_OUT_OF_MEMORY).
     bool outOfMemory = false;
+    // Every provider attempt failed and the last one was not cpu (SoInitErrorKind::kProvider).
+    bool providerFailed = false;
     std::vector<DetectedModel> detectedModels;
     std::string error;
     std::string modelType;
@@ -46,26 +49,34 @@ struct SeparationProcessResult {
     std::vector<SeparationStemAudio> stems;
 };
 
+/**
+ * The resolved engine config (ResolveSeparationInit fills it; the defaults are the single source,
+ * sherpa-onnx-separation-init-defaults.h): the model kind and its paths, the shared rows and what
+ * the init reports back (the detected models). initialize() checks its invariants and rejects a
+ * config that breaks one instead of clamping it.
+ */
+struct SeparationEngineConfig {
+    /** The canonical model kind ("spleeter", "uvr"). */
+    std::string modelType;
+    SeparationModelPaths paths;
+    int32_t numThreads = SeparationInitDefaults::kNumThreads;
+    std::string provider = SeparationInitDefaults::kProvider;
+    bool debug = SeparationInitDefaults::kDebug;
+    std::vector<DetectedModel> detectedModels;
+};
+
+/**
+ * True when `config` holds every invariant initialize() needs (a known model kind with its
+ * required paths, numThreads >= 1, a provider); else false with `*error` naming the broken one.
+ */
+bool SeparationEngineConfigInvariants(const SeparationEngineConfig& config, std::string* error);
+
 class SeparationWrapper {
 public:
     SeparationWrapper();
     ~SeparationWrapper();
 
-    SeparationInitializeResult initialize(
-        const std::string& modelDir,
-        const std::string& modelType = "auto",
-        int32_t numThreads = 1,
-        const std::optional<std::string>& provider = std::nullopt,
-        bool debug = false
-    );
-
-    SeparationInitializeResult initializeCustom(
-        const std::string& modelType,
-        const SeparationModelPaths& paths,
-        int32_t numThreads = 1,
-        const std::optional<std::string>& provider = std::nullopt,
-        bool debug = false
-    );
+    SeparationInitializeResult initialize(const SeparationEngineConfig& config);
 
     SeparationProcessResult processMonoSamples(
         const float* monoSamples,

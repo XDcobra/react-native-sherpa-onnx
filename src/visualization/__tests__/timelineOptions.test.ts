@@ -115,6 +115,6 @@ describe('visualization timeline option resolution', () => {
   test('rejects frameCount outside native limits', async () => {
     await expect(
       computeAudioVisualizationProfile(source, { frameCount: 7 })
-    ).rejects.toThrow('AUDIO_VISUALIZATION_INVALID_OPTIONS');
+    ).rejects.toThrow('AUDIO_INVALID_ARGUMENT');
   });
 });

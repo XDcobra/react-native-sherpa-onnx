@@ -88,7 +88,7 @@ describe('streaming pipeline completion', () => {
     });
     await expect(promise).rejects.toMatchObject({
       code: 'STT_OUT_OF_MEMORY',
-      message: 'Not enough memory for speech-to-text',
+      message: 'STT_OUT_OF_MEMORY: Not enough memory for speech-to-text',
       completion: { errorCode: 'STT_OUT_OF_MEMORY' },
     });
   });
@@ -169,7 +169,7 @@ describe('streaming pipeline completion', () => {
         runStreamingPipelineControl('p-punct', native)
       ).rejects.toMatchObject({
         code: 'PUNCTUATION_OUT_OF_MEMORY',
-        message: 'Not enough memory for punctuation',
+        message: 'PUNCTUATION_OUT_OF_MEMORY: Not enough memory for punctuation',
         completion: { errorCode: 'PUNCTUATION_OUT_OF_MEMORY' },
       });
       expect(native).not.toHaveBeenCalled();

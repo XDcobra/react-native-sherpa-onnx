@@ -1,3 +1,8 @@
+import {
+  assertInitBridgeShape,
+  VAD_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
+import { sdkError } from '../sdkError';
 import type {
   VadAutoInitializeOptions,
   VadCustomInitializeOptions,
@@ -7,39 +12,36 @@ import type {
   VadRuntimeOptions,
   VadRuntimeTuningOptions,
 } from './types';
-import { encodeProviderRequest } from '../provider';
+import { sharedInitBridgeFields } from '../nativeBridge/initBridge';
 import type { VadInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
-import { resolveVadCustomConfigPaths } from './customConfig';
+import { resolveFileSource } from '../detect/resolveModelInput';
+import { resolveVadCustomConfigPaths, VadErrorCode } from './customConfig';
 
 export type { VadInitBridgeOptions };
 
+/** The tuning fields cross under their public names (the native option rows); only the set ones. */
 function flattenRuntimeTuning(
   tuning: VadRuntimeTuningOptions
 ): Pick<
   VadInitBridgeOptions,
-  | 'threshold'
-  | 'silenceDurationMs'
-  | 'speechDurationMs'
+  | 'scoreThreshold'
+  | 'minSilenceDurationMs'
   | 'minSpeechDurationMs'
-  | 'maxSpeechDurationS'
+  | 'maxSpeechDurationMs'
   | 'windowSize'
 > {
   return {
     ...(tuning.scoreThreshold !== undefined
-      ? { threshold: tuning.scoreThreshold }
+      ? { scoreThreshold: tuning.scoreThreshold }
       : {}),
     ...(tuning.minSilenceDurationMs !== undefined
-      ? { silenceDurationMs: tuning.minSilenceDurationMs }
+      ? { minSilenceDurationMs: tuning.minSilenceDurationMs }
       : {}),
     ...(tuning.minSpeechDurationMs !== undefined
-      ? {
-          speechDurationMs: tuning.minSpeechDurationMs,
-          minSpeechDurationMs: tuning.minSpeechDurationMs,
-        }
+      ? { minSpeechDurationMs: tuning.minSpeechDurationMs }
       : {}),
-    ...(typeof tuning.maxSpeechDurationMs === 'number'
-      ? { maxSpeechDurationS: tuning.maxSpeechDurationMs / 1000 }
+    ...(tuning.maxSpeechDurationMs !== undefined
+      ? { maxSpeechDurationMs: tuning.maxSpeechDurationMs }
       : {}),
     ...(tuning.windowSize !== undefined
       ? { windowSize: tuning.windowSize }
@@ -58,21 +60,17 @@ function resolveRuntimeTuningOptions(
     if ('sileroVad' in runtimeOptions) {
       return runtimeOptions.sileroVad;
     }
-    throw Object.assign(
-      new Error(
-        'VAD runtime options mismatch: expected sileroVad options for silero_vad model'
-      ),
-      { code: 'VAD_INVALID_OPTIONS' }
+    throw sdkError(
+      VadErrorCode.INVALID_ARGUMENT,
+      'VAD runtime options mismatch: expected sileroVad options for silero_vad model'
     );
   }
   if ('tenVad' in runtimeOptions) {
     return runtimeOptions.tenVad;
   }
-  throw Object.assign(
-    new Error(
-      'VAD runtime options mismatch: expected tenVad options for ten_vad model'
-    ),
-    { code: 'VAD_INVALID_OPTIONS' }
+  throw sdkError(
+    VadErrorCode.INVALID_ARGUMENT,
+    'VAD runtime options mismatch: expected tenVad options for ten_vad model'
   );
 }
 
@@ -112,17 +110,11 @@ function appendSharedInitBridgeFields(
       ? { sampleRate: options.sampleRate }
       : {}),
     ...flat,
-    ...(options.provider !== undefined
-      ? { provider: encodeProviderRequest(options.provider) }
-      : {}),
-    ...(options.numThreads !== undefined
-      ? { numThreads: options.numThreads }
-      : {}),
-    ...(options.debug !== undefined ? { debug: options.debug } : {}),
+    ...sharedInitBridgeFields(options),
   };
 }
 
-export async function buildVadInitBridgeOptions(
+async function buildVadInitBridgeOptionsUnchecked(
   options: VadInitializeOptions
 ): Promise<VadInitBridgeOptions> {
   const sharedFields = appendSharedInitBridgeFields(
@@ -147,7 +139,7 @@ export async function buildVadInitBridgeOptions(
   }
 
   const autoOptions = options as VadAutoInitializeOptions;
-  const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
+  const modelDir = await resolveFileSource(autoOptions.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,
@@ -157,4 +149,15 @@ export async function buildVadInitBridgeOptions(
       : {}),
     ...sharedFields,
   };
+}
+
+export async function buildVadInitBridgeOptions(
+  ...args: Parameters<typeof buildVadInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildVadInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildVadInitBridgeOptionsUnchecked(...args),
+    VAD_INIT_SHAPE,
+    'VAD_INVALID_ARGUMENT',
+    'VAD init'
+  );
 }

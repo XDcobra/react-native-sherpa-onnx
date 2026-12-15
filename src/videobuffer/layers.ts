@@ -9,6 +9,7 @@ import type {
 } from './types';
 import { sdkError } from '../sdkError';
 import { VideoBufferErrorCode } from './types';
+import { isConcreteFileSource } from '../fileio/isFileSource';
 
 /**
  * The sources and layers of a composition, checked, and the
@@ -36,14 +37,6 @@ function isBufferSource(v: unknown): boolean {
   return 'bufferId' in v || 'info' in v;
 }
 
-function isFileSource(v: unknown): v is FileSource {
-  return (
-    v !== null &&
-    typeof v === 'object' &&
-    typeof (v as { kind?: unknown }).kind === 'string'
-  );
-}
-
 /** @internal checks a source; returns it unchanged. */
 export function normalizeCompositionSource(
   source: unknown,
@@ -59,7 +52,7 @@ export function normalizeCompositionSource(
   if (hasVideo === hasImage) fail(at, 'must be { video } or { image }');
   if (hasVideo) {
     if (allow === 'image') fail(at, 'must be { image } here');
-    if (isFileSource(s.video)) {
+    if (isConcreteFileSource(s.video)) {
       assertFileSourceSupportedOnPlatform(s.video);
     } else if (!isBufferSource(s.video)) {
       fail(at + '.video', 'must be a FileSource or an offline VideoBuffer');
@@ -67,7 +60,8 @@ export function normalizeCompositionSource(
     return { video: s.video as ExportVideoVideoSource['video'] };
   }
   if (allow === 'video') fail(at, 'must be { video } here');
-  if (!isFileSource(s.image)) fail(at + '.image', 'must be a FileSource');
+  if (!isConcreteFileSource(s.image))
+    fail(at + '.image', 'must be a FileSource');
   assertFileSourceSupportedOnPlatform(s.image);
   return { image: s.image };
 }
@@ -223,7 +217,7 @@ export type CompositionOpeners = {
 };
 
 function sourceKey(source: ExportVideoVideoSource['video']): string {
-  return isFileSource(source) ? JSON.stringify(source) : '';
+  return isConcreteFileSource(source) ? JSON.stringify(source) : '';
 }
 
 /**
@@ -274,7 +268,7 @@ export async function prepareComposition(
       shareFiles: boolean,
       at: string
     ): Promise<number> => {
-      if (!isFileSource(video)) {
+      if (!isConcreteFileSource(video)) {
         const id = openers.bufferId(video);
         if (id === mainId) {
           if (shareFiles) return 0;

@@ -3,6 +3,7 @@
  * Shared live SegmentBuffer entry (SEG2 spool). Lifted from iOS SegmentBuffer.mm.
  */
 #include "SegTypes.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "SegJson.h"
 
 #include <algorithm>
@@ -104,7 +105,7 @@ struct SegLiveEntry {
   std::vector<NativeCommitListener> commitListeners;
   std::unordered_map<int, std::unique_ptr<SegmentCursor>> cursors;
 
-  ~SegLiveEntry() { release(); }
+  ~SegLiveEntry() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
   int addCommitListener(
     std::function<void(const std::string &, int, const SegRecord &)> listener

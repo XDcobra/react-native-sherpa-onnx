@@ -19,7 +19,6 @@ inline int AlignUp(int value, int align = kAlignBytes) {
 
 inline const char* kErrInvalidArgument = "VIDEO_INVALID_ARGUMENT";
 inline const char* kErrBufferNotFound = "VIDEO_BUFFER_NOT_FOUND";
-inline const char* kErrKindMismatch = "VIDEO_BUFFER_KIND_MISMATCH";
 inline const char* kErrInvalidState = "VIDEO_BUFFER_INVALID_STATE";
 inline const char* kErrFfmpegDisabled = "VIDEO_FFMPEG_DISABLED";
 inline const char* kErrContainerUnsupported = "VIDEO_CONTAINER_UNSUPPORTED";
@@ -52,7 +51,6 @@ inline const char* kErrNoAudioTrack = "VIDEO_NO_AUDIO_TRACK";
 inline const char* kErrAudioCodecUnsupported = "VIDEO_AUDIO_CODEC_UNSUPPORTED";
 inline const char* kErrAudioDecodeFailed = "VIDEO_AUDIO_DECODE_FAILED";
 inline const char* kErrEncoderUnavailable = "VIDEO_ENCODER_UNAVAILABLE";
-inline const char* kErrEncoderBusy = "VIDEO_ENCODER_BUSY";
 inline const char* kErrEncodeFailed = "VIDEO_ENCODE_FAILED";
 inline const char* kErrSwDecoderDisabled = "VIDEO_SW_DECODER_DISABLED";
 inline const char* kErrSwEncoderDisabled = "VIDEO_SW_ENCODER_DISABLED";

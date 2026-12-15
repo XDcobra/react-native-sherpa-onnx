@@ -11,9 +11,13 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(),
+    }
+  )
+);
 
 jest.mock('../detectKwsModel', () => ({
   detectKwsModel: jest.fn(),
@@ -44,7 +48,7 @@ jest.mock('../../audiobuffer/streamingPipelineCompletion', () => {
 });
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { resolveFileSourceForModelInit } from '../../detect/resolveModelInput';
+import { createStreamingPipelineCompletionPromise } from '../../audiobuffer/streamingPipelineCompletion';
 import {
   readLiveTextSegment,
   subscribeLiveTextBufferEvents,
@@ -60,7 +64,8 @@ describe('KwsEngine.spot', () => {
     stopStreamingPipeline: jest.Mock;
     getStreamingPipelineStatus: jest.Mock;
   };
-  const resolveModel = resolveFileSourceForModelInit as jest.Mock;
+  const resolveModel = jest.requireMock('../../detect/resolveModelInput')
+    .resolveModes.dir as jest.Mock;
   const detect = detectKwsModel as jest.Mock;
   const subscribe = subscribeLiveTextBufferEvents as jest.Mock;
   const readSegment = readLiveTextSegment as jest.Mock;
@@ -220,6 +225,15 @@ describe('KwsEngine.spot', () => {
       unitsRead: 1,
       unitsWritten: 0,
       error: null,
+    });
+    let settle!: (completion: unknown) => void;
+    (
+      createStreamingPipelineCompletionPromise as jest.Mock
+    ).mockImplementationOnce(
+      () => new Promise((resolve) => (settle = resolve))
+    );
+    native.stopStreamingPipeline.mockImplementationOnce(async () => {
+      settle({ pipelineId: 'pipe-1', reason: 'stopped' });
     });
     const engine = await createEngine();
     await engine.spot('live_audio', 'live_text');

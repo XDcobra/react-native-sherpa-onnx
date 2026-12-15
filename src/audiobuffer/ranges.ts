@@ -6,6 +6,7 @@
  * into the result buffer.
  */
 
+import { reportProgress } from '../pipeline/operationProgress';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import {
@@ -29,6 +30,7 @@ import type {
   PipelineAudioBufferIdSource,
 } from './types';
 import { sdkError } from '../sdkError';
+import { framesToUs, usToFrames } from '../pipeline/time';
 
 /** Longest piece read from the source at once, in seconds of audio. */
 const COPY_CHUNK_SECONDS = 5;
@@ -40,15 +42,6 @@ type FrameRange = { start: number; end: number };
 
 function invalidArgument(message: string): Error {
   return sdkError(PipelineAudioErrorCode.INVALID_ARGUMENT, `${message}`);
-}
-
-function usToFrames(us: number, sampleRate: number): number {
-  return Math.round((us * sampleRate) / 1_000_000);
-}
-
-/** Whole µs from frames (floor), as the native buffer info computes `durationUs`. */
-function framesToUs(frames: number, sampleRate: number): number {
-  return Math.floor((frames * 1_000_000) / sampleRate);
 }
 
 /**
@@ -217,7 +210,10 @@ export async function createOfflineAudioBufferFromRanges(
         appendSamplesToLiveAudioBuffer(liveId, samples, sampleRate);
         pos += samples.length;
         outFrames += samples.length;
-        options?.onProgress?.(Math.min(1, outFrames / totalFrames));
+        reportProgress(
+          options?.onProgress,
+          Math.min(1, outFrames / totalFrames)
+        );
       }
       mapping.push({
         sourceStartUs: framesToUs(range.start, sampleRate),
@@ -251,6 +247,6 @@ export async function createOfflineAudioBufferFromRanges(
     }
   }
 
-  options?.onProgress?.(1);
+  reportProgress(options?.onProgress, 1);
   return { ...built, mapping };
 }

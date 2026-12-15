@@ -9,16 +9,14 @@
 
 namespace sherpaonnx::diarization {
 
-inline constexpr const char* kErrNotInitialized = "DIARIZATION_NOT_INITIALIZED";
+inline constexpr const char* kErrInstanceNotFound = "DIARIZATION_INSTANCE_NOT_FOUND";
 inline constexpr const char* kErrInvalidArgument = "DIARIZATION_INVALID_ARGUMENT";
 inline constexpr const char* kErrModelLoad = "DIARIZATION_MODEL_LOAD_FAILED";
 inline constexpr const char* kErrMetadata = "DIARIZATION_METADATA_READ_FAILED";
 inline constexpr const char* kErrInference = "DIARIZATION_INFERENCE_FAILED";
-inline constexpr const char* kErrEmbedding = "DIARIZATION_EMBEDDING_FAILED";
 inline constexpr const char* kErrOutOfMemory = "DIARIZATION_OUT_OF_MEMORY";
 inline constexpr const char* kErrProviderFailed = "DIARIZATION_PROVIDER_FAILED";
 inline constexpr const char* kErrCancelled = "DIARIZATION_CANCELLED";
-inline constexpr const char* kErrNoSpeakers = "DIARIZATION_NO_SPEAKERS";
 inline constexpr const char* kErrInternal = "DIARIZATION_INTERNAL_ERROR";
 
 /** Sentinel when confidence was not computed or could not be determined. Outside [-1, 1]. */

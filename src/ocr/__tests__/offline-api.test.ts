@@ -19,20 +19,24 @@ jest.mock('react-native', () => {
   };
 });
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async (source: { path?: string }) => ({
-    modelDir:
-      typeof source === 'object' && source && 'path' in source
-        ? String((source as { path: string }).path)
-        : '/models/ppocrv6-tiny',
-    assetName: 'ppocrv6-tiny',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async (source: { path?: string }) =>
-    typeof source === 'object' && source && 'path' in source
-      ? String((source as { path: string }).path)
-      : '/models/ppocrv6-tiny'
-  ),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async (source: { path?: string }) => ({
+        modelDir:
+          typeof source === 'object' && source && 'path' in source
+            ? String((source as { path: string }).path)
+            : '/models/ppocrv6-tiny',
+        assetName: 'ppocrv6-tiny',
+      })),
+      dir: jest.fn(async (source: { path?: string }) =>
+        typeof source === 'object' && source && 'path' in source
+          ? String((source as { path: string }).path)
+          : '/models/ppocrv6-tiny'
+      ),
+    }
+  )
+);
 
 jest.mock('../../imagebuffer', () => ({
   resolveOfflineImageBufferId: jest.fn(
@@ -524,7 +528,7 @@ describe('ocr offline API', () => {
     );
   });
 
-  it('recognize after destroy throws OCR_INSTANCE_NOT_FOUND for doctr', async () => {
+  it('recognize after destroy throws OCR_DESTROYED for doctr', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_doctr_2',
       modelType: 'doctr',
@@ -541,7 +545,7 @@ describe('ocr offline API', () => {
         'img_off_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
         'txt_off_bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
       )
-    ).rejects.toMatchObject({ code: 'OCR_INSTANCE_NOT_FOUND' });
+    ).rejects.toMatchObject({ code: 'OCR_DESTROYED' });
     expect(mockNative.ocrRecognize).not.toHaveBeenCalled();
   });
 
@@ -607,7 +611,7 @@ describe('ocr offline API', () => {
     );
   });
 
-  it('recognize after destroy throws OCR_INSTANCE_NOT_FOUND for doc_vlm', async () => {
+  it('recognize after destroy throws OCR_DESTROYED for doc_vlm', async () => {
     mockNative.initializeOcr.mockResolvedValue({
       instanceId: 'ocr_doc_vlm_2',
       modelType: 'doc_vlm',
@@ -624,7 +628,7 @@ describe('ocr offline API', () => {
         'img_off_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
         'txt_off_bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
       )
-    ).rejects.toMatchObject({ code: 'OCR_INSTANCE_NOT_FOUND' });
+    ).rejects.toMatchObject({ code: 'OCR_DESTROYED' });
     expect(mockNative.ocrRecognize).not.toHaveBeenCalled();
   });
 
@@ -680,17 +684,22 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOcr rewrites doc_vlm aliases before native init', async () => {
-    for (const alias of ['docling', 'docvlm'] as const) {
+  it('createOcr sends the model type as given and takes the canonical family from native', async () => {
+    for (const alias of ['docling', 'DocVlm'] as const) {
       mockNative.initializeOcr.mockClear();
+      mockNative.initializeOcr.mockResolvedValue({
+        instanceId: 'ocr_1',
+        modelType: 'doc_vlm',
+      });
       const ocr = await createOcr({
         modelSource: { kind: 'fs', path: '/models/docvlm-granite-258m-fp32' },
         modelType: alias,
       } as unknown as OcrInitializeOptions);
       expect(mockNative.initializeOcr).toHaveBeenCalledWith(
         expect.stringMatching(/^ocr_/),
-        expect.objectContaining({ modelType: 'doc_vlm' })
+        expect.objectContaining({ modelType: alias })
       );
+      expect((ocr as { modelType: string }).modelType).toBe('doc_vlm');
       await ocr.destroy();
     }
   });
@@ -912,14 +921,18 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOcr rewrites nemotron-parse alias before native init', async () => {
+  it('createOcr passes the nemotron-parse alias to native unchanged', async () => {
+    mockNative.initializeOcr.mockResolvedValue({
+      instanceId: 'ocr_1',
+      modelType: 'nemotron_parse',
+    });
     const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/nemotron-3.5-parse-int8' },
       modelType: 'nemotron-parse',
     } as unknown as OcrInitializeOptions);
     expect(mockNative.initializeOcr).toHaveBeenCalledWith(
       expect.stringMatching(/^ocr_/),
-      expect.objectContaining({ modelType: 'nemotron_parse' })
+      expect.objectContaining({ modelType: 'nemotron-parse' })
     );
     await ocr.destroy();
   });
@@ -1043,14 +1056,18 @@ describe('ocr offline API', () => {
     await ocr.destroy();
   });
 
-  it('createOcr rewrites paddleocr-vl alias before native init', async () => {
+  it('createOcr passes the paddleocr-vl alias to native unchanged', async () => {
+    mockNative.initializeOcr.mockResolvedValue({
+      instanceId: 'ocr_1',
+      modelType: 'paddleocr_vl',
+    });
     const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr-vl',
     } as unknown as OcrInitializeOptions);
     expect(mockNative.initializeOcr).toHaveBeenCalledWith(
       expect.stringMatching(/^ocr_/),
-      expect.objectContaining({ modelType: 'paddleocr_vl' })
+      expect.objectContaining({ modelType: 'paddleocr-vl' })
     );
     await ocr.destroy();
   });
@@ -1141,6 +1158,10 @@ describe('ocr offline API', () => {
   });
 
   it('createOcr paddleocr_vl omits paddleocrVlTask (task is recognize-time)', async () => {
+    mockNative.initializeOcr.mockResolvedValue({
+      instanceId: 'ocr_1',
+      modelType: 'paddleocr_vl',
+    });
     const ocr = await createOcr({
       modelSource: { kind: 'fs', path: '/models/paddleocr-vl-1.6-fp16' },
       modelType: 'paddleocr_vl',

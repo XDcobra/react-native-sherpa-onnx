@@ -1,3 +1,8 @@
+import { PcmPlayerErrorCode } from './types';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type {
@@ -9,7 +14,7 @@ import type {
 import { resolvePipelineAudioBufferId } from '../audiobuffer/index';
 import { sdkError } from '../sdkError';
 
-let pcmPlayerCounter = 0;
+const nextPcmPlayerId = createInstanceIdFactory('pcm_player');
 
 let eventEmitter: NativeEventEmitter | null = null;
 function getEventEmitter(): NativeEventEmitter {
@@ -85,7 +90,7 @@ export async function createPcmPlayer(
   audioBuffer: PcmPlayerAudioBuffer,
   options?: PcmPlayerOptions
 ): Promise<PcmPlayer> {
-  const playerId = `pcm_player_${++pcmPlayerCounter}`;
+  const playerId = nextPcmPlayerId();
   const bufferId = resolvePipelineAudioBufferId(audioBuffer);
   const volume = options?.volume ?? 1.0;
   const { startAtUs, autoplay } = resolveStartOptions(options);
@@ -143,15 +148,12 @@ export async function createPcmPlayer(
     throw e;
   }
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'PCM_PLAYER_DESTROYED',
-        `PcmPlayer ${playerId} has been destroyed`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: PcmPlayerErrorCode.DESTROYED,
+    instanceId: playerId,
+    label: 'PcmPlayer',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get playerId() {
@@ -193,14 +195,14 @@ export async function createPcmPlayer(
       };
     },
 
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      endedSubscription?.remove();
-      endedSubscription = null;
-      positionSubscription?.remove();
-      positionSubscription = null;
-      await SherpaOnnx.destroyPcmPlayer(playerId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        endedSubscription?.remove();
+        endedSubscription = null;
+        positionSubscription?.remove();
+        positionSubscription = null;
+        await SherpaOnnx.destroyPcmPlayer(playerId);
+      });
     },
   };
 }

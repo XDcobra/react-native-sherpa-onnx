@@ -19,12 +19,9 @@ export function normalizeAudioTimeRanges(
     const fromUs = Number(raw?.fromUs);
     const toUs = Number(raw?.toUs);
     if (!Number.isFinite(fromUs) || !Number.isFinite(toUs) || toUs <= fromUs) {
-      throw Object.assign(
-        sdkError(
-          AudioSaveErrorCode.INVALID_RANGE,
-          `each range requires finite fromUs < toUs (exclusive end)`
-        ),
-        { code: AudioSaveErrorCode.INVALID_RANGE }
+      throw sdkError(
+        AudioSaveErrorCode.INVALID_RANGE,
+        `each range requires finite fromUs < toUs (exclusive end)`
       );
     }
     sorted.push({ fromUs, toUs });

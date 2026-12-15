@@ -7,15 +7,6 @@
 namespace sherpaonnx {
 namespace {
 
-const char* LanguageIdModelKindToString(LanguageIdModelKind k) {
-  switch (k) {
-    case LanguageIdModelKind::kWhisper:
-      return "whisper";
-    default:
-      return "unknown";
-  }
-}
-
 } // namespace
 
 jobject LanguageIdDetectResultToJava(

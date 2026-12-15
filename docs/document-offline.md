@@ -278,6 +278,7 @@ Blocks joined with `\n\n`; `<br>` → `\n`; ruby keeps `rb`, drops `rt`/`rp`; `s
 | `DOCUMENT_INVALID_ARGUMENT` | Bad source / missing or already populated `textOut` |
 | `DOCUMENT_CANCELLED` | AbortSignal |
 | `DOCUMENT_PARSE_FAILED` | Broken OPF / XHTML / FB2 / MOBI |
+| `DOCUMENT_DETECT_FAILED` | `detectDocumentFormat`: native detection failed. |
 
 ## See also
 

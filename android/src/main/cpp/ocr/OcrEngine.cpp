@@ -1,5 +1,6 @@
 #include "OcrEngine.h"
 #include "OcrBackendLoad.h"
+#include "sherpa-onnx-ocr-init.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
 
@@ -68,56 +69,55 @@ void FilterSpansByGranularity(OcrResult& result, OcrGranularity granularity) {
   result.spans = std::move(kept);
 }
 
-bool HasCustomOcrPaths(const OcrLoadOptions& options) {
-  return !sherpaonnx::OcrModelPathsToStringMap(options.paths).empty();
-}
-
 }  // namespace
 
-void OcrEngine::Load(const std::string& model_type, const std::string& requested_dir,
-                     const OcrLoadOptions& options) {
+OcrInitializeResult OcrEngine::Initialize(const OcrEngineConfig& config) {
+  OcrInitializeResult out;
   std::lock_guard<std::mutex> lock(mutex_);
   Release();
   provider_report_.clear();
-  options_ = options;
 
-  // A custom init without a modelDir works from the folder of its paths.
-  const bool custom = HasCustomOcrPaths(options_);
-  const std::string model_dir =
-      custom && requested_dir.empty() ? sherpaonnx::OcrModelDirFromPaths(options_.paths) : requested_dir;
-
-  std::string resolved = model_type.empty() ? "auto" : model_type;
-  if (!custom) {
-    auto detect = DetectOcrModel(model_dir, resolved, options_.quantization);
-    if (!detect.ok) {
-      throw std::runtime_error(detect.errorMessage.empty()
-                                   ? "OCR auto-detect failed"
-                                   : detect.errorMessage);
-    }
-    resolved = detect.modelType;
-    options_.paths = detect.paths;
-    OCR_LOGI("detect → family=%s modelType=%s quant=%s dir=%s",
-             detect.family.c_str(), resolved.c_str(),
-             options_.quantization.c_str(), model_dir.c_str());
+  // The config is resolved (ResolveOcrInit, or a caller that builds it itself): the detection and
+  // the kind parse happened there. Only the last-line safety net and the invariants are applied.
+  OcrEngineConfig resolved = config;
+  SanitizeOcrLoadOptions(resolved);
+  std::string invalid;
+  if (!OcrEngineConfigInvariants(resolved, &invalid)) {
+    out.error = invalid;
+    OCR_LOGE("init fail: %s", invalid.c_str());
+    return out;
   }
+  options_ = resolved;
 
-  const std::string requested = options_.provider.empty() ? "cpu" : options_.provider;
-  OcrBackendLoad loaded = LoadOcrBackend(resolved, model_dir, options_, CreateOcrBackend);
+  OcrBackendLoad loaded;
+  try {
+    loaded = LoadOcrBackend(resolved.modelType, resolved.modelDir, options_, CreateOcrBackend);
+  } catch (const std::exception& e) {
+    out.error = e.what() ? e.what() : "OCR load failed";
+    out.outOfMemory = sherpaonnx::IsOutOfMemory(e);
+    return out;
+  }
   const ProviderLadderResult& ladder = loaded.ladder;
   provider_report_ = ladder.ReportJson();
+  out.providerReport = provider_report_;
   if (!ladder.ok) {
-    OCR_LOGE("load failed provider=%s dir=%s: %s", requested.c_str(), model_dir.c_str(),
+    OCR_LOGE("load failed provider=%s dir=%s: %s", options_.provider.c_str(), resolved.modelDir.c_str(),
              ladder.error.c_str());
-    if (ladder.out_of_memory) throw sherpaonnx::NativeBadAlloc(ladder.error);
-    throw std::runtime_error(ladder.error);
+    out.error = ladder.error;
+    out.outOfMemory = ladder.out_of_memory;
+    out.providerFailed = ladder.provider_failed;
+    return out;
   }
   backend_ = std::move(loaded.backend);
   execution_provider_ = ladder.execution_provider;
+  out.executionProvider = execution_provider_;
+  out.success = true;
   OCR_LOGI(
       "loaded family=%s provider=%s threads=%d maxSide=%d maxNew=%d maxPixels=%d "
       "dir=%s",
       backend_->Family(), execution_provider_.c_str(), options_.num_threads, options_.max_side_len, options_.max_new_tokens,
-      options_.max_pixels, model_dir.c_str());
+      options_.max_pixels, resolved.modelDir.c_str());
+  return out;
 }
 
 std::string OcrEngine::ProviderReport() const {
@@ -147,8 +147,8 @@ OcrEngine::RecognizeOutcome OcrEngine::RecognizeMulti(
   RecognizeOutcome out;
   std::unique_lock<std::mutex> lock(mutex_);
   if (!backend_) {
-    out.errorCode = "OCR_NOT_INITIALIZED";
-    out.errorMessage = "OCR engine is not loaded";
+    out.errorCode = sherpaonnx::kOcrCodes.instanceNotFound;
+    out.errorMessage = "OCR engine has no loaded model";
     return out;
   }
   out.family = backend_->Family() ? backend_->Family() : "";
@@ -373,81 +373,6 @@ OcrEngine::RecognizeOutcome OcrEngine::RecognizeMulti(
       out.result.elements.size(), out.result.stop_reason.c_str(),
       out.result.complete ? 1 : 0);
   return out;
-}
-
-OcrEngineRegistry& OcrEngineRegistry::Instance() {
-  static OcrEngineRegistry inst;
-  return inst;
-}
-
-OcrEngine& OcrEngineRegistry::Create(const std::string& instance_id) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  auto& slot = engines_[instance_id];
-  slot = std::make_shared<OcrEngine>();
-  return *slot;
-}
-
-OcrEngine* OcrEngineRegistry::Get(const std::string& instance_id) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  auto it = engines_.find(instance_id);
-  if (it == engines_.end()) return nullptr;
-  return it->second.get();
-}
-
-std::shared_ptr<OcrEngine> OcrEngineRegistry::Acquire(const std::string& instance_id) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  auto it = engines_.find(instance_id);
-  if (it == engines_.end()) return nullptr;
-  return it->second;
-}
-
-bool OcrEngineRegistry::Destroy(const std::string& instance_id) {
-  std::shared_ptr<OcrEngine> removed;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = engines_.find(instance_id);
-    if (it == engines_.end()) return false;
-    removed = std::move(it->second);
-    engines_.erase(it);
-  }
-  // The engine is released when the last reference goes, outside the registry lock.
-  removed.reset();
-  return true;
-}
-
-OcrCancelRegistry& OcrCancelRegistry::Instance() {
-  static OcrCancelRegistry inst;
-  return inst;
-}
-
-void OcrCancelRegistry::Begin(const std::string& operation_id) {
-  if (operation_id.empty()) return;
-  std::lock_guard<std::mutex> lock(mutex_);
-  flags_[operation_id] = std::make_shared<std::atomic<bool>>(false);
-}
-
-void OcrCancelRegistry::RequestCancel(const std::string& operation_id) {
-  if (operation_id.empty()) return;
-  std::lock_guard<std::mutex> lock(mutex_);
-  auto it = flags_.find(operation_id);
-  if (it != flags_.end() && it->second) {
-    it->second->store(true);
-    OCR_LOGI("cancel requested op=%s", operation_id.c_str());
-  }
-}
-
-bool OcrCancelRegistry::IsCancelled(const std::string& operation_id) const {
-  if (operation_id.empty()) return false;
-  std::lock_guard<std::mutex> lock(mutex_);
-  auto it = flags_.find(operation_id);
-  if (it == flags_.end() || !it->second) return false;
-  return it->second->load();
-}
-
-void OcrCancelRegistry::End(const std::string& operation_id) {
-  if (operation_id.empty()) return;
-  std::lock_guard<std::mutex> lock(mutex_);
-  flags_.erase(operation_id);
 }
 
 }  // namespace ocr

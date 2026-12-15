@@ -15,7 +15,7 @@
 
 `fullIfSpooled` is strict: if spool is unavailable, conversion rejects with `SEGMENT_SPOOL_*`.
 
-**Live events (opt-in, notify + pull):** `createEmptyLiveSegmentBuffer` supports `onSegmentAppended` / `onError` and optional throttling via `streamEvents.segmentAppended` (`enabled` + `minIntervalMs`). Appended events carry **scalar routing/timing fields only** (no `payload` dump on the RN bridge). Pull richness with `readLiveSegment(event)` / `getLiveSegmentBufferSegments`.
+**Live events (opt-in, notify + pull):** `createEmptyLiveSegmentBuffer` supports `onSegmentAppended` and optional throttling via `streamEvents.segmentAppended` (`enabled` + `minIntervalMs`). Appended events carry **scalar routing/timing fields only** (no `payload` dump on the RN bridge). Pull richness with `readLiveSegment(event)` / `getLiveSegmentBufferSegments`.
 
 `sourceAudioBufferId` accepts `PipelineAudioBufferIdSource` (audio ref/info/handle/id), not only raw strings.
 
@@ -73,7 +73,7 @@ const live = await createEmptyLiveSegmentBuffer({
 });
 ```
 
-`pipelineLiveSegmentError` remains reserved for future native error emits; `onError` stays on the create/subscribe surface.
+The live segment buffer has no error event: a failure rejects the call that failed, and a pipeline reports it in its `completed` result.
 
 ---
 

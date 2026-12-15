@@ -1,32 +1,46 @@
 #include "SpeakerEmbeddingBridgeState.h"
-#include "sherpa-onnx-speaker-embedding-wrapper.h"
+#include "../../livePipeline/SoInstancePipelines.h"
+
+#include <mutex>
+#include <unordered_map>
+#include <vector>
 
 namespace sherpaonnx {
 namespace speaker_embedding {
 namespace bridge {
 
-std::unordered_map<std::string,
-                   std::shared_ptr<sherpaonnx::SpeakerEmbeddingExtractorWrapper>>
-    g_speaker_embedding_extractors;
-std::unordered_map<std::string,
-                   std::shared_ptr<sherpaonnx::SpeakerEmbeddingManagerWrapper>>
-    g_speaker_embedding_managers;
-std::mutex g_speaker_embedding_mutex;
+namespace {
+std::mutex g_manager_of_instance_mutex;
+std::unordered_map<std::string, std::string> g_manager_of_instance;
+}  // namespace
 
-std::shared_ptr<sherpaonnx::SpeakerEmbeddingExtractorWrapper> LookupExtractor(
-    const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_speaker_embedding_mutex);
-  auto it = g_speaker_embedding_extractors.find(id);
-  if (it == g_speaker_embedding_extractors.end() || !it->second) return nullptr;
-  return it->second;
+SoInstancePipelines &SpeakerIdentificationPipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
 }
 
-std::shared_ptr<sherpaonnx::SpeakerEmbeddingManagerWrapper> LookupManager(
-    const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_speaker_embedding_mutex);
-  auto it = g_speaker_embedding_managers.find(id);
-  if (it == g_speaker_embedding_managers.end() || !it->second) return nullptr;
-  return it->second;
+void SpeakerIdentificationTrackManager(const std::string &instanceId, const std::string &managerId) {
+  std::lock_guard<std::mutex> lock(g_manager_of_instance_mutex);
+  g_manager_of_instance[instanceId] = managerId;
+}
+
+void SpeakerIdentificationStopForManager(const std::string &managerId) {
+  std::vector<std::string> instances;
+  {
+    std::lock_guard<std::mutex> lock(g_manager_of_instance_mutex);
+    for (const auto &entry : g_manager_of_instance) {
+      if (entry.second == managerId) instances.push_back(entry.first);
+    }
+  }
+  // No lock while a pipeline stops (it joins the worker).
+  for (const std::string &instanceId : instances) {
+    SpeakerIdentificationPipelines().stopActive(instanceId);
+  }
+}
+
+void SpeakerIdentificationForgetInstance(const std::string &instanceId) {
+  std::lock_guard<std::mutex> lock(g_manager_of_instance_mutex);
+  g_manager_of_instance.erase(instanceId);
 }
 
 }  // namespace bridge

@@ -288,20 +288,10 @@ export interface LiveTextBufferPartialEvent {
   revision: number;
 }
 
-/**
- * Live text buffer error event. Reserved: native does not send it yet (errors reject the
- * call that failed, and a pipeline reports them in its `completed` result).
- */
-export interface LiveTextBufferErrorEvent {
-  liveBufferId?: string;
-  message: string;
-}
-
-/** Callback set for live text buffer partial/error events. */
+/** Callback set for live text buffer partial and segment events. */
 export interface LiveTextBufferCallbacks {
   onPartial?: (event: LiveTextBufferPartialEvent) => void;
   onSegment?: (event: LiveTextBufferSegmentEvent) => void;
-  onError?: (event: LiveTextBufferErrorEvent) => void;
 }
 
 export type TextSegmentationMode = 'off' | 'manual' | 'auto';
@@ -348,7 +338,6 @@ export interface CreateEmptyLiveTextBufferOptions {
   segmentation?: TextSegmentationConfig;
   onPartial?: (event: LiveTextBufferPartialEvent) => void;
   onSegment?: (event: LiveTextBufferSegmentEvent) => void;
-  onError?: (event: LiveTextBufferErrorEvent) => void;
 }
 
 /** Mode for creating an offline buffer from a live buffer. */

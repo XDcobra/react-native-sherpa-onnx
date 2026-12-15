@@ -1,6 +1,7 @@
 # Host tests of the shared buffer registries and the start-time buffer access
 # (common/BufAccess.*): audio, text and segment registries, the segmentation engine, and
-# bufaccess_host_test, whose move / release / finalize races also run under ThreadSanitizer.
+# bufaccess_host_test, whose move / release / finalize races also run under ThreadSanitizer, and
+# so_cancel_test (the one native cancel registry, common/SoCancel.h).
 
 name: Test – Buffer access host (C++)
 
@@ -14,6 +15,7 @@ on:
       - 'android/src/main/cpp/textbuffer/**'
       - 'android/src/main/cpp/segmentbuffer/**'
       - 'test/cpp/bufaccess/**'
+      - 'test/cpp/common/**'
       - 'test/cpp/audiobuffer/**'
       - 'test/cpp/textbuffer/**'
       - 'test/cpp/segmentbuffer/**'
@@ -28,6 +30,7 @@ on:
       - 'android/src/main/cpp/textbuffer/**'
       - 'android/src/main/cpp/segmentbuffer/**'
       - 'test/cpp/bufaccess/**'
+      - 'test/cpp/common/**'
       - 'test/cpp/audiobuffer/**'
       - 'test/cpp/textbuffer/**'
       - 'test/cpp/segmentbuffer/**'
@@ -68,7 +71,7 @@ jobs:
             -DBUFACCESS_SANITIZE=${{ matrix.sanitize }}
           if [ -z "${{ matrix.sanitize }}" ]; then
             cmake --build . --target bufaccess_host_test audiobuffer_host_test \
-              textbuffer_host_test segmentbuffer_host_test segengine_host_test
+              textbuffer_host_test segmentbuffer_host_test segengine_host_test so_cancel_test
           else
             cmake --build . --target bufaccess_host_test
           fi
@@ -86,7 +89,7 @@ jobs:
         run: |
           if [ -z "${{ matrix.sanitize }}" ]; then
             ctest --test-dir test/cpp/build --output-on-failure \
-              -R '^(bufaccess|audiobuffer|textbuffer|segmentbuffer|segengine)_host_test$'
+              -R '^((bufaccess|audiobuffer|textbuffer|segmentbuffer|segengine)_host_test|so_cancel_test)$'
           else
             ctest --test-dir test/cpp/build --output-on-failure -R '^bufaccess_host_test$'
           fi

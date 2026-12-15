@@ -101,6 +101,9 @@ public:
 
   virtual ~StreamingPipelineWorker() = default;
   virtual void start() = 0;
+  // After start returns, the completion watcher, control queue and lifecycle
+  // queue may stop concurrently. Implementations must coalesce stop requests
+  // and serialize joins. A joining stop must run off the worker's own thread.
   virtual void stop() = 0;
   virtual std::future<void> flush() = 0;
   virtual std::future<void> reset() = 0;

@@ -67,6 +67,15 @@ import type {
   DecodeProgressEvent,
 } from './types';
 import { sdkError } from '../sdkError';
+import { samplesToUs } from '../pipeline/time';
+import { dispatchSafely } from '../utils/dispatchSafely';
+import {
+  cancelNativeOperation,
+  nextOperationId,
+  sdkAbortError,
+  subscribeOperationProgress,
+  withNativeOperation,
+} from '../pipeline/operationProgress';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -74,7 +83,20 @@ const getNative = (): Spec =>
 const AUDIO_BUFFER_ID_PATTERN =
   /^(off|live)_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
-let opIdCounter = 0;
+function mapDecodeProgress(
+  raw: unknown,
+  operationId: string
+): DecodeProgressEvent | null {
+  const event = raw as (DecodeProgressEvent & { operationId?: string }) | null;
+  if (!event || event.operationId !== operationId) return null;
+  return {
+    framesDecoded: event.framesDecoded,
+    totalFramesEstimate: event.totalFramesEstimate,
+    percent: event.percent,
+    sourceSampleRate: event.sourceSampleRate,
+    sourceChannels: event.sourceChannels,
+  };
+}
 const INGRESS_SOURCES = new Set<LiveAudioIngressSource>([
   'mic',
   'append',
@@ -410,7 +432,7 @@ function ensureLiveEventSubscriptions(): void {
         if (!event) return;
 
         for (const cb of callbacks) {
-          cb(event);
+          dispatchSafely(cb, event);
         }
       }
     );
@@ -437,7 +459,7 @@ function ensureLiveEventSubscriptions(): void {
           const callbacks = errorCallbacks.get(targetLiveBufferId);
           if (!callbacks || callbacks.size === 0) return;
           for (const cb of callbacks) {
-            cb(event);
+            dispatchSafely(cb, event);
           }
           return;
         }
@@ -445,7 +467,7 @@ function ensureLiveEventSubscriptions(): void {
         // If liveBufferId is missing, broadcast to all registered error listeners.
         for (const callbacks of errorCallbacks.values()) {
           for (const cb of callbacks) {
-            cb(event);
+            dispatchSafely(cb, event);
           }
         }
       }
@@ -552,7 +574,7 @@ function ensureLiveEventSubscriptions(): void {
         };
 
         for (const cb of callbacks) {
-          cb(event);
+          dispatchSafely(cb, event);
         }
       }
     );
@@ -781,9 +803,7 @@ async function commitFinalizeSegmentIfNeeded(
     setAssociatedAudioSegmentBuffer(liveBufferId, segmentBufferId);
   }
 
-  const durationUs = Math.round(
-    ((endSample - startSample) * 1_000_000) / info.sampleRate
-  );
+  const durationUs = samplesToUs(endSample - startSample, info.sampleRate);
   await getNative().appendLiveSegment(
     segmentBufferId,
     'speech',
@@ -842,7 +862,6 @@ export async function createOfflineAudioBufferFromFile(
   source: import('../fileio/types').FileSource,
   options?: import('./types').AudioDecodeOptions
 ): Promise<OfflineAudioBufferRef> {
-  const operationId = `decode_${Date.now()}_${++opIdCounter}`;
   const targetSampleRateHz = resolveTargetSampleRateHz(
     options?.targetSampleRateHz,
     DEFAULT_PIPELINE_SAMPLE_RATE_HZ
@@ -850,57 +869,26 @@ export async function createOfflineAudioBufferFromFile(
   const forceMono = options?.forceMono ?? true;
   const allowDemuxerAutoProbe = options?.allowDemuxerAutoProbe ?? true;
 
-  let progressSubscription: NativeSubscription | null = null;
-  let abortHandler: (() => void) | null = null;
-
-  try {
-    if (options?.onProgress) {
-      const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
-      const onProgress = options.onProgress;
-      progressSubscription = emitter.addListener(
-        'decodeProgress',
-        (raw: unknown) => {
-          const event = raw as DecodeProgressEvent & { operationId?: string };
-          if (event.operationId === operationId) {
-            onProgress({
-              framesDecoded: event.framesDecoded,
-              totalFramesEstimate: event.totalFramesEstimate,
-              percent: event.percent,
-              sourceSampleRate: event.sourceSampleRate,
-              sourceChannels: event.sourceChannels,
-            });
-          }
-        }
+  return withNativeOperation<DecodeProgressEvent, OfflineAudioBufferRef>({
+    prefix: 'decode',
+    signal: options?.signal,
+    cancelledCode: 'DECODE_CANCELLED',
+    eventName: 'decodeProgress',
+    mapEvent: mapDecodeProgress,
+    onProgress: options?.onProgress,
+    cancel: (operationId) => getNative().cancelDecode(operationId),
+    run: async (operationId) => {
+      const result = await getNative().decodeFileToOfflineBuffer(
+        source as any,
+        targetSampleRateHz,
+        forceMono,
+        allowDemuxerAutoProbe,
+        operationId
       );
-    }
-
-    if (options?.signal) {
-      if (options.signal.aborted) {
-        throw Object.assign(new Error('Operation cancelled'), {
-          code: 'DECODE_CANCELLED',
-        });
-      }
-      abortHandler = () => {
-        getNative().cancelDecode(operationId);
-      };
-      options.signal.addEventListener('abort', abortHandler);
-    }
-
-    const result = await getNative().decodeFileToOfflineBuffer(
-      source as any,
-      targetSampleRateHz,
-      forceMono,
-      allowDemuxerAutoProbe,
-      operationId
-    );
-    const info = result as unknown as OfflineAudioBufferInfo;
-    return { info, bufferId: info.bufferId as OfflineBufferHandle };
-  } finally {
-    progressSubscription?.remove();
-    if (abortHandler && options?.signal) {
-      options.signal.removeEventListener('abort', abortHandler);
-    }
-  }
+      const info = result as unknown as OfflineAudioBufferInfo;
+      return { info, bufferId: info.bufferId as OfflineBufferHandle };
+    },
+  });
 }
 
 /**
@@ -1545,16 +1533,14 @@ export async function ingestFileToLiveAudioBuffer(
   source: import('../fileio/types').FileSource,
   options?: import('./types').FileIngestOptions
 ): Promise<import('./types').FileIngestHandle> {
-  const operationId = `ingest_${Date.now()}_${++opIdCounter}`;
+  const operationId = nextOperationId('ingest');
   const liveBufferId = resolveLiveAudioBufferId(liveBuffer);
   // 0 = the live buffer's own rate (known natively); an explicit rate has to equal it.
   const targetSampleRateHz = options?.targetSampleRateHz ?? 0;
   if (!Number.isFinite(targetSampleRateHz) || targetSampleRateHz < 0) {
-    throw Object.assign(
-      new Error(
-        'ingestFileToLiveAudioBuffer: targetSampleRateHz must be omitted or a positive sample rate.'
-      ),
-      { code: 'AUDIO_INVALID_ARGUMENT' }
+    throw sdkError(
+      'AUDIO_INVALID_ARGUMENT',
+      'ingestFileToLiveAudioBuffer: targetSampleRateHz must be omitted or a positive sample rate.'
     );
   }
   const refRate =
@@ -1563,20 +1549,16 @@ export async function ingestFileToLiveAudioBuffer(
       ? liveBuffer.info.sampleRate
       : 0;
   if (targetSampleRateHz > 0 && refRate > 0 && targetSampleRateHz !== refRate) {
-    throw Object.assign(
-      new Error(
-        `ingestFileToLiveAudioBuffer: targetSampleRateHz (${targetSampleRateHz}) must equal the live buffer's sample rate (${refRate}). The file is always decoded to the buffer's rate.`
-      ),
-      { code: 'AUDIO_INVALID_ARGUMENT' }
+    throw sdkError(
+      'AUDIO_INVALID_ARGUMENT',
+      `ingestFileToLiveAudioBuffer: targetSampleRateHz (${targetSampleRateHz}) must equal the live buffer's sample rate (${refRate}). The file is always decoded to the buffer's rate.`
     );
   }
   const forceMono = options?.forceMono ?? true;
   if (!forceMono) {
-    throw Object.assign(
-      new Error(
-        'ingestFileToLiveAudioBuffer: forceMono must be true. Live buffers are mono-only, so the file is always downmixed to mono.'
-      ),
-      { code: 'AUDIO_INVALID_ARGUMENT' }
+    throw sdkError(
+      'AUDIO_INVALID_ARGUMENT',
+      'ingestFileToLiveAudioBuffer: forceMono must be true. Live buffers are mono-only, so the file is always downmixed to mono.'
     );
   }
   const autoFinalize = options?.autoFinalize ?? false;
@@ -1594,51 +1576,45 @@ export async function ingestFileToLiveAudioBuffer(
   const requestCancel = () => {
     if (cancelRequested) return;
     cancelRequested = true;
-    getNative().cancelDecode(operationId);
+    cancelNativeOperation(() => getNative().cancelDecode(operationId));
     onCancelRequested?.();
   };
 
-  if (options?.onProgress) {
-    const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
-    const onProgress = options.onProgress;
-    progressSubscription = emitter.addListener(
-      'decodeProgress',
-      (raw: unknown) => {
-        const event = raw as DecodeProgressEvent & { operationId?: string };
-        if (event.operationId === operationId) {
-          onProgress({
-            framesDecoded: event.framesDecoded,
-            totalFramesEstimate: event.totalFramesEstimate,
-            percent: event.percent,
-            sourceSampleRate: event.sourceSampleRate,
-            sourceChannels: event.sourceChannels,
-          });
-        }
-      }
-    );
-  }
+  progressSubscription = subscribeOperationProgress({
+    eventName: 'decodeProgress',
+    operationId,
+    onProgress: options?.onProgress,
+    mapEvent: mapDecodeProgress,
+  });
 
   if (options?.signal) {
     if (options.signal.aborted) {
       progressSubscription?.remove();
-      throw Object.assign(new Error('Operation cancelled'), {
-        code: 'DECODE_CANCELLED',
-      });
+      throw sdkAbortError('DECODE_CANCELLED');
     }
+    // Attached after the native start resolved (below): an abort during the start would be an
+    // early cancel, which the native operation lease of the ingest ignores, so the ingest would
+    // run to its end although the caller aborted.
     abortHandler = requestCancel;
-    options.signal.addEventListener('abort', abortHandler);
   }
 
-  const { ingestId } = await getNative().startFileIngestToLiveBuffer(
-    liveBufferId,
-    source as any,
-    targetSampleRateHz,
-    forceMono,
-    autoFinalize,
-    backpressure,
-    allowDemuxerAutoProbe,
-    operationId
-  );
+  let ingestId: string;
+  try {
+    ({ ingestId } = await getNative().startFileIngestToLiveBuffer(
+      liveBufferId,
+      source as any,
+      targetSampleRateHz,
+      forceMono,
+      autoFinalize,
+      backpressure,
+      allowDemuxerAutoProbe,
+      operationId
+    ));
+  } catch (err) {
+    // The ingest never started: nothing will complete it, so release the wiring here.
+    progressSubscription?.remove();
+    throw err;
+  }
 
   // The done promise listens for the native completion event
   const done = new Promise<import('./types').FileIngestResult>(
@@ -1654,11 +1630,7 @@ export async function ingestFileToLiveAudioBuffer(
         }
       };
       const rejectCancelled = () => {
-        reject(
-          Object.assign(new Error('Operation cancelled'), {
-            code: 'DECODE_CANCELLED',
-          })
-        );
+        reject(sdkAbortError('DECODE_CANCELLED'));
       };
       const sub = emitter.addListener('decodeComplete', (raw: unknown) => {
         const event = raw as {
@@ -1683,11 +1655,8 @@ export async function ingestFileToLiveAudioBuffer(
             autoFinalized: event.autoFinalized ?? false,
           });
         } else {
-          reject(
-            Object.assign(new Error(event.error ?? 'File ingest failed'), {
-              code: event.errorCode ?? 'DECODE_INTERNAL_ERROR',
-            })
-          );
+          const code = event.errorCode ?? 'DECODE_INTERNAL_ERROR';
+          reject(sdkError(code, event.error ?? 'File ingest failed'));
         }
       });
 
@@ -1703,6 +1672,13 @@ export async function ingestFileToLiveAudioBuffer(
       if (cancelRequested) onCancelRequested();
     }
   );
+
+  // The native operation exists now, so a cancel reaches it. An abort that came during the start
+  // is applied at once (after `done` is wired, so its bounded settle fallback is armed).
+  if (abortHandler && options?.signal) {
+    options.signal.addEventListener('abort', abortHandler);
+    if (options.signal.aborted) requestCancel();
+  }
 
   return {
     ingestId,

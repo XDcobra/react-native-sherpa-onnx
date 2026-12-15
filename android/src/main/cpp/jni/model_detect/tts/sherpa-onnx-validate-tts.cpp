@@ -6,6 +6,8 @@
  * edit them when adding a new model type or changing what is required.
  */
 #include "sherpa-onnx-validate-tts.h"
+
+#include "init/SoRequiredPaths.h"
 #include <cstddef>
 #include <cstring>
 
@@ -94,19 +96,6 @@ static const TtsFieldRequirement* GetRequirements(TtsModelKind kind, size_t& cou
     }
 }
 
-static const char* TtsKindToName(TtsModelKind k) {
-    switch (k) {
-        case TtsModelKind::kVits:     return "VITS";
-        case TtsModelKind::kMatcha:   return "Matcha";
-        case TtsModelKind::kKokoro:   return "Kokoro";
-        case TtsModelKind::kKitten:   return "Kitten";
-        case TtsModelKind::kPocket:   return "Pocket";
-        case TtsModelKind::kZipvoice: return "Zipvoice";
-        case TtsModelKind::kSupertonic: return "Supertonic";
-        default:                      return "Unknown";
-    }
-}
-
 static const char* GetFieldHint(const char* fieldName) {
     if (std::strcmp(fieldName, "tokens") == 0)
         return "Ensure tokens.txt is present in the model directory.";
@@ -135,18 +124,14 @@ TtsValidationResult ValidateTtsPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("TTS ") + TtsKindToName(kind)
-                     + ": missing required files in " + modelDir + ": ";
-        for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-            if (i > 0) result.error += ", ";
-            result.error += result.missingRequired[i];
-            const char* hint = GetFieldHint(result.missingRequired[i].c_str());
-            if (hint) {
-                result.error += " (";
-                result.error += hint;
-                result.error += ")";
-            }
+        // A key with a hint names it in brackets: "tokens (the vocabulary file)".
+        std::vector<std::string> shown;
+        shown.reserve(result.missingRequired.size());
+        for (const std::string& key : result.missingRequired) {
+            const char* hint = GetFieldHint(key.c_str());
+            shown.push_back(hint ? key + " (" + hint + ")" : key);
         }
+        result.error = FormatMissingRequiredKeys(std::string("TTS ") + TtsModelKindDisplayName(kind), modelDir, shown);
     }
     return result;
 }

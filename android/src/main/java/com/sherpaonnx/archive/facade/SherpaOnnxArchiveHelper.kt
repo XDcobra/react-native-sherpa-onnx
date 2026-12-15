@@ -3,7 +3,9 @@ package com.sherpaonnx.archive.facade
 import android.content.Context
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
+import com.sherpaonnx.archive.core.ExtractionSubmission
 import com.sherpaonnx.archive.core.SherpaOnnxExtractionNotificationHelper
+import com.sherpaonnx.errors.NativeCodedException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -15,6 +17,9 @@ class SherpaOnnxArchiveHelper {
   companion object {
     /** Thread pool for extractions - allows up to 2 concurrent extractions. */
     private val extractExecutor: ExecutorService = Executors.newFixedThreadPool(2)
+
+    /** Deletes run off the module thread and never wait behind a long extraction. */
+    private val removeExecutor: ExecutorService = Executors.newCachedThreadPool()
 
     init {
       try {
@@ -41,8 +46,12 @@ class SherpaOnnxArchiveHelper {
     extractionNotification: SherpaOnnxExtractionNotificationHelper? = null,
     skipIntegrityProbe: Boolean = false,
   ) {
-    extractExecutor.execute {
+    // Registered here, before the work is queued: a cancel that arrives while the extraction
+    // waits for a worker is then honoured (the native extraction returns paused).
+    nativeBeginOperation(operationId)
+    submitExtraction(operationId, promise) {
       val notif = extractionNotification
+      var started = false
       try {
         notif?.start()
         val wrappedCallback = object : Any() {
@@ -51,6 +60,7 @@ class SherpaOnnxArchiveHelper {
             notif?.updateProgress(percent)
           }
         }
+        started = true
         nativeExtract(
           sourcePath,
           targetPath,
@@ -62,6 +72,7 @@ class SherpaOnnxArchiveHelper {
           promise,
         )
       } catch (e: Exception) {
+        if (!started) nativeEndOperation(operationId)
         val result = Arguments.createMap()
         result.putBoolean("success", false)
         result.putBoolean("paused", false)
@@ -90,8 +101,10 @@ class SherpaOnnxArchiveHelper {
     onProgress: (bytes: Long, totalBytes: Long, percent: Double, entryIndex: Int) -> Unit,
     extractionNotification: SherpaOnnxExtractionNotificationHelper? = null,
   ) {
-    extractExecutor.execute {
+    nativeBeginOperation(operationId)
+    submitExtraction(operationId, promise) {
       val notif = extractionNotification
+      var started = false
       try {
         notif?.start()
         val progressCallback = object : Any() {
@@ -101,9 +114,11 @@ class SherpaOnnxArchiveHelper {
           }
         }
         context.assets.open(assetPath).use { stream ->
+          started = true
           nativeExtractFromStream(stream, targetPath, force, skipEntries, operationId, progressCallback, promise)
         }
       } catch (e: Exception) {
+        if (!started) nativeEndOperation(operationId)
         val result = Arguments.createMap()
         result.putBoolean("success", false)
         result.putBoolean("paused", false)
@@ -118,9 +133,51 @@ class SherpaOnnxArchiveHelper {
     }
   }
 
+  /**
+   * Queues an extraction whose operation id was registered with nativeBeginOperation. When the queue
+   * refuses the task (the executor is shut down or saturated) nothing will ever run it: the
+   * registration is dropped here and the promise resolves with a failed result, so the id does not
+   * stay registered for good.
+   */
+  private fun submitExtraction(operationId: String, promise: Promise, task: () -> Unit) {
+    ExtractionSubmission.submit(
+      executor = extractExecutor,
+      operationId = operationId,
+      endOperation = { id -> nativeEndOperation(id) },
+      onRejected = { e ->
+        val result = Arguments.createMap()
+        result.putBoolean("success", false)
+        result.putBoolean("paused", false)
+        result.putInt("lastEntryIndex", -1)
+        result.putDouble("bytesExtracted", 0.0)
+        result.putString("lastEntryPath", "")
+        result.putString("reason", "Archive extraction could not be started: ${e.message}")
+        promise.resolve(result)
+      },
+      task = task,
+    )
+  }
+
   /** Cancel an ongoing extraction by operation ID. */
   fun cancelOperation(operationId: String) {
     nativeCancelOperation(operationId)
+  }
+
+  /**
+   * Removes a file, a symbolic link or a directory tree without following any link (shared C++
+   * RemoveTreeNoFollow). Resolves null, also when nothing was there; rejects with FILEIO_* codes.
+   */
+  fun removeFileTree(path: String, promise: Promise) {
+    removeExecutor.execute {
+      try {
+        nativeRemoveFileTree(path)
+        promise.resolve(null)
+      } catch (e: NativeCodedException) {
+        promise.reject(e.code, e.message, e)
+      } catch (e: Exception) {
+        promise.reject("FILEIO_WRITE_FAILED", e.message ?: "Failed to remove $path", e)
+      }
+    }
   }
 
   fun computeFileSha256(filePath: String, promise: Promise) {
@@ -159,7 +216,13 @@ class SherpaOnnxArchiveHelper {
     promise: Promise
   )
 
+  private external fun nativeBeginOperation(operationId: String)
+
+  private external fun nativeEndOperation(operationId: String)
+
   private external fun nativeCancelOperation(operationId: String)
+
+  private external fun nativeRemoveFileTree(path: String)
 
   private external fun nativeComputeFileSha256(
     filePath: String,

@@ -16,8 +16,6 @@ internal object AudioPeaksNative {
     backgroundColor: String,
   ): String
 
-  external fun nativeCancel(operationId: String)
-
   external fun nativeRelease(peaksId: String): String
 
   external fun nativeStats(): String

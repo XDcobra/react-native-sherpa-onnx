@@ -69,6 +69,7 @@ await diar.destroy();
 | --- | --- | --- |
 | `pyannote` | `model.onnx` (or `model.int8.onnx`) | `model` |
 | `reverb` | `model.onnx` (or `model.int8.onnx`) | `model` |
+| `sortformer` | A streaming-engine model: see [diarization-streaming.md](diarization-streaming.md#models). Detection reports it; an offline pack is `pyannote` or `reverb`. | none |
 
 Validate category: **`diarization`**. Offline also needs a separate speaker-embedding ONNX (`ModelCategory.SpeakerEmbedding`). Detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Diarization`).
 
@@ -114,6 +115,27 @@ const diar = await createDiarization({
   clustering: { threshold: 0.5, computeConfidence: true },
 });
 ```
+
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `windowShiftRatio` | (`segmentation`) hop as a fraction of the window, in [0, 1], default 0.1 (0 = default) |
+| `numClusters` | (`clustering`) whole number, default -1 (below 1 clusters by `threshold`) |
+| `threshold` | (`clustering`) cosine dissimilarity, default 0.5 |
+| `computeConfidence` | (`clustering`) default false |
+| `minDurationOnMs` | drop turns shorter than this, in ms, default 300 |
+| `minDurationOffMs` | merge same-speaker gaps up to this, in ms, default 500 |
+| `minActiveRatio` | (`clustering`) in [0, 1], default 0.2 (0 clusters every embedding) |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+
+An option value that is not usable rejects with `DIARIZATION_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, a range option outside its range, or a value of the wrong type. The two model files are resolved by the TypeScript layer from `modelSource` (a directory is detected with its `quantization`, which is honoured on both platforms; a pack without that file falls back per file to the files it has) and handed to native init; a missing one rejects with `DIARIZATION_INVALID_ARGUMENT` too. A model that cannot be found or loaded rejects with `DIARIZATION_INIT_FAILED`, `DIARIZATION_PROVIDER_FAILED` or `DIARIZATION_OUT_OF_MEMORY`. The embedding model comes from the process-wide embedding model cache, not from a speaker embedding extractor instance: a diarization engine takes no extractor id.
+
+Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `DIARIZATION_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `DIARIZATION_INSTANCE_BUSY`. Offline and streaming engines are separate registries.
+
+**Re-init and destroy while `diarize` is running (cancel rule).** `diarize` has a cancel hook (also `cancelDiarization` and the `signal`), so the quiesce step of a re-init or a destroy cancels every `diarize` run of the id: it rejects with `DIARIZATION_CANCELLED` at its next window or embedding ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)). `recluster` and `getClusterEmbeddings` have no cancel hook and finish on their lease; the re-init then waits for them (at most 10 s) and answers `DIARIZATION_INSTANCE_BUSY` when it takes longer, and the cancelled `diarize` runs are not restored.
 
 ### `engine.diarize(audioIn, segmentOut, options?)`
 
@@ -177,7 +199,7 @@ End-to-end example (3 enrolled speakers + meeting with an unknown guest): **[dia
 
 ### `engine.destroy()`
 
-Releases the native diarization instance. Methods throw after this call.
+Releases the native diarization instance. Methods throw after this call. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `DIARIZATION_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `DIARIZATION_DESTROYED` in JS), a `diarize` run in flight is cancelled (it rejects with `DIARIZATION_CANCELLED`; `recluster` and `getClusterEmbeddings` have no cancel hook and finish on their engine), and the engine is released when the last such use ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -280,7 +302,7 @@ const result = await diar.diarize(audioIn, segmentOut, {
 | `MapDiarizationToNamesOptions` | `{ threshold?: number }` — cosine similarity threshold, default `0.5` |
 | `MapDiarizationToNamesResult` | `{ clusterToName: Map<number, string \| null>; timeline: NamedDiarizationSpan[] }` |
 | `NamedDiarizationSpan` | `{ startSample, endSample, sampleRate, startUs, endUs, clusterId, name }` |
-| `DiarizationErrorCode` | Error code object (`DESTROYED`, `INVALID_ARGUMENT`, `INIT_FAILED`, `NOT_INITIALIZED`, `CANCELLED`, `BUFFER_NOT_FOUND`, `BUFFER_KIND_MISMATCH`, `BUFFER_NOT_RECORDING`, `SAMPLE_RATE_MISMATCH`, `FAILED`, `PROVIDER_FAILED`, `OUT_OF_MEMORY`) |
+| `DiarizationErrorCode` | Error code object (`DESTROYED`, `INVALID_ARGUMENT`, `INIT_FAILED`, `INSTANCE_NOT_FOUND`, `INSTANCE_BUSY`, `CANCELLED`, `BUFFER_NOT_FOUND`, `BUFFER_KIND_MISMATCH`, `BUFFER_NOT_RECORDING`, `SAMPLE_RATE_MISMATCH`, `FAILED`, `PROVIDER_FAILED`, `OUT_OF_MEMORY`) |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 
 ### Related buffer types
@@ -298,16 +320,24 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 
 | Code | Typical reason |
 | --- | --- |
-| `DIARIZATION_INVALID_ARGUMENT` | Missing/malformed args (e.g. wrong buffer kind, missing `instanceId`) |
+| `DIARIZATION_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, out of range, a model path missing), missing/malformed args (e.g. wrong buffer kind) |
+| `SEGMENT_INVALID_STATE` | `segmentOut` already holds segments; checked before the run, the same on both platforms. |
 | `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
 | `DIARIZATION_INIT_FAILED` | Engine init failed (missing model / ORT). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `DIARIZATION_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
-| `DIARIZATION_NOT_INITIALIZED` | Operation on uninitialized engine/instance |
-| `DIARIZATION_CANCELLED` | Operation cancelled. Through `signal` the call rejects with `name: 'AbortError'` (before or during the run), like the other offline engines; a cancel via `cancelDiarization` without the signal resolves with `status: 'cancelled'`. |
+| `DIARIZATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `DIARIZATION_DESTROYED` in JS instead (no native call). |
+| `DIARIZATION_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (a diarize run) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
+| `DIARIZATION_CANCELLED` | Operation cancelled. Through `signal` the call rejects with `name: 'AbortError'` (before or during the run), like the other offline engines; a cancel without the signal (`cancelDiarization`, a `destroy()` or a re-init of the instance during the run) rejects with `DIARIZATION_CANCELLED` and `name: 'AbortError'` too (one shape for every cancel); a run that never started because the instance was destroyed first rejects `DIARIZATION_INSTANCE_NOT_FOUND`. |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Audio or segment buffer id missing/released |
+| `DIARIZATION_BUFFER_KIND_MISMATCH` | The audio input is not an offline audio buffer (`off_*`), or the segment output is not an offline segment buffer (`seg_off_*`). |
+| `DIARIZATION_BUFFER_EMPTY` | The audio input buffer holds no samples. |
 | `DIARIZATION_OUT_OF_MEMORY` | Native code ran out of memory during `diarize`; a retry of the same call needs the same memory (see **Out of memory** above) |
 | `DIARIZATION_DETECT_FAILED` | Model detection failed or pack layout invalid |
+| `DIARIZATION_DESTROY_FAILED` | The native release failed for the offline or streaming engine. On both platforms, a destroy that runs out of memory rejects with `DIARIZATION_OUT_OF_MEMORY`. |
+| `DIARIZATION_INTERNAL_ERROR` | An unexpected native failure. |
+| `DIARIZATION_METADATA_READ_FAILED` | The model metadata could not be read. |
+| `DIARIZATION_MODEL_LOAD_FAILED` | A model of the diarization pipeline did not load. |
 
 ## Architecture note
 

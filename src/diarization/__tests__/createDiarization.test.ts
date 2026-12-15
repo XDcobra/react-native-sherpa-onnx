@@ -12,18 +12,22 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/diarization',
-    assetName: 'sherpa-onnx-pyannote-segmentation-3-0',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async (src: { path?: string }) => {
-    if (typeof src === 'object' && src && 'path' in src && src.path) {
-      return src.path;
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/diarization',
+        assetName: 'sherpa-onnx-pyannote-segmentation-3-0',
+      })),
+      dir: jest.fn(async (src: { path?: string }) => {
+        if (typeof src === 'object' && src && 'path' in src && src.path) {
+          return src.path;
+        }
+        return '/models/default.onnx';
+      }),
     }
-    return '/models/default.onnx';
-  }),
-}));
+  )
+);
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),
@@ -37,6 +41,10 @@ jest.mock('../../audiobuffer', () => ({
     sampleRate: 16000,
   })),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
+  resolveOfflineRunAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
 jest.mock('../../segmentbuffer', () => ({
@@ -237,11 +245,10 @@ describe('createDiarization', () => {
     const controller = new AbortController();
     native.diarizeOffline.mockImplementation(async () => {
       controller.abort();
-      return {
-        success: false,
-        errorCode: 'DIARIZATION_CANCELLED',
-        sampleRate: 16000,
-      };
+      // A cancelled run rejects with its code (both platforms), it never resolves success: false.
+      throw Object.assign(new Error('DIARIZATION_CANCELLED: cancelled'), {
+        code: 'DIARIZATION_CANCELLED',
+      });
     });
     await expect(
       engine.diarize('off_audio', 'seg_off_out', { signal: controller.signal })

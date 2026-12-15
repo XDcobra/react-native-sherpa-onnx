@@ -16,6 +16,7 @@ import type {
   ReaderTextSlice,
 } from './types';
 import { sdkError } from '../sdkError';
+import { samplesToUs } from '../pipeline/time';
 
 /** One spoken sentence or word, mapped onto the reader. */
 export type ReadAloudUnit = {
@@ -159,10 +160,7 @@ export async function createReadAloudTimeline(
   const slice = options.slice ?? null;
   const source = options.text ?? slice?.buffer;
   if (!source) {
-    throw Object.assign(
-      sdkError('READER_INVALID_ARGUMENT', 'pass `text` or `slice`'),
-      { code: 'READER_INVALID_ARGUMENT' }
-    );
+    throw sdkError('READER_INVALID_ARGUMENT', 'pass `text` or `slice`');
   }
   const base = slice ? 0 : Math.max(0, Math.trunc(options.textOffset ?? 0));
   const granularity = options.granularity ?? 'both';
@@ -293,11 +291,6 @@ function applyAlignedWords(
       }
     }
   }
-}
-
-/** Whole µs of a sample position (floor), as the native buffers compute them. */
-function samplesToUs(samples: number, rate: number): number {
-  return Math.floor((samples * 1_000_000) / rate);
 }
 
 /** Last unit that started at or before `us` and has not ended; null in gaps / outside. */

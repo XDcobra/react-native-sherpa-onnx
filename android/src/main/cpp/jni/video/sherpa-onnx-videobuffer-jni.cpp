@@ -38,6 +38,10 @@
 #include <vector>
 
 #include "platform/android/SurfaceTextureBridge.h"
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
+using sherpaonnx::JStringToUtf8;
 
 #define TAG "SherpaOnnx:video"
 #if defined(__ANDROID__)
@@ -129,30 +133,6 @@ void InstallAndroidEventSink(JNIEnv* env) {
   LOGI("VideoBuffer Android event sink installed");
 }
 
-std::string JstringToStd(JNIEnv* env, jstring value) {
-  if (!value) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (!chars) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
-/** A Java string as standard UTF-8 (see `sherpaonnx::JStringToUtf8`). */
-std::string JstringToUtf8(JNIEnv* env, jstring value) { return sherpaonnx::JStringToUtf8(env, value); }
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID put = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  jobject map = env->NewObject(mapClass, init);
-  if (outPut) *outPut = put;
-  env->DeleteLocalRef(mapClass);
-  return map;
-}
-
 void PutString(JNIEnv* env, jobject map, jmethodID put, const char* k,
                const std::string& v) {
   jstring jk = env->NewStringUTF(k);
@@ -226,7 +206,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeInit(JNIEnv* env, jclass,
                                                        jlong totalRam,
                                                        jboolean debug) {
   auto& reg = VideoRegistry::Instance();
-  reg.SetCacheDir(JstringToStd(env, cacheDir));
+  reg.SetCacheDir(sherpaonnx::JStringToUtf8(env, cacheDir));
   reg.ConfigureRam(static_cast<uint64_t>(totalRam));
   SetVideoLogEnabled(debug == JNI_TRUE);
   sherpa_onnx::video::RegisterDecoderFactory([]() {
@@ -284,11 +264,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeConfigureCodecs(
     jint hwDisp, jint hwEnc, jint swDec, jint swEnc, jint img) {
   const int budgets[6] = {hwDec, hwDisp, hwEnc, swDec, swEnc, img};
   auto toUtf = [&](jstring s) -> std::string {
-    if (!s) return {};
-    const char* c = env->GetStringUTFChars(s, nullptr);
-    std::string out = c ? c : "";
-    if (c) env->ReleaseStringUTFChars(s, c);
-    return out;
+    return sherpaonnx::JStringToUtf8(env, s);
   };
   const std::string vd = toUtf(videoDecode);
   const std::string vdi = toUtf(videoDisplay);
@@ -325,8 +301,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRegisterVideoCodec(
     jboolean hardware, jint minW, jint minH, jint maxW, jint maxH, jint alignW,
     jint alignH, jlong maxBlocks, jint blockW, jint blockH, jint maxInstances,
     jdouble fps1080, jintArray profiles, jboolean hdrEditing, jboolean hlgEditing) {
-  const std::string n = JstringToStd(env, name);
-  const std::string c = JstringToStd(env, codec);
+  const std::string n = sherpaonnx::JStringToUtf8(env, name);
+  const std::string c = sherpaonnx::JStringToUtf8(env, codec);
   std::vector<int> listed;
   if (profiles != nullptr) {
     const jsize count = env->GetArrayLength(profiles);
@@ -374,7 +350,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeOnTrimMemory(JNIEnv* env,
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateOfflineFromFile(
     JNIEnv* env, jclass, jstring jPath) {
-  auto r = VideoRegistry::Instance().CreateOfflineFromFile(JstringToStd(env, jPath));
+  auto r = VideoRegistry::Instance().CreateOfflineFromFile(sherpaonnx::JStringToUtf8(env, jPath));
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   if (!r.ok()) {
@@ -392,7 +368,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateLive(
     jdouble retentionMs, jstring jPath) {
   LiveVideoOptions opts;
   const auto parsed = sherpa_onnx::video::ParseLiveVideoOptions(
-      ringMs, retentionMode, retentionMs, JstringToStd(env, jPath), &opts);
+      ringMs, retentionMode, retentionMs, sherpaonnx::JStringToUtf8(env, jPath), &opts);
   if (!parsed.ok) {
     jmethodID put = nullptr;
     jobject map = NewHashMap(env, &put);
@@ -414,7 +390,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateLive(
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeGetInfo(JNIEnv* env, jclass,
                                                          jstring jId) {
-  auto e = VideoRegistry::Instance().Get(JstringToStd(env, jId));
+  auto e = VideoRegistry::Instance().Get(sherpaonnx::JStringToUtf8(env, jId));
   if (!e) return nullptr;
   return InfoToMap(env, e->Info());
 }
@@ -422,7 +398,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeGetInfo(JNIEnv* env, jclass,
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeRelease(JNIEnv* env, jclass,
                                                          jstring jId) {
-  return VideoRegistry::Instance().Release(JstringToStd(env, jId)) ? JNI_TRUE
+  return VideoRegistry::Instance().Release(sherpaonnx::JStringToUtf8(env, jId)) ? JNI_TRUE
                                                                   : JNI_FALSE;
 }
 
@@ -430,7 +406,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeFinalizeLive(JNIEnv* env,
                                                               jclass,
                                                               jstring jId) {
-  auto live = VideoRegistry::Instance().GetLive(JstringToStd(env, jId));
+  auto live = VideoRegistry::Instance().GetLive(sherpaonnx::JStringToUtf8(env, jId));
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   if (!live) {
@@ -453,7 +429,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeIngestFile(JNIEnv* env, jclass
                                                             jstring jPath,
                                                             jboolean realtime,
                                                             jboolean includeAudio) {
-  auto live = VideoRegistry::Instance().GetLive(JstringToStd(env, jId));
+  auto live = VideoRegistry::Instance().GetLive(sherpaonnx::JStringToUtf8(env, jId));
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   if (!live) {
@@ -464,7 +440,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeIngestFile(JNIEnv* env, jclass
   opts.pacing = realtime ? sherpa_onnx::video::IngestPacing::Realtime
                          : sherpa_onnx::video::IngestPacing::AsFast;
   opts.includeAudio = includeAudio == JNI_TRUE;
-  auto st = LiveIngest::Run(JstringToStd(env, jPath), live.get(), opts);
+  auto st = LiveIngest::Run(sherpaonnx::JStringToUtf8(env, jPath), live.get(), opts);
   if (!st.ok) {
     PutString(env, map, put, "errorCode", st.errorCode);
     PutString(env, map, put, "errorMessage", st.errorMessage);
@@ -500,7 +476,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateImageFromVideo(
     env->DeleteLocalRef(cls);
   }
   auto r = sherpa_onnx::video::VideoImageBridge::CreateImageBuffer(
-      JstringToStd(env, jId), req, cancel,
+      sherpaonnx::JStringToUtf8(env, jId), req, cancel,
       [&](int percent, int completed, int total, int64_t ptsUs) {
         if (progressGlobal == nullptr || progressMid == nullptr) {
           return;
@@ -537,7 +513,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeKeyframeTimes(JNIEnv* env,
                                                                jlong fromUs,
                                                                jlong toUs,
                                                                jint maxCount) {
-  auto e = VideoRegistry::Instance().Get(JstringToStd(env, jId));
+  auto e = VideoRegistry::Instance().Get(sherpaonnx::JStringToUtf8(env, jId));
   jclass al = env->FindClass("java/util/ArrayList");
   jmethodID init = env->GetMethodID(al, "<init>", "()V");
   jmethodID add = env->GetMethodID(al, "add", "(Ljava/lang/Object;)Z");
@@ -570,7 +546,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExtractAudioFromVideo(
   using sherpa_onnx::video::VideoAudioExtractor;
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
-  auto e = VideoRegistry::Instance().Get(JstringToStd(env, jId));
+  auto e = VideoRegistry::Instance().Get(sherpaonnx::JStringToUtf8(env, jId));
   if (!e) {
     PutString(env, map, put, "errorCode", "VIDEO_BUFFER_NOT_FOUND");
     PutString(env, map, put, "errorMessage", "extract");
@@ -580,7 +556,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExtractAudioFromVideo(
   opts.rangeStartUs = startUs;
   opts.rangeEndUs = endUs;
   opts.targetSampleRate = targetRate;
-  std::string outPath = JstringToStd(env, jOutPath);
+  std::string outPath = sherpaonnx::JStringToUtf8(env, jOutPath);
   if (outPath.empty()) {
     const std::string dir = VideoRegistry::Instance().cacheDir();
     outPath = (dir.empty() ? std::string("/tmp") : dir) + "/vid_aud_" +
@@ -642,8 +618,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeStartLiveAudioTap(
     JNIEnv* env, jclass, jstring jVideoId, jstring jAudioId, jint targetRate) {
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
-  const std::string videoId = JstringToStd(env, jVideoId);
-  const std::string audioId = JstringToStd(env, jAudioId);
+  const std::string videoId = sherpaonnx::JStringToUtf8(env, jVideoId);
+  const std::string audioId = sherpaonnx::JStringToUtf8(env, jAudioId);
   auto entry = VideoRegistry::Instance().Get(videoId);
   if (!entry) {
     PutString(env, map, put, "errorCode", "VIDEO_BUFFER_NOT_FOUND");
@@ -680,7 +656,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeStartLiveAudioTap(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeStopLiveAudioTap(
     JNIEnv* env, jclass, jstring jVideoId) {
-  const std::string videoId = JstringToStd(env, jVideoId);
+  const std::string videoId = sherpaonnx::JStringToUtf8(env, jVideoId);
   std::unique_ptr<sherpa_onnx::video::LiveAudioTap> tap;
   {
     std::lock_guard<std::mutex> lock(gTapMu);
@@ -696,9 +672,9 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeStopLiveAudioTap(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeSetDecodePolicy(
     JNIEnv* env, jclass, jstring jId, jstring jPolicy) {
-  auto e = VideoRegistry::Instance().Get(JstringToStd(env, jId));
+  auto e = VideoRegistry::Instance().Get(sherpaonnx::JStringToUtf8(env, jId));
   if (!e) return;
-  const std::string p = JstringToStd(env, jPolicy);
+  const std::string p = sherpaonnx::JStringToUtf8(env, jPolicy);
   e->SetDecodePolicy(sherpa_onnx::codec::ParsePolicy(p));
 }
 
@@ -745,7 +721,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     return map;
   };
   VideoExportOptions opts;
-  const std::string codec = JstringToStd(env, jCodec);
+  const std::string codec = sherpaonnx::JStringToUtf8(env, jCodec);
   if (!VideoCodecFromName(codec, &opts.codec)) {
     opts.codec = VideoCodec::H264;
   }
@@ -754,15 +730,15 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
   opts.toUs = toUs;
   opts.maxSide = maxSide;
   opts.decodePolicy =
-      sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jDecodePolicy));
+      sherpa_onnx::codec::ParsePolicy(sherpaonnx::JStringToUtf8(env, jDecodePolicy));
   opts.encodePolicy =
-      sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jEncodePolicy));
+      sherpa_onnx::codec::ParsePolicy(sherpaonnx::JStringToUtf8(env, jEncodePolicy));
 
-  const std::string audioSource = JstringToStd(env, jAudioSource);
+  const std::string audioSource = sherpaonnx::JStringToUtf8(env, jAudioSource);
   if (audioSource == "none") {
     opts.audioSource = ExportAudioSource::None;
   } else if (audioSource == "buffer") {
-    auto pcm = sherpa_onnx::video::mix::BufferMixSource(JstringToStd(env, jAudioBufferId));
+    auto pcm = sherpa_onnx::video::mix::BufferMixSource(sherpaonnx::JStringToUtf8(env, jAudioBufferId));
     if (!pcm.ok()) {
       return fail(pcm.status.errorCode.c_str(), pcm.status.errorMessage);
     }
@@ -770,7 +746,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     opts.audioPcm = std::move(pcm.value);
   } else if (audioSource == "mix") {
     // `jAudioBufferId` carries the mixer id for a mix.
-    const std::string mixerId = JstringToStd(env, jAudioBufferId);
+    const std::string mixerId = sherpaonnx::JStringToUtf8(env, jAudioBufferId);
     auto mixer = sherpa_onnx::video::mix::MixRegistry::Instance().Get(mixerId);
     if (!mixer || !mixer->plan()) {
       return fail(sherpa_onnx::video::mix::kErrMixNotFound, "audio mixer " + mixerId);
@@ -799,7 +775,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
   }
 
   opts.framing.numbers = ReadDoubleArray(env, jFraming);
-  opts.framing.canvasColor = JstringToStd(env, jCanvasColor);
+  opts.framing.canvasColor = sherpaonnx::JStringToUtf8(env, jCanvasColor);
 
   if (jOverlayPaths != nullptr && jOverlayTimes != nullptr &&
       jOverlayRects != nullptr) {
@@ -816,7 +792,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
       auto jPath =
           static_cast<jstring>(env->GetObjectArrayElement(jOverlayPaths, i));
       ExportOverlaySpec s;
-      s.imagePath = JstringToStd(env, jPath);
+      s.imagePath = sherpaonnx::JStringToUtf8(env, jPath);
       env->DeleteLocalRef(jPath);
       s.fromUs = times[static_cast<size_t>(i) * 2];
       s.toUs = times[static_cast<size_t>(i) * 2 + 1];
@@ -830,8 +806,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     }
   }
 
-  opts.textsJson = JstringToUtf8(env, jTextsJson);
-  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
+  opts.textsJson = JStringToUtf8(env, jTextsJson);
+  opts.compositionJson = JStringToUtf8(env, jCompositionJson);
 
   if (jTextCodecs != nullptr && jTextCueCounts != nullptr &&
       jTextCueTimes != nullptr && jTextCueTexts != nullptr) {
@@ -853,7 +829,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
       auto js = static_cast<jstring>(env->GetObjectArrayElement(arr, i));
       // Cue texts, titles, languages: standard UTF-8 into the samples (an
       // emoji in modified UTF-8 is two 3-byte surrogates, invalid in a file).
-      std::string s = JstringToUtf8(env, js);
+      std::string s = JStringToUtf8(env, js);
       env->DeleteLocalRef(js);
       return s;
     };
@@ -907,8 +883,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     }
   }
   auto st = VideoExportSession::Run(
-      JstringToStd(env, jId), JstringToStd(env, jOutPath),
-      JstringToStd(env, jFormat), opts, cancel,
+      sherpaonnx::JStringToUtf8(env, jId), sherpaonnx::JStringToUtf8(env, jOutPath),
+      sherpaonnx::JStringToUtf8(env, jFormat), opts, cancel,
       [&](int percent, int64_t encodedUs, ExportPhase phase) {
         if (progressGlobal == nullptr || progressMid == nullptr) {
           return;
@@ -962,7 +938,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeProbeVideoFile(
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   VideoFileProbe probe;
-  auto st = ProbeVideoFile(JstringToStd(env, jPath), &probe);
+  auto st = ProbeVideoFile(sherpaonnx::JStringToUtf8(env, jPath), &probe);
   if (!st.ok) {
     PutString(env, map, put, "errorCode", st.errorCode);
     PutString(env, map, put, "errorMessage", st.errorMessage);
@@ -1012,7 +988,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
   opts.fromUs = fromUs;
   opts.toUs = toUs;
   opts.maxSide = maxSide;
-  opts.decodePolicy = sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jDecodePolicy));
+  opts.decodePolicy = sherpa_onnx::codec::ParsePolicy(sherpaonnx::JStringToUtf8(env, jDecodePolicy));
   if (jSegments != nullptr) {
     const jsize n = env->GetArrayLength(jSegments);
     if (n % 3 != 0) {
@@ -1029,7 +1005,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
     }
   }
   opts.framing.numbers = ReadDoubleArray(env, jFraming);
-  opts.framing.canvasColor = JstringToStd(env, jCanvasColor);
+  opts.framing.canvasColor = sherpaonnx::JStringToUtf8(env, jCanvasColor);
   if (jOverlayPaths != nullptr && jOverlayTimes != nullptr && jOverlayRects != nullptr) {
     const jsize n = env->GetArrayLength(jOverlayPaths);
     if (env->GetArrayLength(jOverlayTimes) < n * 2 || env->GetArrayLength(jOverlayRects) < n * 5) {
@@ -1042,7 +1018,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
     for (jsize i = 0; i < n; ++i) {
       auto jPath = static_cast<jstring>(env->GetObjectArrayElement(jOverlayPaths, i));
       ExportOverlaySpec s;
-      s.imagePath = JstringToStd(env, jPath);
+      s.imagePath = sherpaonnx::JStringToUtf8(env, jPath);
       env->DeleteLocalRef(jPath);
       s.fromUs = times[static_cast<size_t>(i) * 2];
       s.toUs = times[static_cast<size_t>(i) * 2 + 1];
@@ -1055,10 +1031,10 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
       opts.overlays.push_back(std::move(s));
     }
   }
-  opts.textsJson = JstringToUtf8(env, jTextsJson);
-  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
+  opts.textsJson = JStringToUtf8(env, jTextsJson);
+  opts.compositionJson = JStringToUtf8(env, jCompositionJson);
   std::string imageId;
-  auto st = sherpa_onnx::video::RenderGpuExportStill(JstringToStd(env, jId), ptsUs, opts, &imageId);
+  auto st = sherpa_onnx::video::RenderGpuExportStill(sherpaonnx::JStringToUtf8(env, jId), ptsUs, opts, &imageId);
   if (!st.ok) {
     return fail(st.errorCode.c_str(), st.errorMessage);
   }
@@ -1077,7 +1053,7 @@ JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeGetMaxConcurrentVideoDecoders(
     JNIEnv* env, jclass, jstring jCodec, jint width, jint height, jdouble fps) {
   sherpa_onnx::video::compose::DecodeStream stream;
-  stream.codec = JstringToStd(env, jCodec);
+  stream.codec = sherpaonnx::JStringToUtf8(env, jCodec);
   if (stream.codec.empty()) stream.codec = "h264";
   stream.width = width > 0 ? width : 1280;
   stream.height = height > 0 ? height : 720;
@@ -1110,8 +1086,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeGetExportOutputSize(
   int h = 0;
   sherpa_onnx::video::compose::FramingWire framing;
   framing.numbers = ReadDoubleArray(env, jFraming);
-  framing.canvasColor = JstringToStd(env, jCanvasColor);
-  auto st = sherpa_onnx::video::ComputeExportOutputSize(JstringToStd(env, jId), maxSide, framing,
+  framing.canvasColor = sherpaonnx::JStringToUtf8(env, jCanvasColor);
+  auto st = sherpa_onnx::video::ComputeExportOutputSize(sherpaonnx::JStringToUtf8(env, jId), maxSide, framing,
                                                         &w, &h);
   if (!st.ok) {
     PutString(env, map, put, "errorCode", st.errorCode);
@@ -1142,7 +1118,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
   opts.fromUs = fromUs;
   opts.toUs = toUs;
   opts.maxSide = maxSide;
-  opts.decodePolicy = sherpa_onnx::codec::ParsePolicy(JstringToStd(env, jDecodePolicy));
+  opts.decodePolicy = sherpa_onnx::codec::ParsePolicy(sherpaonnx::JStringToUtf8(env, jDecodePolicy));
   if (jSegments != nullptr) {
     const jsize n = env->GetArrayLength(jSegments);
     if (n % 3 != 0) return fail(sherpa_onnx::video::kErrInvalidArgument, "segment array");
@@ -1157,8 +1133,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
     }
   }
   opts.framing.numbers = ReadDoubleArray(env, jFraming);
-  opts.framing.canvasColor = JstringToStd(env, jCanvasColor);
-  opts.compositionJson = JstringToUtf8(env, jCompositionJson);
+  opts.framing.canvasColor = sherpaonnx::JStringToUtf8(env, jCanvasColor);
+  opts.compositionJson = JStringToUtf8(env, jCompositionJson);
   std::vector<int64_t> times;
   if (jTimes != nullptr) {
     const jsize n = env->GetArrayLength(jTimes);
@@ -1167,7 +1143,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
     times.assign(v.begin(), v.end());
   }
   sherpa_onnx::video::GpuThumbnails th;
-  auto st = sherpa_onnx::video::RenderGpuThumbnails(JstringToStd(env, jId), times, opts, &th);
+  auto st = sherpa_onnx::video::RenderGpuThumbnails(sherpaonnx::JStringToUtf8(env, jId), times, opts, &th);
   if (!st.ok) return fail(st.errorCode, st.errorMessage);
   std::string j = "{\"imageBufferId\":\"" + th.imageBufferId +
                   "\",\"width\":" + std::to_string(th.width) +

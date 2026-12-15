@@ -8,7 +8,8 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.enhancement.core.EnhancementErrorCodes
 import com.sherpaonnx.enhancement.facade.SherpaOnnxEnhancementHelper
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.LiveAudioInput
 import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.livePipeline.cursorDone
@@ -38,8 +39,6 @@ class EnhancementPipelineWorker internal constructor(
 ) : StreamingPipelineWorker {
 
   override val pipelineId: String = UUID.randomUUID().toString()
-
-  private val gateKey = "online-enhancement:$instanceId"
 
   @Volatile
   override var isRunning: Boolean = false
@@ -128,10 +127,12 @@ class EnhancementPipelineWorker internal constructor(
   }
 
   private fun runLoop() {
-    val chunkSize = SherpaOnnxEnhancementHelper.frameShift(instanceId)
-    val sampleRate = SherpaOnnxEnhancementHelper.sampleRate(instanceId)
-    val drainScratch = FloatArray(chunkSize.coerceAtLeast(1))
     try {
+      // One native lease per call: a re-init or destroy of the instance stops this pipeline first
+      // (the registry's quiesce step) and waits for the call that runs.
+      val chunkSize = SherpaOnnxEnhancementHelper.frameShift(instanceId)
+      val sampleRate = SherpaOnnxEnhancementHelper.onlineSampleRate(instanceId)
+      val drainScratch = FloatArray(chunkSize.coerceAtLeast(1))
       while (loopActive) {
         processCommands()
 
@@ -139,28 +140,22 @@ class EnhancementPipelineWorker internal constructor(
         if (n <= 0) {
           // Finished and read to its end: end normally; released or moved first: fail.
           if (input.cursorDone()) {
-            if (NativeInstanceGate.beginUse(gateKey)) {
-              try {
-                val flushed = SherpaOnnxEnhancementHelper.flushOnline(instanceId)
-                if (flushed.samples.isNotEmpty()) {
-                  when (
-                    outputEntry.tryAppendSamples(
-                      flushed.samples,
-                      sampleRate,
-                      LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.ENHANCEMENT),
-                    )
-                  ) {
-                    LiveEntry.AppendResult.APPENDED -> {
-                      unitsWritten += flushed.samples.size
-                    }
-                    LiveEntry.AppendResult.BUFFER_FINALIZED -> {
-                      endOnRefusedOutput()
-                      break
-                    }
-                  }
+            val flushed = SherpaOnnxEnhancementHelper.flushOnline(instanceId)
+            if (flushed.samples.isNotEmpty()) {
+              when (
+                outputEntry.tryAppendSamples(
+                  flushed.samples,
+                  sampleRate,
+                  LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.ENHANCEMENT),
+                )
+              ) {
+                LiveEntry.AppendResult.APPENDED -> {
+                  unitsWritten += flushed.samples.size
                 }
-              } finally {
-                NativeInstanceGate.endUse(gateKey)
+                LiveEntry.AppendResult.BUFFER_FINALIZED -> {
+                  endOnRefusedOutput()
+                  break
+                }
               }
             }
             break
@@ -172,15 +167,7 @@ class EnhancementPipelineWorker internal constructor(
         }
         val chunk = if (n == drainScratch.size) drainScratch else drainScratch.copyOf(n)
 
-        if (!NativeInstanceGate.beginUse(gateKey)) {
-          loopActive = false
-          break
-        }
-        val denoised = try {
-          SherpaOnnxEnhancementHelper.runOnline(instanceId, chunk, sampleRate)
-        } finally {
-          NativeInstanceGate.endUse(gateKey)
-        }
+        val denoised = SherpaOnnxEnhancementHelper.runOnline(instanceId, chunk, sampleRate)
         if (denoised.samples.isNotEmpty()) {
           when (
             outputEntry.tryAppendSamples(
@@ -204,9 +191,13 @@ class EnhancementPipelineWorker internal constructor(
       }
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
-      // A refused write: a finalized output ends the pipeline normally, a released one fails it.
       val refusal = outputs.refusal(e)
-      if (refusal is OutputRefusal.Finalized) {
+      if (e is NativeCodedException && e.code == EnhancementErrorCodes.ENHANCEMENT_INSTANCE_NOT_FOUND) {
+        // The engine was destroyed or re-initialized under this worker (the registry closed the id
+        // before the stop reaches it): the pipeline ends as stopped, no error.
+        StreamingPipelineRegistry.noteStopped(pipelineId)
+      } else if (refusal is OutputRefusal.Finalized) {
+        // A refused write: a finalized output ends the pipeline normally, a released one fails it.
         outputFinalized = true
       } else {
         val failure = (refusal as? OutputRefusal.Gone)?.failure
@@ -240,32 +231,22 @@ class EnhancementPipelineWorker internal constructor(
       when (cmd) {
         is PipelineCommand.Flush -> {
           try {
-            if (!NativeInstanceGate.beginUse(gateKey)) {
-              cmd.completion.completeExceptionally(
-                IllegalStateException("Online enhancement instance released"),
-              )
-              continue
-            }
-            try {
-              val flushed = SherpaOnnxEnhancementHelper.flushOnline(instanceId)
-              if (flushed.samples.isNotEmpty()) {
-                when (
-                  outputEntry.tryAppendSamples(
-                    flushed.samples,
-                    SherpaOnnxEnhancementHelper.sampleRate(instanceId),
-                    LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.ENHANCEMENT),
-                  )
-                ) {
-                  LiveEntry.AppendResult.APPENDED -> {
-                    unitsWritten += flushed.samples.size
-                  }
-                  LiveEntry.AppendResult.BUFFER_FINALIZED -> endOnRefusedOutput()
+            val flushed = SherpaOnnxEnhancementHelper.flushOnline(instanceId)
+            if (flushed.samples.isNotEmpty()) {
+              when (
+                outputEntry.tryAppendSamples(
+                  flushed.samples,
+                  SherpaOnnxEnhancementHelper.onlineSampleRate(instanceId),
+                  LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.ENHANCEMENT),
+                )
+              ) {
+                LiveEntry.AppendResult.APPENDED -> {
+                  unitsWritten += flushed.samples.size
                 }
+                LiveEntry.AppendResult.BUFFER_FINALIZED -> endOnRefusedOutput()
               }
-              cmd.completion.complete(Unit)
-            } finally {
-              NativeInstanceGate.endUse(gateKey)
             }
+            cmd.completion.complete(Unit)
           } catch (e: Throwable) {
             cmd.completion.completeExceptionally(e)
           }
@@ -273,18 +254,8 @@ class EnhancementPipelineWorker internal constructor(
 
         is PipelineCommand.Reset -> {
           try {
-            if (!NativeInstanceGate.beginUse(gateKey)) {
-              cmd.completion.completeExceptionally(
-                IllegalStateException("Online enhancement instance released"),
-              )
-              continue
-            }
-            try {
-              SherpaOnnxEnhancementHelper.resetOnline(instanceId)
-              cmd.completion.complete(Unit)
-            } finally {
-              NativeInstanceGate.endUse(gateKey)
-            }
+            SherpaOnnxEnhancementHelper.resetOnline(instanceId)
+            cmd.completion.complete(Unit)
           } catch (e: Throwable) {
             cmd.completion.completeExceptionally(e)
           }

@@ -131,7 +131,7 @@ class LiveSegmentEntry(
       ) {
         lastSegmentEventEmitAtMs = now
         try {
-          SegmentBufferEventBridge.emitSegmentAppended?.invoke(
+          SegmentBufferEventBridge.emit(
             bufferId,
             record,
             segmentIndex,

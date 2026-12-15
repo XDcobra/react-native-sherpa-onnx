@@ -132,221 +132,62 @@ std::vector<sherpaonnx::model_detect::FileEntry> BuildFileEntriesFromPathLines(
     return entries;
 }
 
+// Thin wrappers over the production kind tables (sherpa-onnx-model-kinds.inc.h): the tests assert
+// against the same strings the bridges receive. Only the fixture CSV spelling "zipformer" for an
+// STT transducer is test-side.
 SttModelKind SttKindFromString(const std::string& modelType) {
-    std::string t = ToLower(Trim(modelType));
-    if (t == "transducer" || t == "zipformer") return SttModelKind::kTransducer;
-    if (t == "nemo_transducer") return SttModelKind::kNemoTransducer;
-    if (t == "paraformer") return SttModelKind::kParaformer;
-    if (t == "nemo_ctc") return SttModelKind::kNemoCtc;
-    if (t == "wenet_ctc") return SttModelKind::kWenetCtc;
-    if (t == "sense_voice") return SttModelKind::kSenseVoice;
-    if (t == "zipformer_ctc" || t == "ctc") return SttModelKind::kZipformerCtc;
-    if (t == "whisper") return SttModelKind::kWhisper;
-    if (t == "funasr_nano") return SttModelKind::kFunAsrNano;
-    if (t == "qwen3_asr") return SttModelKind::kQwen3Asr;
-    if (t == "cohere_transcribe") return SttModelKind::kCohereTranscribe;
-    if (t == "fire_red_asr") return SttModelKind::kFireRedAsr;
-    if (t == "moonshine") return SttModelKind::kMoonshine;
-    if (t == "moonshine_v2") return SttModelKind::kMoonshineV2;
-    if (t == "dolphin") return SttModelKind::kDolphin;
-    if (t == "canary") return SttModelKind::kCanary;
-    if (t == "omnilingual") return SttModelKind::kOmnilingual;
-    if (t == "medasr") return SttModelKind::kMedAsr;
-    if (t == "telespeech_ctc") return SttModelKind::kTeleSpeechCtc;
-    if (t == "tone_ctc") return SttModelKind::kToneCtc;
-    return SttModelKind::kUnknown;
+    if (ToLower(Trim(modelType)) == "zipformer") return SttModelKind::kTransducer;
+    return ParseSttModelType(modelType);
 }
+std::string SttKindToString(SttModelKind kind) { return SttModelKindToString(kind); }
 
-std::string SttKindToString(SttModelKind kind) {
-    switch (kind) {
-        case SttModelKind::kTransducer: return "transducer";
-        case SttModelKind::kNemoTransducer: return "nemo_transducer";
-        case SttModelKind::kParaformer: return "paraformer";
-        case SttModelKind::kNemoCtc: return "nemo_ctc";
-        case SttModelKind::kWenetCtc: return "wenet_ctc";
-        case SttModelKind::kSenseVoice: return "sense_voice";
-        case SttModelKind::kZipformerCtc: return "zipformer_ctc";
-        case SttModelKind::kWhisper: return "whisper";
-        case SttModelKind::kFunAsrNano: return "funasr_nano";
-        case SttModelKind::kQwen3Asr: return "qwen3_asr";
-        case SttModelKind::kCohereTranscribe: return "cohere_transcribe";
-        case SttModelKind::kFireRedAsr: return "fire_red_asr";
-        case SttModelKind::kMoonshine: return "moonshine";
-        case SttModelKind::kMoonshineV2: return "moonshine_v2";
-        case SttModelKind::kDolphin: return "dolphin";
-        case SttModelKind::kCanary: return "canary";
-        case SttModelKind::kOmnilingual: return "omnilingual";
-        case SttModelKind::kMedAsr: return "medasr";
-        case SttModelKind::kTeleSpeechCtc: return "telespeech_ctc";
-        case SttModelKind::kToneCtc: return "tone_ctc";
-        default: return "unknown";
-    }
-}
-
-TtsModelKind TtsKindFromString(const std::string& modelType) {
-    std::string t = ToLower(Trim(modelType));
-    if (t == "vits") return TtsModelKind::kVits;
-    if (t == "matcha") return TtsModelKind::kMatcha;
-    if (t == "kokoro") return TtsModelKind::kKokoro;
-    if (t == "kitten") return TtsModelKind::kKitten;
-    if (t == "pocket") return TtsModelKind::kPocket;
-    if (t == "zipvoice") return TtsModelKind::kZipvoice;
-    return TtsModelKind::kUnknown;
-}
-
-std::string TtsKindToString(TtsModelKind kind) {
-    switch (kind) {
-        case TtsModelKind::kVits: return "vits";
-        case TtsModelKind::kMatcha: return "matcha";
-        case TtsModelKind::kKokoro: return "kokoro";
-        case TtsModelKind::kKitten: return "kitten";
-        case TtsModelKind::kPocket: return "pocket";
-        case TtsModelKind::kZipvoice: return "zipvoice";
-        default: return "unknown";
-    }
-}
+TtsModelKind TtsKindFromString(const std::string& modelType) { return ParseTtsModelType(modelType); }
+std::string TtsKindToString(TtsModelKind kind) { return TtsModelKindToString(kind); }
 
 EnhancementModelKind EnhancementKindFromString(const std::string& modelType) {
-    std::string t = ToLower(Trim(modelType));
-    if (t == "gtcrn") return EnhancementModelKind::kGtcrn;
-    if (t == "dpdfnet") return EnhancementModelKind::kDpdfNet;
-    if (t == "voxlock") return EnhancementModelKind::kVoxLock;
-    return EnhancementModelKind::kUnknown;
+    return ParseEnhancementModelType(modelType);
 }
-
 std::string EnhancementKindToString(EnhancementModelKind kind) {
-    switch (kind) {
-        case EnhancementModelKind::kGtcrn:
-            return "gtcrn";
-        case EnhancementModelKind::kDpdfNet:
-            return "dpdfnet";
-        case EnhancementModelKind::kVoxLock:
-            return "voxlock";
-        default:
-            return "unknown";
-    }
+    return EnhancementModelKindToString(kind);
 }
 
 SeparationModelKind SeparationKindFromString(const std::string& modelType) {
-    std::string t = ToLower(Trim(modelType));
-    if (t == "spleeter") return SeparationModelKind::kSpleeter;
-    if (t == "uvr") return SeparationModelKind::kUvr;
-    return SeparationModelKind::kUnknown;
+    return ParseSeparationModelType(modelType);
 }
-
-std::string SeparationKindToString(SeparationModelKind kind) {
-    switch (kind) {
-        case SeparationModelKind::kSpleeter:
-            return "spleeter";
-        case SeparationModelKind::kUvr:
-            return "uvr";
-        default:
-            return "unknown";
-    }
-}
+std::string SeparationKindToString(SeparationModelKind kind) { return SeparationModelKindToString(kind); }
 
 SpeakerEmbeddingModelKind SpeakerEmbeddingKindFromString(const std::string& modelType) {
-    std::string t = ToLower(Trim(modelType));
-    if (t == "wespeaker") return SpeakerEmbeddingModelKind::kWespeaker;
-    if (t == "3d-speaker" || t == "3dspeaker") return SpeakerEmbeddingModelKind::k3dSpeaker;
-    if (t == "nemo") return SpeakerEmbeddingModelKind::kNemo;
-    return SpeakerEmbeddingModelKind::kUnknown;
+    return ParseSpeakerEmbeddingModelType(modelType);
 }
-
 std::string SpeakerEmbeddingKindToString(SpeakerEmbeddingModelKind kind) {
-    switch (kind) {
-        case SpeakerEmbeddingModelKind::kWespeaker:
-            return "wespeaker";
-        case SpeakerEmbeddingModelKind::k3dSpeaker:
-            return "3d-speaker";
-        case SpeakerEmbeddingModelKind::kNemo:
-            return "nemo";
-        default:
-            return "unknown";
-    }
+    return SpeakerEmbeddingModelKindToString(kind);
 }
 
 DiarizationModelKind DiarizationKindFromString(const std::string& modelType) {
-    std::string t = ToLower(Trim(modelType));
-    if (t == "pyannote") return DiarizationModelKind::kPyannote;
-    if (t == "reverb") return DiarizationModelKind::kReverb;
-    if (t == "sortformer") return DiarizationModelKind::kSortformer;
-    return DiarizationModelKind::kUnknown;
+    return ParseDiarizationModelType(modelType);
 }
-
 std::string DiarizationKindToString(DiarizationModelKind kind) {
-    switch (kind) {
-        case DiarizationModelKind::kPyannote:
-            return "pyannote";
-        case DiarizationModelKind::kReverb:
-            return "reverb";
-        case DiarizationModelKind::kSortformer:
-            return "sortformer";
-        default:
-            return "unknown";
-    }
+    return DiarizationModelKindToString(kind);
 }
 
-VadModelKind VadKindFromString(const std::string& modelType) {
-    std::string t = ToLower(Trim(modelType));
-    if (t == "silero_vad") return VadModelKind::kSileroVad;
-    if (t == "ten_vad") return VadModelKind::kTenVad;
-    return VadModelKind::kUnknown;
-}
-
-std::string VadKindToString(VadModelKind kind) {
-    switch (kind) {
-        case VadModelKind::kSileroVad:
-            return "silero_vad";
-        case VadModelKind::kTenVad:
-            return "ten_vad";
-        default:
-            return "unknown";
-    }
-}
+VadModelKind VadKindFromString(const std::string& modelType) { return ParseVadModelType(modelType); }
+std::string VadKindToString(VadModelKind kind) { return VadModelKindToString(kind); }
 
 PunctuationModelKind PunctuationKindFromString(const std::string& modelType) {
-    std::string t = ToLower(Trim(modelType));
-    if (t == "ct_transformer") return PunctuationModelKind::kCtTransformer;
-    if (t == "cnn_bilstm") return PunctuationModelKind::kCnnBilstm;
-    return PunctuationModelKind::kUnknown;
+    return ParsePunctuationModelType(modelType);
 }
-
 std::string PunctuationKindToString(PunctuationModelKind kind) {
-    switch (kind) {
-        case PunctuationModelKind::kCtTransformer:
-            return "ct_transformer";
-        case PunctuationModelKind::kCnnBilstm:
-            return "cnn_bilstm";
-        default:
-            return "unknown";
-    }
+    return PunctuationModelKindToString(kind);
 }
 
-OcrModelKind OcrKindFromString(const std::string& modelType) {
-    return sherpaonnx::ParseOcrModelType(modelType);
-}
-
-std::string OcrKindToString(OcrModelKind kind) {
-    return sherpaonnx::OcrModelKindToLiteral(kind);
-}
+OcrModelKind OcrKindFromString(const std::string& modelType) { return ParseOcrModelType(modelType); }
+std::string OcrKindToString(OcrModelKind kind) { return OcrModelKindToString(kind); }
 
 AudioTaggingModelKind AudioTaggingKindFromString(const std::string& modelType) {
-    std::string t = ToLower(Trim(modelType));
-    if (t == "ced") return AudioTaggingModelKind::kCed;
-    if (t == "zipformer") return AudioTaggingModelKind::kZipformer;
-    return AudioTaggingModelKind::kUnknown;
+    return ParseAudioTaggingModelType(modelType);
 }
-
 std::string AudioTaggingKindToString(AudioTaggingModelKind kind) {
-    switch (kind) {
-        case AudioTaggingModelKind::kCed:
-            return "ced";
-        case AudioTaggingModelKind::kZipformer:
-            return "zipformer";
-        default:
-            return "unknown";
-    }
+    return AudioTaggingModelKindToString(kind);
 }
 
 }  // namespace model_detect_test

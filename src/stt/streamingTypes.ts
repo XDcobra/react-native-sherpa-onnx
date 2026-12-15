@@ -37,7 +37,7 @@ export const STREAMING_STT_MODEL_TYPES: readonly StreamingSttModelType[] = [
 ] as const;
 
 /**
- * Single endpoint rule (Kotlin EndpointRule).
+ * Single endpoint rule.
  * Used to detect end of utterance in streaming recognition.
  */
 export interface EndpointRule {
@@ -50,7 +50,7 @@ export interface EndpointRule {
 }
 
 /**
- * Endpoint detection config (Kotlin EndpointConfig).
+ * Endpoint detection config.
  * Three rules; first match determines end of utterance.
  */
 export interface EndpointConfig {
@@ -66,17 +66,17 @@ export interface EndpointConfig {
  * Options shared by auto and custom streaming STT initialization.
  */
 export interface StreamingSttInitializeOptionsBase {
-  /** Enable endpoint detection. Default: true. */
+  /** Enable endpoint detection. Default: true */
   enableEndpoint?: boolean;
-  /** Endpoint rules. Defaults match Kotlin (rule1: 2.4s silence, rule2: 1.4s + speech, rule3: 20s max). */
+  /** Endpoint rules. Native defaults, the same on both platforms (rule1: 2.4s silence, rule2: 1.4s + speech, rule3: 20s max). A negative time is unset; a non-finite one rejects the init. */
   endpointConfig?: EndpointConfig;
-  /** Decoding method. Default: "greedy_search". */
+  /** Decoding method. Default: 'greedy_search' */
   decodingMethod?: 'greedy_search' | 'modified_beam_search';
-  /** Max active paths for beam search. Default: 4. */
+  /** Max active paths for beam search (whole number, below 1 = the default). Default: 4 */
   maxActivePaths?: number;
-  /** Path to hotwords file (transducer/nemo_transducer). */
-  hotwordsFile?: string;
-  /** Hotwords score. Default: 1.5. */
+  /** Hotwords file (transducer/nemo_transducer), a {@link FileSource} like offline STT. */
+  hotwordsFile?: FileSource;
+  /** Hotwords score (any number, negative values included). Default: 1.5 */
   hotwordsScore?: number;
   /**
    * How hotword phrases are split into model tokens (transducer / nemo_transducer).
@@ -92,7 +92,7 @@ export interface StreamingSttInitializeOptionsBase {
    * Wins over `customConfig.bpeVocab` and over a `bpe.vocab` found in the model directory.
    */
   bpeVocab?: FileSource;
-  /** Number of threads for inference. Default: 1. */
+  /** Number of threads for inference (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -100,18 +100,19 @@ export interface StreamingSttInitializeOptionsBase {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
-  /** Path(s) to rule FSTs for ITN. */
-  ruleFsts?: string;
-  /** Path(s) to rule FARs for ITN. */
-  ruleFars?: string;
+  /** Rule FST file(s) for ITN: one {@link FileSource} or a list, like offline STT. */
+  ruleFsts?: FileSource | readonly FileSource[];
+  /** Rule FAR file(s) for ITN: one {@link FileSource} or a list, like offline STT. */
+  ruleFars?: FileSource | readonly FileSource[];
   /**
-   * Feature extraction dither. **Android:** applied natively. **iOS:** ignored (C/CXX API has no
-   * `dither` on `FeatureConfig`); library default applies.
+   * Feature extraction dither (number ≥ 0; negative rejects with STT_INVALID_ARGUMENT).
+   * Accepted; currently has no effect on either platform (the sherpa-onnx C/CXX API has no
+   * `dither` on `FeatureConfig`, so the library default applies). Default: 0.0
    */
   dither?: number;
-  /** Blank penalty. */
+  /** Blank penalty (any number, negative values included). Default: 0.0 */
   blankPenalty?: number;
-  /** Enable debug logging. Default: false. */
+  /** Enable debug logging. Default: false */
   debug?: boolean;
 }
 
@@ -145,7 +146,11 @@ export type StreamingSttInitializeOptions =
 
 /** Options for starting a native **streaming (online)** STT pipeline worker. */
 export interface SttPipelineOptions {
-  /** Samples drained per worker loop. Default: 6400. Not used by offline live-overload STT. */
+  /**
+   * Samples drained per worker loop. Default: 6400; a value <= 0 also gives 6400. A value that is
+   * not a whole number, or above 30 s of audio at the model rate, rejects the start with
+   * `STT_INVALID_ARGUMENT`. Not used by offline live-overload STT.
+   */
   chunkSize?: number;
 }
 
@@ -174,7 +179,7 @@ export interface StreamingSttEngine {
    * - drains audio from a live audio buffer
    * - runs online recognizer decode loop
    * - writes partials + committed segments to a live text buffer
-   * @throws {Error} `STT_PIPELINE_INSTANCE_NOT_FOUND` — engine was destroyed.
+   * @throws {Error} `STT_INSTANCE_NOT_FOUND` — engine was destroyed, or its re-init failed.
    * @throws {Error} `STT_BUFFER_NOT_FOUND` — live audio or text buffer is unknown or released.
    * @throws {Error} `AUDIO_BUFFER_INVALIDATED` — a live audio buffer was moved into an offline buffer before the pipeline started.
    * @throws {Error} `STT_BUFFER_KIND_MISMATCH` — buffer is not the required live kind.

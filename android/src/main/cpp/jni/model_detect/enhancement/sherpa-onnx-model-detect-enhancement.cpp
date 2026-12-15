@@ -1,5 +1,6 @@
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-detect-helper.h"
+#include "onnx-model-metadata.h"
 #include "sherpa-onnx-catalog-metadata.h"
 #include "sherpa-onnx-enhancement-catalog-metadata.h"
 #include "sherpa-onnx-enhancement-online-guard.h"
@@ -17,26 +18,6 @@ using sherpaonnx::enhancement::online_guard::IsStreamingCandidate;
 using sherpaonnx::enhancement::online_guard::LooksLikeAbsolutePath;
 using sherpaonnx::enhancement::online_guard::RunOnlineCompatibilityGuard;
 
-sherpaonnx::EnhancementModelKind ParseEnhancementModelType(const std::string& modelType) {
-    if (modelType == "gtcrn") return sherpaonnx::EnhancementModelKind::kGtcrn;
-    if (modelType == "dpdfnet") return sherpaonnx::EnhancementModelKind::kDpdfNet;
-    if (modelType == "voxlock") return sherpaonnx::EnhancementModelKind::kVoxLock;
-    return sherpaonnx::EnhancementModelKind::kUnknown;
-}
-
-const char* EnhancementKindToTag(sherpaonnx::EnhancementModelKind kind) {
-    switch (kind) {
-        case sherpaonnx::EnhancementModelKind::kGtcrn:
-            return "gtcrn";
-        case sherpaonnx::EnhancementModelKind::kDpdfNet:
-            return "dpdfnet";
-        case sherpaonnx::EnhancementModelKind::kVoxLock:
-            return "voxlock";
-        default:
-            return "unknown";
-    }
-}
-
 void AppendUniqueDetectionSource(
     std::vector<sherpaonnx::DetectionSource>& out,
     sherpaonnx::DetectionSource s
@@ -50,9 +31,7 @@ std::vector<sherpaonnx::EnhancementModelKind> GetKindsFromDirNameEnhancement(
     const std::string& modelDir
 ) {
     std::vector<sherpaonnx::EnhancementModelKind> out;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 
     auto add = [&out](sherpaonnx::EnhancementModelKind k) {
         if (std::find(out.begin(), out.end(), k) == out.end()) {
@@ -80,19 +59,19 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
 ) {
     sherpaonnx::EnhancementDetectResult result;
 
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
         std::vector<sherpaonnx::EnhancementModelKind> nameKinds =
             GetKindsFromDirNameEnhancement(modelDir);
         for (sherpaonnx::EnhancementModelKind k : nameKinds) {
-            result.detectedModels.push_back({EnhancementKindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::EnhancementModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "Enhancement: heuristic name-only detection cannot validate model files; run filesystem-backed detection for full validation and streaming guard checks.";
         if (requestedModelType != "auto") {
-            sherpaonnx::EnhancementModelKind selected = ParseEnhancementModelType(requestedModelType);
+            sherpaonnx::EnhancementModelKind selected = sherpaonnx::ParseEnhancementModelType(requestedModelType);
             if (selected == sherpaonnx::EnhancementModelKind::kUnknown) {
                 result.error = "Enhancement: unknown model type: " + requestedModelType;
                 return result;
@@ -101,7 +80,7 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
             result.selectedKind = selected;
             result.isStreaming = IsStreamingCandidate(selected);
             result.detectedModels.clear();
-            result.detectedModels.push_back({EnhancementKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::EnhancementModelKindToString(selected), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             return result;
@@ -133,27 +112,31 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
     std::string genericModel =
         FindOnnxByAnyToken(files, {"model"}, quantization);
     if (genericModel.empty()) {
-        std::vector<std::string> onnxCandidates;
+        std::vector<std::string> onnxPaths;
+        std::vector<std::string> onnxNames;
         for (const auto& f : files) {
             bool isOnnx = (f.nameLower.size() > 5 && f.nameLower.substr(f.nameLower.size() - 5) == ".onnx") ||
                           (f.nameLower.size() > 4 && f.nameLower.substr(f.nameLower.size() - 4) == ".ort");
-            if (isOnnx && (quantization.empty() || quantization == "auto" || MatchesQuantization(f.nameLower, quantization))) {
-                onnxCandidates.push_back(f.path);
+            if (isOnnx) {
+                onnxPaths.push_back(f.path);
+                onnxNames.push_back(f.nameLower);
             }
         }
-        if (onnxCandidates.size() == 1) {
-            genericModel = onnxCandidates[0];
+        // A single model of the requested variant, else a single model of the pack.
+        const std::vector<size_t> preferred = PreferQuantizedIndices(onnxNames, quantization);
+        if (preferred.size() == 1) {
+            genericModel = onnxPaths[preferred[0]];
         }
     }
 
     if (!gtcrnModel.empty()) {
-        result.detectedModels.push_back({"gtcrn", modelDir});
+        result.detectedModels.push_back({sherpaonnx::EnhancementModelKindToString(sherpaonnx::EnhancementModelKind::kGtcrn), modelDir});
     }
     if (!dpdfnetModel.empty()) {
-        result.detectedModels.push_back({"dpdfnet", modelDir});
+        result.detectedModels.push_back({sherpaonnx::EnhancementModelKindToString(sherpaonnx::EnhancementModelKind::kDpdfNet), modelDir});
     }
     if (hasVoxLockPair || !enrollModel.empty() || !chunkModel.empty()) {
-        result.detectedModels.push_back({"voxlock", modelDir});
+        result.detectedModels.push_back({sherpaonnx::EnhancementModelKindToString(sherpaonnx::EnhancementModelKind::kVoxLock), modelDir});
     }
 
     sherpaonnx::EnhancementModelKind selected = sherpaonnx::EnhancementModelKind::kUnknown;
@@ -194,12 +177,27 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
             selected = sherpaonnx::EnhancementModelKind::kVoxLock;
             AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
         } else if (!genericModel.empty()) {
-            selected = sherpaonnx::EnhancementModelKind::kGtcrn;
-            gtcrnModel = genericModel;
-            AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
+            // A bare model.onnx / single .onnx is claimed only when its metadata says which
+            // enhancement model it is; any other single ONNX file (ASR, speaker, ...) is not.
+            sherpaonnx::model_detect::OnnxMetadataCache metadata;
+            const auto& props = metadata.Props(genericModel);
+            const auto it = props.find("model_type");
+            const auto metaKind = it == props.end()
+                ? sherpaonnx::EnhancementModelKind::kUnknown
+                : sherpaonnx::ParseEnhancementModelType(it->second);
+            if (metaKind == sherpaonnx::EnhancementModelKind::kGtcrn) {
+                selected = metaKind;
+                gtcrnModel = genericModel;
+            } else if (metaKind == sherpaonnx::EnhancementModelKind::kDpdfNet) {
+                selected = metaKind;
+                dpdfnetModel = genericModel;
+            }
+            if (selected != sherpaonnx::EnhancementModelKind::kUnknown) {
+                AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
+            }
         }
     } else {
-        selected = ParseEnhancementModelType(requestedModelType);
+        selected = sherpaonnx::ParseEnhancementModelType(requestedModelType);
         if (selected == sherpaonnx::EnhancementModelKind::kUnknown) {
             result.error = "Enhancement: unknown model type: " + requestedModelType;
             return result;
@@ -246,7 +244,7 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
             if (!guard.passed) {
                 result.isStreaming = false;
                 result.error = "Enhancement: online compatibility guard failed for " +
-                               std::string(EnhancementKindToTag(selected)) +
+                               std::string(sherpaonnx::EnhancementModelKindToString(selected)) +
                                " model '" + result.paths.model + "': " +
                                (guard.error.empty() ? "unknown reason" : guard.error);
                 return result;
@@ -291,7 +289,7 @@ EnhancementDetectResult DetectEnhancementModel(
 
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "Enhancement: modelDir and assetName are both empty";

@@ -2,6 +2,7 @@ package com.sherpaonnx.diarization.facade
 
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -10,6 +11,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.diarization.core.DiarizationErrorCodes
@@ -19,7 +21,7 @@ import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.segment.pipeline.SegmentPipelineException
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.segment.pipeline.SegmentRecord
-import com.sherpaonnx.lifecycle.InstanceSerialRunner
+import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.LiveBufKind
@@ -30,9 +32,10 @@ import com.sherpaonnx.livePipeline.LiveStartSpec
 import com.sherpaonnx.livePipeline.claimInput
 import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class SherpaOnnxDiarizationHelper(
+  moduleInvalidated: AtomicBoolean,
   @Suppress("UnusedPrivateProperty")
   private val context: ReactApplicationContext,
   private val nativeDetectDiarizationModel: (
@@ -42,16 +45,17 @@ internal class SherpaOnnxDiarizationHelper(
     quantization: String?,
   ) -> HashMap<String, Any>?,
 ) {
-  private val runner = InstanceSerialRunner("sherpa-diarization")
+  /**
+   * The live pipeline of each streaming instance (busy policy of its start: a new start stops the
+   * running pipeline of the instance after its buffer check; stopped by the registry's quiesce step
+   * before a re-init or a destroy releases the engine).
+   */
+  private val livePipelines = InstancePipelines(moduleInvalidated)
 
-  /** The model sample rate of each streaming instance (its init result); a start checks it. */
-  private val streamingSampleRates = ConcurrentHashMap<String, Int>()
-
-  /** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
-  private val livePipelines = InstancePipelines()
-
+  /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
-    runner.shutdownNow()
+    livePipelines.stopAll()
+    nativeShutdownAll()
   }
 
   fun detectDiarizationModel(
@@ -82,96 +86,49 @@ internal class SherpaOnnxDiarizationHelper(
     }
   }
 
+  /**
+   * A converter only: the shared C++ checks the id, resolves the options
+   * (diarization/sherpa-onnx-diarization-offline-init.h: rows, the two model paths), re-inits the
+   * id in the engine registry and names the code of a failure (the diarization code row). The
+   * quantization of the models is applied by the TS layer when it resolves a model source.
+   */
   fun initializeDiarization(
     instanceId: String,
     options: ReadableMap,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    val segmentationModel = options.getString("segmentationModel")?.trim().orEmpty()
-    val embeddingModel = options.getString("embeddingModel")?.trim().orEmpty()
-    if (segmentationModel.isEmpty() || embeddingModel.isEmpty()) {
+    val optionMap = typedOptionMap(options)
+    try {
+      @Suppress("UNCHECKED_CAST")
+      val result = nativeInitializeDiarization(instanceId, optionMap, Runnable { nativeCancelDiarization(instanceId) }) as? HashMap<String, Any>
+      if (result == null) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_INIT_FAILED, "Diarization initialization returned null")
+        return
+      }
+      if (result["success"] as? Boolean != true) {
+        val message =
+          (result["error"] as? String)?.takeIf { it.isNotBlank() } ?: "Failed to initialize diarization"
+        Log.e(DiarizationErrorCodes.TAG, "initializeDiarization failed: instanceId=$instanceId error=$message")
+        ProviderErrors.rejectInitFailure(
+          promise,
+          result["code"] as? String ?: DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
+          message,
+          ProviderErrors.reportOf(result),
+        )
+        return
+      }
+      Log.i(
+        DiarizationErrorCodes.TAG,
+        "initializeDiarization ok: instanceId=$instanceId sampleRate=${result["sampleRate"]}",
+      )
+      promise.resolve(initResultToWritable(result))
+    } catch (e: Exception) {
+      Log.e(DiarizationErrorCodes.TAG, "Failed to initialize diarization", e)
       promise.reject(
         DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
-        "segmentationModel and embeddingModel are required",
+        "Failed to initialize diarization: ${e.message}",
+        e,
       )
-      return
-    }
-
-    val windowShiftRatio = optDouble(options, "windowShiftRatio", 0.1)
-    val numClusters = optDouble(options, "numClusters", -1.0).toInt()
-    val threshold = optDouble(options, "threshold", 0.5).toFloat()
-    val computeConfidence =
-      options.hasKey("computeConfidence") &&
-        !options.isNull("computeConfidence") &&
-        options.getBoolean("computeConfidence")
-    // Policy thresholds cross the bridge in ms; sherpa takes seconds.
-    val minDurationOn = (optDouble(options, "minDurationOnMs", 300.0) / 1000.0).toFloat()
-    val minDurationOff = (optDouble(options, "minDurationOffMs", 500.0) / 1000.0).toFloat()
-    val minActiveRatio = optDouble(options, "minActiveRatio", 0.2).toFloat()
-    val numThreads = optDouble(options, "numThreads", 1.0).toInt().coerceAtLeast(1)
-    val provider = options.getString("provider")?.trim()?.takeIf { it.isNotEmpty() }
-    val debug =
-      options.hasKey("debug") && !options.isNull("debug") && options.getBoolean("debug")
-
-    runner.run("diarization:$instanceId") {
-      try {
-        val result = nativeInitializeDiarization(
-          instanceId,
-          segmentationModel,
-          embeddingModel,
-          windowShiftRatio.toFloat(),
-          numClusters,
-          threshold,
-          computeConfidence,
-          minDurationOn,
-          minDurationOff,
-          minActiveRatio,
-          numThreads,
-          provider,
-          debug,
-        )
-        if (result == null) {
-          promise.reject(
-            DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
-            "Diarization initialization returned null",
-          )
-          return@run
-        }
-        val success = result["success"] as? Boolean ?: false
-        if (!success) {
-          val error = result["error"] as? String
-          val errorCode = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() }
-            ?: DiarizationErrorCodes.DIARIZATION_INIT_FAILED
-          Log.e(
-            DiarizationErrorCodes.TAG,
-            "initializeDiarization failed: instanceId=$instanceId error=$error",
-          )
-          ProviderErrors.rejectInit(
-            promise,
-            result,
-            errorCode,
-            error?.takeIf { it.isNotBlank() } ?: "Failed to initialize diarization",
-            providerCode = "DIARIZATION_PROVIDER_FAILED",
-          )
-          return@run
-        }
-        Log.i(
-          DiarizationErrorCodes.TAG,
-          "initializeDiarization ok: instanceId=$instanceId sampleRate=${result["sampleRate"]}",
-        )
-        promise.resolve(initResultToWritable(result))
-      } catch (e: Exception) {
-        Log.e(DiarizationErrorCodes.TAG, "Failed to initialize diarization", e)
-        promise.reject(
-          DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
-          "Failed to initialize diarization: ${e.message}",
-          e,
-        )
-      }
     }
   }
 
@@ -183,8 +140,11 @@ internal class SherpaOnnxDiarizationHelper(
     operationId: String?,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
+    // The instance first (blank id, no usable engine: coded), then the arguments.
+    try {
+      nativeCheckInstance(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     if (audioInBufferId.isBlank()) {
@@ -194,35 +154,22 @@ internal class SherpaOnnxDiarizationHelper(
       )
       return
     }
-    if (!audioInBufferId.startsWith("off_")) {
+    if (segmentsOutBufferId.isBlank()) {
       promise.reject(
-        DiarizationErrorCodes.DIARIZATION_FAILED,
-        "Expected offline audio buffer (off_*) for audioIn, got: $audioInBufferId",
-      )
-      return
-    }
-    if (segmentsOutBufferId.isBlank() || !segmentsOutBufferId.startsWith("seg_off_")) {
-      promise.reject(
-        DiarizationErrorCodes.DIARIZATION_FAILED,
-        "Expected empty offline segment buffer (seg_off_*) for segmentsOut, got: $segmentsOutBufferId",
+        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
+        "segmentsOutBufferId is required",
       )
       return
     }
 
-    runner.run("diarization:$instanceId") {
+    run {
       try {
-        val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
-        if (audioInEntry == null) {
+        // One shared preflight (the input: kind, existence, not empty), the same on both platforms.
+        OfflineRun.preflight(OfflineRun.DIARIZATION, audioInBufferId)
+        if (!segmentsOutBufferId.startsWith("seg_off_")) {
           promise.reject(
-            DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
-            "Offline audio buffer not found: $audioInBufferId",
-          )
-          return@run
-        }
-        if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-          promise.reject(
-            DiarizationErrorCodes.DIARIZATION_FAILED,
-            "Input offline audio buffer is empty: $audioInBufferId",
+            DiarizationErrorCodes.DIARIZATION_BUFFER_KIND_MISMATCH,
+            "Expected an offline segment buffer (seg_off_*) for segmentsOut, got: $segmentsOutBufferId",
           )
           return@run
         }
@@ -235,19 +182,13 @@ internal class SherpaOnnxDiarizationHelper(
           )
           return@run
         }
-        if (offlineOut.snapshotSegments().isNotEmpty()) {
-          promise.reject(
-            DiarizationErrorCodes.DIARIZATION_FAILED,
-            "segmentOut must be an empty offline segment buffer",
-          )
-          return@run
-        }
+        // The segment output is still empty (shared preflight, SEGMENT_INVALID_STATE otherwise).
+        OfflineRun.preflight(OfflineRun.DIARIZATION, "", segmentOutBufferId = segmentsOutBufferId)
 
         Log.i(
           DiarizationErrorCodes.TAG,
           "diarizeOffline: instanceId=$instanceId audioIn=$audioInBufferId " +
-            "segmentsOut=$segmentsOutBufferId " +
-            "numSamples=${audioInEntry.numSamples} sampleRate=${audioInEntry.sampleRate}",
+            "segmentsOut=$segmentsOutBufferId",
         )
         val result = nativeProcessDiarizationFromBuffer(
           instanceId,
@@ -267,17 +208,9 @@ internal class SherpaOnnxDiarizationHelper(
           val error = result["error"] as? String
           val errorCode = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() }
             ?: DiarizationErrorCodes.DIARIZATION_FAILED
-          val code =
-            if (errorCode == DiarizationErrorCodes.DIARIZATION_CANCELLED ||
-              error?.contains("cancel", ignoreCase = true) == true
-            ) {
-              DiarizationErrorCodes.DIARIZATION_CANCELLED
-            } else {
-              errorCode
-            }
           ProviderErrors.reject(
             promise,
-            code,
+            errorCode,
             error?.takeIf { it.isNotBlank() } ?: "Diarization process failed",
           )
           return@run
@@ -285,7 +218,8 @@ internal class SherpaOnnxDiarizationHelper(
 
         val sampleRate =
           (result["sampleRate"] as? Number)?.toInt()?.takeIf { it > 0 }
-            ?: audioInEntry.sampleRate
+            ?: (result["inputSampleRate"] as? Number)?.toInt()?.takeIf { it > 0 }
+            ?: throw IllegalStateException("Diarization result carries no sample rate")
         @Suppress("UNCHECKED_CAST")
         val segments =
           result["segments"] as? ArrayList<HashMap<String, Any>> ?: arrayListOf()
@@ -334,7 +268,7 @@ internal class SherpaOnnxDiarizationHelper(
         promise.resolve(processResultToWritableWritten(result, records.size, sampleRate))
       } catch (e: NativeCodedException) {
         // The input buffer itself failed (missing, file changed in place, bad range).
-        promise.reject(e.code, e.message, e)
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         Log.e(DiarizationErrorCodes.TAG, "diarizeOffline failed", e)
         promise.reject(
@@ -353,11 +287,14 @@ internal class SherpaOnnxDiarizationHelper(
     computeConfidence: Boolean,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
+    // The instance first (blank id, no usable engine: coded), then the arguments.
+    try {
+      nativeCheckInstance(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
-    runner.run("diarization:$instanceId") {
+    run {
       try {
         val result = nativeReclusterDiarization(
           instanceId,
@@ -376,7 +313,7 @@ internal class SherpaOnnxDiarizationHelper(
         if (!success) {
           val error = result["error"] as? String
           val errorCode = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() }
-            ?: DiarizationErrorCodes.DIARIZATION_NOT_INITIALIZED
+            ?: DiarizationErrorCodes.DIARIZATION_FAILED
           ProviderErrors.reject(
             promise,
             errorCode,
@@ -385,6 +322,8 @@ internal class SherpaOnnxDiarizationHelper(
           return@run
         }
         promise.resolve(processResultToWritable(result))
+      } catch (e: NativeCodedException) {
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         Log.e(DiarizationErrorCodes.TAG, "reclusterDiarization failed", e)
         promise.reject(
@@ -397,18 +336,18 @@ internal class SherpaOnnxDiarizationHelper(
   }
 
   fun getDiarizationClusterEmbeddings(instanceId: String, promise: Promise) {
-    if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
+    // The instance first (blank id, no usable engine: coded), then the arguments.
+    try {
+      nativeCheckInstance(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
-    runner.run("diarization:$instanceId") {
+    run {
       try {
         val list = nativeGetClusterEmbeddings(instanceId)
         if (list == null) {
-          promise.reject(
-            DiarizationErrorCodes.DIARIZATION_NOT_INITIALIZED,
-            "Diarization instance not found: $instanceId",
-          )
+          promise.reject(DiarizationErrorCodes.DIARIZATION_FAILED, "Cluster embeddings returned null")
           return@run
         }
         val arr = Arguments.createArray()
@@ -427,6 +366,8 @@ internal class SherpaOnnxDiarizationHelper(
           arr.pushMap(map)
         }
         promise.resolve(arr)
+      } catch (e: NativeCodedException) {
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         Log.e(DiarizationErrorCodes.TAG, "getDiarizationClusterEmbeddings failed", e)
         promise.reject(
@@ -458,31 +399,21 @@ internal class SherpaOnnxDiarizationHelper(
   }
 
   fun destroyDiarization(instanceId: String, promise: Promise) {
-    if (instanceId.isBlank()) {
+    try {
+      // The deferred-free destroy: native drops the id at once (no new use), the quiesce cancels the
+      // offline runs of the id (they reject DIARIZATION_CANCELLED), and the engine is released when
+      // the last running use ends. Never waits, never busy.
+      nativeUnloadDiarization(instanceId, Runnable { nativeCancelDiarization(instanceId) })
       promise.resolve(null)
-      return
-    }
-    runner.run("diarization:$instanceId") {
-      try {
-        nativeUnloadDiarization(instanceId)
-        promise.resolve(null)
-      } catch (e: Exception) {
-        Log.e(DiarizationErrorCodes.TAG, "destroyDiarization failed", e)
-        promise.reject(
-          DiarizationErrorCodes.DIARIZATION_FAILED,
-          "Failed to unload diarization: ${e.message}",
-          e,
-        )
-      }
-    }
-  }
-
-  private fun optDouble(options: ReadableMap, key: String, default: Double): Double {
-    if (!options.hasKey(key) || options.isNull(key)) return default
-    return try {
-      options.getDouble(key)
-    } catch (_: Exception) {
-      default
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+    } catch (e: Exception) {
+      Log.e(DiarizationErrorCodes.TAG, "destroyDiarization failed", e)
+      promise.reject(
+        DiarizationErrorCodes.DIARIZATION_DESTROY_FAILED,
+        "Failed to unload diarization: ${e.message}",
+        e,
+      )
     }
   }
 
@@ -629,102 +560,57 @@ internal class SherpaOnnxDiarizationHelper(
     return map
   }
 
+  /**
+   * A converter only (see [initializeDiarization]); the streaming engine's rows live in
+   * diarization/sherpa-onnx-diarization-streaming-init.h. The registry's quiesce step stops the
+   * live pipeline before a re-init releases the engine.
+   */
   fun initializeStreamingDiarization(
     instanceId: String,
     options: ReadableMap,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    val model = options.getString("model")?.trim().orEmpty()
-    if (model.isEmpty()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_INIT_FAILED, "model path is required")
-      return
-    }
-    val metadata = options.getString("metadata")?.trim()?.takeIf { it.isNotEmpty() }
-    val numThreads = optDouble(options, "numThreads", 1.0).toInt().coerceAtLeast(1)
-    val provider = options.getString("provider")?.trim()?.takeIf { it.isNotEmpty() }
-    val debug = options.hasKey("debug") && !options.isNull("debug") && options.getBoolean("debug")
-    val onset = optDouble(options, "onset", 0.5).toFloat()
-    val offset = optDouble(options, "offset", 0.5).toFloat()
-    // Padding crosses in µs, thresholds in ms; sherpa takes seconds.
-    val padOnset = (optDouble(options, "padOnsetUs", 0.0) / 1_000_000.0).toFloat()
-    val padOffset = (optDouble(options, "padOffsetUs", 0.0) / 1_000_000.0).toFloat()
-    val minDurationOn = (optDouble(options, "minDurationOnMs", 0.0) / 1000.0).toFloat()
-    val minDurationOff = (optDouble(options, "minDurationOffMs", 500.0) / 1000.0).toFloat()
-    val medianWindow = optDouble(options, "medianWindow", 11.0).toInt().coerceAtLeast(1)
-    val chunkLen = if (options.hasKey("chunkLen") && !options.isNull("chunkLen")) options.getInt("chunkLen") else -1
-    val rightContext = if (options.hasKey("rightContext") && !options.isNull("rightContext")) options.getInt("rightContext") else -1
-    val fifoLen = if (options.hasKey("fifoLen") && !options.isNull("fifoLen")) options.getInt("fifoLen") else -1
-    val latencyPreset = options.getString("latencyPreset")?.trim()?.takeIf { it.isNotEmpty() }
-
-    runner.run("streamingDiarization:$instanceId") {
-      try {
-        val result = nativeInitializeStreamingDiarization(
-          instanceId,
-          model,
-          metadata,
-          numThreads,
-          provider,
-          debug,
-          onset,
-          offset,
-          padOnset,
-          padOffset,
-          minDurationOn,
-          minDurationOff,
-          medianWindow,
-          chunkLen,
-          rightContext,
-          fifoLen,
-          latencyPreset,
-        )
-        if (result == null) {
-          promise.reject(
-            DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
-            "Streaming diarization initialization returned null",
-          )
-          return@run
-        }
-        val success = result["success"] as? Boolean ?: false
-        if (!success) {
-          val error = result["error"] as? String
-          val errorCode = (result["errorCode"] as? String)?.takeIf { it.isNotBlank() }
-            ?: DiarizationErrorCodes.DIARIZATION_INIT_FAILED
-          ProviderErrors.rejectInit(
-            promise,
-            result,
-            errorCode,
-            error?.takeIf { it.isNotBlank() } ?: "Failed to initialize streaming diarization",
-            providerCode = "DIARIZATION_PROVIDER_FAILED",
-          )
-          return@run
-        }
-        val map = Arguments.createMap()
-        map.putBoolean("success", true)
-        ProviderErrors.putExecutionProvider(map, result)
-        val initRate = (result["sampleRate"] as? Number)?.toInt()
-        initRate?.let { map.putInt("sampleRate", it) }
-        // A re-init that reports no rate must not keep the rate of the previous model.
-        if (initRate != null && initRate > 0) {
-          streamingSampleRates[instanceId] = initRate
-        } else {
-          streamingSampleRates.remove(instanceId)
-        }
-        (result["maxSpeakers"] as? Number)?.toInt()?.let { map.putInt("maxSpeakers", it) }
-        (result["feedSamples"] as? Number)?.toInt()?.let { map.putInt("feedSamples", it) }
-        (result["strideSamples"] as? Number)?.toInt()?.let { map.putInt("strideSamples", it) }
-        (result["latencySeconds"] as? Number)?.toDouble()?.let { map.putDouble("latencySeconds", it) }
-        promise.resolve(map)
-      } catch (e: Exception) {
+    val optionMap = typedOptionMap(options)
+    try {
+      @Suppress("UNCHECKED_CAST")
+      val result = nativeInitializeStreamingDiarization(
+        instanceId,
+        optionMap,
+        Runnable { livePipelines.stopActive(instanceId) },
+      ) as? HashMap<String, Any>
+      if (result == null) {
         promise.reject(
           DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
-          "Failed to initialize streaming diarization: ${e.message}",
-          e,
+          "Streaming diarization initialization returned null",
         )
+        return
       }
+      if (result["success"] as? Boolean != true) {
+        val message =
+          (result["error"] as? String)?.takeIf { it.isNotBlank() } ?: "Failed to initialize streaming diarization"
+        ProviderErrors.rejectInitFailure(
+          promise,
+          result["code"] as? String ?: DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
+          message,
+          ProviderErrors.reportOf(result),
+        )
+        return
+      }
+      val map = Arguments.createMap()
+      map.putBoolean("success", true)
+      ProviderErrors.putExecutionProvider(map, result)
+      (result["sampleRate"] as? Number)?.toInt()?.let { map.putInt("sampleRate", it) }
+      (result["maxSpeakers"] as? Number)?.toInt()?.let { map.putInt("maxSpeakers", it) }
+      (result["feedSamples"] as? Number)?.toInt()?.let { map.putInt("feedSamples", it) }
+      (result["strideSamples"] as? Number)?.toInt()?.let { map.putInt("strideSamples", it) }
+      (result["latencySeconds"] as? Number)?.toDouble()?.let { map.putDouble("latencySeconds", it) }
+      promise.resolve(map)
+    } catch (e: Exception) {
+      promise.reject(
+        DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
+        "Failed to initialize streaming diarization: ${e.message}",
+        e,
+      )
     }
   }
 
@@ -735,15 +621,30 @@ internal class SherpaOnnxDiarizationHelper(
     options: ReadableMap?,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    if (!nativeHasStreamingDiarization(instanceId)) {
-      promise.reject(
-        DiarizationErrorCodes.DIARIZATION_NOT_INITIALIZED,
-        "Streaming diarization instance not found: $instanceId",
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startStreamingDiarizationPipeline(
+        reservation, instanceId, audioInBufferId, segmentsOutBufferId, options, promise,
       )
+    }
+  }
+
+  private fun startStreamingDiarizationPipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    audioInBufferId: String,
+    segmentsOutBufferId: String,
+    options: ReadableMap?,
+    promise: Promise,
+  ) {
+    // The instance first (blank id, no usable engine: coded), under a lease; it also reads the
+    // model's rate the input has to run at.
+    val modelRate = try {
+      @Suppress("UNCHECKED_CAST")
+      ((nativeStreamingInstanceInfo(instanceId) as? HashMap<String, Any>)?.get("sampleRate") as? Number)?.toInt() ?: 0
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     // An id of another kind is DIARIZATION_BUFFER_KIND_MISMATCH (an existing buffer of another
@@ -772,8 +673,7 @@ internal class SherpaOnnxDiarizationHelper(
       return
     }
 
-    // The input runs at the model's rate (0 when the init reported none: any rate).
-    val modelRate = streamingSampleRates[instanceId] ?: 0
+    // The input runs at the model's rate (0 when the engine reports none: any rate).
     promise.withLiveStart(
       DIARIZATION_START,
       arrayOf(audioInBufferId, segmentsOutBufferId),
@@ -783,7 +683,7 @@ internal class SherpaOnnxDiarizationHelper(
         ?.getDouble("chunkSize")?.toInt() ?: 4096
 
       try {
-        if (!livePipelines.stopActive(instanceId)) {
+        if (!livePipelines.replaceActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
             "DIARIZATION_PIPELINE_ALREADY_RUNNING",
@@ -807,14 +707,25 @@ internal class SherpaOnnxDiarizationHelper(
         )
         workerRef = worker
 
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+        val pipelineId = livePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }
-        livePipelines.track(instanceId, pipelineId)
+        if (!reservation.commit(pipelineId)) {
+          // A destroy or re-init ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(pipelineId)
+          promise.reject(
+            DiarizationErrorCodes.DIARIZATION_INSTANCE_NOT_FOUND,
+            "Streaming diarization instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
+        }
         val map = Arguments.createMap()
         map.putString("pipelineId", pipelineId)
         promise.resolve(map)
+      } catch (e: NativeCodedException) {
+        // The engine went away while the worker started (its first native call is coded).
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         promise.reject(
           DiarizationErrorCodes.DIARIZATION_FAILED,
@@ -830,31 +741,25 @@ internal class SherpaOnnxDiarizationHelper(
     audioInBufferId: String,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    val inEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
-    if (inEntry == null) {
-      promise.reject(
-        DiarizationErrorCodes.DIARIZATION_BUFFER_NOT_FOUND,
-        "Audio buffer not found: $audioInBufferId",
-      )
+    // The instance first (blank id, no usable engine: coded), then the arguments.
+    try {
+      nativeStreamingInstanceInfo(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
 
-    runner.run("streamingDiarization:$instanceId") {
+    run {
       try {
         val result = nativeFeedStreamingDiarizationFromBuffer(instanceId, audioInBufferId)
         if (result == null) {
           promise.reject(DiarizationErrorCodes.DIARIZATION_FAILED, "Feed returned null")
           return@run
         }
-        if (rejectMissingStreamingInstance(result, promise)) return@run
         promise.resolve(processFeedResultToWritable(result))
       } catch (e: NativeCodedException) {
-        // The input buffer itself failed (missing, file changed in place, bad range).
-        promise.reject(e.code, e.message, e)
+        // The engine is gone, or the input buffer itself failed (missing, file changed in place, bad range).
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         promise.reject(
           DiarizationErrorCodes.DIARIZATION_FAILED,
@@ -866,15 +771,16 @@ internal class SherpaOnnxDiarizationHelper(
   }
 
   fun flushStreamingDiarization(instanceId: String, promise: Promise) {
-    runner.run("streamingDiarization:$instanceId") {
+    run {
       try {
         val result = nativeFlushStreamingDiarization(instanceId)
         if (result == null) {
           promise.reject(DiarizationErrorCodes.DIARIZATION_FAILED, "Flush returned null")
           return@run
         }
-        if (rejectMissingStreamingInstance(result, promise)) return@run
         promise.resolve(processFeedResultToWritable(result))
+      } catch (e: NativeCodedException) {
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         promise.reject(
           DiarizationErrorCodes.DIARIZATION_FAILED,
@@ -886,10 +792,12 @@ internal class SherpaOnnxDiarizationHelper(
   }
 
   fun resetStreamingDiarization(instanceId: String, promise: Promise) {
-    runner.run("streamingDiarization:$instanceId") {
+    run {
       try {
         nativeResetStreamingDiarization(instanceId)
         promise.resolve(null)
+      } catch (e: NativeCodedException) {
+        rejectCoded(promise, e)
       } catch (e: Exception) {
         promise.reject(
           DiarizationErrorCodes.DIARIZATION_FAILED,
@@ -901,18 +809,19 @@ internal class SherpaOnnxDiarizationHelper(
   }
 
   fun destroyStreamingDiarization(instanceId: String, promise: Promise) {
-    runner.run("streamingDiarization:$instanceId") {
-      try {
-        nativeReleaseStreamingDiarization(instanceId)
-        streamingSampleRates.remove(instanceId)
-        promise.resolve(null)
-      } catch (e: Exception) {
-        promise.reject(
-          DiarizationErrorCodes.DIARIZATION_FAILED,
-          "Release failed: ${e.message}",
-          e,
-        )
-      }
+    try {
+      // Deferred-free: native drops the id at once (no new use), runs the pipeline stop and
+      // releases the engine when its last running use ends. Never waits, never busy.
+      nativeUnloadStreamingDiarization(instanceId, Runnable { livePipelines.stopActive(instanceId) })
+      promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+    } catch (e: Exception) {
+      promise.reject(
+        DiarizationErrorCodes.DIARIZATION_DESTROY_FAILED,
+        "Release failed: ${e.message}",
+        e,
+      )
     }
   }
 
@@ -965,16 +874,6 @@ internal class SherpaOnnxDiarizationHelper(
       .emit("SherpaOnnxDiarizationEvent", map)
   }
 
-  /** An unknown or released instance rejects (as on iOS) instead of resolving `success: false`. */
-  private fun rejectMissingStreamingInstance(result: HashMap<String, Any>, promise: Promise): Boolean {
-    if (result["errorCode"] as? String != DiarizationErrorCodes.DIARIZATION_NOT_INITIALIZED) return false
-    promise.reject(
-      DiarizationErrorCodes.DIARIZATION_NOT_INITIALIZED,
-      result["error"] as? String ?: "Streaming diarization instance not found",
-    )
-    return true
-  }
-
   private fun processFeedResultToWritable(result: HashMap<String, Any>): WritableMap {
     val map = Arguments.createMap()
     map.putBoolean("success", result["success"] as? Boolean ?: false)
@@ -1012,23 +911,12 @@ internal class SherpaOnnxDiarizationHelper(
     @JvmStatic
     private external fun nativeInitializeStreamingDiarization(
       instanceId: String,
-      modelPath: String,
-      metadataPath: String?,
-      numThreads: Int,
-      provider: String?,
-      debug: Boolean,
-      onset: Float,
-      offset: Float,
-      padOnset: Float,
-      padOffset: Float,
-      minDurationOn: Float,
-      minDurationOff: Float,
-      medianWindow: Int,
-      chunkLen: Int,
-      rightContext: Int,
-      fifoLen: Int,
-      latencyPreset: String?,
+      options: HashMap<String, Any>,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
+
+    @JvmStatic
+    private external fun nativeStreamingInstanceInfo(instanceId: String): HashMap<String, Any>?
 
     @JvmStatic
     private external fun nativeFeedStreamingDiarization(
@@ -1048,44 +936,23 @@ internal class SherpaOnnxDiarizationHelper(
     ): HashMap<String, Any>?
 
     @JvmStatic
-    private external fun nativeHasStreamingDiarization(
-      instanceId: String,
-    ): Boolean
-
-    @JvmStatic
     private external fun nativeResetStreamingDiarization(
       instanceId: String,
     )
 
     @JvmStatic
-    private external fun nativeReleaseStreamingDiarization(
-      instanceId: String,
-    )
+    private external fun nativeUnloadStreamingDiarization(instanceId: String, quiesce: Runnable)
 
     @JvmStatic
     private external fun nativeInitializeDiarization(
       instanceId: String,
-      segmentationModelPath: String,
-      embeddingModelPath: String,
-      windowShiftRatio: Float,
-      numClusters: Int,
-      threshold: Float,
-      computeConfidence: Boolean,
-      minDurationOn: Float,
-      minDurationOff: Float,
-      minActiveRatio: Float,
-      numThreads: Int,
-      provider: String?,
-      debug: Boolean,
+      options: HashMap<String, Any>,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
 
+    /** Throws the coded failure (blank id, no usable engine) when the instance has no engine. */
     @JvmStatic
-    private external fun nativeProcessDiarization(
-      instanceId: String,
-      samples: FloatArray,
-      sampleRate: Int,
-      includeOverlap: Boolean,
-    ): HashMap<String, Any>?
+    private external fun nativeCheckInstance(instanceId: String)
 
     @JvmStatic
     private external fun nativeProcessDiarizationFromBuffer(
@@ -1112,6 +979,9 @@ internal class SherpaOnnxDiarizationHelper(
     private external fun nativeCancelDiarization(instanceId: String)
 
     @JvmStatic
-    private external fun nativeUnloadDiarization(instanceId: String)
+    private external fun nativeUnloadDiarization(instanceId: String, quiesce: Runnable)
+
+    @JvmStatic
+    private external fun nativeShutdownAll()
   }
 }

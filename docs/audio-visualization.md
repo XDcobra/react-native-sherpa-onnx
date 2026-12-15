@@ -376,7 +376,7 @@ import type {
 | Code | Meaning |
 | --- | --- |
 | `AUDIO_VISUALIZATION_INVALID_INPUT` | Input shape or handle/source is invalid. |
-| `AUDIO_VISUALIZATION_INVALID_OPTIONS` | Options are invalid (kind/ranges/finiteness). |
+| `AUDIO_INVALID_ARGUMENT` | Options are invalid (kind/ranges/finiteness), or a pipeline buffer id is malformed. |
 | `AUDIO_VISUALIZATION_INVALID_PROFILE` | Profile payload for save is incomplete. |
 | `AUDIO_VISUALIZATION_SIDECAR_INVALID` | Sidecar bytes are truncated or corrupt. |
 | `AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED` | Magic/version/kind rejected (`strict`). |
@@ -387,6 +387,9 @@ import type {
 | `AUDIO_BUFFER_SOURCE_MODIFIED` | The offline buffer maps your file and it was changed in place. |
 | `AUDIO_TRANSFER_SPOOL_UNAVAILABLE` | Finished live buffer whose spool write failed (`info.spoolFailed`): the file does not hold the whole recording. |
 | `AUDIO_VISUALIZATION_INTERNAL_ERROR` | Native processing failed unexpectedly. |
+| `AUDIO_VISUALIZATION_INVALID_TRANSFER_ID` | `transferId` is not a non-empty string. |
+| `AUDIO_VISUALIZATION_SIDECAR_ENCODE_FAILED` | Encoding the visualization sidecar failed. |
+| `AUDIO_VISUALIZATION_TRANSFER_NOT_FOUND` | The visualization frame transfer does not exist or was already consumed. |
 
 Other `AUDIO_*`, `DECODE_*`, and file-resolution errors may still surface from dependent paths.
 

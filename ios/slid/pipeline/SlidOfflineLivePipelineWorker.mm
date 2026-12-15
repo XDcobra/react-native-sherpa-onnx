@@ -36,7 +36,7 @@ SlidOfflineLivePipelineWorker::SlidOfflineLivePipelineWorker(
   std::string audioInBufferId,
   std::shared_ptr<TxtLiveEntry> textOutput,
   std::string targetSegmentsOutBufferId,
-  std::shared_ptr<sherpaonnx::language_id::bridge::LanguageIdInstanceState> slidState
+  sherpaonnx::SoEngineLease<sherpaonnx::SpokenLanguageIdWrapper> engine
 )
   : OfflineLivePipelineWorker(
       std::move(pipelineId),
@@ -48,7 +48,7 @@ SlidOfflineLivePipelineWorker::SlidOfflineLivePipelineWorker(
     audioInBufferId_(std::move(audioInBufferId)),
     textOutput_(std::move(textOutput)),
     targetSegmentsOutBufferId_(std::move(targetSegmentsOutBufferId)),
-    slidState_(std::move(slidState))
+    engine_(std::move(engine))
 {
   setLiveOutputs(SoLiveOutputs(StartCodesId::LanguageId)
                      .add(SoInputKind::Text, textOutput_ ? textOutput_->bufferId : std::string())
@@ -59,7 +59,7 @@ void SlidOfflineLivePipelineWorker::onSegmentCommitted(
   const CommittedSegmentRef &segment
 ) {
   if (!std::holds_alternative<CommittedSegmentSpeech>(segment)) return;
-  if (!audioInput() || !textOutput_ || !slidState_ || !slidState_->isReady()) {
+  if (!audioInput() || !textOutput_ || !engine_) {
     throw std::runtime_error("Invalid SLID live pipeline worker state");
   }
 
@@ -78,7 +78,7 @@ void SlidOfflineLivePipelineWorker::onSegmentCommitted(
   if (samples.empty()) return;
 
   const auto computed =
-      slidState_->wrapper->compute(samples, speech.sampleRate);
+      engine_->compute(samples, speech.sampleRate);
   if (!computed.success && computed.outOfMemory) {
     throw SoCodedError("LANGUAGE_ID_OUT_OF_MEMORY", computed.error);
   }
@@ -143,4 +143,8 @@ void SlidOfflineLivePipelineWorker::onSegmentCommitted(
       appendError.empty() ? "Failed to append SLID labeled segment" : appendError
     );
   }
+}
+
+void SlidOfflineLivePipelineWorker::onRunEnded() {
+  engine_.reset();
 }

@@ -1,4 +1,5 @@
 #include "PaddleocrVlBackend.h"
+#include "../../common/SoReleaseNoThrow.h"
 
 #include "PaddleocrVlImageOps.h"
 #include "PaddleocrVlLog.h"
@@ -108,7 +109,7 @@ void LogPhaseRss(const char* phase) {
 }  // namespace
 
 PaddleocrVlBackend::PaddleocrVlBackend() = default;
-PaddleocrVlBackend::~PaddleocrVlBackend() { Release(); }
+PaddleocrVlBackend::~PaddleocrVlBackend() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 void PaddleocrVlBackend::Release() {
   loaded_ = false;

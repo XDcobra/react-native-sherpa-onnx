@@ -1,33 +1,28 @@
 package com.sherpaonnx.stt.core
 
 /**
- * Unified STT error codes. Must match iOS and TypeScript.
+ * The STT codes the Kotlin bridge rejects with itself (buffers, pipelines, run failures, a content
+ * URI that cannot be resolved). The init and instance codes of the native side (invalid option,
+ * init failed, out of memory, provider failed, instance busy, instance not found) come from the
+ * shared C++ code row (stt/sherpa-onnx-stt-codes.h `kSttCodes`). Bridge-only codes: the init and instance codes come from that C++ row.
  */
 object SttErrorCodes {
+  /** A pipeline start argument (the chunk size) and a blank-id check of a Kotlin-only call. */
   const val INVALID_ARGUMENT = "STT_INVALID_ARGUMENT"
-  const val INSTANCE_NOT_FOUND = "STT_INSTANCE_NOT_FOUND"
-  const val NOT_INITIALIZED = "STT_NOT_INITIALIZED"
+  /** A content URI of an init option that cannot be resolved to a file (Kotlin only). */
   const val INIT_FAILED = "STT_INIT_FAILED"
-  const val DETECT_FAILED = "STT_DETECT_FAILED"
-  const val MODEL_UNSUPPORTED_HARDWARE = "STT_MODEL_UNSUPPORTED_HARDWARE"
   const val CONFIG_FAILED = "STT_CONFIG_FAILED"
   const val TRANSCRIBE_FAILED = "STT_TRANSCRIBE_FAILED"
-  /** A run failed under an execution provider other than cpu. */
-  const val PROVIDER_FAILED = "STT_PROVIDER_FAILED"
   const val BUFFER_NOT_FOUND = "STT_BUFFER_NOT_FOUND"
-  const val BUFFER_KIND_MISMATCH = "STT_BUFFER_KIND_MISMATCH"
-  const val BUFFER_EMPTY = "STT_BUFFER_EMPTY"
-  const val RESULT_EMPTY = "STT_RESULT_EMPTY"
-  const val RESULT_NOT_FOUND = "STT_RESULT_NOT_FOUND"
-  const val STALE_RESULT = "STT_STALE_RESULT"
-  const val SLICE_INVALID = "STT_SLICE_INVALID"
-  const val SLICE_TOO_LARGE = "STT_SLICE_TOO_LARGE"
-  const val STREAM_INSTANCE_NOT_FOUND = "STT_STREAM_INSTANCE_NOT_FOUND"
-  const val STREAM_NOT_FOUND = "STT_STREAM_NOT_FOUND"
-  const val STREAM_DECODE_FAILED = "STT_STREAM_DECODE_FAILED"
-  const val STREAM_FINAL_NOT_AVAILABLE = "STT_STREAM_FINAL_NOT_AVAILABLE"
   const val STT_OUT_OF_MEMORY = "STT_OUT_OF_MEMORY"
   const val INTERNAL_ERROR = "STT_INTERNAL_ERROR"
+  const val DESTROY_FAILED = "STT_DESTROY_FAILED"
+  /**
+   * The native code of a use of an instance without a usable engine (the shared C++ code row).
+   * A live worker that gets it from a native call ends quietly: its engine was destroyed or
+   * re-initialized under it, and the pipeline is being stopped.
+   */
+  const val INSTANCE_NOT_FOUND = "STT_INSTANCE_NOT_FOUND"
 
   const val STT_DEFAULT_SLICE_COUNT = 1024
   const val STT_MAX_SLICE_COUNT = 16384

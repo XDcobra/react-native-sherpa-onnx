@@ -193,7 +193,13 @@ class GpuFrameSource {
       }
       if (b.status.errorCode != kErrTryAgain || tries > kBindTries) {
         ahead_->Bound();
-        r.status = b.status;
+        // A binder that stays busy is a GPU that does not finish: the internal TRY_AGAIN
+        // never reaches a caller.
+        r.status = b.status.errorCode == kErrTryAgain
+                       ? Status::Fail(kErrGpuUnavailable,
+                                      "the decoder frame stayed busy on the GPU: " +
+                                          b.status.errorMessage)
+                       : b.status;
         return r;
       }
       // The binder left `raw` as it was: its previous image is still being read.

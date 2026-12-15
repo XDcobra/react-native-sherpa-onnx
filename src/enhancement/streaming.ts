@@ -1,14 +1,12 @@
+import { EnhancementErrorCode } from './customConfig';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
-import type { StreamingPipelineStatus } from '../audiobuffer/streamingPipelineTypes';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-  markPipelineCompletionHandled,
-} from '../audiobuffer/streamingPipelineControl';
 import { attachSegmentationEngine, detachSegmentationEngine } from '../segment';
 import { validateSegmentationConfig } from '../segment/validation';
 import { applyVoiceSampleAfterCreate } from './applyVoiceSampleAfterCreate';
@@ -31,60 +29,9 @@ import {
   sdkInitError,
 } from '../provider';
 
-let streamingEnhancementInstanceCounter = 0;
-
-function createEnhancementPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedSegmentationEngineId?: string
-): EnhancementPipelineHandle {
-  let detached = false;
-  const detachIfNeeded = async () => {
-    if (!attachedSegmentationEngineId || detached) return;
-    detached = true;
-    try {
-      await detachSegmentationEngine(attachedSegmentationEngineId, {
-        flushFinal: true,
-      });
-    } catch {
-      // Best effort: segmentation detach must not mask pipeline shutdown.
-    }
-  };
-
-  const completed = markPipelineCompletionHandled(
-    createStreamingPipelineCompletionPromise(pipelineId).finally(detachIfNeeded)
-  );
-
-  return {
-    instanceId,
-    get pipelineId() {
-      return pipelineId;
-    },
-    completed,
-    async stop(): Promise<void> {
-      try {
-        await runStreamingPipelineStop(pipelineId, () =>
-          SherpaOnnx.stopStreamingPipeline(pipelineId)
-        );
-      } finally {
-        await detachIfNeeded();
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus(): Promise<StreamingPipelineStatus> {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
-}
+const nextStreamingEnhancementInstanceId = createInstanceIdFactory(
+  'streaming_enhancement'
+);
 
 /**
  * Create an online speech-enhancement engine. Call `destroy()` when finished.
@@ -97,7 +44,7 @@ function createEnhancementPipelineHandle(
 export async function createStreamingEnhancement<
   O extends EnhancementInitializeOptions
 >(options: O): Promise<StreamingEnhancementEngineForInit<O>> {
-  const instanceId = `streaming_enhancement_${++streamingEnhancementInstanceCounter}`;
+  const instanceId = nextStreamingEnhancementInstanceId();
   const bridgeOptions = await buildEnhancementInitBridgeOptions(options);
   const result = await SherpaOnnx.initializeStreamingEnhancement(
     instanceId,
@@ -127,15 +74,12 @@ export async function createStreamingEnhancement<
     result.modelType
   );
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'ENHANCEMENT_DESTROYED',
-        `Streaming enhancement instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: EnhancementErrorCode.DESTROYED,
+    instanceId,
+    label: 'Streaming enhancement instance',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get instanceId() {
@@ -169,10 +113,10 @@ export async function createStreamingEnhancement<
         }
       : {}),
 
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyStreamingEnhancement(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyStreamingEnhancement(instanceId);
+      });
     },
 
     async enhance(
@@ -209,7 +153,7 @@ export async function createStreamingEnhancement<
           checkpointIntervalMs: 1000,
         },
         supportedEvaluators: ['continuous_frames'],
-        errorPrefix: 'ENHANCEMENT_INVALID_SEGMENTATION',
+        errorCode: 'ENHANCEMENT_INVALID_SEGMENTATION',
       });
 
       let attachedSegmentationEngineId: string | undefined;
@@ -226,15 +170,17 @@ export async function createStreamingEnhancement<
           normalizedInputId,
           normalizedOutputId
         );
-        return createEnhancementPipelineHandle(
-          instanceId,
-          raw.pipelineId,
-          attachedSegmentationEngineId
+        return lifecycle.trackPipeline(
+          createLivePipelineHandle({
+            instanceId,
+            pipelineId: raw.pipelineId,
+            attachedEngineId: attachedSegmentationEngineId,
+          })
         );
       } catch (err) {
         if (attachedSegmentationEngineId) {
           await detachSegmentationEngine(attachedSegmentationEngineId, {
-            flushFinal: true,
+            flushFinal: false,
           }).catch(() => undefined);
         }
         throw err;

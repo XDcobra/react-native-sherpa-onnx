@@ -13,22 +13,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-sherpaonnx::LanguageIdModelKind ParseLanguageIdModelType(
-    const std::string& modelType
-) {
-    if (modelType == "whisper") return sherpaonnx::LanguageIdModelKind::kWhisper;
-    return sherpaonnx::LanguageIdModelKind::kUnknown;
-}
-
-const char* LanguageIdKindToTag(sherpaonnx::LanguageIdModelKind kind) {
-    switch (kind) {
-        case sherpaonnx::LanguageIdModelKind::kWhisper:
-            return "whisper";
-        default:
-            return "unknown";
-    }
-}
-
 void AppendUniqueDetectionSource(
     std::vector<sherpaonnx::DetectionSource>& out,
     sherpaonnx::DetectionSource s
@@ -42,9 +26,7 @@ std::vector<sherpaonnx::LanguageIdModelKind> GetKindsFromDirNameLanguageId(
     const std::string& modelDir
 ) {
     std::vector<sherpaonnx::LanguageIdModelKind> out;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 
     auto add = [&out](sherpaonnx::LanguageIdModelKind k) {
         if (std::find(out.begin(), out.end(), k) == out.end()) {
@@ -70,21 +52,21 @@ sherpaonnx::LanguageIdDetectResult DetectLanguageIdModelFromFiles(
 ) {
     sherpaonnx::LanguageIdDetectResult result;
 
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
         std::vector<sherpaonnx::LanguageIdModelKind> nameKinds =
             GetKindsFromDirNameLanguageId(modelDir);
         for (sherpaonnx::LanguageIdModelKind k : nameKinds) {
-            result.detectedModels.push_back({LanguageIdKindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::LanguageIdModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "LanguageId: heuristic name-only detection cannot validate model files; "
             "run filesystem-backed detection for full validation and metadata guard checks.";
         if (requestedModelType != "auto") {
             sherpaonnx::LanguageIdModelKind selected =
-                ParseLanguageIdModelType(requestedModelType);
+                sherpaonnx::ParseLanguageIdModelType(requestedModelType);
             if (selected == sherpaonnx::LanguageIdModelKind::kUnknown) {
                 result.error = "LanguageId: unknown model type: " + requestedModelType;
                 return result;
@@ -94,7 +76,7 @@ sherpaonnx::LanguageIdDetectResult DetectLanguageIdModelFromFiles(
             result.selectedKind = selected;
             result.isStreaming = false;
             result.detectedModels.clear();
-            result.detectedModels.push_back({LanguageIdKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::LanguageIdModelKindToString(selected), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             return result;
@@ -118,7 +100,7 @@ sherpaonnx::LanguageIdDetectResult DetectLanguageIdModelFromFiles(
     std::string decoder = FindOnnxByAnyToken(files, {"decoder"}, quantization);
 
     if (!encoder.empty() && !decoder.empty()) {
-        result.detectedModels.push_back({"whisper", modelDir});
+        result.detectedModels.push_back({sherpaonnx::LanguageIdModelKindToString(sherpaonnx::LanguageIdModelKind::kWhisper), modelDir});
     }
 
     sherpaonnx::LanguageIdModelKind selected = sherpaonnx::LanguageIdModelKind::kUnknown;
@@ -136,7 +118,7 @@ sherpaonnx::LanguageIdDetectResult DetectLanguageIdModelFromFiles(
             }
         }
     } else {
-        selected = ParseLanguageIdModelType(requestedModelType);
+        selected = sherpaonnx::ParseLanguageIdModelType(requestedModelType);
         if (selected == sherpaonnx::LanguageIdModelKind::kUnknown) {
             result.error = "LanguageId: unknown model type: " + requestedModelType;
             return result;
@@ -206,7 +188,7 @@ LanguageIdDetectResult DetectLanguageIdModel(
 
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "LanguageId: modelDir and assetName are both empty";
@@ -251,7 +233,7 @@ LanguageIdDetectResult DetectLanguageIdModelFromFileList(
     const std::string& quantization
 ) {
     LanguageIdDetectResult result;
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     result = DetectLanguageIdModelFromFiles(files, modelDir, requestedModelType, quantization);
     return result;

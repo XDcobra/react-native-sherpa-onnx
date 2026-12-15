@@ -3,6 +3,8 @@
  * document, or recognize pages page by page (around the reading position or
  * the whole book). See docs/reader.md, "Text for scans and comics".
  */
+import { callDataConsumer } from '../pipeline/consumerCallback';
+import { reportProgress } from '../pipeline/operationProgress';
 import { TurboModuleRegistry } from 'react-native';
 
 import type { Spec } from '../NativeSherpaOnnx';
@@ -239,7 +241,7 @@ export async function recognizeReaderPages(
       await releasePipelineTextBuffer(text).catch(() => {});
     }
     done += 1;
-    options.onProgress?.({
+    reportProgress(options.onProgress, {
       done,
       total: todo.length,
       sectionId: page.sectionId,
@@ -250,9 +252,9 @@ export async function recognizeReaderPages(
     if (now - lastEmit >= interval) {
       lastEmit = now;
       pending = false;
-      options.onDocument?.(current);
+      callDataConsumer('onDocument', options.onDocument, current);
     }
   }
-  if (pending) options.onDocument?.(current);
+  if (pending) callDataConsumer('onDocument', options.onDocument, current);
   return current;
 }

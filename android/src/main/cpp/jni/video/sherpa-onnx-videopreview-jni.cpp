@@ -35,6 +35,10 @@ using sherpa_onnx::video::preview::PreviewRegistry;
 using sherpa_onnx::video::preview::PreviewStateName;
 using sherpa_onnx::video::SeekMode;
 
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
+
 #define TAG "SherpaOnnx:video.preview"
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -52,27 +56,6 @@ jmethodID gEmitMid = nullptr;
 // seek ends (on the thread that shows its frame), not when it is posted.
 jclass gPreviewServiceClass = nullptr;
 jmethodID gSeekSettledMid = nullptr;
-
-std::string JstringToStd(JNIEnv* env, jstring value) {
-  if (!value) return {};
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (!chars) return {};
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID put = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  jobject map = env->NewObject(mapClass, init);
-  if (outPut) *outPut = put;
-  env->DeleteLocalRef(mapClass);
-  return map;
-}
 
 void PutString(JNIEnv* env, jobject map, jmethodID put, const char* k,
                const std::string& v) {
@@ -153,7 +136,7 @@ SeekMode ParseMode(const std::string& m) {
 }
 
 std::shared_ptr<PreviewPlayer> Player(JNIEnv* env, jstring jId) {
-  return PreviewRegistry::Instance().Get(JstringToStd(env, jId));
+  return PreviewRegistry::Instance().Get(sherpaonnx::JStringToUtf8(env, jId));
 }
 
 jobject ErrorMap(JNIEnv* env, const char* code, const char* msg) {
@@ -206,8 +189,8 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
     JNIEnv* env, jclass, jstring jBufferId, jstring jOptionsJson) {
   EnsureSink(env);
-  const std::string bufferId = JstringToStd(env, jBufferId);
-  const std::string opt = JstringToStd(env, jOptionsJson);
+  const std::string bufferId = sherpaonnx::JStringToUtf8(env, jBufferId);
+  const std::string opt = sherpaonnx::JStringToUtf8(env, jOptionsJson);
   auto entry = VideoRegistry::Instance().Get(bufferId);
   if (!entry) {
     return ErrorMap(env, "VIDEO_BUFFER_NOT_FOUND", "buffer not found");
@@ -306,8 +289,8 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCommand(
     JNIEnv* env, jclass, jstring jId, jstring jCmd, jstring jArg) {
   auto p = Player(env, jId);
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
-  const std::string cmd = JstringToStd(env, jCmd);
-  const std::string arg = JstringToStd(env, jArg);
+  const std::string cmd = sherpaonnx::JStringToUtf8(env, jCmd);
+  const std::string arg = sherpaonnx::JStringToUtf8(env, jArg);
   if (cmd == "audioInterrupted") {
     p->AudioInterrupted(arg.empty() ? "focusLoss" : arg);
     jmethodID put = nullptr;
@@ -344,10 +327,10 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSeek(
     jboolean relative, jstring jRequestId) {
   auto p = Player(env, jId);
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
-  const SeekMode mode = ParseMode(JstringToStd(env, jMode));
+  const SeekMode mode = ParseMode(sherpaonnx::JStringToUtf8(env, jMode));
   // µs from JS (a double on the bridge), rounded once.
   const int64_t tUs = std::isfinite(positionUs) ? std::llround(positionUs) : 0;
-  SeekDone done = SeekSettler(JstringToStd(env, jRequestId));
+  SeekDone done = SeekSettler(sherpaonnx::JStringToUtf8(env, jRequestId));
   const PreviewSeekOutcome o = relative == JNI_TRUE
                                    ? p->SeekBy(tUs, mode, std::move(done))
                                    : p->SeekTo(tUs, mode, std::move(done));
@@ -365,9 +348,9 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSeekCommand(
     jstring jRequestId) {
   auto p = Player(env, jId);
   if (!p) return ErrorMap(env, "VIDEO_PREVIEW_NOT_FOUND", "player not found");
-  const std::string cmd = JstringToStd(env, jCmd);
-  const std::string arg = JstringToStd(env, jArg);
-  SeekDone done = SeekSettler(JstringToStd(env, jRequestId));
+  const std::string cmd = sherpaonnx::JStringToUtf8(env, jCmd);
+  const std::string arg = sherpaonnx::JStringToUtf8(env, jArg);
+  SeekDone done = SeekSettler(sherpaonnx::JStringToUtf8(env, jRequestId));
   PreviewSeekOutcome o;
   if (cmd == "stepFrame") {
     o = p->StepFrame(arg == "-1" ? -1 : 1, std::move(done));
@@ -455,7 +438,7 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetComposition(
     for (jsize i = 0; i < count; ++i) {
       sherpa_onnx::video::ExportOverlaySpec o;
       jstring path = static_cast<jstring>(env->GetObjectArrayElement(jOverlayPaths, i));
-      o.imagePath = JstringToStd(env, path);
+      o.imagePath = sherpaonnx::JStringToUtf8(env, path);
       if (path != nullptr) env->DeleteLocalRef(path);
       // [fromUs, toUs, x, y, w, h, opacity]
       o.fromUs = static_cast<int64_t>(v[i * 7]);
@@ -473,10 +456,10 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetComposition(
     spec->framing.numbers.resize(static_cast<size_t>(n));
     if (n > 0) env->GetDoubleArrayRegion(jFraming, 0, n, spec->framing.numbers.data());
   }
-  spec->framing.canvasColor = JstringToStd(env, jCanvasColor);
+  spec->framing.canvasColor = sherpaonnx::JStringToUtf8(env, jCanvasColor);
   // As the export reads it: standard UTF-8 (file names with an emoji, texts).
   spec->compositionJson = sherpaonnx::JStringToUtf8(env, jCompositionJson);
-  const std::string audio = JstringToStd(env, jAudio);
+  const std::string audio = sherpaonnx::JStringToUtf8(env, jAudio);
   if (audio == "none") {
     spec->audio = sherpa_onnx::video::preview::CompositionAudio::None;
   } else if (audio == "mix") {
@@ -514,13 +497,13 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCaptureFrame(
     return env->NewStringUTF(
         "{\"errorCode\":\"VIDEO_PREVIEW_NOT_FOUND\",\"message\":\"player not found\"}");
   }
-  return sherpaonnx::NewJStringUtf8(env, p->CaptureFrameJson(JstringToStd(env, jCompareTo)));
+  return sherpaonnx::NewJStringUtf8(env, p->CaptureFrameJson(sherpaonnx::JStringToUtf8(env, jCompareTo)));
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeRelease(
     JNIEnv* env, jclass, jstring jId) {
-  return PreviewRegistry::Instance().Release(JstringToStd(env, jId)) ? JNI_TRUE
+  return PreviewRegistry::Instance().Release(sherpaonnx::JStringToUtf8(env, jId)) ? JNI_TRUE
                                                                      : JNI_FALSE;
 }
 

@@ -139,7 +139,7 @@ Also update the workflow comment header from "real PpocrBackend golden with ppoc
 
 **Gap 2D-1**: Add a test that creates a doctr OCR engine, calls recognize, verifies native bridge call includes doctr-specific bridge options, and calls destroy.
 
-**Gap 2D-2** (nice-to-have): Explicitly test that `recognize` after `destroy` throws `OCR_INSTANCE_NOT_FOUND` (currently only implicitly covered).
+**Gap 2D-2** (nice-to-have): Explicitly test that `recognize` after `destroy` throws `OCR_DESTROYED` (currently only implicitly covered).
 
 ### 2E · Jest tests (`src/model-languages/ocr/__tests__/hints.test.ts`)
 

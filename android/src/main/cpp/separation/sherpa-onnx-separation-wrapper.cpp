@@ -1,4 +1,5 @@
 #include "sherpa-onnx-separation-wrapper.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "../ort/NativeRunGuard.h"
 #include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
@@ -14,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <mutex>
 #include <new>
 #include <optional>
 #include <string>
@@ -46,24 +48,7 @@
 namespace sherpaonnx {
 namespace {
 
-std::string SeparationKindToString(SeparationModelKind kind) {
-    switch (kind) {
-        case SeparationModelKind::kSpleeter:
-            return "spleeter";
-        case SeparationModelKind::kUvr:
-            return "uvr";
-        default:
-            return "unknown";
-    }
-}
-
-SeparationModelKind ParseSeparationModelTypeFromString(const std::string& modelType) {
-    if (modelType == "spleeter") return SeparationModelKind::kSpleeter;
-    if (modelType == "uvr") return SeparationModelKind::kUvr;
-    return SeparationModelKind::kUnknown;
-}
-
-struct SeparationEngineConfig {
+struct SeparationSherpaConfig {
     SherpaOnnxOfflineSourceSeparationConfig config{};
     std::string vocals;
     std::string accompaniment;
@@ -71,22 +56,21 @@ struct SeparationEngineConfig {
     std::string provider;
 };
 
-SeparationEngineConfig BuildEngineConfig(
+SeparationSherpaConfig BuildSherpaConfig(
     SeparationModelKind kind,
     const SeparationModelPaths& paths,
     int32_t numThreads,
-    const std::optional<std::string>& provider,
+    const std::string& provider,
     bool debug
 ) {
-    SeparationEngineConfig bundle;
+    SeparationSherpaConfig bundle;
     std::memset(&bundle.config, 0, sizeof(bundle.config));
 
     bundle.config.model.num_threads = numThreads;
     bundle.config.model.debug = debug ? 1 : 0;
-    // Always set an explicit provider. Leaving nullptr relies on C-API defaults
-    // but makes debugging harder across Android/iOS.
-    bundle.provider =
-        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
+    // Always an explicit provider (the resolved config has one): leaving nullptr relies on C-API
+    // defaults but makes debugging harder across Android/iOS.
+    bundle.provider = provider;
     bundle.config.model.provider = bundle.provider.c_str();
 
     switch (kind) {
@@ -104,17 +88,6 @@ SeparationEngineConfig BuildEngineConfig(
             break;
     }
     return bundle;
-}
-
-SeparationEngineConfig BuildEngineConfig(
-    const SeparationDetectResult& detect,
-    int32_t numThreads,
-    const std::optional<std::string>& provider,
-    bool debug
-) {
-    return BuildEngineConfig(
-        detect.selectedKind, detect.paths, numThreads, provider, debug
-    );
 }
 
 std::vector<float> DownmixStemToMono(const SherpaOnnxSourceSeparationStem& stem) {
@@ -173,71 +146,73 @@ SeparationProcessResult ToSeparationProcessResult(
 
 }  // namespace
 
+bool SeparationEngineConfigInvariants(const SeparationEngineConfig& config, std::string* error) {
+    const SeparationModelKind kind = ParseSeparationModelType(config.modelType);
+    if (kind == SeparationModelKind::kUnknown) {
+        *error = "Separation engine config: modelType must be " + SeparationModelKindChoices();
+        return false;
+    }
+    const SeparationValidationResult validation =
+        ValidateSeparationPaths(kind, config.paths, "the engine config");
+    if (!validation.ok) {
+        *error = validation.error;
+        return false;
+    }
+    const char* broken = nullptr;
+    if (config.numThreads < 1) broken = "numThreads >= 1";
+    else if (config.provider.empty()) broken = "a provider";
+    if (broken != nullptr) {
+        *error = std::string("Separation engine config breaks an invariant (") + broken + ")";
+        return false;
+    }
+    return true;
+}
+
 class SeparationWrapper::Impl {
 public:
     bool initialized = false;
     /** The execution provider that runs (the attempt that created the engine). */
     std::string executionProvider = "cpu";
     const SherpaOnnxOfflineSourceSeparation* separation = nullptr;
+    /** The engine has no lock of its own: one process call at a time per engine. */
+    std::mutex runMutex;
 };
 
 SeparationWrapper::SeparationWrapper() : pImpl(std::make_unique<Impl>()) {}
 
-SeparationWrapper::~SeparationWrapper() { release(); }
+SeparationWrapper::~SeparationWrapper() { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
-SeparationInitializeResult SeparationWrapper::initialize(
-    const std::string& modelDir,
-    const std::string& modelType,
-    int32_t numThreads,
-    const std::optional<std::string>& provider,
-    bool debug
-) {
+SeparationInitializeResult SeparationWrapper::initialize(const SeparationEngineConfig& config) {
     SeparationInitializeResult result;
     if (pImpl->initialized) {
         release();
     }
-    if (modelDir.empty()) {
-        result.error = "Separation model directory is empty";
+    // The config is resolved (ResolveSeparationInit, or a caller that builds it itself): its
+    // invariants are checked, never clamped or detected again.
+    std::string invalid;
+    if (!SeparationEngineConfigInvariants(config, &invalid)) {
+        result.error = invalid;
+        LOGE("initialize failed: %s", result.error.c_str());
         return result;
     }
+    const SeparationModelKind kind = ParseSeparationModelType(config.modelType);
+    result.modelType = SeparationModelKindToString(kind);
+    result.detectedModels = config.detectedModels;
 
-    auto detect = DetectSeparationModel(
-        std::optional<std::string>(modelDir),
-        std::nullopt,
-        modelType
-    );
-    result.detectedModels = detect.detectedModels;
-    result.modelType = SeparationKindToString(detect.selectedKind);
-    if (!detect.ok) {
-        result.error = detect.error;
-        return result;
-    }
-
-    auto validation = ValidateSeparationPaths(
-        detect.selectedKind, detect.paths, modelDir
-    );
-    if (!validation.ok) {
-        result.error = validation.error;
-        return result;
-    }
-
-    auto engineConfig = BuildEngineConfig(detect, numThreads, provider, debug);
+    auto engineConfig = BuildSherpaConfig(kind, config.paths, config.numThreads, config.provider, config.debug);
     LOGI(
-        "initialize: modelDir=%s modelType=%s threads=%d debug=%d provider=%s "
+        "initialize: modelType=%s threads=%d debug=%d provider=%s "
         "vocals=%s accompaniment=%s uvr=%s",
-        modelDir.c_str(),
         result.modelType.c_str(),
-        numThreads,
-        debug ? 1 : 0,
+        config.numThreads,
+        config.debug ? 1 : 0,
         engineConfig.provider.c_str(),
         engineConfig.vocals.c_str(),
         engineConfig.accompaniment.c_str(),
         engineConfig.uvrModel.c_str()
     );
-    const std::string requestedProvider =
-        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
     const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, "separation",
+        config.provider, "separation",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
             engineConfig.provider = step.engine_provider;
             engineConfig.config.model.provider = engineConfig.provider.c_str();
@@ -260,6 +235,7 @@ SeparationInitializeResult SeparationWrapper::initialize(
     if (!ladder.ok) {
         result.error = ladder.error;
         result.outOfMemory = ladder.out_of_memory;
+        result.providerFailed = ladder.provider_failed;
         LOGE("initialize failed: %s", result.error.c_str());
         return result;
     }
@@ -272,92 +248,6 @@ SeparationInitializeResult SeparationWrapper::initialize(
     result.numStems = SherpaOnnxOfflineSourceSeparationGetNumberOfStems(pImpl->separation);
     LOGI(
         "initialize ok: sampleRate=%d numStems=%d",
-        result.sampleRate,
-        result.numStems
-    );
-    return result;
-}
-
-SeparationInitializeResult SeparationWrapper::initializeCustom(
-    const std::string& modelType,
-    const SeparationModelPaths& paths,
-    int32_t numThreads,
-    const std::optional<std::string>& provider,
-    bool debug
-) {
-    SeparationInitializeResult result;
-    if (pImpl->initialized) {
-        release();
-    }
-
-    const SeparationModelKind selectedKind =
-        ParseSeparationModelTypeFromString(modelType);
-    if (selectedKind == SeparationModelKind::kUnknown) {
-        result.error = "Unsupported custom separation model type";
-        return result;
-    }
-
-    auto validation = ValidateSeparationPaths(selectedKind, paths, "custom");
-    if (!validation.ok) {
-        result.error = validation.error;
-        return result;
-    }
-
-    result.modelType = SeparationKindToString(selectedKind);
-    result.detectedModels.push_back({result.modelType, "custom"});
-
-    auto engineConfig = BuildEngineConfig(
-        selectedKind, paths, numThreads, provider, debug
-    );
-    LOGI(
-        "initializeCustom: modelType=%s threads=%d debug=%d provider=%s "
-        "vocals=%s accompaniment=%s uvr=%s",
-        result.modelType.c_str(),
-        numThreads,
-        debug ? 1 : 0,
-        engineConfig.provider.c_str(),
-        engineConfig.vocals.c_str(),
-        engineConfig.accompaniment.c_str(),
-        engineConfig.uvrModel.c_str()
-    );
-    const std::string requestedProvider =
-        (provider.has_value() && !provider->empty()) ? *provider : "cpu";
-    const auto ladder = sherpa_onnx::RunProviderLadder(
-        requestedProvider, "separation",
-        [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
-            engineConfig.provider = step.engine_provider;
-            engineConfig.config.model.provider = engineConfig.provider.c_str();
-            if (!GuardNativeRunRethrowOom("SherpaOnnxCreateOfflineSourceSeparation", error, [&] {
-                    SHERPAONNX_INJECT_OOM("separation", kInit);
-                    pImpl->separation =
-                        SherpaOnnxCreateOfflineSourceSeparation(&engineConfig.config);
-                })) {
-                pImpl->separation = nullptr;
-                return false;
-            }
-            if (pImpl->separation == nullptr) {
-                *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateOfflineSourceSeparation");
-                return false;
-            }
-            return true;
-        },
-            sherpa_onnx::EngineKind::kSherpa);
-    result.providerReport = ladder.ReportJson();
-    if (!ladder.ok) {
-        result.error = ladder.error;
-        result.outOfMemory = ladder.out_of_memory;
-        LOGE("initialize failed: %s", result.error.c_str());
-        return result;
-    }
-    pImpl->executionProvider = ladder.execution_provider;
-    result.executionProvider = ladder.execution_provider;
-
-    pImpl->initialized = true;
-    result.success = true;
-    result.sampleRate = SherpaOnnxOfflineSourceSeparationGetOutputSampleRate(pImpl->separation);
-    result.numStems = SherpaOnnxOfflineSourceSeparationGetNumberOfStems(pImpl->separation);
-    LOGI(
-        "initializeCustom ok: sampleRate=%d numStems=%d",
         result.sampleRate,
         result.numStems
     );
@@ -383,6 +273,7 @@ SeparationProcessResult SeparationWrapper::processMonoSamples(
         result.error = "Invalid input sample rate";
         return result;
     }
+    std::lock_guard<std::mutex> runLock(pImpl->runMutex);
 
     // The engine throws (Ort::Exception, std::bad_alloc ...) from Process; a C++
     // exception must not leave the wrapper. The output is released on every path.

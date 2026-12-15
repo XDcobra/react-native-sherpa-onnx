@@ -7,19 +7,6 @@
 namespace sherpaonnx {
 namespace {
 
-const char* SpeakerEmbeddingModelKindToString(SpeakerEmbeddingModelKind k) {
-  switch (k) {
-    case SpeakerEmbeddingModelKind::kWespeaker:
-      return "wespeaker";
-    case SpeakerEmbeddingModelKind::k3dSpeaker:
-      return "3d-speaker";
-    case SpeakerEmbeddingModelKind::kNemo:
-      return "nemo";
-    default:
-      return "unknown";
-  }
-}
-
 } // namespace
 
 jobject SpeakerEmbeddingDetectResultToJava(

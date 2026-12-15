@@ -38,9 +38,21 @@ typedef void (^SherpaOnnxArchiveProgressBlock)(long long bytes, long long totalB
                   progress:(nullable SherpaOnnxArchiveProgressBlock)progress;
 
 /**
- * Cancel an ongoing extraction by operation ID.
+ * Registers an operation ID before its extraction is queued, so a cancel that arrives before the
+ * extraction starts is honoured. Must be followed by -extract: with the same ID.
+ */
++ (void)beginOperation:(NSString *)operationId;
+
+/**
+ * Cancel an ongoing (or registered, not yet started) extraction by operation ID.
  */
 + (void)cancelOperation:(NSString *)operationId;
+
+/**
+ * Remove a file, a symbolic link or a directory tree without following any link. Returns nil on
+ * success (also when nothing was there), else an error whose userInfo[@"code"] is a FILEIO_* code.
+ */
++ (nullable NSError *)removeFileTree:(NSString *)path;
 
 /**
  * Pre-extract integrity probe (stat + libarchive open + first header).

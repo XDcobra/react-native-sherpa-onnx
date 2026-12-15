@@ -1,4 +1,5 @@
 #include "KwsStreamingPipelineWorker.h"
+#include "common/SoReleaseNoThrow.h"
 #include "LiveInputState.h"
 
 #import <Foundation/Foundation.h>
@@ -25,13 +26,13 @@ NSString *NsUtf8(const std::string &s) {
 }  // namespace
 
 KwsStreamingPipelineWorker::KwsStreamingPipelineWorker(
-    sherpaonnx::KwsEngineWrapper *wrapper,
+    sherpaonnx::SoEngineLease<sherpaonnx::KwsEngineWrapper> wrapper,
     const std::string &streamId,
     std::shared_ptr<PaLiveEntry> inputEntry,
     int inputCursorId,
     std::shared_ptr<TxtLiveEntry> outputEntry,
     int chunkSize)
-    : wrapper_(wrapper),
+    : wrapper_(std::move(wrapper)),
       streamId_(streamId),
       inputEntry_(std::move(inputEntry)),
       outputEntry_(std::move(outputEntry)),
@@ -45,7 +46,13 @@ KwsStreamingPipelineWorker::KwsStreamingPipelineWorker(
 }
 
 KwsStreamingPipelineWorker::~KwsStreamingPipelineWorker() {
-  release();
+  sherpaonnx::SoReleaseNoThrow([this] { release(); });
+  // A worker that never ran still owns the stream and the engine lease the start handed it (a
+  // worker that ran released both at the end of its run).
+  if (wrapper_) {
+    wrapper_->releaseStream(streamId_);
+    wrapper_.reset();
+  }
   // A worker that never ran still owns the cursor the start handed it.
   if (cursorId_ >= 0 && inputEntry_) {
     inputEntry_->releaseCursor(cursorId_);
@@ -154,6 +161,8 @@ void KwsStreamingPipelineWorker::runLoop() {
   inputEntry_.reset();
   if (wrapper_) {
     wrapper_->releaseStream(streamId_);
+    // The run is over: the engine lease ends, so a re-init or destroy waiting for it goes on.
+    wrapper_.reset();
   }
 
   {

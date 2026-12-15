@@ -143,7 +143,13 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   }),
 }));
 
-jest.mock('../../NativeSherpaOnnx', () => ({ __esModule: true, default: {} }));
+jest.mock('../../NativeSherpaOnnx', () => ({
+  __esModule: true,
+  default: {
+    // The SDK's one delete (never follows links); a missing path is fine, like mockRemove.
+    removeFileTree: jest.fn(async (p: string) => mockRemove(p)),
+  },
+}));
 
 jest.mock('../foregroundDownload', () => ({
   __esModule: true,

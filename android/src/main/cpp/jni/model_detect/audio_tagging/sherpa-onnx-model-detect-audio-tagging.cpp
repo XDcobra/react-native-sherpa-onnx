@@ -21,27 +21,8 @@ void AppendUnique(
     }
 }
 
-sherpaonnx::AudioTaggingModelKind ParseKind(const std::string& modelType) {
-    const std::string t = ToLower(modelType);
-    if (t == "ced") return sherpaonnx::AudioTaggingModelKind::kCed;
-    if (t == "zipformer") return sherpaonnx::AudioTaggingModelKind::kZipformer;
-    return sherpaonnx::AudioTaggingModelKind::kUnknown;
-}
-
-const char* KindToTag(sherpaonnx::AudioTaggingModelKind kind) {
-    switch (kind) {
-        case sherpaonnx::AudioTaggingModelKind::kCed:
-            return "ced";
-        case sherpaonnx::AudioTaggingModelKind::kZipformer:
-            return "zipformer";
-        default:
-            return "unknown";
-    }
-}
-
 std::string DirBasename(const std::string& modelDir) {
-    size_t pos = modelDir.find_last_of("/\\");
-    return (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
+    return sherpaonnx::model_detect::DirLeafName(modelDir);
 }
 
 /**
@@ -97,7 +78,7 @@ sherpaonnx::AudioTaggingDetectResult DetectFromFiles(
     const std::string& quantization) {
     sherpaonnx::AudioTaggingDetectResult result;
     result.isStreaming = false;
-    const std::string requested = modelType.empty() ? "auto" : modelType;
+    const std::string requested = sherpaonnx::model_kinds::AutoOrModelType(modelType);
     const bool isAuto = ToLower(requested) == "auto";
 
     if (files.empty()) {
@@ -106,7 +87,7 @@ sherpaonnx::AudioTaggingDetectResult DetectFromFiles(
             "AudioTagging: heuristic name-only detection cannot validate model files; "
             "run filesystem-backed detection for full validation.";
         if (!isAuto) {
-            const auto selected = ParseKind(requested);
+            const auto selected = sherpaonnx::ParseAudioTaggingModelType(requested);
             if (selected == sherpaonnx::AudioTaggingModelKind::kUnknown) {
                 result.error = "AudioTagging: unknown model type: " + requested;
                 return result;
@@ -114,7 +95,7 @@ sherpaonnx::AudioTaggingDetectResult DetectFromFiles(
             AppendUnique(
                 result.detectionSources, sherpaonnx::DetectionSource::kExplicitModelType);
             result.selectedKind = selected;
-            result.detectedModels.push_back({KindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::AudioTaggingModelKindToString(selected), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             return result;
@@ -128,7 +109,7 @@ sherpaonnx::AudioTaggingDetectResult DetectFromFiles(
         }
         result.selectedKind = nameKinds[0];
         for (const auto k : nameKinds) {
-            result.detectedModels.push_back({KindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::AudioTaggingModelKindToString(k), modelDir});
         }
         AppendUnique(result.detectionSources, sherpaonnx::DetectionSource::kDirName);
         result.ok = false;
@@ -173,7 +154,7 @@ sherpaonnx::AudioTaggingDetectResult DetectFromFiles(
     sherpaonnx::AudioTaggingModelKind selected =
         sherpaonnx::AudioTaggingModelKind::kUnknown;
     if (!isAuto) {
-        selected = ParseKind(requested);
+        selected = sherpaonnx::ParseAudioTaggingModelType(requested);
         if (selected == sherpaonnx::AudioTaggingModelKind::kUnknown) {
             result.error = "AudioTagging: unknown model type: " + requested;
             return result;
@@ -197,7 +178,7 @@ sherpaonnx::AudioTaggingDetectResult DetectFromFiles(
     }
 
     result.selectedKind = selected;
-    result.detectedModels.push_back({KindToTag(selected), modelDir});
+    result.detectedModels.push_back({sherpaonnx::AudioTaggingModelKindToString(selected), modelDir});
     result.paths.model = model;
     result.paths.labels = labels;
 

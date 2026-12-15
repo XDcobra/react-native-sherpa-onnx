@@ -1,17 +1,42 @@
 import type { FileSource } from '../fileio/types';
-import { resolveFileSourceForModelFile } from '../detect/resolveModelInput';
+import { isFileSource } from '../fileio/isFileSource';
+import { resolveFileSource } from '../detect/resolveModelInput';
+import { sdkError } from '../sdkError';
+
+/** Where a FileSource option comes from: the module error code and the option key named in the error. */
+export type FileSourceOptionContext = {
+  errorCode: string;
+  key: string;
+};
+
+function assertOptionFileSource(
+  value: unknown,
+  { errorCode, key }: FileSourceOptionContext
+): FileSource {
+  if (!isFileSource(value)) {
+    throw sdkError(
+      errorCode,
+      `${key} must be a FileSource object (for example { kind: 'fs', path }), got ${
+        value === null ? 'null' : typeof value
+      }`
+    );
+  }
+  return value;
+}
 
 export async function resolveOptionalFileSourcePath(
-  source: FileSource | undefined
+  source: FileSource | undefined,
+  context: FileSourceOptionContext
 ): Promise<string | undefined> {
   if (source === undefined) {
     return undefined;
   }
-  return resolveFileSourceForModelFile(source);
+  return resolveFileSource(assertOptionFileSource(source, context), 'file');
 }
 
 export async function resolveOptionalFileSourceList(
-  sources: FileSource | readonly FileSource[] | undefined
+  sources: FileSource | readonly FileSource[] | undefined,
+  context: FileSourceOptionContext
 ): Promise<string | undefined> {
   if (sources === undefined) {
     return undefined;
@@ -21,7 +46,9 @@ export async function resolveOptionalFileSourceList(
     return undefined;
   }
   const paths = await Promise.all(
-    list.map((source) => resolveFileSourceForModelFile(source))
+    list.map((source) =>
+      resolveFileSource(assertOptionFileSource(source, context), 'file')
+    )
   );
   return paths.join(',');
 }

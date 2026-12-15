@@ -24,6 +24,7 @@ import type {
   MixPlan,
 } from './types';
 import { encodeMixPlan } from './wire';
+import { createEngineLifecycle } from '../engine/engineLifecycle';
 import { sdkError } from '../sdkError';
 
 const getNative = (): Spec =>
@@ -76,12 +77,9 @@ function parseStatus(raw: Record<string, unknown>): AudioMixerStatus {
 function checkUs(v: number | undefined, what: string): number | undefined {
   if (v === undefined) return undefined;
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
-    throw Object.assign(
-      sdkError(
-        'AUDIO_MIX_INVALID_PLAN',
-        `${what} must be a finite number >= 0`
-      ),
-      { code: 'AUDIO_MIX_INVALID_PLAN' }
+    throw sdkError(
+      'AUDIO_MIX_INVALID_PLAN',
+      `${what} must be a finite number >= 0`
     );
   }
   return Math.round(v);
@@ -100,17 +98,13 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
   )) as Record<string, unknown>;
   let info = parseInfo(raw, plan);
   const mixerId = info.mixerId;
-  let destroyed = false;
-  const live = () => {
-    if (destroyed) {
-      throw Object.assign(
-        sdkError('AUDIO_MIX_NOT_FOUND', 'mixer was destroyed'),
-        {
-          code: 'AUDIO_MIX_NOT_FOUND',
-        }
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    // The catalog has no destroyed code of its own: a call after destroy is the not-found code.
+    destroyedCode: 'AUDIO_MIX_NOT_FOUND',
+    instanceId: mixerId,
+    label: 'Audio mixer',
+  });
+  const live = lifecycle.guard;
   const command = async (cmd: string, arg = 0) => {
     live();
     return parseStatus(
@@ -168,12 +162,7 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
     async measureLevels(ranges) {
       live();
       if (!Array.isArray(ranges)) {
-        throw Object.assign(
-          sdkError('AUDIO_MIX_INVALID_PLAN', 'ranges must be an array'),
-          {
-            code: 'AUDIO_MIX_INVALID_PLAN',
-          }
-        );
+        throw sdkError('AUDIO_MIX_INVALID_PLAN', 'ranges must be an array');
       }
       const flat: number[] = [];
       for (const r of ranges) {
@@ -206,12 +195,7 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
         volume < 0 ||
         volume > 1
       ) {
-        throw Object.assign(
-          sdkError('AUDIO_MIX_INVALID_PLAN', 'volume must be 0..1'),
-          {
-            code: 'AUDIO_MIX_INVALID_PLAN',
-          }
-        );
+        throw sdkError('AUDIO_MIX_INVALID_PLAN', 'volume must be 0..1');
       }
       return command('volume', volume);
     },
@@ -230,10 +214,8 @@ export async function createAudioMixer(plan: MixPlan): Promise<AudioMixer> {
         )) as Record<string, unknown>
       );
     },
-    async destroy() {
-      if (destroyed) return;
-      destroyed = true;
-      await native.destroyAudioMixer(mixerId);
+    destroy() {
+      return lifecycle.destroyOnce(() => native.destroyAudioMixer(mixerId));
     },
   };
   return mixer;
@@ -255,3 +237,4 @@ export type {
   MixMuteRange,
   MixPlan,
 } from './types';
+export { AudioMixErrorCode } from './types';

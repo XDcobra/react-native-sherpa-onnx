@@ -1,5 +1,7 @@
 #include "sherpa-onnx-validate-separation.h"
 
+#include "init/SoRequiredPaths.h"
+
 #include <cstddef>
 
 namespace sherpaonnx {
@@ -31,17 +33,6 @@ static const SeparationFieldRequirement* GetRequirements(
     }
 }
 
-static const char* SeparationKindToName(SeparationModelKind kind) {
-    switch (kind) {
-        case SeparationModelKind::kSpleeter:
-            return "Spleeter";
-        case SeparationModelKind::kUvr:
-            return "UVR";
-        default:
-            return "Unknown";
-    }
-}
-
 }  // namespace
 
 SeparationValidationResult ValidateSeparationPaths(
@@ -62,12 +53,7 @@ SeparationValidationResult ValidateSeparationPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("Separation ") + SeparationKindToName(kind) +
-                       ": missing required files in " + modelDir + ": ";
-        for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-            if (i > 0) result.error += ", ";
-            result.error += result.missingRequired[i];
-        }
+        result.error = FormatMissingRequiredKeys(SeparationModelKindDisplayName(kind), modelDir, result.missingRequired);
     }
     return result;
 }

@@ -1,5 +1,5 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
@@ -14,6 +14,10 @@ import type {
   DiarizationDetectModelResult,
   DiarizationModelType,
 } from './types';
+import {
+  pickDetectPaths,
+  DIARIZATION_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 /**
  * Detect a diarization model layout without loading the engine.
@@ -31,7 +35,7 @@ export async function detectDiarizationModel(
     quantization?: QuantizationPreference;
   }
 ): Promise<DiarizationDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0
@@ -65,18 +69,7 @@ export async function detectDiarizationModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
   const quantization = normalizeQuantization(raw.quantization);
-  const modelFilePath =
-    typeof raw.paths?.model === 'string' ? raw.paths.model.trim() : '';
-  const metadataFilePath =
-    typeof raw.paths?.metadata === 'string' ? raw.paths.metadata.trim() : '';
-  const paths: { model?: string; metadata?: string } = {};
-  if (modelFilePath.length > 0) {
-    paths.model = modelFilePath;
-  }
-  if (metadataFilePath.length > 0) {
-    paths.metadata = metadataFilePath;
-  }
-  const hasPaths = Object.keys(paths).length > 0;
+  const paths = pickDetectPaths(raw.paths, DIARIZATION_DETECT_PATH_KEYS);
   const isStreaming = raw.isStreaming === true;
   return {
     success: raw.success,
@@ -89,6 +82,6 @@ export async function detectDiarizationModel(
     ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
     ...(quantization != null ? { quantization } : {}),
     ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(hasPaths ? { paths } : {}),
+    ...(paths ? { paths } : {}),
   };
 }

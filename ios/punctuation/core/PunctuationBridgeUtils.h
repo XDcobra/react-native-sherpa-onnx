@@ -21,7 +21,6 @@ namespace sherpaonnx {
 namespace punctuation {
 namespace bridge {
 
-NSString *PunctuationKindToNSString(sherpaonnx::PunctuationModelKind kind);
 NSDictionary *PunctuationDetectResultToDict(const sherpaonnx::PunctuationDetectResult& result);
 std::string ModelTypeOrAuto(NSString *modelType);
 

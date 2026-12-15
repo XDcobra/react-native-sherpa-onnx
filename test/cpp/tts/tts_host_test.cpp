@@ -1,9 +1,13 @@
+#include "init/SoEngineRegistry.h"
+#include "sherpa-onnx-tts-codes.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-lexicon.h"
 #include "ort/OomInjection.h"
 #include "ort/ProviderLadder.h"
 
+#include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -29,6 +33,22 @@ bool HostInferenceEnabled() {
   return v == "1" || v == "true" || v == "TRUE" || v == "yes" || v == "YES";
 }
 
+sherpaonnx::TtsModelPaths FakeVitsPathsForInvariants() {
+  sherpaonnx::TtsModelPaths paths;
+  paths.ttsModel = "/nonexistent/vits.onnx";
+  paths.tokens = "/nonexistent/tokens.txt";
+  return paths;
+}
+
+/** A resolved config of `kind` (the engine checks invariants; paths are not opened by it). */
+sherpaonnx::TtsEngineConfig ConfigOf(sherpaonnx::TtsModelKind kind, const sherpaonnx::TtsModelPaths& paths) {
+  sherpaonnx::TtsEngineConfig config;
+  config.kind = kind;
+  config.paths = paths;
+  config.modelDir = "custom";
+  return config;
+}
+
 }  // namespace
 
 TEST(TtsHost, NotInitializedUntilCreate) {
@@ -45,7 +65,7 @@ TEST(TtsHost, GenerateBeforeInitReturnsEmpty) {
 TEST(TtsHost, GenerateBeforeInitSaysWhy) {
   sherpaonnx::TtsWrapper tts;
   const auto audio = tts.generate("hello", 0, 1.0f);
-  EXPECT_EQ(audio.errorCode, sherpaonnx::kTtsErrorNotInitialized);
+  EXPECT_EQ(audio.errorCode, sherpaonnx::kTtsCodes.instanceNotFound);
   EXPECT_FALSE(audio.errorMessage.empty());
 
   sherpaonnx::VoiceCloneOptions clone;
@@ -53,7 +73,7 @@ TEST(TtsHost, GenerateBeforeInitSaysWhy) {
   clone.reference_sample_rate = 16000;
   clone.reference_text = "hi";
   const auto cloned = tts.generate("hello", 0, 1.0f, clone);
-  EXPECT_EQ(cloned.errorCode, sherpaonnx::kTtsErrorNotInitialized);
+  EXPECT_EQ(cloned.errorCode, sherpaonnx::kTtsCodes.instanceNotFound);
 
   sherpaonnx::TtsWrapper::AudioResult finalAudio;
   finalAudio.sampleRate = 0;
@@ -62,7 +82,7 @@ TEST(TtsHost, GenerateBeforeInitSaysWhy) {
       [](const float*, int32_t, float) -> int32_t { return 1; }, clone,
       &finalAudio);
   EXPECT_FALSE(ok);
-  EXPECT_EQ(finalAudio.errorCode, sherpaonnx::kTtsErrorNotInitialized);
+  EXPECT_EQ(finalAudio.errorCode, sherpaonnx::kTtsCodes.instanceNotFound);
 }
 
 TEST(TtsGenerateError, MapsAllocationFailuresToOom) {
@@ -145,21 +165,55 @@ TEST(TtsLexicon, ExplicitLexiconMustFitTheModelType) {
   EXPECT_EQ(ValidateExplicitTtsLexicon(TtsModelKind::kPocket, ""), "");
 }
 
-TEST(TtsHost, InitCustomRejectsUnknownType) {
+TEST(TtsHost, InitRejectsAnUnknownKind) {
   sherpaonnx::TtsWrapper tts;
-  sherpaonnx::TtsModelPaths paths;
-  const auto r = tts.initializeCustom("not_a_real_model", paths);
+  const auto r = tts.initialize(ConfigOf(sherpaonnx::TtsModelKind::kUnknown, {}));
   EXPECT_FALSE(r.success);
-  EXPECT_FALSE(r.error.empty());
+  EXPECT_NE(r.error.find("kind must be"), std::string::npos) << r.error;
   EXPECT_FALSE(tts.isInitialized());
 }
 
-TEST(TtsHost, InitCustomRejectsMissingPaths) {
+TEST(TtsHost, InitRejectsMissingPaths) {
   sherpaonnx::TtsWrapper tts;
-  sherpaonnx::TtsModelPaths paths;
-  const auto r = tts.initializeCustom("vits", paths);
+  const auto r = tts.initialize(ConfigOf(sherpaonnx::TtsModelKind::kVits, {}));
   EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("VITS: missing required paths in the engine config: ttsModel, tokens"), std::string::npos)
+      << r.error;
   EXPECT_FALSE(tts.isInitialized());
+}
+
+// The resolved config is checked, never clamped: each broken invariant is named.
+TEST(TtsHost, ConfigInvariantsNameTheBrokenField) {
+  using sherpaonnx::TtsEngineConfigInvariants;
+  sherpaonnx::TtsEngineConfig good = ConfigOf(sherpaonnx::TtsModelKind::kVits, FakeVitsPathsForInvariants());
+  std::string error;
+  EXPECT_TRUE(TtsEngineConfigInvariants(good, &error)) << error;
+  struct Row {
+    const char* needs;
+    void (*apply)(sherpaonnx::TtsEngineConfig*);
+  };
+  const Row rows[] = {
+      {"numThreads >= 1", [](sherpaonnx::TtsEngineConfig* c) { c->numThreads = 0; }},
+      {"maxNumSentences >= 1", [](sherpaonnx::TtsEngineConfig* c) { c->maxNumSentences = 0; }},
+      {"silenceScale in [0.01, 10]", [](sherpaonnx::TtsEngineConfig* c) { c->silenceScale = -0.1f; }},
+      {"silenceScale in [0.01, 10]", [](sherpaonnx::TtsEngineConfig* c) { c->silenceScale = 0.f; }},
+      {"silenceScale in [0.01, 10]", [](sherpaonnx::TtsEngineConfig* c) { c->silenceScale = 10.5f; }},
+      {"silenceScale in [0.01, 10]", [](sherpaonnx::TtsEngineConfig* c) { c->silenceScale = std::nanf(""); }},
+      {"noiseScale >= 0", [](sherpaonnx::TtsEngineConfig* c) { c->noiseScale = -1.f; }},
+      {"noiseScaleW >= 0", [](sherpaonnx::TtsEngineConfig* c) { c->noiseScaleW = -1.f; }},
+      {"lengthScale > 0", [](sherpaonnx::TtsEngineConfig* c) { c->lengthScale = -1.f; }},
+      {"lengthScale > 0", [](sherpaonnx::TtsEngineConfig* c) { c->lengthScale = 0.f; }},
+      {"a provider", [](sherpaonnx::TtsEngineConfig* c) { c->provider.clear(); }},
+  };
+  for (const Row& row : rows) {
+    sherpaonnx::TtsEngineConfig bad = good;
+    row.apply(&bad);
+    error.clear();
+    EXPECT_FALSE(TtsEngineConfigInvariants(bad, &error)) << row.needs;
+    EXPECT_NE(error.find(row.needs), std::string::npos) << error;
+    sherpaonnx::TtsWrapper tts;
+    EXPECT_FALSE(tts.initialize(bad).success);
+  }
 }
 
 TEST(TtsHost, ReleaseSafeWhenUninitialized) {
@@ -208,7 +262,9 @@ TEST(TtsHost, InitGenerateWithRealModel) {
   }
 
   sherpaonnx::TtsWrapper tts;
-  const auto init = tts.initializeCustom(modelType, paths, /*numThreads=*/1);
+  sherpaonnx::TtsEngineConfig config = ConfigOf(sherpaonnx::ParseTtsModelType(modelType), paths);
+  config.numThreads = 1;
+  const auto init = tts.initialize(config);
   ASSERT_TRUE(init.success) << init.error;
   ASSERT_TRUE(tts.isInitialized());
   EXPECT_GT(tts.getSampleRate(), 0);
@@ -218,6 +274,135 @@ TEST(TtsHost, InitGenerateWithRealModel) {
 
   tts.release();
   EXPECT_FALSE(tts.isInitialized());
+}
+
+// The init level silenceScale is what a generation call without its own value runs with, also on
+// the GenerationConfig path (a call with `extra`): multi-sentence text is longer with 3 than 0.2.
+// Opt-in like the test above: SHERPA_HOST_INFERENCE=1 SHERPA_TTS_TYPE=vits SHERPA_TTS_MODEL=<model.onnx>
+// SHERPA_TTS_TOKENS=<tokens.txt> [SHERPA_TTS_LEXICON=<lexicon.txt>] (a piper pack, e.g. the bundled
+// vits-piper-en_US-lessac-low with example/ios/SherpaOnnxExample/tts/lexicon-en-us.txt).
+TEST(TtsHost, InitSilenceScaleReachesTheGenerationConfigPath) {
+  if (!HostInferenceEnabled()) {
+    GTEST_SKIP() << "Opt-in inference off (set SHERPA_HOST_INFERENCE=1 to enable)";
+  }
+  if (EnvOrEmpty("SHERPA_TTS_TYPE") != "vits") {
+    GTEST_SKIP() << "Set SHERPA_TTS_TYPE=vits with SHERPA_TTS_MODEL / SHERPA_TTS_TOKENS";
+  }
+  sherpaonnx::TtsModelPaths paths;
+  paths.ttsModel = EnvOrEmpty("SHERPA_TTS_MODEL");
+  paths.tokens = EnvOrEmpty("SHERPA_TTS_TOKENS");
+  paths.lexicon = EnvOrEmpty("SHERPA_TTS_LEXICON");  // a piper pack takes text through a lexicon
+  if (!FileExists(paths.ttsModel) || !FileExists(paths.tokens)) {
+    GTEST_SKIP() << "Missing SHERPA_TTS_MODEL / SHERPA_TTS_TOKENS";
+  }
+  const std::string text = "Hello there. How are you today. I am fine thank you. See you soon. Have a nice day. Goodbye for now.";
+  auto lengthWith = [&](float silenceScale) {
+    sherpaonnx::TtsWrapper tts;
+    sherpaonnx::TtsEngineConfig config = ConfigOf(sherpaonnx::TtsModelKind::kVits, paths);
+    config.numThreads = 1;
+    config.silenceScale = silenceScale;
+    const auto init = tts.initialize(config);
+    EXPECT_TRUE(init.success) << init.error;
+    // What the bridge builds for a call that sets nothing but `extra`: the init level, not applied by the caller.
+    sherpaonnx::VoiceCloneOptions options;
+    options.extra["unused"] = "1";
+    options.silence_scale = silenceScale;
+    options.apply_silence_scale = false;
+    const auto audio = tts.generate(text, 0, 1.0f, options);
+    EXPECT_FALSE(audio.samples.empty()) << audio.errorMessage;
+    tts.release();
+    return audio.samples.size();
+  };
+  const size_t longer = lengthWith(3.0f);
+  const size_t shorter = lengthWith(0.2f);
+  EXPECT_GT(longer, shorter + 8000) << longer << " vs " << shorter;
+
+  // The plain path (no options), what a call without extra / numSteps / silenceScale runs, and the
+  // streaming run with a progress callback (what the Android batch call uses).
+  auto plainLengthWith = [&](float silenceScale, bool streaming) {
+    sherpaonnx::TtsWrapper tts;
+    sherpaonnx::TtsEngineConfig config = ConfigOf(sherpaonnx::TtsModelKind::kVits, paths);
+    config.numThreads = 1;
+    config.silenceScale = silenceScale;
+    const auto init = tts.initialize(config);
+    EXPECT_TRUE(init.success) << init.error;
+    size_t n = 0;
+    if (streaming) {
+      sherpaonnx::TtsWrapper::AudioResult finalAudio;
+      EXPECT_TRUE(tts.generateStream(text, 0, 1.0f, [](const float*, int32_t, float) -> int32_t { return 1; },
+                                     std::optional<sherpaonnx::VoiceCloneOptions>{}, &finalAudio));
+      n = finalAudio.samples.size();
+    } else {
+      n = tts.generate(text, 0, 1.0f).samples.size();
+    }
+    tts.release();
+    return n;
+  };
+  for (const bool streaming : {false, true}) {
+    const size_t plainLonger = plainLengthWith(3.0f, streaming);
+    const size_t plainShorter = plainLengthWith(0.2f, streaming);
+    EXPECT_GT(plainLonger, plainShorter + 8000)
+        << (streaming ? "streaming " : "plain ") << plainLonger << " vs " << plainShorter;
+  }
+}
+
+// The registry with the real model (opt-in like the tests above; for a piper pack set
+// SHERPA_TTS_TYPE=vits SHERPA_TTS_MODEL SHERPA_TTS_TOKENS SHERPA_TTS_LEXICON): busy under a held
+// lease with the old engine still answering, replace on re-init, uninitialized after a failed
+// re-init, and a destroy that resolves at once while a synthesis holds the engine and lets it finish.
+TEST(TtsHost, ReinitAndDestroyUnderLeasesWithTheRealModel) {
+  if (!HostInferenceEnabled()) {
+    GTEST_SKIP() << "Opt-in inference off (set SHERPA_HOST_INFERENCE=1 to enable)";
+  }
+  if (EnvOrEmpty("SHERPA_TTS_TYPE") != "vits") {
+    GTEST_SKIP() << "Set SHERPA_TTS_TYPE=vits with SHERPA_TTS_MODEL / SHERPA_TTS_TOKENS";
+  }
+  sherpaonnx::TtsModelPaths paths;
+  paths.ttsModel = EnvOrEmpty("SHERPA_TTS_MODEL");
+  paths.tokens = EnvOrEmpty("SHERPA_TTS_TOKENS");
+  paths.lexicon = EnvOrEmpty("SHERPA_TTS_LEXICON");
+  if (!FileExists(paths.ttsModel) || !FileExists(paths.tokens)) {
+    GTEST_SKIP() << "Missing SHERPA_TTS_MODEL / SHERPA_TTS_TOKENS";
+  }
+  sherpaonnx::SoEngineRegistry<sherpaonnx::TtsWrapper> registry(std::chrono::milliseconds(200));
+  const auto load = [](const sherpaonnx::TtsModelPaths& p) {
+    return [p](sherpaonnx::TtsWrapper& engine) {
+      sherpaonnx::TtsEngineConfig config = ConfigOf(sherpaonnx::TtsModelKind::kVits, p);
+      config.numThreads = 1;
+      config.acceptsText = !p.lexicon.empty();
+      return engine.initialize(config).success;
+    };
+  };
+  ASSERT_EQ(registry.reinit("t", load(paths)), sherpaonnx::SoRegistryStatus::kOk);
+  {
+    auto lease = registry.acquire("t");
+    ASSERT_TRUE(lease);
+    EXPECT_EQ(registry.reinit("t", load(paths)), sherpaonnx::SoRegistryStatus::kBusy);
+    EXPECT_TRUE(lease->isInitialized());
+    EXPECT_GT(lease->getSampleRate(), 0);
+  }
+  const sherpaonnx::TtsWrapper* before = registry.acquire("t").get();
+  ASSERT_EQ(registry.reinit("t", load(paths)), sherpaonnx::SoRegistryStatus::kOk);
+  EXPECT_NE(registry.acquire("t").get(), before);
+  sherpaonnx::TtsModelPaths missing = paths;
+  missing.tokens = "/no/such/tokens.txt";
+  EXPECT_EQ(registry.reinit("t", load(missing)), sherpaonnx::SoRegistryStatus::kLoadFailed);
+  EXPECT_TRUE(registry.registered("t"));
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  EXPECT_FALSE(registry.acquire("t", &status));
+  EXPECT_EQ(status, sherpaonnx::SoRegistryStatus::kNotFound);
+  ASSERT_EQ(registry.reinit("t", load(paths)), sherpaonnx::SoRegistryStatus::kOk);
+  {
+    auto lease = registry.acquire("t");
+    ASSERT_TRUE(lease);
+    EXPECT_EQ(registry.remove("t"), sherpaonnx::SoRegistryStatus::kOk);
+    EXPECT_FALSE(registry.acquire("t", &status));
+    EXPECT_EQ(status, sherpaonnx::SoRegistryStatus::kNotFound);
+    EXPECT_TRUE(lease->isInitialized());  // the synthesis below still runs on a live engine
+    const auto audio = lease->generate("Hello there.", 0, 1.0f);
+    EXPECT_FALSE(audio.samples.empty()) << audio.errorMessage;
+  }
+  EXPECT_FALSE(registry.registered("t"));
 }
 
 // ---- the attempt list: out of memory ends it and sets the flag/code ------------------
@@ -243,11 +428,12 @@ sherpaonnx::TtsModelPaths FakeVitsPaths() {
 TEST(TtsHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
   ScopedOomInjection injection("tts:init");
   sherpaonnx::TtsWrapper tts;
-  const auto r = tts.initializeCustom("vits", FakeVitsPaths(), 1, false, std::nullopt,
-                                      std::nullopt, std::nullopt, std::nullopt, std::nullopt,
-                                      std::nullopt, std::nullopt, std::string("cpu\ncpu"));
+  sherpaonnx::TtsEngineConfig config = ConfigOf(sherpaonnx::TtsModelKind::kVits, FakeVitsPaths());
+  config.numThreads = 1;
+  config.provider = "cpu\ncpu";
+  const auto r = tts.initialize(config);
   EXPECT_FALSE(r.success);
-  EXPECT_EQ(r.errorCode, sherpaonnx::kTtsErrorOom) << r.error;
+  EXPECT_TRUE(r.outOfMemory) << r.error;
   EXPECT_NE(r.error.find("Not enough memory to load the TTS model"), std::string::npos) << r.error;
   const std::string report = r.providerReport;
   EXPECT_NE(report.find("\"kind\":\"out_of_memory\""), std::string::npos) << report;
@@ -258,8 +444,9 @@ TEST(TtsHost, InitOutOfMemoryEndsTheListAndSetsTheCode) {
 
 TEST(TtsHost, InitFailureWithoutAProviderListReportsOneCpuAttempt) {
   sherpaonnx::TtsWrapper tts;
-  const auto r = tts.initializeCustom("vits", FakeVitsPaths());
+  const auto r = tts.initialize(ConfigOf(sherpaonnx::TtsModelKind::kVits, FakeVitsPaths()));
   EXPECT_FALSE(r.success);
+  EXPECT_FALSE(r.outOfMemory);
   const std::string report = r.providerReport;
   EXPECT_NE(report.find("\"kind\":\"init_failed\""), std::string::npos) << report;
 }

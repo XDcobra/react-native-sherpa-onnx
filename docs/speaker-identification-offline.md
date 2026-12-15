@@ -152,6 +152,22 @@ const sid = await createSpeakerIdentification({
 });
 ```
 
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+
+An option value that is not usable rejects with `SPEAKER_EMBEDDING_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, or a value of the wrong type. So does a `modelType` other than `wespeaker`, `3d-speaker` or `nemo` (or `'auto'`), a custom init without `modelType` or `customConfig` (or with required paths missing in it), and an `initMode` other than `'auto'` / `'custom'`. With `initMode: 'auto'`, `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `SPEAKER_EMBEDDING_INIT_FAILED`, `SPEAKER_EMBEDDING_PROVIDER_FAILED` or `SPEAKER_EMBEDDING_OUT_OF_MEMORY`.
+
+Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `SPEAKER_EMBEDDING_INSTANCE_BUSY`. A manager create follows the same rules for the manager id (it can answer `SPEAKER_EMBEDDING_INSTANCE_BUSY` too). A call that uses a manager holds it only around the one manager operation (search, add, verify, label), never during the embedding compute, so a manager create or destroy does not wait for a running extraction. An extractor and a manager of speaker identification load side by side (separate registries).
+
+**Re-init and destroy while an embedding is computing (cancel rule).** An extractor call that carries an `operationId` (`computeEmbedding`, `identify` on audio buffers) has a cancel hook, so a re-init or a destroy of the extractor cancels it ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): it rejects with `SPEAKER_EMBEDDING_CANCELLED` at its next checkpoint (the model run itself is not interruptible). A call without an `operationId` finishes on its lease (the re-init waits for it up to 10 s, then rejects with `SPEAKER_EMBEDDING_INSTANCE_BUSY`). The live pipeline of the extractor ends as `stopped`. A manager has no cancellable run.
+
+The extractor and the named-speaker manager of an engine live in one shared native registry per kind (the same on Android and iOS): every use (an embedding, `identify` / `verify` / `enroll`, a manager call, a live pipeline run) holds the engine while it runs. A manager id without a usable manager (never created or destroyed) rejects its calls with `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND`; a manager dimension that is not a whole number of at least 1 rejects with `SPEAKER_EMBEDDING_INVALID_ARGUMENT`, a manager that cannot be created with `SPEAKER_EMBEDDING_MANAGER_FAILED`.
+
 ### `sid.enroll(name, audio)`
 
 Enroll a named speaker from one or more offline audio buffers. Multiple clips are averaged (L2-normalized) by the native manager. Fails if the name already exists.
@@ -351,7 +367,7 @@ await sid.importEnrollments(restored, { replaceExisting: true });
 
 ### `sid.destroy()`
 
-Releases the named-speaker manager and drops the extractor ref-count. Do not call any method after this.
+Releases the named-speaker manager and drops the extractor ref-count. Do not call any method after this. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND`; a method of the destroyed SID object throws `SPEAKER_IDENTIFICATION_DESTROYED` in JS), the live pipeline of the engine ends as `stopped`, an embedding that carries an `operationId` is cancelled (`SPEAKER_EMBEDDING_CANCELLED`), one without finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -475,22 +491,29 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `SPEAKER_EMBEDDING_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the extractor or computing an embedding. The message keeps the native text. |
 | `SPEAKER_EMBEDDING_COMPUTE_FAILED` | Embedding extraction failed for an offline audio buffer / range. |
-| `SPEAKER_EMBEDDING_MANAGER_FAILED` | Named-speaker manager create / add / search / verify / getEmbedding / destroy failed. |
+| `SPEAKER_EMBEDDING_MANAGER_FAILED` | Named-speaker manager create / add / search / verify / getEmbedding failed. |
 | `SPEAKER_EMBEDDING_BUFFER_NOT_FOUND` | Audio buffer id missing from the audio registry (released or never created), also when it is released while the run reads it (both platforms). |
 | `AUDIO_BUFFER_SOURCE_MODIFIED` | The file an offline buffer maps was changed in place before the run read it (both platforms). |
 | `SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH` | A non-offline audio buffer was passed to offline extract. |
 | `SPEAKER_EMBEDDING_BUFFER_EMPTY` | Offline audio buffer (or extracted range) has no samples. |
-| `SPEAKER_EMBEDDING_INVALID_ARGUMENT` | Invalid `customConfig` / init arguments on the JS custom-path resolver; native: a missing `instanceId`, `managerId` or audio buffer id. |
-| `SPEAKER_EMBEDDING_DESTROYED` | A method was called after `destroy()`. |
-| `SPEAKER_IDENTIFICATION_INVALID_OPTIONS` | `onProgress` / `onLabeled` / `onVerified` provided but not a function. |
+| `SPEAKER_IDENTIFICATION_DESTROYED` | A method of the SID object was called after its own `destroy()` (thrown in JS, no native call). |
+| `SPEAKER_EMBEDDING_DESTROYED` | The extractor or manager object under a SID object was used after its own destroy (a method of the SID object itself throws `SPEAKER_IDENTIFICATION_DESTROYED`). |
+| `SPEAKER_IDENTIFICATION_INVALID_ARGUMENT` | Invalid names, spans or options, or `onProgress` / `onLabeled` / `onVerified` provided but not a function. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
 | `SPEAKER_IDENTIFICATION_ENROLL_INVALID_RESULT` | Export listed a speaker but native `GetEmbedding` returned no usable vector. |
 | `SPEAKER_IDENTIFICATION_ENROLLMENT_BUNDLE_INVALID` | Malformed `SpeakerEnrollmentBundle` (version, speakers, embeddings). |
 | `SPEAKER_IDENTIFICATION_ENROLLMENT_DIM_MISMATCH` | Bundle `dim` ≠ current manager dim. |
 | `SPEAKER_IDENTIFICATION_ENROLLMENT_MODEL_MISMATCH` | Bundle `modelKey` ≠ this SID instance's model key. |
+| `SEGMENT_INVALID_STATE` | `segmentsOut` already holds segments; checked before the run, the same on both platforms. |
 | `SEGMENT_INVALID_ARGUMENT` | Bad segment buffer id or invalid speech payload during staging. |
 | `SEGMENT_BUFFER_NOT_FOUND` | Segment In/Out or staging live buffer id missing from the segment registry. |
 | `FILEIO_*` | File / URI resolution for `FileSource` before or during detect/init. |
+| `SPEAKER_EMBEDDING_CANCELLED` | The embedding computation was cancelled with `cancelSpeakerEmbedding`. |
+| `SPEAKER_EMBEDDING_DESTROY_FAILED` | The native release failed for the extractor or manager. On both platforms, a destroy that runs out of memory rejects with `SPEAKER_EMBEDDING_OUT_OF_MEMORY`. |
+| `SPEAKER_EMBEDDING_INTERNAL_ERROR` | An unexpected native failure. |
+| `SPEAKER_EMBEDDING_INVALID_ARGUMENT` | A blank extractor or manager id, an init option that is not usable (wrong type, not whole, not finite, unknown `modelType` or `initMode`, required custom paths missing; invalid `customConfig` on the JS custom-path resolver; a missing `instanceId`, `managerId` or audio buffer id), or a manager `dim` that is not a whole number of at least 1. |
+| `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND` | No usable extractor or manager for the id: never initialized, destroyed natively, or (extractor) its re-init failed. A method of the SID object after its own `destroy()` throws `SPEAKER_IDENTIFICATION_DESTROYED` in JS instead (no native call). |
+| `SPEAKER_EMBEDDING_INSTANCE_BUSY` | An init of the same extractor id (or a create of the same manager id) already runs, or a running use of its engine (or the release of a destroyed instance's engine) did not end within 10 s, for an init of any kind, a first one too; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 
 JS-side SID guards (message match, not always a native `code`): empty speaker name, name-list length mismatch / empty list entries, no audio buffers for `enroll`, no speech spans for `enrollOfflineSegments` / `verifyOfflineSegments`, enroll/import when the name already exists, enrollment bundle validation, and calls after `destroy()`.
 

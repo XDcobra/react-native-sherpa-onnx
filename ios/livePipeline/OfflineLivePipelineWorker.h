@@ -74,6 +74,12 @@ protected:
   virtual void onSegmentCommitted(const CommittedSegmentRef &segment) = 0;
   void addUnitsWritten(int64_t units);
   virtual void onRelease() {}
+  /**
+   * Called once on the worker thread when the run is over (the loop ended or failed), before the
+   * inputs are dropped and before the pipeline reports that it stopped. A module that leased its
+   * engine for the run ends the lease here, so a re-init or destroy of the instance can go on.
+   */
+  virtual void onRunEnded() {}
 
   /**
    * True once stop() (or release()) was requested. Safe to read from any thread, also from a
@@ -87,6 +93,12 @@ protected:
   virtual std::string failureCode() const { return ""; }
   /** Module codes that stop the pipeline: every later segment would fail the same way. */
   virtual std::vector<std::string> fatalFailureCodes() const { return {}; }
+  /**
+   * Codes of an engine the run calls (another module's out-of-memory code) that count as this
+   * module's out-of-memory: the pipeline fails with outOfMemoryCode() and stops, like Android's
+   * isModuleOutOfMemory.
+   */
+  virtual std::vector<std::string> outOfMemoryAliasCodes() const { return {}; }
 
   /**
    * The module's live outputs (set once in the subclass constructor). After a refused write

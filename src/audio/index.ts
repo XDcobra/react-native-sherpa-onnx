@@ -1,3 +1,8 @@
+import { isConcreteFileSource } from '../fileio/isFileSource';
+import {
+  reportProgress,
+  withNativeOperation,
+} from '../pipeline/operationProgress';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
@@ -7,14 +12,11 @@ import {
 import type {
   AudioOutputFormat,
   AudioSaveInput,
+  AudioSaveProgressEvent,
   SaveAudioOptions,
   PipelineAudioDeviceInfo,
 } from './types';
-import type {
-  FileDestination,
-  FileSource,
-  ResolvedFileRef,
-} from '../fileio/types';
+import type { FileDestination, ResolvedFileRef } from '../fileio/types';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import { normalizeAudioTimeRanges } from './ranges';
 import {
@@ -30,11 +32,6 @@ function getEventEmitter(): NativeEventEmitter {
   return eventEmitter;
 }
 
-let idCounter = 0;
-function generateOperationId(): string {
-  return `save_${Date.now()}_${++idCounter}`;
-}
-
 function parseResolvedFileRef(result: {
   outputKind: string;
   outputPath: string;
@@ -43,22 +40,6 @@ function parseResolvedFileRef(result: {
     return { kind: 'contentUri', uri: result.outputPath };
   }
   return { kind: 'fs', path: result.outputPath };
-}
-
-/**
- * Type guard: returns true if the input is a FileSource (has a `kind` property
- * matching one of the FileSource discriminants).
- */
-function isFileSource(input: AudioSaveInput): input is FileSource {
-  return (
-    typeof input === 'object' &&
-    input !== null &&
-    'kind' in input &&
-    typeof (input as any).kind === 'string' &&
-    ['fs', 'app', 'contentUri', 'securityScoped', 'pad'].includes(
-      (input as any).kind
-    )
-  );
 }
 
 /**
@@ -110,81 +91,65 @@ export async function saveAudioAsFile(
 ): Promise<ResolvedFileRef> {
   assertFileDestinationSupportedOnPlatform(output);
 
-  const operationId = generateOperationId();
   const outputSampleRateHz = options?.outputSampleRateHz ?? 0;
   const bitrate = options?.bitrate ?? 0;
   const quality = mapQuality(options?.quality);
   const ranges = normalizeAudioTimeRanges(options?.ranges) ?? null;
 
-  let progressSubscription: { remove: () => void } | null = null;
   let progress: AudioSaveProgressForwarder | null = null;
-  let abortHandler: (() => void) | null = null;
 
-  try {
-    // Progress listener — native "audioSaveProgress" events of this operation
-    if (options?.onProgress) {
-      const forwarder = createAudioSaveProgressForwarder(
-        operationId,
-        options.onProgress
-      );
-      progress = forwarder;
-      progressSubscription = getEventEmitter().addListener(
-        'audioSaveProgress',
-        ((rawEvent: unknown) => forwarder.handle(rawEvent)) as any
-      );
-    }
-
-    // AbortSignal → native cancel
-    if (options?.signal) {
-      if (options.signal.aborted) {
-        throw Object.assign(new Error('Operation cancelled'), {
-          code: 'AUDIO_SAVE_CANCELLED',
-        });
+  return withNativeOperation<AudioSaveProgressEvent, ResolvedFileRef>({
+    prefix: 'save',
+    signal: options?.signal,
+    cancelledCode: 'AUDIO_SAVE_CANCELLED',
+    // Native "audioSaveProgress" events of this operation, filtered and ordered by the forwarder.
+    eventName: 'audioSaveProgress',
+    mapEvent: (rawEvent) => progress?.map(rawEvent) ?? null,
+    onProgress: options?.onProgress,
+    cancel: (operationId) => SherpaOnnx.cancelAudioSave(operationId),
+    run: async (operationId) => {
+      if (options?.onProgress) {
+        progress = createAudioSaveProgressForwarder(
+          operationId,
+          options.onProgress
+        );
       }
-      abortHandler = () => {
-        SherpaOnnx.cancelAudioSave(operationId);
-      };
-      options.signal.addEventListener('abort', abortHandler);
-    }
 
-    let result: { outputKind: string; outputPath: string };
+      let result: { outputKind: string; outputPath: string };
 
-    if (isFileSource(input)) {
-      assertFileSourceSupportedOnPlatform(input);
-      // File-to-file path: AudioDecodeSession → AudioEncodeSession, no buffer registry
-      result = await SherpaOnnx.saveFileAsAudioFile(
-        input as any,
-        output as any,
-        format,
-        outputSampleRateHz,
-        bitrate,
-        quality,
-        operationId,
-        ranges
-      );
-    } else {
-      // Buffer path: resolve to string bufferId, look up in native registry
-      result = await SherpaOnnx.saveAudioBufferToFile(
-        resolvePipelineAudioBufferId(input),
-        output as any,
-        format,
-        outputSampleRateHz,
-        bitrate,
-        quality,
-        operationId,
-        ranges
-      );
-    }
+      if (isConcreteFileSource(input)) {
+        assertFileSourceSupportedOnPlatform(input);
+        // File-to-file path: AudioDecodeSession → AudioEncodeSession, no buffer registry
+        result = await SherpaOnnx.saveFileAsAudioFile(
+          input as any,
+          output as any,
+          format,
+          outputSampleRateHz,
+          bitrate,
+          quality,
+          operationId,
+          ranges
+        );
+      } else {
+        // Buffer path: resolve to string bufferId, look up in native registry
+        result = await SherpaOnnx.saveAudioBufferToFile(
+          resolvePipelineAudioBufferId(input),
+          output as any,
+          format,
+          outputSampleRateHz,
+          bitrate,
+          quality,
+          operationId,
+          ranges
+        );
+      }
 
-    // Final 100 % if the native one has not been delivered yet.
-    progress?.complete();
-    return parseResolvedFileRef(result);
-  } finally {
-    progressSubscription?.remove();
-    if (abortHandler && options?.signal) {
-      options.signal.removeEventListener('abort', abortHandler);
-    }
-  }
+      // Final 100 % if the native one has not been delivered yet.
+      const last = progress?.finish();
+      if (last) reportProgress(options?.onProgress, last);
+      return parseResolvedFileRef(result);
+    },
+  });
 }
 
 /**
@@ -337,3 +302,8 @@ export {
   type AudioFileDurationProbe,
   type AudioFileContainerProbe,
 } from './probe';
+export {
+  AudioSessionErrorCode,
+  EncodeErrorCode,
+  ProbeErrorCode,
+} from './types';

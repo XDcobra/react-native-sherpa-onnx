@@ -5,42 +5,10 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Shared stop-before-unload for instanceId → pipelineId maps.
- *
- * Callers that own a live/streaming pipeline for a native engine should stop
- * (and optionally remove) the pipeline before [NativeInstanceGate.releaseWhenIdle].
+ * Shared stop-for-replace for instanceId → pipelineId maps.
  */
 internal object ActivePipelineStop {
   private const val TAG = "SherpaOnnx:pipeline-stop"
-
-  /**
-   * @param removeFromRegistry true = VAD-style explicit [StreamingPipelineRegistry.remove];
-   *   false = Enh/Sep-style stop + poll until watchCompletion drops the entry.
-   * @return stopped pipelineId, or null if none was tracked for [instanceId].
-   */
-  fun stopForInstance(
-    instanceId: String,
-    activeByInstance: ConcurrentHashMap<String, String>,
-    timeoutMs: Long = 120_000L,
-    removeFromRegistry: Boolean = false,
-  ): String? {
-    val pipelineId = activeByInstance.remove(instanceId) ?: return null
-    try {
-      StreamingPipelineRegistry.stop(pipelineId)
-    } catch (e: Exception) {
-      logW("stop failed instanceId=$instanceId pipelineId=$pipelineId msg=${e.message}")
-    }
-    if (removeFromRegistry) {
-      try {
-        StreamingPipelineRegistry.remove(pipelineId)
-      } catch (e: Exception) {
-        logW("remove failed instanceId=$instanceId pipelineId=$pipelineId msg=${e.message}")
-      }
-      return pipelineId
-    }
-    awaitPipelineStopped(pipelineId, timeoutMs)
-    return pipelineId
-  }
 
   /**
    * Stops the pipeline of [instanceId] for a start that replaces it and waits until the registry

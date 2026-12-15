@@ -1,22 +1,23 @@
-import SherpaOnnx, {
-  type AlignmentInitBridgeOptions,
-} from '../NativeSherpaOnnx';
-import type { FileSource } from '../fileio/types';
-import { assertAlignmentCustomConfig } from './customConfig';
-import { runAlignTextToAudio } from './alignTextToAudio';
 import {
-  resolveAlignmentOnnxPath,
-  type AlignmentResolvedModelPaths,
-} from './resolveAlignmentOnnxPath';
+  createEngineLifecycle,
+  createInstanceIdFactory,
+} from '../engine/engineLifecycle';
+import SherpaOnnx from '../NativeSherpaOnnx';
+import {
+  assertAlignmentCustomConfig,
+  AlignmentErrorCode,
+} from './customConfig';
+import { runAlignTextToAudio } from './alignTextToAudio';
+import { profileWithVocabRomanizer } from './resolveAlignmentOnnxPath';
+import { buildAlignmentInitBridgeOptions } from './alignmentNativeBridge';
+import type { AlignmentModelProfile } from './modelProfiles';
 import type {
   AlignTextToAudioFn,
   AlignTextToAudioOptions,
   AlignTextToAudioWriteResult,
   AlignmentAccurateModelConfig,
-  AlignmentErrorCode,
 } from './types';
 import {
-  encodeProviderRequest,
   executionProviderOf,
   providerAttemptsOf,
   type ExecutionProvider,
@@ -26,52 +27,14 @@ import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import { sdkError } from '../sdkError';
-
-type AlignmentEngineError = Error & { code: AlignmentErrorCode };
+import { isValidFileSource } from '../fileio/isFileSource';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 const MODES = new Set(['proportional', 'estimated', 'accurate', 'vad']);
 const GRANULARITIES = new Set(['sentence', 'word', 'character']);
 
-function createAlignmentError(
-  code: AlignmentErrorCode,
-  message: string
-): AlignmentEngineError {
-  const error = new Error(`${code}: ${message}`) as AlignmentEngineError;
-  error.code = code;
-  return error;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value != null;
-}
-
-function isFileSource(value: unknown): value is FileSource {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const kind = value.kind;
-  if (kind === 'fs') {
-    return typeof value.path === 'string' && value.path.trim().length > 0;
-  }
-  if (kind === 'app') {
-    return (
-      typeof value.base === 'string' &&
-      typeof value.path === 'string' &&
-      value.path.trim().length > 0
-    );
-  }
-  if (kind === 'contentUri' || kind === 'securityScoped') {
-    return typeof value.uri === 'string' && value.uri.trim().length > 0;
-  }
-  if (kind === 'pad') {
-    return (
-      typeof value.packName === 'string' &&
-      value.packName.trim().length > 0 &&
-      typeof value.path === 'string' &&
-      value.path.trim().length > 0
-    );
-  }
-  return false;
 }
 
 function validateGranularity(
@@ -82,13 +45,13 @@ function validateGranularity(
     return;
   }
   if (typeof granularity !== 'string' || !GRANULARITIES.has(granularity)) {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_GRANULARITY_INVALID',
       `Unsupported granularity: ${String(granularity)}`
     );
   }
   if (granularity === 'character' && mode !== 'accurate') {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_GRANULARITY_INVALID',
       "Character granularity is only supported for mode='accurate'."
     );
@@ -103,20 +66,20 @@ function validateModelOptions(
   model: unknown
 ): asserts model is AlignmentAccurateModelConfig {
   if (!isRecord(model)) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
+    throw sdkError(
+      'ALIGNMENT_INVALID_ARGUMENT',
       'options.model must be an object when provided.'
     );
   }
   if (model.initMode === 'custom') {
     if (model.modelType !== 'wav2vec2') {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_MODEL_PATH_INVALID',
         "Custom alignment model requires modelType: 'wav2vec2'."
       );
     }
     if (!isRecord(model.customConfig)) {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_MODEL_PATH_INVALID',
         'Custom alignment model requires customConfig with model: FileSource.'
       );
@@ -124,31 +87,16 @@ function validateModelOptions(
     try {
       assertAlignmentCustomConfig(model.customConfig);
     } catch (error) {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_MODEL_PATH_INVALID',
         error instanceof Error ? error.message : String(error)
       );
     }
-  } else if (!isFileSource(model.modelSource)) {
-    throw createAlignmentError(
+  } else if (!isValidFileSource(model.modelSource)) {
+    throw sdkError(
       'ALIGNMENT_MODEL_PATH_INVALID',
       'The alignment model requires modelSource: FileSource.'
     );
-  }
-
-  if (model.numThreads !== undefined) {
-    const n = model.numThreads;
-    if (
-      typeof n !== 'number' ||
-      !Number.isFinite(n) ||
-      !Number.isInteger(n) ||
-      n < 1
-    ) {
-      throw createAlignmentError(
-        'ALIGNMENT_OPTIONS_INVALID',
-        'numThreads must be an integer >= 1.'
-      );
-    }
   }
 }
 
@@ -158,8 +106,8 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
     return;
   }
   if (!isRecord(segmentation)) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
+    throw sdkError(
+      'ALIGNMENT_INVALID_ARGUMENT',
       'options.segmentation must be an object when provided.'
     );
   }
@@ -174,23 +122,23 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
     );
   }
   if (segmentation.mode !== 'auto') {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
+    throw sdkError(
+      'ALIGNMENT_INVALID_ARGUMENT',
       'accurate segmentation mode must be either off or auto.'
     );
   }
 
   const granularity = options.granularity;
   if (granularity === 'character') {
-    throw createAlignmentError(
+    throw sdkError(
       'ALIGNMENT_GRANULARITY_INVALID',
       'Character granularity is not supported when accurate segmentation mode is auto.'
     );
   }
 
   if (segmentation.anchorSegmentBuffer == null) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
+    throw sdkError(
+      'ALIGNMENT_INVALID_ARGUMENT',
       'accurate segmentation mode=auto requires segmentation.anchorSegmentBuffer.'
     );
   }
@@ -198,7 +146,7 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
   if (segmentation.mappingStrategy === 'asr_mediated') {
     const asr = segmentation.asr;
     if (!isRecord(asr) || asr.hypothesisTextBuffer == null) {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_ASR_HYPOTHESIS_MISSING',
         'mappingStrategy=asr_mediated requires segmentation.asr.hypothesisTextBuffer.'
       );
@@ -208,30 +156,30 @@ function validateAccurateOptions(options: Record<string, unknown>): void {
 
   if (segmentation.mappingStrategy === 'chunked_forced_ctc') {
     if (segmentation.asr != null) {
-      throw createAlignmentError(
-        'ALIGNMENT_OPTIONS_INVALID',
+      throw sdkError(
+        'ALIGNMENT_INVALID_ARGUMENT',
         'mappingStrategy=chunked_forced_ctc does not accept segmentation.asr.'
       );
     }
     return;
   }
 
-  throw createAlignmentError(
-    'ALIGNMENT_OPTIONS_INVALID',
+  throw sdkError(
+    'ALIGNMENT_INVALID_ARGUMENT',
     'segmentation.mappingStrategy must be asr_mediated or chunked_forced_ctc.'
   );
 }
 
 function validateEstimatedOptions(options: Record<string, unknown>): void {
   if (!isRecord(options.chunks)) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
+    throw sdkError(
+      'ALIGNMENT_INVALID_ARGUMENT',
       'mode=estimated requires options.chunks.'
     );
   }
   if (!Array.isArray(options.chunks.segmentSampleCounts)) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
+    throw sdkError(
+      'ALIGNMENT_INVALID_ARGUMENT',
       'mode=estimated requires chunks.segmentSampleCounts[].'
     );
   }
@@ -240,14 +188,14 @@ function validateEstimatedOptions(options: Record<string, unknown>): void {
 function validateVadOptions(options: Record<string, unknown>): void {
   const segmentation = options.segmentation;
   if (!isRecord(segmentation)) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
+    throw sdkError(
+      'ALIGNMENT_INVALID_ARGUMENT',
       'mode=vad requires options.segmentation.'
     );
   }
   if (segmentation.source !== 'vad' || segmentation.segmentBuffer == null) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
+    throw sdkError(
+      'ALIGNMENT_INVALID_ARGUMENT',
       'mode=vad requires segmentation.source="vad" and segmentation.segmentBuffer.'
     );
   }
@@ -257,29 +205,22 @@ function validateAlignTextToAudioOptions(
   options: unknown
 ): asserts options is AlignTextToAudioOptions {
   if (!isRecord(options)) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
-      'options must be an object.'
-    );
+    throw sdkError('ALIGNMENT_INVALID_ARGUMENT', 'options must be an object.');
   }
 
   const mode = options.mode;
   if (typeof mode !== 'string' || !MODES.has(mode)) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
+    throw sdkError(
+      'ALIGNMENT_INVALID_ARGUMENT',
       `Unsupported alignment mode: ${String(mode)}`
     );
   }
 
-  if (
-    options.onProgress !== undefined &&
-    typeof options.onProgress !== 'function'
-  ) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
-      'options.onProgress must be a function when provided.'
-    );
-  }
+  assertCallbackOption(
+    options.onProgress,
+    'ALIGNMENT_INVALID_ARGUMENT',
+    'options.onProgress'
+  );
 
   validateGranularity(mode, options.granularity);
 
@@ -292,8 +233,8 @@ function validateAlignTextToAudioOptions(
           'alignment does not support segmentation.mode=manual'
         );
       }
-      throw createAlignmentError(
-        'ALIGNMENT_OPTIONS_INVALID',
+      throw sdkError(
+        'ALIGNMENT_INVALID_ARGUMENT',
         'mode=proportional does not accept segmentation.'
       );
     }
@@ -309,8 +250,8 @@ function validateAlignTextToAudioOptions(
           'alignment does not support segmentation.mode=manual'
         );
       }
-      throw createAlignmentError(
-        'ALIGNMENT_OPTIONS_INVALID',
+      throw sdkError(
+        'ALIGNMENT_INVALID_ARGUMENT',
         'mode=estimated does not accept segmentation.'
       );
     }
@@ -325,7 +266,7 @@ function validateAlignTextToAudioOptions(
 
   if (mode === 'vad') {
     if (options.granularity === 'character') {
-      throw createAlignmentError(
+      throw sdkError(
         'ALIGNMENT_GRANULARITY_INVALID',
         'mode=vad supports sentence or word granularity only.'
       );
@@ -361,18 +302,14 @@ export interface AlignmentEngine {
   /**
    * Frees the model. The `alignTextToAudio` calls of this engine that are running (a
    * `segmentation.mode: 'auto'` run included, all of its anchors) finish first and the promise
-   * resolves after the model is freed; calls made after `destroy()` throw `ALIGNMENT_DESTROYED`.
+   * resolves after the model is released (a native call that still runs keeps it until it ends);
+   * calls made after `destroy()` throw `ALIGNMENT_DESTROYED`. Never `ALIGNMENT_INSTANCE_BUSY`.
    * Calling it again returns the same promise.
    */
   destroy(): Promise<void>;
 }
 
-// Engine ids are unique per JS context: the counter starts again at 1 after a reload, and the
-// token keeps a native engine that outlived the old context from ever sharing an id with a new one.
-const alignmentContextToken = `${Date.now().toString(36)}${Math.random()
-  .toString(36)
-  .slice(2, 8)}`;
-let alignmentInstanceCounter = 0;
+const nextAlignmentInstanceId = createInstanceIdFactory('alignment');
 
 /**
  * Creates an alignment engine, with its own model when `options.model` is given. A model that
@@ -380,10 +317,10 @@ let alignmentInstanceCounter = 0;
  * attempt failed and the last one was not cpu; `error.userInfo` `{ provider, phase: 'init',
  * attempts }`), `ALIGNMENT_INIT_FAILED` (`error.userInfo.attempts`) or `ALIGNMENT_OUT_OF_MEMORY`
  * (`error.userInfo.attempts`).
- * @throws {Error} `ALIGNMENT_OPTIONS_INVALID` — `options` or `model.numThreads` is malformed.
+ * @throws {Error} `ALIGNMENT_INVALID_ARGUMENT` — `options` is malformed, or `model.numThreads` (a whole number) / `model.provider` is not usable.
  * @throws {Error} `ALIGNMENT_MODEL_PATH_INVALID` — `model.modelSource` or `model.customConfig` is invalid.
  * @throws {Error} `ALIGNMENT_MODEL_MISSING` — `model.modelSource` resolved to an empty directory.
- * @throws {Error} `ALIGNMENT_MODEL_LOAD_FAILED` — the model folder holds no usable alignment model.
+ * @throws {Error} `ALIGNMENT_INIT_FAILED` — the model folder holds no usable alignment model.
  * @throws {Error} `ALIGNMENT_PROVIDER_FAILED` — see above.
  * @throws {Error} `ALIGNMENT_INIT_FAILED` — the model could not be created.
  * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — the process ran out of memory creating the model.
@@ -392,54 +329,48 @@ export async function createAlignment(
   engineOptions?: AlignmentEngineOptions
 ): Promise<AlignmentEngine> {
   if (engineOptions != null && !isRecord(engineOptions)) {
-    throw createAlignmentError(
-      'ALIGNMENT_OPTIONS_INVALID',
+    throw sdkError(
+      'ALIGNMENT_INVALID_ARGUMENT',
       'createAlignment options must be an object.'
     );
   }
   const modelConfig = engineOptions?.model;
-  let resolved: AlignmentResolvedModelPaths | undefined;
-  // Everything that can be checked without touching the files is checked before model detection
-  // (which may copy the model).
-  let encodedProvider: string | undefined;
+  // Everything that can be checked without touching the files is checked before the model folder
+  // is resolved (which may copy the model). The option values (numThreads, provider) and the model
+  // detection are the native init's: one resolve for both platforms.
+  let bridge:
+    | Awaited<ReturnType<typeof buildAlignmentInitBridgeOptions>>
+    | undefined;
   if (modelConfig !== undefined) {
     validateModelOptions(modelConfig);
-    if (modelConfig.provider !== undefined) {
-      encodedProvider = encodeProviderRequest(modelConfig.provider);
-    }
-    resolved = await resolveAlignmentOnnxPath(modelConfig);
+    bridge = await buildAlignmentInitBridgeOptions(modelConfig);
   }
 
-  const instanceId = `alignment_${alignmentContextToken}_${++alignmentInstanceCounter}`;
-  const bridgeOptions: AlignmentInitBridgeOptions = {
-    ...(resolved ? { modelPath: resolved.modelPath } : {}),
-    ...(resolved && resolved.vocabPath.length > 0
-      ? { vocabPath: resolved.vocabPath }
-      : {}),
-    ...(encodedProvider !== undefined ? { provider: encodedProvider } : {}),
-    ...(modelConfig?.numThreads !== undefined
-      ? { numThreads: modelConfig.numThreads }
-      : {}),
-  };
+  const instanceId = nextAlignmentInstanceId();
   const initResult = await SherpaOnnx.initializeAlignment(
     instanceId,
-    bridgeOptions
+    bridge?.options ?? {}
   );
+  // The pack profile (romanizer) comes from the model folder / file name and the vocabulary the
+  // native init detected: one detection, in the init.
+  const hasModel = initResult.hasModel;
+  const profile: AlignmentModelProfile | undefined = bridge
+    ? await profileWithVocabRomanizer(
+        bridge.profileHint,
+        typeof initResult.vocabPath === 'string' ? initResult.vocabPath : ''
+      )
+    : undefined;
 
-  let destroyed = false;
-  let destroyPromise: Promise<void> | undefined;
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: AlignmentErrorCode.DESTROYED,
+    instanceId,
+    label: 'Alignment engine',
+  });
   // The runs of this engine that have started: destroy() waits for them, so a run with several
   // native calls (segmentation.mode 'auto': one per anchor) is never cut off between two of them.
   const running = new Set<Promise<unknown>>();
 
-  const guardNotDestroyed = () => {
-    if (destroyed) {
-      throw createAlignmentError(
-        'ALIGNMENT_DESTROYED',
-        'AlignmentEngine has been destroyed and cannot be reused.'
-      );
-    }
-  };
+  const guardNotDestroyed = lifecycle.guard;
 
   const alignTextToAudio: AlignTextToAudioFn = async (
     textIn: OfflineTextBufferIdSource,
@@ -449,15 +380,15 @@ export async function createAlignment(
   ): Promise<AlignTextToAudioWriteResult> => {
     guardNotDestroyed();
     validateAlignTextToAudioOptions(options);
-    if (options.mode === 'accurate' && resolved === undefined) {
-      throw createAlignmentError(
+    if (options.mode === 'accurate' && !hasModel) {
+      throw sdkError(
         'ALIGNMENT_MODEL_MISSING',
         "mode='accurate' needs the engine's model: pass createAlignment({ model })."
       );
     }
 
     const run = runAlignTextToAudio(
-      { instanceId, profile: resolved?.profile },
+      { instanceId, profile },
       textIn,
       audioIn,
       segmentOut,
@@ -473,25 +404,15 @@ export async function createAlignment(
 
   return {
     instanceId,
-    ...(resolved ? { executionProvider: executionProviderOf(initResult) } : {}),
-    providerAttempts: resolved ? providerAttemptsOf(initResult) : [],
+    ...(hasModel ? { executionProvider: executionProviderOf(initResult) } : {}),
+    providerAttempts: hasModel ? providerAttemptsOf(initResult) : [],
     alignTextToAudio,
     destroy(): Promise<void> {
-      if (destroyPromise === undefined) {
-        // New calls reject from here on; the runs that started finish, then the model is freed.
-        destroyed = true;
-        destroyPromise = (async () => {
-          await Promise.allSettled([...running]);
-          try {
-            await SherpaOnnx.destroyAlignment(instanceId);
-          } catch (error) {
-            // A failed free can be retried: the next destroy() asks the native side again.
-            destroyPromise = undefined;
-            throw error;
-          }
-        })();
-      }
-      return destroyPromise;
+      // New calls reject from here on; the runs that started finish, then the model is freed.
+      return lifecycle.destroyOnce(async () => {
+        await Promise.allSettled([...running]);
+        await SherpaOnnx.destroyAlignment(instanceId);
+      });
     },
   };
 }

@@ -1,3 +1,9 @@
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
+import { TtsErrorCode } from './customConfig';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
   isTtsModelType,
@@ -22,7 +28,7 @@ import {
 } from '../types/modelDetect';
 import type { FileSource } from '../fileio/types';
 import type { QuantizationPreference } from '../download/types';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   buildTtsInitBridgeOptions,
   expandTtsUpdateOptions,
@@ -34,7 +40,6 @@ import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
 } from '../model-languages';
-import { readNonEmptyDetectPathsMap } from '../detect/detectModelOutput';
 import { ModelCategory } from '../download/types';
 import {
   getPipelineAudioBufferInfo,
@@ -43,6 +48,7 @@ import {
   resolvePipelineAudioBufferId,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import {
   getPipelineTextBufferInfo,
   resolvePipelineTextBufferId,
@@ -53,16 +59,18 @@ import type {
   OfflineAudioBufferRef,
   OfflineBufferHandle,
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
 } from '../audiobuffer/types';
 import type {
   OfflineTextBufferRef,
   OfflineTextBufferHandle,
   LiveTextBufferIdSource,
-  LiveTextBufferRef,
 } from '../textbuffer/types';
 import { runOfflineTtsPipeline } from './orchestrate';
-import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
+import { isCancellationError } from '../pipeline/cancellation';
+import {
+  sdkAbortError,
+  shapeNativeCancel,
+} from '../pipeline/operationProgress';
 import {
   createTtsProgressEmitter,
   synthesizeTtsWithProgress,
@@ -73,82 +81,20 @@ import {
   detachSegmentationEngine,
   getSegmentationEngineInfo,
 } from '../segment';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
 import { sdkError } from '../sdkError';
 import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
+import { DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
+import {
+  pickDetectPaths,
+  TTS_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
-let ttsInstanceCounter = 0;
-
-function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function isLiveTextSource(buffer: unknown): buffer is LiveTextBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('txt_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveTextBufferRef).info === 'object' &&
-    (buffer as LiveTextBufferRef).info?.kind === 'liveTextBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function createTtsPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedEngineId?: string
-): TtsPipelineHandle {
-  const completed = createStreamingPipelineCompletionPromise(pipelineId);
-  return {
-    instanceId,
-    pipelineId,
-    completed,
-    async stop(): Promise<void> {
-      await runStreamingPipelineStop(pipelineId, () =>
-        SherpaOnnx.stopStreamingPipeline(pipelineId)
-      );
-      if (attachedEngineId) {
-        await detachSegmentationEngine(attachedEngineId).catch(() => undefined);
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus() {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
-}
+const nextTtsInstanceId = createInstanceIdFactory('tts');
 
 function toNativeOfflineLivePipelineOptions(
   options: TtsLivePipelineOptions
@@ -171,13 +117,14 @@ function toNativeOfflineLivePipelineOptions(
   }
   if (options.voiceClone != null) {
     const vc = options.voiceClone;
-    out.referenceAudioBufferId = resolvePipelineAudioBufferId(
+    out.referenceAudioBufferId = resolveOfflineRunAudioBufferId(
       vc.referenceAudio
     );
     if (vc.kind === 'zipvoice') {
       const referenceText = vc.referenceText?.trim() ?? '';
       if (referenceText.length === 0) {
-        throw new Error(
+        throw sdkError(
+          TtsErrorCode.INVALID_ARGUMENT,
           '[TTS] Zipvoice voice cloning requires a non-empty referenceText in voiceClone options.'
         );
       }
@@ -299,12 +246,7 @@ async function synthesizeLiveOverload(
     throw err;
   }
 
-  const handle = createTtsPipelineHandle(
-    instanceId,
-    pipelineId,
-    attached.engineId
-  );
-
+  const removeListeners: Array<() => void> = [];
   if (options.onSegment) {
     const cb = options.onSegment;
     const unsub = subscribeLiveAudioBufferEvents(audioOut, {
@@ -312,10 +254,15 @@ async function synthesizeLiveOverload(
         cb(liveAudioNotifyToSpeechSegment(event));
       },
     });
-    handle.completed.then(unsub, unsub);
+    removeListeners.push(unsub);
   }
 
-  return handle;
+  return createLivePipelineHandle({
+    instanceId,
+    pipelineId,
+    attachedEngineId: attached.engineId,
+    removeListeners,
+  });
 }
 
 /**
@@ -380,7 +327,7 @@ export async function detectTtsModel(
   source: FileSource,
   options?: { modelType?: TtsModelType; quantization?: QuantizationPreference }
 ): Promise<TtsDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const raw = await SherpaOnnx.detectTtsModel(
     resolved.modelDir,
     resolved.assetName,
@@ -442,7 +389,7 @@ export async function detectTtsModel(
       }
     }
   }
-  const paths = readNonEmptyDetectPathsMap(raw.paths);
+  const paths = pickDetectPaths(raw.paths, TTS_DETECT_PATH_KEYS);
   const numSpeakers =
     typeof raw.numSpeakers === 'number' &&
     Number.isInteger(raw.numSpeakers) &&
@@ -493,7 +440,7 @@ export async function detectTtsModel(
 export async function createTts(
   options: TtsInitializeOptions
 ): Promise<TtsEngine> {
-  const instanceId = `tts_${++ttsInstanceCounter}`;
+  const instanceId = nextTtsInstanceId();
 
   const bridgeOptions = await buildTtsInitBridgeOptions(options);
 
@@ -529,16 +476,12 @@ export async function createTts(
     );
   }
 
-  let destroyed = false;
-
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'TTS_DESTROYED',
-        `TTS instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: TtsErrorCode.DESTROYED,
+    instanceId,
+    label: 'TTS instance',
+  });
+  const guard = lifecycle.guard;
 
   const engine: TtsEngine = {
     get instanceId() {
@@ -573,13 +516,15 @@ export async function createTts(
             'synthesize() overload mismatch. Use (OfflineText, OfflineAudio, options?) for batch or (LiveText, LiveAudio, options) for live pipeline.'
           );
         }
-        return synthesizeLiveOverload(
-          instanceId,
-          textIn as LiveTextBufferIdSource,
-          audioOut as LiveAudioBufferIdSource,
-          opts as TtsLivePipelineOptions,
-          effectiveModelType,
-          acceptsText
+        return lifecycle.trackPipeline(
+          await synthesizeLiveOverload(
+            instanceId,
+            textIn as LiveTextBufferIdSource,
+            audioOut as LiveAudioBufferIdSource,
+            opts as TtsLivePipelineOptions,
+            effectiveModelType,
+            acceptsText
+          )
         );
       }
 
@@ -594,7 +539,7 @@ export async function createTts(
       const textInId = resolvePipelineTextBufferId(
         textIn as OfflineTextBufferRef | OfflineTextBufferHandle
       );
-      const audioOutId = resolvePipelineAudioBufferId(
+      const audioOutId = resolveOfflineRunAudioBufferId(
         audioOut as OfflineAudioBufferRef | OfflineBufferHandle
       );
 
@@ -604,16 +549,14 @@ export async function createTts(
         featureName: 'offline TTS',
         domain: 'text',
         supportsManual: false,
-        defaultPolicy: {
-          evaluator: 'text_synthetic_auto',
-          sentenceBoundary: true,
-          maxLengthChars: 500,
-        },
-        errorPrefix: 'SEGMENTATION_POLICY_INVALID',
+        defaultPolicy: DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY,
+        errorCode: 'SEGMENTATION_POLICY_INVALID',
       });
 
       if (segmentation.mode === 'off') {
-        throwIfOrchestrationAborted(batchOpts?.signal);
+        if (batchOpts?.signal?.aborted) {
+          throw sdkAbortError(TtsErrorCode.CANCELLED);
+        }
         const emit = createTtsProgressEmitter(
           batchOpts?.onProgress,
           startedAtMs
@@ -785,13 +728,26 @@ export async function createTts(
       return SherpaOnnx.getTtsNumSpeakers(instanceId);
     },
 
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroyTts(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyTts(instanceId);
+      });
     },
   };
 
+  const rawSynthesize = engine.synthesize.bind(engine) as (
+    ...args: unknown[]
+  ) => Promise<unknown>;
+  // One cancel shape for `synthesize`: a stop through `signal`, a native cancel (a destroy or a
+  // re-create of the instance during the run) and the orchestrator's cancel all reject with
+  // `TTS_CANCELLED` and `name: 'AbortError'`.
+  engine.synthesize = (async (...args: unknown[]) => {
+    try {
+      return await rawSynthesize(...args);
+    } catch (err) {
+      throw shapeNativeCancel(err, TtsErrorCode.CANCELLED, isCancellationError);
+    }
+  }) as TtsEngine['synthesize'];
   return engine;
 }
 

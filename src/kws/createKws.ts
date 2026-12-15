@@ -1,14 +1,15 @@
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { readFile } from '@dr.pogodin/react-native-fs';
+import { removeFileTree } from '../download/removeFileTree';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-} from '../audiobuffer/streamingPipelineControl';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
+import { resolveOptionalFileSourcePath } from '../nativeBridge/fileSourceBridgeHelpers';
 import {
   readLiveTextSegment,
   resolvePipelineTextBufferId,
@@ -18,7 +19,7 @@ import type {
   LiveTextBufferSegmentEvent,
   LiveTextSegment,
 } from '../textbuffer/types';
-import { resolveKwsCustomConfigPaths } from './customConfig';
+import { resolveKwsCustomConfigPaths, KwsErrorCode } from './customConfig';
 import { detectKwsModel } from './detectKwsModel';
 import { buildKwsInitBridgeOptions } from './kwsNativeBridge';
 import type { KwsDetectedPaths } from './kwsNativeBridge';
@@ -36,35 +37,20 @@ import {
 } from '../provider';
 
 /**
- * Read optional init keywordsPath for createStream override.
+ * Read the optional init `keywordsPath` (already resolved to a file path) for the createStream
+ * override. A `contentUri` / `securityScoped` source was copied to a temp file for the read: that
+ * copy is deleted afterwards, also when the read fails.
  * Do not pass this path into KeywordSpotterConfig.keywordsFile — upstream
  * InitKeywords aborts the process on encode failure. createStream rejects
  * instead (see docs/KNOWN_ISSUES.md).
  */
-async function loadKeywordsPathOverride(
-  keywordsPath: string | undefined,
-  packKeywordsPath: string | undefined
-): Promise<string | undefined> {
-  const path = keywordsPath?.trim();
-  if (!path) {
-    return undefined;
-  }
-  const pack = packKeywordsPath?.trim();
-  if (pack && path === pack) {
-    return undefined;
-  }
+async function readKeywordsFile(
+  path: string,
+  isTempCopy: boolean
+): Promise<string> {
+  let body: string;
   try {
-    const body = (await readFile(path, 'utf8')).trim();
-    if (!body) {
-      throw new Error(`keywordsPath is empty: ${path}`);
-    }
-    if (typeof __DEV__ !== 'undefined' && __DEV__) {
-      console.log('[SherpaOnnx:kws] keywordsPath deferred to createStream', {
-        keywordsPath: path,
-        chars: body.length,
-      });
-    }
-    return body;
+    body = (await readFile(path, 'utf8')).trim();
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     throw sdkInitError(
@@ -72,10 +58,28 @@ async function loadKeywordsPathOverride(
       `Failed to read keywordsPath (${path}): ${msg}`,
       { attempts: [] }
     );
+  } finally {
+    if (isTempCopy) {
+      await removeFileTree(path).catch(() => undefined);
+    }
   }
+  if (!body) {
+    throw sdkError(
+      KwsErrorCode.INVALID_ARGUMENT,
+      `keywordsPath is empty: ${path}`
+    );
+  }
+  if (typeof __DEV__ !== 'undefined' && __DEV__) {
+    console.log('[SherpaOnnx:kws] keywordsPath deferred to createStream', {
+      keywordsPath: path,
+      chars: body.length,
+    });
+  }
+  return body;
 }
 
-let keywordSpottingInstanceCounter = 0;
+const nextKeywordSpottingInstanceId =
+  createInstanceIdFactory('keyword_spotting');
 
 function logKwsPipelineStart(args: {
   pipelineId: string;
@@ -132,12 +136,13 @@ async function resolveInitPaths(
   }
 
   if (!options.modelSource) {
-    throw new Error(
+    throw sdkError(
+      KwsErrorCode.INVALID_ARGUMENT,
       'Keyword spotting initialization requires a modelSource option (or initMode: "custom")'
     );
   }
 
-  const modelDir = await resolveFileSourceForModelInit(options.modelSource);
+  const modelDir = await resolveFileSource(options.modelSource, 'dir');
   const detected = await detectKwsModel(
     { kind: 'fs', path: modelDir },
     { quantization: options.quantization }
@@ -170,25 +175,45 @@ async function resolveInitPaths(
 
 /**
  * Create a keyword-spotting engine. Call `destroy()` when finished.
- * @throws {Error} `KWS_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
+ * @throws {Error} `KWS_INVALID_ARGUMENT` — custom model paths are incomplete or invalid, or `keywordsPath`
+ *   is not a FileSource or the file is empty.
+ * @throws {Error} `FILEIO_NOT_FOUND` / `FILEIO_*` — `keywordsPath` does not resolve to an existing file
+ *   (checked before the model is detected).
  * @throws {Error} Native init failed (`Keyword spotting initialization failed` / `KWS_INIT_FAILED`).
  */
 export async function createKws(
   options: KwsInitializeOptions
 ): Promise<KwsEngine> {
   if (options == null || typeof options !== 'object') {
-    throw new Error(
+    throw sdkError(
+      KwsErrorCode.INVALID_ARGUMENT,
       'Keyword spotting initialization requires an options object'
     );
   }
 
+  // keywordsPath is checked and read before the native model detect: invalid options reject
+  // before any model file is read.
+  const keywordsFile = await resolveOptionalFileSourcePath(
+    options.keywordsPath,
+    { errorCode: KwsErrorCode.INVALID_ARGUMENT, key: 'keywordsPath' }
+  );
+  const keywordsSourceKind = options.keywordsPath?.kind;
+  const keywordsBody = keywordsFile?.trim()
+    ? await readKeywordsFile(
+        keywordsFile.trim(),
+        keywordsSourceKind === 'contentUri' ||
+          keywordsSourceKind === 'securityScoped'
+      )
+    : undefined;
+
   const detectedPaths = await resolveInitPaths(options);
   const bridgeOptions = buildKwsInitBridgeOptions(detectedPaths, options);
-  const keywordsPathOverride = await loadKeywordsPathOverride(
-    options.keywordsPath,
-    detectedPaths.keywords
-  );
-  const instanceId = `keyword_spotting_${++keywordSpottingInstanceCounter}`;
+  // The pack's own keywords file is already applied by init.
+  const keywordsPathOverride =
+    keywordsFile?.trim() === detectedPaths.keywords?.trim()
+      ? undefined
+      : keywordsBody;
+  const instanceId = nextKeywordSpottingInstanceId();
   const result = await SherpaOnnx.initializeKws(instanceId, bridgeOptions);
   if (!result.success) {
     const error = result.error?.trim();
@@ -201,17 +226,12 @@ export async function createKws(
     );
   }
 
-  let destroyed = false;
-  let activePipelineId: string | null = null;
-
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'KWS_DESTROYED',
-        `Keyword spotting engine ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: KwsErrorCode.DESTROYED,
+    instanceId,
+    label: 'Keyword spotting engine',
+  });
+  const guard = lifecycle.guard;
 
   const engine: KwsEngine = {
     get instanceId() {
@@ -227,133 +247,76 @@ export async function createKws(
     ): Promise<StreamingPipelineHandle & { instanceId: string }> {
       guard();
 
-      if (activePipelineId) {
-        const status = await SherpaOnnx.getStreamingPipelineStatus(
-          activePipelineId
-        );
-        if (status.isRunning) {
-          throw new Error(
-            `Keyword spotting pipeline already running for engine ${instanceId}`
+      return lifecycle.startPipeline(
+        {
+          code: KwsErrorCode.PIPELINE_ALREADY_RUNNING,
+          label: 'Keyword spotting',
+        },
+        async () => {
+          const audioInLiveBufferId = resolvePipelineAudioBufferId(audioIn);
+          const textOutLiveBufferId = resolvePipelineTextBufferId(textOut);
+
+          const sessionKeywords =
+            pipelineOptions?.keywords?.trim() || keywordsPathOverride;
+          const started = await SherpaOnnx.startKwsPipeline(
+            instanceId,
+            audioInLiveBufferId,
+            textOutLiveBufferId,
+            pipelineOptions?.chunkSize,
+            sessionKeywords
           );
+          logKwsPipelineStart({
+            pipelineId: started.pipelineId,
+            chunkSize: pipelineOptions?.chunkSize,
+            audioInLiveBufferId,
+            textOutLiveBufferId,
+          });
+
+          let unsubscribeKeyword: (() => void) | null = null;
+          if (pipelineOptions?.onKeyword) {
+            const onKeyword = pipelineOptions.onKeyword;
+            unsubscribeKeyword = subscribeLiveTextBufferEvents(
+              textOutLiveBufferId,
+              {
+                onSegment: (event) => {
+                  readLiveTextSegment(event, {
+                    includeTokens: true,
+                    includeTimestamps: true,
+                    includeMeta: true,
+                  })
+                    .then((segment) => {
+                      if (!segment) return;
+                      const mapped = mapSegmentToKeywordDetection(
+                        event,
+                        segment
+                      );
+                      if (mapped) {
+                        onKeyword(mapped);
+                      }
+                    })
+                    .catch(() => undefined);
+                },
+              }
+            );
+          }
+
+          return createLivePipelineHandle({
+            instanceId,
+            pipelineId: started.pipelineId,
+            removeListeners: unsubscribeKeyword ? [unsubscribeKeyword] : [],
+          });
         }
-      }
-
-      const audioInLiveBufferId = resolvePipelineAudioBufferId(audioIn);
-      const textOutLiveBufferId = resolvePipelineTextBufferId(textOut);
-
-      const sessionKeywords =
-        pipelineOptions?.keywords?.trim() || keywordsPathOverride;
-      const started = await SherpaOnnx.startKwsPipeline(
-        instanceId,
-        audioInLiveBufferId,
-        textOutLiveBufferId,
-        pipelineOptions?.chunkSize,
-        sessionKeywords
       );
-      logKwsPipelineStart({
-        pipelineId: started.pipelineId,
-        chunkSize: pipelineOptions?.chunkSize,
-        audioInLiveBufferId,
-        textOutLiveBufferId,
-      });
-      activePipelineId = started.pipelineId;
-
-      let unsubscribeKeyword: (() => void) | null = null;
-      if (pipelineOptions?.onKeyword) {
-        const onKeyword = pipelineOptions.onKeyword;
-        unsubscribeKeyword = subscribeLiveTextBufferEvents(
-          textOutLiveBufferId,
-          {
-            onSegment: (event) => {
-              readLiveTextSegment(event, {
-                includeTokens: true,
-                includeTimestamps: true,
-                includeMeta: true,
-              })
-                .then((segment) => {
-                  if (!segment) return;
-                  const mapped = mapSegmentToKeywordDetection(event, segment);
-                  if (mapped) {
-                    onKeyword(mapped);
-                  }
-                })
-                .catch(() => undefined);
-            },
-          }
-        );
-      }
-
-      const completed = createStreamingPipelineCompletionPromise(
-        started.pipelineId
-      ).finally(() => {
-        unsubscribeKeyword?.();
-        unsubscribeKeyword = null;
-        if (activePipelineId === started.pipelineId) {
-          activePipelineId = null;
-        }
-      });
-
-      const handle: StreamingPipelineHandle & { instanceId: string } = {
-        instanceId,
-        get pipelineId() {
-          return started.pipelineId;
-        },
-        completed,
-        async stop(): Promise<void> {
-          await runStreamingPipelineStop(started.pipelineId, () =>
-            SherpaOnnx.stopStreamingPipeline(started.pipelineId)
-          );
-          unsubscribeKeyword?.();
-          unsubscribeKeyword = null;
-          if (activePipelineId === started.pipelineId) {
-            activePipelineId = null;
-          }
-        },
-        async flush(): Promise<void> {
-          if (typeof __DEV__ !== 'undefined' && __DEV__) {
-            console.log('[SherpaOnnx:kws] flush', {
-              pipelineId: started.pipelineId,
-            });
-          }
-          await runStreamingPipelineFlush(started.pipelineId, () =>
-            SherpaOnnx.flushStreamingPipeline(started.pipelineId)
-          );
-        },
-        async reset(): Promise<void> {
-          await runStreamingPipelineControl(started.pipelineId, () =>
-            SherpaOnnx.resetStreamingPipeline(started.pipelineId)
-          );
-        },
-        async getStatus() {
-          return SherpaOnnx.getStreamingPipelineStatus(started.pipelineId);
-        },
-      };
-
-      return handle;
     },
 
     async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-
       if (typeof __DEV__ !== 'undefined' && __DEV__) {
         console.log('[SherpaOnnx:kws] destroy begin', {
           instanceId,
-          activePipelineId,
+          activePipelineId: lifecycle.activePipelineId,
         });
       }
-
-      if (activePipelineId) {
-        try {
-          await SherpaOnnx.stopStreamingPipeline(activePipelineId);
-        } catch {
-          // Ignore teardown race if already removed.
-        }
-        activePipelineId = null;
-      }
-
-      await SherpaOnnx.destroyKws(instanceId);
-
+      await lifecycle.destroyOnce(() => SherpaOnnx.destroyKws(instanceId));
       if (typeof __DEV__ !== 'undefined' && __DEV__) {
         console.log('[SherpaOnnx:kws] destroy done', { instanceId });
       }

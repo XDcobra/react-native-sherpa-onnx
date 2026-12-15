@@ -4,6 +4,7 @@
 // sherpa-onnx's "rebuild with QNN" fatal, which throws (SHERPA_ONNX_THROW_ON_FATAL) and ends as
 // failed / create_failed with the process alive.
 #include "sherpa-onnx-stt-engine-wrapper.h"
+#include "stt_test_init.h"
 #include "sherpa-onnx-stt-config-capture.h"
 #include "sherpa-onnx-stt-qnn.h"
 #include "sherpa-onnx-model-detect.h"
@@ -76,7 +77,7 @@ std::vector<OfflineRecognizerConfig> CaptureCustom(const std::string& type,
     seen.push_back(c);
   };
   sherpaonnx::SttWrapper stt;
-  *out = stt.initializeCustom(type, paths, false, std::nullopt, std::nullopt, std::nullopt, provider);
+  *out = stt_test::InitCustom(stt, type, paths, false, std::nullopt, std::nullopt, std::nullopt, provider);
   sherpaonnx::SttOfflineConfigCaptureForTesting() = nullptr;
   return seen;
 }
@@ -190,7 +191,7 @@ TEST(SttQnnEngine, AutoDetectAndCustomInitBuildTheSameConfig) {
   sherpaonnx::SttOfflineConfigCaptureForTesting() = [&](const OfflineRecognizerConfig& c) { c2.push_back(c); };
   sherpaonnx::g_sttDetectStubResult = &detect;
   sherpaonnx::SttWrapper stt;
-  const auto autoResult = stt.initialize(h.dir.string(), "", std::nullopt, false, std::nullopt,
+  const auto autoResult = stt_test::InitAuto(stt, h.dir.string(), "", std::nullopt, false, std::nullopt,
                                          std::nullopt, std::nullopt, std::string("qnn"));
   sherpaonnx::g_sttDetectStubResult = nullptr;
   sherpaonnx::SttOfflineConfigCaptureForTesting() = nullptr;

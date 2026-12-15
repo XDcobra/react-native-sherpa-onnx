@@ -1,7 +1,7 @@
 import {
   getCustomModelPathRequirements,
   requiredCustomModelPathFieldKeys,
-  resolveFileSourceForModelInit,
+  resolveFileSource,
 } from 'react-native-sherpa-onnx/detect';
 import {
   detectLanguageIdModel,
@@ -39,7 +39,7 @@ export async function fillLanguageIdCustomConfigFromModelFolder(
   }
 
   const modelType: LanguageIdConcreteModelType = 'whisper';
-  const modelDir = await resolveFileSourceForModelInit(modelSource);
+  const modelDir = await resolveFileSource(modelSource, 'dir');
   const detectPaths = detectResult.paths as
     | { encoder?: string; decoder?: string }
     | undefined;

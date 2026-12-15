@@ -59,6 +59,7 @@ jest.mock('./src/NativeSherpaOnnx', () => {
       resolveAppBaseDir: jest.fn(async () => '/app/base'),
       resolveBundledAssetPath: jest.fn(async (p) => `/bundle/${p}`),
       copyFile: jest.fn(),
+      removeFileTree: jest.fn(async () => undefined),
       addListener: jest.fn(),
       removeListeners: jest.fn(),
     },

@@ -5,6 +5,7 @@
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "PaLiveEntry.h"
 #include "TextRegistry.h"
+#include "init/SoEngineRegistry.h"
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 #include <condition_variable>
 #include <deque>
@@ -21,9 +22,14 @@
  */
 class SttPipelineWorker : public StreamingPipelineWorker {
 public:
-  /** inputCursorId: the input cursor the start opened (StartLease); the worker releases it. */
+  /**
+   * inputCursorId: the input cursor the start opened (StartLease); the worker releases it.
+   * engine: the recognizer, leased from the registry for the whole run: a re-init or destroy of
+   * the id stops the pipeline and waits for this lease, which the worker thread ends when its
+   * loop ends.
+   */
   SttPipelineWorker(
-    sherpaonnx::OnlineSttWrapper *wrapper,
+    sherpaonnx::SoEngineLease<sherpaonnx::OnlineSttWrapper> engine,
     const std::string &streamId,
     std::shared_ptr<PaLiveEntry> inputEntry,
     int inputCursorId,
@@ -57,11 +63,13 @@ private:
   void drainRemainingCommands();
   void joinThread();
 
+  sherpaonnx::SoEngineLease<sherpaonnx::OnlineSttWrapper> engine_;
+  /** Points into the leased engine; null once the run ended and the lease was dropped. */
   sherpaonnx::OnlineSttWrapper *wrapper_;
   std::string streamId_;
   std::shared_ptr<PaLiveEntry> inputEntry_;
   std::shared_ptr<TxtLiveEntry> outputEntry_;
-  int chunkSize_ = 6400;
+  int chunkSize_{};  // set by the constructor, from the shared resolve
 
   std::thread workerThread_;
   std::mutex mtx_;

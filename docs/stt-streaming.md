@@ -114,6 +114,10 @@ All buffer parameters accept refs directly. Raw string ids are optional; malform
 
 ## Endpoint tuning
 
+Endpoint detection is **on by default on both platforms** (`enableEndpoint: true`); the rule defaults are rule 1 = 2.4 s trailing silence, rule 2 = 1.4 s trailing silence with speech, rule 3 = 20 s utterance cap. The defaults live in one native place, so Android and iOS cannot differ. An omitted or negative rule time is unset and takes the default (a trailing silence or utterance cap of `0` also takes it). The native recognizer applies `enableEndpoint`, `rule1.minTrailingSilenceMs`, `rule2.minTrailingSilenceMs` and `rule3.minUtteranceLengthMs`; the other rule fields are accepted but have no runtime effect. A pipeline `chunkSize` of `0` or less (or unset) uses the default 6400; a value that is not a whole number, or above 30 s of audio at the model rate (480000 samples at 16 kHz), rejects the pipeline start with `STT_INVALID_ARGUMENT`.
+
+Integer init options (`maxActivePaths`, `numThreads`) accept whole numbers only: `1.5` rejects the init with `STT_INVALID_ARGUMENT` (naming the option, "must be a whole number"), it is not rounded. A number option that is not finite (`NaN`, `Infinity`) rejects the init the same way ("must be a finite number"), and so does a negative `dither`. `hotwordsScore` and `blankPenalty` are passed through as given, negative values included. `dither` is accepted but currently has no effect on either platform. Option keys the native side does not know are ignored; an array or object value for a known option rejects the init.
+
 ```ts
 const engine = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-zipformer-en' },
@@ -211,6 +215,28 @@ const engine = await createStreamingStt({
 });
 ```
 
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `enableEndpoint` | default true |
+| `decodingMethod` | default `'greedy_search'` (blank = default) |
+| `maxActivePaths` | whole number, default 4 (below 1 = default) |
+| `hotwordsScore` | any number, negative values included, default 1.5 |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+| `dither` | number ≥ 0, default 0.0 (accepted, no runtime effect) |
+| `blankPenalty` | any number, negative values included, default 0.0 |
+
+`hotwordsFile`, `ruleFsts` and `ruleFars` are `FileSource` values (`ruleFsts` / `ruleFars` also a list of them), like offline STT; a raw path string is not accepted.
+
+An option value that is not usable rejects with `STT_INVALID_ARGUMENT` naming the option, before any model file is read and before a running engine of the same instance is touched (see [Endpoint tuning](#endpoint-tuning) for the number rules). With `initMode: 'auto'`, `quantization` is honoured on both platforms. The text options (`decodingMethod`, `provider`, `hotwordsFile`, `ruleFsts`, `ruleFars`, `modelingUnit`, `bpeVocab`) are trimmed of surrounding whitespace on both platforms; a blank value is an unset one (the default applies). A `modelingUnit` that is unknown, or a BPE unit without a `bpeVocab` (the option or the `bpe.vocab` of the model), is an invalid option as well.
+
+**Re-creating an instance.** Creating an engine again under an instance id that exists follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: every later use (a pipeline start) of an id without a usable engine rejects with `STT_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `STT_INSTANCE_BUSY`.
+
+**Re-init and destroy while a run is going on.** A stream call (`feed`, `flush`, `reset`) has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A re-init waits for it, a destroy does not ([engine lifecycle](engine-lifecycle.md#destroy)).
+
 ### `engine.transcribe(audioIn, textOut, options?)`
 
 Starts one native STT pipeline for this engine instance.
@@ -229,7 +255,7 @@ const pipeline = await engine.transcribe(audioIn, textOut, { chunkSize: 3200 });
 
 ### `engine.destroy()`
 
-Stops any active pipeline and unloads the native online engine instance.
+Stops any active pipeline, drops the instance at once (a later use of the id rejects with `STT_INSTANCE_NOT_FOUND`) and resolves without waiting; the native online engine is released when its last running use ends.
 
 ```ts
 destroy(): Promise<void>;
@@ -373,12 +399,13 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 
 | Code | Typical reason |
 | --- | --- |
-| `STT_INIT_FAILED` | Native online recognizer init failed (missing model dir or type, an instance with that id already exists, the model did not load). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `STT_INIT_FAILED` | Native online recognizer init failed (missing model dir or type, the model did not load; re-creating an existing id is allowed). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `STT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `STT_OUT_OF_MEMORY` | Not enough memory to load the model at `createStreamingStt`, or while a pipeline runs. At create it ends the attempt list. |
-| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values are incomplete or not file sources; iOS: `instanceId` missing on create |
-| `STT_PIPELINE_INSTANCE_NOT_FOUND` | `transcribe` on an unknown or destroyed engine instance |
+| `STT_INVALID_ARGUMENT` | An init option that is not usable (see `createStreamingStt`), among them a `modelingUnit` that is unknown or needs a `bpeVocab` that is missing (message prefix `STT_MODELING_UNIT_INVALID` / `STT_BPE_VOCAB_REQUIRED`); custom model paths or `customConfig` values are incomplete or not file sources; a pipeline `chunkSize` that is not whole or too large; an empty or missing `instanceId` on create and on a pipeline start (both platforms; an unknown id is `STT_INSTANCE_NOT_FOUND`) |
+| `STT_INSTANCE_NOT_FOUND` | No usable engine for the instance id: never initialized, destroyed natively, or its re-init failed (the id stays registered without an engine); a `transcribe` (pipeline start) on it rejects with this code on both platforms. A method of an engine object after its own `destroy()` throws `STT_DESTROYED` in JS instead (no native call). |
+| `STT_INSTANCE_BUSY` | A create of the same instance id already runs, or a running use of its engine did not end within the wait of a re-create: nothing was released or loaded, the engine is still usable. A destroy is never busy |
 | `STT_BUFFER_NOT_FOUND` | Input live audio or output live text buffer id is missing, unknown or released |
 | `STT_BUFFER_KIND_MISMATCH` | A buffer is not the required live kind |
 | `STT_BUFFER_NOT_RECORDING` | The input live audio buffer or the output live text buffer is not recording |
@@ -389,7 +416,8 @@ Offline engine, detect, model-options, and result types: [stt-offline.md](stt-of
 | `PIPELINE_NOT_FOUND` | Unknown pipeline handle id (flush, reset and status on both platforms; iOS also stop). A pipeline that already completed or was stopped answers stop and flush as a no-op and status with its final state; reset rejects with `PIPELINE_NOT_RUNNING`; flush and reset reject with the error code of a pipeline that failed |
 | `PIPELINE_STOP_FAILED`, `PIPELINE_FLUSH_FAILED`, `PIPELINE_RESET_FAILED`, `PIPELINE_STATUS_FAILED` | Stop, flush, reset or status of the pipeline failed natively (stop and status: Android) |
 | `STT_DESTROYED` | A method was called after `destroy()`. |
-| `STT_INTERNAL_ERROR` | The native destroy failed |
+| `STT_DESTROY_FAILED` | The native release failed for the offline or streaming engine. On both platforms, a destroy that runs out of memory rejects with `STT_OUT_OF_MEMORY`. |
+| `STT_INTERNAL_ERROR` | The pipeline worker ended on an unexpected native error that no other code names; `completed` rejects with it |
 
 ## Use case examples
 

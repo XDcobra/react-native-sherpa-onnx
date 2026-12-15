@@ -5,8 +5,11 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
+import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
 import com.sherpaonnx.errors.StartCodesId
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.InstancePipelines
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
@@ -27,8 +30,11 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
   private val punctuationHelper: SherpaOnnxPunctuationHelper,
   private val logTag: String,
 ) {
-  /** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
-  private val livePipelines = InstancePipelines()
+  /**
+   * Busy policy: a new start stops the running pipeline of the instance (after its buffer check).
+   * The registry's quiesce step of a re-init or destroy stops it through the same tracker.
+   */
+  private val livePipelines = punctuationHelper.livePipelines
 
   fun startPunctuationOfflineLivePipeline(
     instanceId: String,
@@ -37,7 +43,24 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
     options: ReadableMap,
     promise: Promise,
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startPunctuationOfflineLivePipeline(reservation, instanceId, textInLiveBufferId, textOutLiveBufferId, options, promise)
+    }
+  }
+
+  private fun startPunctuationOfflineLivePipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    textInLiveBufferId: String,
+    textOutLiveBufferId: String,
+    options: ReadableMap,
+    promise: Promise,
+  ) {
     try {
+      // The instance first: a blank id or an id without a usable engine is a coded failure.
+      punctuationHelper.requireInstance(instanceId)
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
@@ -57,19 +80,11 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
         return
       }
 
-      if (!punctuationHelper.hasOfflineEngine(instanceId)) {
-        promise.reject(
-          "PUNCTUATION_INSTANCE_NOT_FOUND",
-          "Offline punctuation instance not found: $instanceId"
-        )
-        return
-      }
-
       promise.withLiveStart(
         PUNCTUATION_OFFLINE_LIVE_START,
         arrayOf(textInLiveBufferId, segmentLiveBufferId, textOutLiveBufferId),
       ) { _ ->
-        if (!livePipelines.stopActive(instanceId)) {
+        if (!livePipelines.replaceActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
             "PUNCTUATION_PIPELINE_ALREADY_RUNNING",
@@ -99,16 +114,26 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
             ),
         )
 
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+        val pipelineId = livePipelines.registerAndStart(worker) { completion ->
           livePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }
-        livePipelines.track(instanceId, pipelineId)
+        if (!reservation.commit(pipelineId)) {
+          // A destroy or re-init ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(pipelineId)
+          promise.reject(
+            PunctuationErrorCodes.NOT_FOUND,
+            "Punctuation instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
+        }
 
         val out = Arguments.createMap()
         out.putString("pipelineId", pipelineId)
         promise.resolve(out)
       }
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       Log.e(logTag, "startPunctuationOfflineLivePipeline failed: ${e.message}", e)
       promise.reject(

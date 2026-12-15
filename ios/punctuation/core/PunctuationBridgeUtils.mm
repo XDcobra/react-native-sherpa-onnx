@@ -7,18 +7,6 @@ namespace sherpaonnx {
 namespace punctuation {
 namespace bridge {
 
-NSString *PunctuationKindToNSString(sherpaonnx::PunctuationModelKind kind) {
-  using K = sherpaonnx::PunctuationModelKind;
-  switch (kind) {
-    case K::kCtTransformer:
-      return @"ct_transformer";
-    case K::kCnnBilstm:
-      return @"cnn_bilstm";
-    default:
-      return @"unknown";
-  }
-}
-
 NSDictionary *PunctuationDetectResultToDict(const sherpaonnx::PunctuationDetectResult& result) {
   NSMutableArray *detectedModelsArray = [NSMutableArray array];
   for (const auto &model : result.detectedModels) {
@@ -32,7 +20,7 @@ NSDictionary *PunctuationDetectResultToDict(const sherpaonnx::PunctuationDetectR
     @"success": @(result.ok),
     @"isStreaming": @(result.isStreaming),
     @"detectedModels": detectedModelsArray,
-    @"modelType": PunctuationKindToNSString(result.selectedKind),
+    @"modelType": @(sherpaonnx::PunctuationModelKindToString(result.selectedKind)),
   } mutableCopy];
 
   if (!result.detectionSources.empty()) {

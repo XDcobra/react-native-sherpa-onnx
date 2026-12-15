@@ -5,12 +5,16 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/separation/spleeter',
-    assetName: 'sherpa-onnx-spleeter-2stems',
-  })),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/separation/spleeter',
+        assetName: 'sherpa-onnx-spleeter-2stems',
+      })),
+    }
+  )
+);
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),
@@ -51,10 +55,8 @@ describe('detectSeparationModel', () => {
   });
 
   it('forwards resolved modelDir and assetName to native detect', async () => {
-    const { resolveFileSourceForDetect } = jest.requireMock(
-      '../../detect/resolveModelInput'
-    );
-    resolveFileSourceForDetect.mockResolvedValueOnce({
+    const { resolveModes } = jest.requireMock('../../detect/resolveModelInput');
+    resolveModes.detect.mockResolvedValueOnce({
       modelDir: '/data/models/separation/spleeter',
       assetName: 'sherpa-onnx-spleeter-2stems',
     });

@@ -9,6 +9,7 @@
 #ifndef SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_ONLINE_STT_ENGINE_WRAPPER_H
 
+#include "sherpa-onnx-online-stt-init-defaults.h"
 #include "sherpa-onnx-online-stt-tail-padding.h"
 #include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-validate-online-stt.h"
@@ -20,6 +21,8 @@
 #include <vector>
 
 namespace sherpaonnx {
+
+struct OnlineSttEngineConfig;
 
 /**
  * Value for the upstream OnlineModelConfig::model_type of an online STT kind.
@@ -39,8 +42,10 @@ struct OnlineSttInitResult {
     std::string error;
     /** The execution provider that runs: the bare name of the attempt that created the engine. */
     std::string executionProvider = "cpu";
-    /** STT_OUT_OF_MEMORY for a std::bad_alloc; empty for a general failure. */
+    /** STT_OUT_OF_MEMORY for a std::bad_alloc, STT_INVALID_ARGUMENT for a path rule; empty for a general failure. */
     std::string errorCode;
+    /** Every provider attempt failed and the last was not cpu (STT_PROVIDER_FAILED). */
+    bool providerFailed = false;
     /**
      * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
      * attempt list ran (the init failed before it). The bridge reads it from here.
@@ -72,65 +77,13 @@ public:
     ~OnlineSttWrapper();
 
     /**
-     * `modelingUnit` ("cjkchar", "bpe", "cjkchar+bpe"; empty = sherpa-onnx default "cjkchar") and
-     * `bpeVocab` set how hotwords are tokenized. A non-empty `bpeVocab` wins over `paths.bpeVocab`
-     * (custom) and over a `bpe.vocab` found in `modelDir` (auto; used only for a BPE unit).
+     * Loads the engine of a resolved config (ResolveOnlineSttInit, sherpa-onnx-online-stt-init.h):
+     * the config is complete (defaults, clamps, model paths), nothing here detects or defaults.
+     * A config that breaks its invariants (OnlineSttEngineConfigInvariants) is rejected. A
+     * non-empty `bpeVocab` wins over the bpe vocabulary of the model paths. The registry hands
+     * this call a fresh wrapper, so the old engine of the id is already released.
      */
-    OnlineSttInitResult initialize(
-        const std::string& modelDir,
-        const std::string& modelType,
-        bool enableEndpoint,
-        const std::string& decodingMethod,
-        int32_t maxActivePaths,
-        const std::string& hotwordsFile,
-        float hotwordsScore,
-        int32_t numThreads,
-        const std::string& provider,
-        const std::string& ruleFsts,
-        const std::string& ruleFars,
-        float dither,
-        float blankPenalty,
-        bool debug,
-        bool rule1MustContainNonSilence,
-        float rule1MinTrailingSilence,
-        float rule1MinUtteranceLength,
-        bool rule2MustContainNonSilence,
-        float rule2MinTrailingSilence,
-        float rule2MinUtteranceLength,
-        bool rule3MustContainNonSilence,
-        float rule3MinTrailingSilence,
-        float rule3MinUtteranceLength,
-        const std::string& modelingUnit,
-        const std::string& bpeVocab
-    );
-
-    OnlineSttInitResult initializeCustom(
-        const std::string& modelType,
-        const OnlineSttModelPaths& paths,
-        bool enableEndpoint,
-        const std::string& decodingMethod,
-        int32_t maxActivePaths,
-        const std::string& hotwordsFile,
-        float hotwordsScore,
-        int32_t numThreads,
-        const std::string& provider,
-        const std::string& ruleFsts,
-        const std::string& ruleFars,
-        float dither,
-        float blankPenalty,
-        bool debug,
-        bool rule1MustContainNonSilence,
-        float rule1MinTrailingSilence,
-        float rule1MinUtteranceLength,
-        bool rule2MustContainNonSilence,
-        float rule2MinTrailingSilence,
-        float rule2MinUtteranceLength,
-        bool rule3MustContainNonSilence,
-        float rule3MinTrailingSilence,
-        float rule3MinUtteranceLength,
-        const std::string& modelingUnit,
-        const std::string& bpeVocab
-    );
+    OnlineSttInitResult initialize(const OnlineSttEngineConfig& config);
 
     /**
      * Creates a stream. Returns false on failure; when `failure` is given it
@@ -147,6 +100,8 @@ public:
     void resetStream(const std::string& streamId);
     void releaseStream(const std::string& streamId);
     void unload();
+    /** The engine registry's name for unload (common/init/SoEngineRegistry.h). */
+    void release() { unload(); }
     int32_t getSampleRate() const;
     /** Encoder chunk size T (frames) read from the encoder metadata at init; 0 when the family has none. */
     int32_t encoderChunkFrames() const;

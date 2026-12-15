@@ -1,9 +1,13 @@
 #ifndef SHERPA_ONNX_PUNCT_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_PUNCT_ENGINE_WRAPPER_H
 
+#include "sherpa-onnx-model-detect.h"
+#include "sherpa-onnx-punctuation-init-defaults.h"
+
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace sherpaonnx {
 
@@ -11,6 +15,8 @@ struct PunctuationInitializeResult {
   bool success = false;
   // The engine failed with a C++ std::bad_alloc (map to PUNCTUATION_OUT_OF_MEMORY).
   bool outOfMemory = false;
+  // Every provider attempt failed and the last one was not cpu (SoInitErrorKind::kProvider).
+  bool providerFailed = false;
   std::string error;
   /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string executionProvider = "cpu";
@@ -32,8 +38,41 @@ struct PunctuationAddResult {
 };
 
 /**
+ * The resolved config of an offline (CT-Transformer) engine (ResolvePunctuationOfflineInit fills
+ * it; the defaults are the single source, sherpa-onnx-punctuation-init-defaults.h). initialize()
+ * checks its invariants and rejects a config that breaks one instead of clamping it.
+ */
+struct PunctuationOfflineEngineConfig {
+  std::string ctTransformerPath;
+  int32_t numThreads = PunctuationInitDefaults::kNumThreads;
+  std::string provider = PunctuationInitDefaults::kProvider;
+  bool debug = PunctuationInitDefaults::kDebug;
+  /** What the init reports back: the model type and the models detected (or "custom"). */
+  std::string modelType;
+  std::vector<DetectedModel> detectedModels;
+};
+
+/** The resolved config of an online (CNN-BiLSTM + BPE vocab) engine; same rules as the offline one. */
+struct PunctuationOnlineEngineConfig {
+  std::string cnnBilstmPath;
+  std::string bpeVocabPath;
+  int32_t numThreads = PunctuationInitDefaults::kNumThreads;
+  std::string provider = PunctuationInitDefaults::kProvider;
+  bool debug = PunctuationInitDefaults::kDebug;
+  std::string modelType;
+  std::vector<DetectedModel> detectedModels;
+};
+
+/**
+ * True when `config` holds every invariant initialize() needs (the model path(s), numThreads >= 1,
+ * a provider); else false with `*error` naming the broken one.
+ */
+bool PunctuationOfflineEngineConfigInvariants(const PunctuationOfflineEngineConfig& config, std::string* error);
+bool PunctuationOnlineEngineConfigInvariants(const PunctuationOnlineEngineConfig& config, std::string* error);
+
+/**
  * Shared offline punctuation (CT-Transformer) via C API.
- * Paths resolved by JS/detect before init.
+ * The config is resolved before init (ResolvePunctuationOfflineInit).
  */
 class OfflinePunctuationWrapper {
  public:
@@ -44,10 +83,7 @@ class OfflinePunctuationWrapper {
   OfflinePunctuationWrapper& operator=(const OfflinePunctuationWrapper&) =
       delete;
 
-  PunctuationInitializeResult initialize(const std::string& ctTransformerPath,
-                                         int32_t numThreads = 1,
-                                         const std::string& provider = "cpu",
-                                         bool debug = false);
+  PunctuationInitializeResult initialize(const PunctuationOfflineEngineConfig& config);
 
   PunctuationAddResult addPunctuation(const std::string& text);
 
@@ -64,7 +100,7 @@ class OfflinePunctuationWrapper {
 
 /**
  * Shared online punctuation (CNN-BiLSTM + BPE) via C API.
- * Paths resolved by JS/detect before init.
+ * The config is resolved before init (ResolvePunctuationOnlineInit).
  */
 class OnlinePunctuationWrapper {
  public:
@@ -74,11 +110,7 @@ class OnlinePunctuationWrapper {
   OnlinePunctuationWrapper(const OnlinePunctuationWrapper&) = delete;
   OnlinePunctuationWrapper& operator=(const OnlinePunctuationWrapper&) = delete;
 
-  PunctuationInitializeResult initialize(const std::string& cnnBilstmPath,
-                                         const std::string& bpeVocabPath,
-                                         int32_t numThreads = 1,
-                                         const std::string& provider = "cpu",
-                                         bool debug = false);
+  PunctuationInitializeResult initialize(const PunctuationOnlineEngineConfig& config);
 
   /**
    * The model sees no text after the last word and rarely marks it. Pass

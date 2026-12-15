@@ -192,6 +192,30 @@ const engine = await createStreamingDiarization({
 });
 ```
 
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+| `onset` | in [0, 1], default 0.5 |
+| `offset` | in [0, 1], default 0.5 |
+| `padOnsetUs` | whole number of µs >= 0, default 0 |
+| `padOffsetUs` | whole number of µs >= 0, default 0 |
+| `minDurationOnMs` | in ms, default 0 |
+| `minDurationOffMs` | in ms, default 500 |
+| `medianWindow` | whole number of model frames, default 11 (below 1 = default) |
+| `chunkLen` | whole number of model frames, default -1 (below 1 = from the model metadata) |
+| `rightContext` | whole number of model frames, default -1 (below 0 = from the model metadata) |
+| `fifoLen` | whole number of model frames, default -1 (below 1 = from the model metadata) |
+
+An option value that is not usable rejects with `DIARIZATION_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`medianWindow: 2.5`; it is never rounded), a number that is not finite, a range option outside its range, or a value of the wrong type. The model is resolved by the TypeScript layer (an auto source is detected there with its `quantization`, honoured on both platforms with a per-file fallback); a missing model path rejects with `DIARIZATION_INVALID_ARGUMENT` too. A model that cannot be found or loaded rejects with `DIARIZATION_INIT_FAILED`, `DIARIZATION_PROVIDER_FAILED` or `DIARIZATION_OUT_OF_MEMORY`.
+
+Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `DIARIZATION_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `DIARIZATION_INSTANCE_BUSY`. Offline and streaming engines are separate registries.
+
+**Re-init and destroy while a run is going on.** A stream call (`feed`, `flush`, `reset`) has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A re-init waits for it, a destroy does not ([engine lifecycle](engine-lifecycle.md#destroy)).
+
 Engine read-only properties after init: `instanceId`, `sampleRate` (always `16000`), `maxSpeakers` (e.g. `4`), `feedSamples`, `strideSamples`, `latencyUs`.
 
 ### `engine.startPipeline(audioIn, segmentOut, options?)`
@@ -255,7 +279,7 @@ await engine.reset();
 
 ### `engine.destroy()`
 
-Unloads the native ONNX Runtime session, frees C++ DSP scratch buffers, and unregisters the native instance.
+Unloads the native ONNX Runtime session, frees C++ DSP scratch buffers, and unregisters the native instance. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `DIARIZATION_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `DIARIZATION_DESTROYED` in JS), the running pipeline of the engine ends with completion reason `stopped`, and the engine is released when the last running use ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -486,8 +510,9 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 | `DIARIZATION_PIPELINE_ALREADY_RUNNING` | A running pipeline of this engine did not stop in time to be replaced (the new start does not run). |
 | `DIARIZATION_SAMPLE_RATE_MISMATCH` | The live input sample rate differs from the model rate; nothing starts. |
 | `AUDIO_BUFFER_INVALIDATED` | The input live audio buffer was moved into an offline buffer before the pipeline could start; the start rejects and nothing runs. `completed` rejects with it too when the input is released while it still records (the pipeline ends instead of waiting). |
-| `DIARIZATION_NOT_INITIALIZED` | An operation was invoked on a native instance that is not initialized (unknown or released `instanceId`). |
-| `DIARIZATION_INVALID_ARGUMENT` | Missing or malformed parameters (e.g. non-live buffer passed to `startPipeline`, missing `instanceId`). |
+| `DIARIZATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed (also when that happens while a pipeline starts; a running pipeline whose engine is destroyed or re-initialized ends quietly as `stopped`). A method of an engine object after its own `destroy()` throws `DIARIZATION_DESTROYED` in JS instead (no native call). |
+| `DIARIZATION_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
+| `DIARIZATION_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, out of range, model path missing), or malformed parameters (e.g. non-live buffer passed to `startPipeline`). |
 | `DIARIZATION_DESTROYED` | A method was called after `destroy()`. |
 | `DIARIZATION_FAILED` | Fatal pipeline worker exception; `completed` rejects with this `code`. `PIPELINE_FAILED` only when native sends no code. |
 | `DIARIZATION_OUT_OF_MEMORY` | A native allocation failed; the pipeline stops and `completed` rejects with this `code`. |

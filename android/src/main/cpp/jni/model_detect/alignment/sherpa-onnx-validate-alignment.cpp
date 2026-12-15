@@ -1,5 +1,7 @@
 #include "sherpa-onnx-validate-alignment.h"
 
+#include "init/SoRequiredPaths.h"
+
 #include <cstddef>
 
 namespace sherpaonnx {
@@ -24,15 +26,6 @@ static const AlignmentFieldRequirement* GetRequirements(
     }
 }
 
-static const char* AlignmentKindToName(AlignmentModelKind kind) {
-    switch (kind) {
-        case AlignmentModelKind::kWav2Vec2:
-            return "wav2vec2";
-        default:
-            return "unknown";
-    }
-}
-
 } // namespace
 
 AlignmentValidationResult ValidateAlignmentPaths(
@@ -53,12 +46,7 @@ AlignmentValidationResult ValidateAlignmentPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("Alignment ") + AlignmentKindToName(kind) +
-                       ": missing required files in " + modelDir + ": ";
-        for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-            if (i > 0) result.error += ", ";
-            result.error += result.missingRequired[i];
-        }
+        result.error = FormatMissingRequiredKeys(AlignmentModelKindDisplayName(kind), modelDir, result.missingRequired);
     }
 
     return result;

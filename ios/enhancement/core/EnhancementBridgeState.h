@@ -2,37 +2,28 @@
 
 #ifdef __cplusplus
 
-namespace sherpaonnx {
-class EnhancementWrapper;
-class OnlineEnhancementWrapper;
-}  // namespace sherpaonnx
+#include "init/SoEngineRegistry.h"
+#include "sherpa-onnx-enhancement-wrapper.h"
 
-#include <memory>
-#include <mutex>
-#include <string>
-#include <unordered_map>
+class SoInstancePipelines;
 
 namespace sherpaonnx {
 namespace enhancement {
 namespace bridge {
 
-struct EnhancementInstanceState {
-  // Shared: a run takes its own reference, so destroying the instance during a run only
-  // drops the map's reference and the engine is freed when the run ends.
-  std::shared_ptr<sherpaonnx::EnhancementWrapper> wrapper;
-  // Held for the whole run on this engine (the wrapper has no lock of its own); the
-  // feature-wide g_enhancement_mutex is held only to look the instance up.
-  std::shared_ptr<std::mutex> engineMutex = std::make_shared<std::mutex>();
-  std::string activeLivePipelineId;
-};
+/**
+ * Instance id -> engine, with leases (common/init/SoEngineRegistry.h), one registry per engine: every
+ * use holds a lease while it touches the engine, a live pipeline holds one for its run.
+ */
+extern SoEngineRegistry<EnhancementWrapper> g_enhancement_engines;
+extern SoEngineRegistry<OnlineEnhancementWrapper> g_online_enhancement_engines;
 
-struct OnlineEnhancementInstanceState {
-  std::shared_ptr<sherpaonnx::OnlineEnhancementWrapper> wrapper;
-};
-
-extern std::unordered_map<std::string, std::unique_ptr<EnhancementInstanceState>> g_enhancement_instances;
-extern std::unordered_map<std::string, std::unique_ptr<OnlineEnhancementInstanceState>> g_online_enhancement_instances;
-extern std::mutex g_enhancement_mutex;
+/**
+ * The offline live pipeline and the streaming pipeline of each instance (the busy policy of a start;
+ * the quiesce step of a re-init or destroy stops them through the same trackers).
+ */
+SoInstancePipelines &EnhancementOfflinePipelines();
+SoInstancePipelines &EnhancementOnlinePipelines();
 
 }  // namespace bridge
 }  // namespace enhancement

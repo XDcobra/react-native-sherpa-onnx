@@ -34,12 +34,52 @@ export type SdkError = Error & {
   } & Record<string, unknown>;
 };
 
-/** @internal builds an {@link SdkError}. */
-export function sdkError(code: string, message: string): SdkError {
+/** Optional parts of an {@link SdkError}. */
+export type SdkErrorExtras = {
+  /** The error this one wraps (`error.cause`). */
+  cause?: unknown;
+  /** Native details, see {@link SdkError.userInfo}. */
+  userInfo?: SdkError['userInfo'];
+  /** Extra fields copied onto the error (for example a pipeline `completion`); `code` and `message` are ignored. */
+  assign?: Record<string, unknown>;
+};
+
+/**
+ * @internal the one builder of a coded JS error: `sdkError(code, message, extras?)`.
+ * The message is `CODE: detail`; the code is not added twice when `message` already starts with it.
+ */
+export function sdkError(
+  code: string,
+  message: string,
+  extras?: SdkErrorExtras
+): SdkError {
   const prefix = `${code}:`;
   const text = message.startsWith(prefix) ? message : `${prefix} ${message}`;
   const err = new Error(text) as SdkError;
   err.code = code;
+  if (extras) {
+    if (extras.cause !== undefined) {
+      (err as Error & { cause?: unknown }).cause = extras.cause;
+    }
+    // A converted native error keeps its details: userInfo falls back to the cause's.
+    const causeInfo = (
+      extras.cause as { userInfo?: unknown } | null | undefined
+    )?.userInfo;
+    const userInfo =
+      extras.userInfo ??
+      (typeof causeInfo === 'object' && causeInfo !== null
+        ? (causeInfo as SdkError['userInfo'])
+        : undefined);
+    if (userInfo !== undefined) err.userInfo = userInfo;
+    if (extras.assign) {
+      // The code and the message are the contract of the error: extras never replace them.
+      for (const [key, value] of Object.entries(extras.assign)) {
+        if (key !== 'code' && key !== 'message') {
+          (err as unknown as Record<string, unknown>)[key] = value;
+        }
+      }
+    }
+  }
   return err;
 }
 

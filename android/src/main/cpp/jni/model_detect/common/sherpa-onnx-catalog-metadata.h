@@ -10,9 +10,6 @@ namespace sherpaonnx {
 
 /** Common catalog heuristics (no filesystem). Shared by TTS, Alignment, and future features. */
 
-/** Get the last path component (basename) from a path string. */
-std::string BasenameLastPathComponent(const std::string& path);
-
 /** Derive quantization hint (fp16, int8, int8-quantized, unknown) from a model id/name string. */
 std::string DeriveQuantization(const std::string& id);
 

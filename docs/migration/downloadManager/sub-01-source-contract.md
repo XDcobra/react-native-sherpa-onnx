@@ -65,8 +65,9 @@ import type { ModelCategory } from '../types';
  * Archive formats the native extractor (`SherpaOnnx.extractArchive`) can handle.
  *
  * The runtime contract is declared in `ConfigureArchiveFormats(...)` inside
- * `android/src/main/cpp/jni/archive/sherpa-onnx-archive-helper.cpp` and
- * `ios/archive/sherpa-onnx-archive-helper.mm`, which currently registers:
+ * `android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp`, the one
+ * extractor Android and iOS both compile (the iOS wrapper has no format list),
+ * which currently registers:
  *   - `archive_read_support_format_tar`  (POSIX tar)
  *   - `archive_read_support_filter_bzip2` (.bz2)
  *   - `archive_read_support_filter_gzip`  (.gz)
@@ -458,7 +459,7 @@ export {
 | # | Assertion | Expected |
 |---|---|---|
 | 1 | Type-level: a `SourceModel` with `layout.kind === 'archive'` and `assets.length > 1` is **typeable** (no compile-time guard — runtime guard in sub-06). | TS allows; runtime guard rejects. |
-| 2 | Type-level (`expect-type` or equivalent): `SourceArchiveFormat` is exactly the union of formats listed in `ConfigureArchiveFormats` in `android/.../sherpa-onnx-archive-helper.cpp` AND `ios/.../sherpa-onnx-archive-helper.mm` (currently `'tar.bz2' \| 'tar.gz' \| 'tar.xz' \| 'tar.zst'`). | Pass. The test reads both helper files via `fs.readFileSync` and asserts each `archive_read_support_filter_*` call maps 1-to-1 to a `SourceArchiveFormat` literal — catches drift between native + JS contract. |
+| 2 | Type-level (`expect-type` or equivalent): `SourceArchiveFormat` is exactly the union of formats listed in `ConfigureArchiveFormats` in `android/src/main/cpp/archive/sherpa-onnx-archive-extractor.cpp` (the one extractor of both platforms; currently `'tar.bz2' \| 'tar.gz' \| 'tar.xz' \| 'tar.zst'`). | Pass. The test reads both helper files via `fs.readFileSync` and asserts each `archive_read_support_filter_*` call maps 1-to-1 to a `SourceArchiveFormat` literal — catches drift between native + JS contract. |
 | 3 | Type-level: a `SourceProvider` lacking `listModels` does not type-check (negative test via `// @ts-expect-error`). | Pass. |
 | 4 | Runtime: instantiating an object that satisfies `SourceProvider` (with stub `listModels`) does not throw. | Pass. |
 

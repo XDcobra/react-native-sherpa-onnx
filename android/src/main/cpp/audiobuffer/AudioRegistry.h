@@ -254,9 +254,6 @@ void pa_cleanupOrphanedOrchestrationFiles(int maxAgeSec = 3600);
 
 void pa_upgradeToMmapIfNeeded(const std::string &bufferId);
 
-void pa_register_decode_cancel(const std::string &opId, std::shared_ptr<std::atomic<bool>> flag);
-void pa_unregister_decode_cancel(const std::string &opId);
-std::shared_ptr<std::atomic<bool>> pa_get_decode_cancel(const std::string &opId);
 
 bool pa_create_offline_from_f32_file(const std::string &f32Path, int sampleRate, int channelCount,
                                      std::string *bufferIdOut, std::string *errorCode,

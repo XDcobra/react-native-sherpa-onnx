@@ -1,4 +1,5 @@
 #include "sherpa-onnx-validate-online-stt.h"
+#include "init/SoRequiredPaths.h"
 
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-stt-qnn.h"
@@ -59,39 +60,7 @@ static const OnlineSttFieldRequirement* GetRequirements(
   }
 }
 
-static const char* KindToName(OnlineSttModelKind kind) {
-  switch (kind) {
-    case OnlineSttModelKind::kTransducer:
-      return "Transducer";
-    case OnlineSttModelKind::kNemoTransducer:
-      return "NeMo Transducer";
-    case OnlineSttModelKind::kParaformer:
-      return "Paraformer";
-    case OnlineSttModelKind::kZipformer2Ctc:
-      return "Zipformer2 CTC";
-    case OnlineSttModelKind::kNemoCtc:
-      return "NeMo CTC";
-    case OnlineSttModelKind::kToneCtc:
-      return "Tone CTC";
-    default:
-      return "Unknown";
-  }
-}
-
 }  // namespace
-
-OnlineSttModelKind ParseOnlineSttModelType(const std::string& modelType) {
-  const std::string t = ToLower(modelType);
-  if (t == "transducer") return OnlineSttModelKind::kTransducer;
-  if (t == "nemo_transducer") return OnlineSttModelKind::kNemoTransducer;
-  if (t == "paraformer") return OnlineSttModelKind::kParaformer;
-  if (t == "zipformer2_ctc" || t == "zipformer_ctc" || t == "ctc") {
-    return OnlineSttModelKind::kZipformer2Ctc;
-  }
-  if (t == "nemo_ctc") return OnlineSttModelKind::kNemoCtc;
-  if (t == "tone_ctc") return OnlineSttModelKind::kToneCtc;
-  return OnlineSttModelKind::kUnknown;
-}
 
 OnlineSttValidationResult ValidateOnlineSttPaths(
     OnlineSttModelKind kind,
@@ -119,7 +88,7 @@ OnlineSttValidationResult ValidateOnlineSttPaths(
       if (!(paths.*(reqs[i].field)).empty()) onnxKeysSet.push_back(name);
     }
     const std::string error = CheckSttQnnSet(
-        std::string("Streaming STT ") + KindToName(kind), OnlineSttQnnRoles(kind), paths.qnn,
+        std::string("Streaming STT ") + OnlineSttModelKindDisplayName(kind), OnlineSttQnnRoles(kind), paths.qnn,
         onnxKeysSet, !paths.tokens.empty(), &result.missingRequired);
     if (!error.empty()) {
       result.ok = false;
@@ -136,12 +105,8 @@ OnlineSttValidationResult ValidateOnlineSttPaths(
 
   if (!result.missingRequired.empty()) {
     result.ok = false;
-    result.error = std::string("Streaming STT ") + KindToName(kind)
-                 + ": missing required files in " + contextLabel + ": ";
-    for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-      if (i > 0) result.error += ", ";
-      result.error += result.missingRequired[i];
-    }
+    result.error = FormatMissingRequiredKeys(std::string("Streaming STT ") + OnlineSttModelKindDisplayName(kind),
+                                             contextLabel, result.missingRequired);
   }
   return result;
 }

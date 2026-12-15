@@ -160,6 +160,20 @@ const engine = await createStreamingPunctuation({
 });
 ```
 
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+
+An option value that is not usable rejects with `PUNCTUATION_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, or a value of the wrong type. So does a `modelType` other than `cnn_bilstm` (or `'auto'`), a custom init without `modelType` or `customConfig` (or with required paths missing in it), and an `initMode` other than `'auto'` / `'custom'`. With `initMode: 'auto'`, `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `PUNCTUATION_INIT_FAILED`, `PUNCTUATION_PROVIDER_FAILED` or `PUNCTUATION_OUT_OF_MEMORY`.
+
+Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `PUNCTUATION_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `PUNCTUATION_INSTANCE_BUSY`. Model loads of one engine registry run one at a time (one load lock per registry, which bounds the peak memory of parallel inits); the offline and the streaming engines of a feature are separate registries with a lock each, so an offline and a streaming init can load side by side.
+
+**Re-init and destroy while a run is going on.** A stream call (`feed`, `flush`, `reset`) has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A re-init waits for it, a destroy does not ([engine lifecycle](engine-lifecycle.md#destroy)).
+
 ### `engine.punctuate(textIn, textOut, options?)`
 
 Starts a native worker that reads committed text segments from `textIn` and writes punctuated segments to `textOut`. Both must be live text buffers (`txt_live_*`) that are still recording. A buffer that is not a live text buffer rejects with `PUNCTUATION_INVALID_ARGUMENT` before the native start (`PUNCTUATION_BUFFER_KIND_MISMATCH` is the native start's answer for an id of another kind and only shows through direct native calls). A second `punctuate` on the same engine stops the running pipeline, whose `completed` resolves with `reason: 'stopped'`, and then starts.
@@ -187,7 +201,7 @@ Notes:
 
 ### `engine.destroy()`
 
-Releases the native online punctuation instance.
+Releases the native online punctuation instance. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `PUNCTUATION_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `PUNCTUATION_DESTROYED` in JS), the streaming pipeline of the engine ends as `stopped`, a chunk that is already being punctuated finishes on its engine, and the engine is released when it ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -334,14 +348,15 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 
 | Code | Typical reason |
 | --- | --- |
-| `PUNCTUATION_INVALID_ARGUMENT` | Non-live buffer passed, or model is not online-capable `cnn_bilstm` for streaming |
+| `PUNCTUATION_INVALID_ARGUMENT` | A blank `instanceId`, a non-live buffer, an init option that is not usable (wrong type, not whole, not finite, a `modelType` other than `cnn_bilstm`, unknown `initMode`, required custom paths missing) |
 | `PUNCTUATION_DESTROYED` | A method was called after `destroy()`. |
-| `PUNCTUATION_INIT_FAILED` | Native online punctuation initialization failed. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `PUNCTUATION_INIT_FAILED` | The online model could not be found, detected (not a streaming CNN-BiLSTM layout) or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `PUNCTUATION_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `PUNCTUATION_FAILED` | Runtime inference/pipeline failure in native punctuation processing |
 | `PUNCTUATION_OUT_OF_MEMORY` | A punctuation run or the streaming pipeline ran out of memory (a `std::bad_alloc`, or an allocation failure the engine swallowed); the pipeline stops |
-| `PUNCTUATION_INSTANCE_NOT_FOUND` | Engine instance id is unknown or already destroyed |
+| `PUNCTUATION_INSTANCE_NOT_FOUND` | No usable engine for the instance id: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `PUNCTUATION_DESTROYED` in JS instead (no native call). |
+| `PUNCTUATION_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (or the release of a destroyed instance's engine) did not end within 10 s, for an init of any kind, a first one too; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `PUNCTUATION_BUFFER_NOT_FOUND` | Input or output live text buffer id is missing, unknown or released |
 | `PUNCTUATION_BUFFER_KIND_MISMATCH` | Buffer kind is not `txt_live_*` where live text is required |
 | `PUNCTUATION_BUFFER_NOT_RECORDING` | The input or output live text buffer is not recording |

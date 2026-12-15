@@ -2,6 +2,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     initializeKws: jest.fn(),
+    removeFileTree: jest.fn(),
     destroyKws: jest.fn(),
     startKwsPipeline: jest.fn(),
     getStreamingPipelineStatus: jest.fn(),
@@ -15,9 +16,14 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   readFile: jest.fn(),
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(),
+      file: jest.fn(),
+    }
+  )
+);
 
 jest.mock('../detectKwsModel', () => ({
   detectKwsModel: jest.fn(),
@@ -39,12 +45,12 @@ jest.mock('../../audiobuffer/streamingPipelineCompletion', () => ({
 }));
 
 jest.mock('../customConfig', () => ({
+  ...jest.requireActual('../customConfig'),
   resolveKwsCustomConfigPaths: jest.fn(),
 }));
 
 import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { resolveFileSourceForModelInit } from '../../detect/resolveModelInput';
 import { createKws } from '../createKws';
 import { resolveKwsCustomConfigPaths } from '../customConfig';
 import { detectKwsModel } from '../detectKwsModel';
@@ -56,13 +62,19 @@ describe('createKws', () => {
     startKwsPipeline: jest.Mock;
   };
   const readFileMock = readFile as unknown as jest.Mock;
-  const resolveModel = resolveFileSourceForModelInit as jest.Mock;
+  const resolveModel = jest.requireMock('../../detect/resolveModelInput')
+    .resolveModes.dir as jest.Mock;
   const detect = detectKwsModel as jest.Mock;
   const resolveCustom = resolveKwsCustomConfigPaths as jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
     resolveModel.mockResolvedValue('/models/kws');
+    jest
+      .requireMock('../../detect/resolveModelInput')
+      .resolveModes.file.mockImplementation(
+        async (source: { path: string }) => source.path
+      );
     detect.mockResolvedValue({
       success: true,
       isStreaming: true,
@@ -151,10 +163,6 @@ describe('createKws', () => {
       joiner: '/models/kws/joiner.onnx',
       tokens: '/models/kws/tokens.txt',
       keywords: '/models/kws/keywords.txt',
-      keywordsScore: 1.5,
-      keywordsThreshold: 0.25,
-      numTrailingBlanks: 2,
-      maxActivePaths: 4,
     });
 
     await engine.destroy();
@@ -194,10 +202,75 @@ describe('createKws', () => {
     );
   });
 
+  it('rejects a keywordsPath that is not a FileSource with KWS_INVALID_ARGUMENT', async () => {
+    await expect(
+      createKws({
+        modelSource: { kind: 'fs', path: '/models/kws' },
+        keywordsPath: '/custom/keywords.txt' as never,
+      })
+    ).rejects.toMatchObject({ code: 'KWS_INVALID_ARGUMENT' });
+    expect(native.initializeKws).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing keywords file with FILEIO_NOT_FOUND before the model is detected', async () => {
+    const resolveFile = jest.requireMock('../../detect/resolveModelInput')
+      .resolveModes.file as jest.Mock;
+    resolveFile.mockRejectedValueOnce(
+      Object.assign(new Error('Model file not found: /gone.txt'), {
+        code: 'FILEIO_NOT_FOUND',
+      })
+    );
+    await expect(
+      createKws({
+        modelSource: { kind: 'fs', path: '/models/kws' },
+        keywordsPath: { kind: 'fs', path: '/gone.txt' },
+      })
+    ).rejects.toMatchObject({ code: 'FILEIO_NOT_FOUND' });
+    expect(detect).not.toHaveBeenCalled();
+    expect(resolveModel).not.toHaveBeenCalled();
+    expect(native.initializeKws).not.toHaveBeenCalled();
+  });
+
+  it('deletes the temp copy of a contentUri keywords file after the read, also when it fails', async () => {
+    const resolveFile = jest.requireMock('../../detect/resolveModelInput')
+      .resolveModes.file as jest.Mock;
+    const removeFileTreeMock = (
+      SherpaOnnx as unknown as { removeFileTree: jest.Mock }
+    ).removeFileTree;
+    removeFileTreeMock.mockResolvedValue(undefined);
+    resolveFile.mockResolvedValue('/tmp/model_file_1_keywords.txt');
+    const source = { kind: 'contentUri', uri: 'content://x/keywords' } as const;
+
+    await createKws({
+      modelSource: { kind: 'fs', path: '/models/kws' },
+      keywordsPath: source,
+    });
+    expect(removeFileTreeMock).toHaveBeenCalledWith(
+      '/tmp/model_file_1_keywords.txt'
+    );
+
+    removeFileTreeMock.mockClear();
+    readFileMock.mockRejectedValueOnce(new Error('read failed'));
+    await expect(
+      createKws({
+        modelSource: { kind: 'fs', path: '/models/kws' },
+        keywordsPath: source,
+      })
+    ).rejects.toMatchObject({ code: 'KWS_INIT_FAILED' });
+    expect(removeFileTreeMock).toHaveBeenCalledTimes(1);
+
+    removeFileTreeMock.mockClear();
+    await createKws({
+      modelSource: { kind: 'fs', path: '/models/kws' },
+      keywordsPath: { kind: 'fs', path: '/custom/keywords.txt' },
+    });
+    expect(removeFileTreeMock).not.toHaveBeenCalled();
+  });
+
   it('keeps pack keywords on init and applies keywordsPath via createStream', async () => {
     const engine = await createKws({
       modelSource: { kind: 'fs', path: '/models/kws' },
-      keywordsPath: '/custom/keywords.txt',
+      keywordsPath: { kind: 'fs', path: '/custom/keywords.txt' },
       keywordsScore: 2.5,
       keywordsThreshold: 0.1,
       numTrailingBlanks: 3,

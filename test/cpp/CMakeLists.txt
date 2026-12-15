@@ -74,10 +74,56 @@ add_executable(model_detect_test
   "${MODEL_DETECT_TEST_DIR}/model_language_catalog_hints_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/custom_path_requirements_catalog_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/onnx_model_metadata_test.cpp"
+  "${MODEL_DETECT_TEST_DIR}/unified_tts_stt_collision_test.cpp"
+  "${MODEL_DETECT_TEST_DIR}/detect_signal_rules_test.cpp"
+  "${MODEL_DETECT_TEST_DIR}/detect_parent_path_hints_test.cpp"
+  "${MODEL_DETECT_TEST_DIR}/model_kind_roundtrip_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/qnn_pack_info_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/model_path_map_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/tts_catalog_hints_fixture_test.cpp"
   "${MODEL_DETECT_TEST_DIR}/stt_catalog_hints_fixture_test.cpp"
+  # The shared VAD init (defaults, scalar rules, detect + validate of both init modes).
+  "${CMAKE_CURRENT_SOURCE_DIR}/vad/vad_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/vad/sherpa-onnx-vad-init.cpp"
+  # The shared offline + streaming STT init (rows, envelope, detect / scan + validate, setConfig).
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_set_config_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_online_init_defaults_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-init.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-online-stt-init.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-model-options.cpp"
+  # The shared TTS init (rows, envelope, detect + lexicon + acceptsText per model family) and the
+  # per-call generation options (scalars, lang / extra, silence scale, model type policy).
+  "${CMAKE_CURRENT_SOURCE_DIR}/tts/tts_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/tts/tts_generation_options_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/tts/sherpa-onnx-tts-init.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/tts/sherpa-onnx-tts-generation-options.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-text-options.cpp"
+  # The shared punctuation init (offline + streaming: rows, envelope, kind per engine, detect +
+  # validate, engine config invariants).
+  "${CMAKE_CURRENT_SOURCE_DIR}/punctuation/punctuation_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation/sherpa-onnx-punctuation-init.cpp"
+  # The shared enhancement init (offline + streaming: rows, envelope, kind, detect + validate).
+  "${CMAKE_CURRENT_SOURCE_DIR}/enhancement/enhancement_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/enhancement/sherpa-onnx-enhancement-init.cpp"
+  # The shared separation init (rows, envelope, kind, detect + validate).
+  "${CMAKE_CURRENT_SOURCE_DIR}/separation/separation_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/separation/sherpa-onnx-separation-init.cpp"
+  # The shared speaker embedding init (extractor rows, envelope, kind, detect + validate; the manager dim).
+  "${CMAKE_CURRENT_SOURCE_DIR}/speaker-embedding/speaker_embedding_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/speaker-embedding/sherpa-onnx-speaker-embedding-init.cpp"
+  # The shared language identification init (rows, envelope, kind, detect + validate).
+  "${CMAKE_CURRENT_SOURCE_DIR}/slid/language_id_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/slid/sherpa-onnx-language-id-init.cpp"
+  # The shared audio tagging init (rows, envelope, kind, detect + validate).
+  "${CMAKE_CURRENT_SOURCE_DIR}/audio_tagging/audio_tagging_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audio_tagging/sherpa-onnx-audio-tagging-init.cpp"
+  # The shared OCR init (rows, envelope, kind, detect + validate; engine config invariants, run tracker).
+  "${CMAKE_CURRENT_SOURCE_DIR}/ocr/ocr_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ocr/sherpa-onnx-ocr-init.cpp"
+  # The shared alignment init (rows, envelope, kind, detect + validate; engine config invariants).
+  "${CMAKE_CURRENT_SOURCE_DIR}/alignment/alignment_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/sherpa-onnx-alignment-init.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -108,6 +154,17 @@ target_include_directories(model_detect_test PRIVATE
   "${JNI_DIR}"
   "${MODEL_DETECT_TEST_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/vad"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/enhancement"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/separation"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/slid"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audio_tagging"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ocr"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/speaker-embedding"
 )
 
 find_package(GTest QUIET)
@@ -188,6 +245,17 @@ else()
 endif()
 add_test(NAME punct_text_spacing_test COMMAND $<TARGET_FILE:punct_text_spacing_test>)
 
+# The punctuation input mode table and defaults shared with iOS (header-only)
+add_executable(punct_text_input_mode_test "${CMAKE_CURRENT_SOURCE_DIR}/punctuation/punct_text_input_mode_test.cpp")
+target_include_directories(punct_text_input_mode_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation")
+if(GTest_FOUND)
+  target_link_libraries(punct_text_input_mode_test PRIVATE GTest::gtest_main)
+else()
+  target_link_libraries(punct_text_input_mode_test PRIVATE gtest_main)
+  target_include_directories(punct_text_input_mode_test PRIVATE ${gtest_SOURCE_DIR}/include ${gtest_SOURCE_DIR})
+endif()
+add_test(NAME punct_text_input_mode_test COMMAND $<TARGET_FILE:punct_text_input_mode_test>)
+
 # --- Host audio tests (same android/src/.../jni/audio/*.cpp as Android; Linux + system libav) ---
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
@@ -201,12 +269,6 @@ if(TARGET PkgConfig::LIBAV)
   else()
     set(AUDIO_GTEST_LIBS gtest_main)
   endif()
-
-  add_executable(audio_f32le_to_format_host_test "${AUDIO_CONVERSION_TEST_DIR}/audio_f32le_host_test.cpp")
-  target_include_directories(audio_f32le_to_format_host_test PRIVATE "${AUDIO_CONVERSION_TEST_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer")
-  target_compile_definitions(audio_f32le_to_format_host_test PRIVATE HAVE_FFMPEG=1)
-  target_link_libraries(audio_f32le_to_format_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
 
   # saveAudioAsFile encoder (shared Android / iOS). Point PKG_CONFIG_PATH at a host
   # FFmpeg from scripts/build-host-ffmpeg-minimal.sh to test the prebuilt muxer list.
@@ -451,6 +513,10 @@ add_executable(diarization_core_test
   "${DIARIZATION_TEST_DIR}/sortformer_cache_test.cpp"
   "${DIARIZATION_TEST_DIR}/sortformer_pred_upsample_test.cpp"
   "${DIARIZATION_TEST_DIR}/diarization_provider_init_test.cpp"
+  # The shared diarization init (rows of the offline and the streaming engine, required paths).
+  "${DIARIZATION_TEST_DIR}/diarization_init_resolve_test.cpp"
+  "${DIARIZATION_CORE_DIR}/sherpa-onnx-diarization-offline-init.cpp"
+  "${DIARIZATION_CORE_DIR}/sherpa-onnx-diarization-streaming-init.cpp"
   "${DIARIZATION_CORE_DIR}/pyannote-segmentation-model.cpp"
   "${DIARIZATION_CORE_DIR}/powerset.cpp"
   "${DIARIZATION_CORE_DIR}/agglomerative-clustering.cpp"
@@ -469,8 +535,10 @@ add_executable(diarization_core_test
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderLadder.cpp"
 )
 target_include_directories(diarization_core_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
   "${DIARIZATION_CORE_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/speaker-embedding"
   "${_ORT_API_WRAPPER}"
   "${_ORT_HOST_INCLUDE}"
@@ -525,19 +593,29 @@ add_executable(speaker_embedding_core_test
 )
 target_include_directories(speaker_embedding_core_test PRIVATE
   "${SPEAKER_EMBEDDING_CORE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
 )
-target_link_libraries(speaker_embedding_core_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+target_link_libraries(speaker_embedding_core_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} Threads::Threads)
 add_test(NAME speaker_embedding_core_test COMMAND $<TARGET_FILE:speaker_embedding_core_test>)
 set_tests_properties(speaker_embedding_core_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
-# Cancel registry and chunked feed (header-only, no sherpa C-API).
+# The one cancel registry (common/SoCancel.h, header-only).
+add_executable(so_cancel_test "${CMAKE_CURRENT_SOURCE_DIR}/common/so_cancel_test.cpp")
+target_include_directories(so_cancel_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(so_cancel_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} Threads::Threads)
+add_test(NAME so_cancel_test COMMAND $<TARGET_FILE:so_cancel_test>)
+
+# Chunked feed of the speaker-embedding extraction (header-only, no sherpa C-API).
 add_executable(speaker_embedding_cancel_test
   "${SPEAKER_EMBEDDING_TEST_DIR}/speaker_embedding_cancel_test.cpp"
 )
 target_include_directories(speaker_embedding_cancel_test PRIVATE
   "${SPEAKER_EMBEDDING_CORE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
 )
 target_link_libraries(speaker_embedding_cancel_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
 add_test(NAME speaker_embedding_cancel_test COMMAND $<TARGET_FILE:speaker_embedding_cancel_test>)
@@ -574,15 +652,81 @@ set_tests_properties(ocr_instruction_host_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
-if(TARGET audio_decode_session_host_test)
-  add_test(NAME audio_decode_session_host_test COMMAND $<TARGET_FILE:audio_decode_session_host_test>)
+# The JS-facing recognize result (ocr/OcrRecognizeJsValue.h, common/SoValue.h): key sets per
+# family and the cost that does not grow with the spans.
+add_executable(ocr_recognize_js_value_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/ocr/ocr_recognize_js_value_host_test.cpp"
+  "${OCR_CPP_ROOT}/OcrRecognizeJsValue.cpp"
+  "${OCR_CPP_ROOT}/markup/OcrElementKind.cpp"
+)
+target_include_directories(ocr_recognize_js_value_host_test PRIVATE
+  "${OCR_CPP_ROOT}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
+)
+target_link_libraries(ocr_recognize_js_value_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+add_test(NAME ocr_recognize_js_value_host_test COMMAND $<TARGET_FILE:ocr_recognize_js_value_host_test>)
+
+# The shared builders of the live text / segment events (common/events): the frozen JS wire of
+# each event (events/live_event_payload_goldens.txt), annotation hit / miss, optional confidence.
+set(EVENTS_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
+set(LIVE_EVENT_BUILDER_SOURCES
+  "${EVENTS_CPP_ROOT}/common/events/LiveSegmentAppendedJsValue.cpp"
+  "${EVENTS_CPP_ROOT}/common/events/LiveTextEventsJsValue.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/events/seg_engine_annotation_stub.cpp")
+set(LIVE_EVENT_INCLUDE_DIRS
+  "${CMAKE_CURRENT_SOURCE_DIR}/events"
+  "${CMAKE_CURRENT_SOURCE_DIR}/so_value"
+  "${EVENTS_CPP_ROOT}"
+  "${EVENTS_CPP_ROOT}/common"
+  "${EVENTS_CPP_ROOT}/common/events"
+  "${EVENTS_CPP_ROOT}/segmentbuffer")
+set(LIVE_EVENT_GOLDEN_DEFINE
+  "LIVE_EVENT_GOLDEN_FILE=\"${CMAKE_CURRENT_SOURCE_DIR}/events/live_event_payload_goldens.txt\"")
+add_executable(live_event_js_value_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/events/live_event_js_value_host_test.cpp"
+  ${LIVE_EVENT_BUILDER_SOURCES})
+target_include_directories(live_event_js_value_host_test PRIVATE ${LIVE_EVENT_INCLUDE_DIRS})
+target_compile_definitions(live_event_js_value_host_test PRIVATE ${LIVE_EVENT_GOLDEN_DEFINE})
+target_link_libraries(live_event_js_value_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+add_test(NAME live_event_js_value_host_test COMMAND $<TARGET_FILE:live_event_js_value_host_test>)
+
+# so::Value -> platform converters: the Android one (jni/jni_so_value.cpp) against a fake JNIEnv
+# (needs a JDK for jni.h), the iOS one (ios/common/SoValueObjC.h) on macOS. Both must give the
+# structure of test/cpp/so_value/so_value_snapshot.h.
+find_package(JNI QUIET)
+if(JNI_FOUND)
+  add_executable(jni_so_value_host_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/so_value/jni_so_value_host_test.cpp"
+    "${JNI_DIR}/jni_so_value.cpp"
+    ${LIVE_EVENT_BUILDER_SOURCES})
+  target_include_directories(jni_so_value_host_test PRIVATE
+    ${LIVE_EVENT_INCLUDE_DIRS}
+    ${JNI_INCLUDE_DIRS})
+  target_compile_definitions(jni_so_value_host_test PRIVATE ${LIVE_EVENT_GOLDEN_DEFINE})
+  target_link_libraries(jni_so_value_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+  add_test(NAME jni_so_value_host_test COMMAND $<TARGET_FILE:jni_so_value_host_test>)
+else()
+  message(STATUS "jni_so_value_host_test skipped: no JNI headers (set JAVA_HOME)")
+endif()
+if(APPLE)
+  enable_language(OBJCXX)
+  add_executable(so_value_objc_host_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/so_value/so_value_objc_host_test.mm"
+    ${LIVE_EVENT_BUILDER_SOURCES})
+  set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/so_value/so_value_objc_host_test.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(so_value_objc_host_test PRIVATE
+    ${LIVE_EVENT_INCLUDE_DIRS}
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/common")
+  target_compile_definitions(so_value_objc_host_test PRIVATE ${LIVE_EVENT_GOLDEN_DEFINE})
+  target_link_libraries(so_value_objc_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS}
+    "-framework Foundation")
+  add_test(NAME so_value_objc_host_test COMMAND $<TARGET_FILE:so_value_objc_host_test>)
 endif()
 
-if(TARGET audio_f32le_to_format_host_test)
-  add_test(NAME audio_f32le_to_format_host_test COMMAND $<TARGET_FILE:audio_f32le_to_format_host_test>)
-  set_tests_properties(audio_f32le_to_format_host_test PROPERTIES
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
-  )
+if(TARGET audio_decode_session_host_test)
+  add_test(NAME audio_decode_session_host_test COMMAND $<TARGET_FILE:audio_decode_session_host_test>)
 endif()
 
 if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
@@ -605,6 +749,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/provider_probe_host_test.cpp"
     "${ALIGNMENT_CPP}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/sherpa_onnx_alignment_engine.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/alignment-engine.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ProviderProbe.cpp"
@@ -616,6 +761,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${_ORT_API_WRAPPER}"
     "${_ORT_HOST_INCLUDE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment"
   )
   # The debug-only OOM fault injection (ort/OomInjection.h) for the out-of-memory init test.
@@ -1255,6 +1401,7 @@ add_executable(segengine_host_test
   "${COMMON_CPP_ROOT}/CodedSplit.cpp"
 )
 target_include_directories(segengine_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
   "${SEGMENTBUFFER_CPP_ROOT}"
   "${AUDIOBUFFER_CPP_ROOT_SEG}"
   "${TEXTBUFFER_CPP_ROOT_SEG}"
@@ -1287,6 +1434,7 @@ add_executable(bufaccess_host_test
   "${BUFACCESS_TEST_DIR}/live_backpressure_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_cursor_race_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_output_state_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/common/offline_run_preflight_test.cpp"
   "${COMMON_CPP_ROOT}/BufAccess.cpp"
   "${COMMON_CPP_ROOT}/CodedSplit.cpp"
   "${COMMON_CPP_ROOT}/LiveStartWire.cpp"
@@ -1428,6 +1576,49 @@ add_test(NAME document_host_test COMMAND $<TARGET_FILE:document_host_test>)
 set_tests_properties(document_host_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
+
+# No-follow recursive delete of model / download paths (no libarchive needed).
+add_executable(archive_remove_tree_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/archive/archive_remove_tree_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/archive/sherpa-onnx-archive-remove-tree.cpp"
+)
+target_include_directories(archive_remove_tree_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/archive")
+if(TARGET GTest::gtest_main)
+  target_link_libraries(archive_remove_tree_test PRIVATE GTest::gtest_main)
+else()
+  target_link_libraries(archive_remove_tree_test PRIVATE gtest_main)
+  target_include_directories(archive_remove_tree_test PRIVATE ${gtest_SOURCE_DIR}/include ${gtest_SOURCE_DIR})
+endif()
+add_test(NAME archive_remove_tree_test COMMAND $<TARGET_FILE:archive_remove_tree_test>)
+
+# Archive extractor (the one libarchive extractor of Android and iOS): hostile archives, resume, SHA.
+# Needs libarchive; skipped when the host has none (the extractor's disabled stub has nothing to test).
+find_path(ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR archive.h
+  HINTS /opt/homebrew/opt/libarchive/include /opt/homebrew/include /usr/local/include /usr/include)
+find_library(ARCHIVE_TEST_LIBARCHIVE_LIBRARY archive
+  HINTS /opt/homebrew/opt/libarchive/lib /opt/homebrew/lib /usr/local/lib /usr/lib)
+if(ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR AND ARCHIVE_TEST_LIBARCHIVE_LIBRARY)
+  set(ARCHIVE_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
+  add_executable(archive_extract_security_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/archive/archive_extract_security_test.cpp"
+    "${ARCHIVE_CPP_ROOT}/archive/sherpa-onnx-archive-extractor.cpp"
+    "${ARCHIVE_CPP_ROOT}/crypto/sha256.cpp"
+  )
+  target_include_directories(archive_extract_security_test PRIVATE
+    "${ARCHIVE_CPP_ROOT}"
+    "${ARCHIVE_CPP_ROOT}/archive"
+    "${ARCHIVE_CPP_ROOT}/common"
+    "${ARCHIVE_TEST_LIBARCHIVE_INCLUDE_DIR}"
+  )
+  target_link_libraries(archive_extract_security_test PRIVATE
+    ${PDF_GTEST_LIBS} "${ARCHIVE_TEST_LIBARCHIVE_LIBRARY}")
+  target_compile_definitions(archive_extract_security_test PRIVATE HAVE_LIBARCHIVE=1)
+  add_test(NAME archive_extract_security_test COMMAND $<TARGET_FILE:archive_extract_security_test>)
+  message(STATUS "archive_extract_security_test: libarchive enabled")
+else()
+  message(STATUS "archive_extract_security_test: libarchive not found (skipped)")
+endif()
 
 # Reader core (structure → ReaderDocument, textHash, tracker); reuses the
 # document extractor for fixture-based tests.
@@ -1731,6 +1922,7 @@ target_include_directories(videobuffer_core_host_test PRIVATE
   "${LIBYUV_ROOT}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
   "${IMAGE_CPP_ROOT}"
   "${IMAGE_CPP_ROOT}/decode"
   "${PDF_CPP_ROOT}"
@@ -1825,6 +2017,7 @@ if(TARGET PkgConfig::LIBAV)
     "${LIBYUV_ROOT}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${IMAGE_CPP_ROOT}"
     "${IMAGE_CPP_ROOT}/decode"
     "${PDF_CPP_ROOT}"
@@ -1928,6 +2121,7 @@ if(TARGET PkgConfig::LIBAV)
       "${LIBYUV_ROOT}/include"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
       "${IMAGE_CPP_ROOT}"
       "${IMAGE_CPP_ROOT}/decode"
       "${PDF_CPP_ROOT}"
@@ -2414,6 +2608,8 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(slid_host_test PRIVATE
     "${SLID_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
     "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT}"
   )
@@ -2506,6 +2702,8 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(punctuation_host_test PRIVATE
     "${PUNCTUATION_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
     "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_PUNCT}"
   )
@@ -2553,6 +2751,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(vad_host_test PRIVATE
     "${VAD_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_VAD}"
   )
@@ -2595,9 +2794,11 @@ if(_SLID_HAS_C_API)
   add_executable(kws_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/kws/kws_host_test.cpp"
     "${KWS_CPP_ROOT}/sherpa-onnx-kws-engine-wrapper.cpp"
+    "${KWS_CPP_ROOT}/sherpa-onnx-kws-init.cpp"
   )
   target_include_directories(kws_host_test PRIVATE
     "${KWS_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_KWS}"
   )
@@ -2644,7 +2845,9 @@ if(_SLID_HAS_C_API)
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_offline_host_detect_stubs.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_offline_config_capture_test.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-engine-wrapper.cpp"
+    "${STT_CPP_ROOT}/sherpa-onnx-stt-model-options.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-offline-config.cpp"
+    "${STT_CPP_ROOT}/sherpa-onnx-stt-text-options.cpp"
     "${STT_CPP_ROOT}/sherpa-onnx-stt-qnn-config.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_qnn_engine_host_test.cpp"
     "${STT_DETECT_ROOT}/stt/sherpa-onnx-validate-stt.cpp"
@@ -2657,6 +2860,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(stt_offline_host_test PRIVATE
     "${STT_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${STT_DETECT_ROOT}/common"
     "${STT_DETECT_ROOT}/stt"
     "${_SHERPA_HOST_INCLUDE}"
@@ -2715,6 +2919,8 @@ if(_SLID_HAS_C_API)
   add_executable(stt_online_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_online_host_test.cpp"
     "${STT_ONLINE_CPP_ROOT}/sherpa-onnx-online-stt-engine-wrapper.cpp"
+    "${STT_ONLINE_CPP_ROOT}/sherpa-onnx-online-stt-init.cpp"
+    "${STT_ONLINE_DETECT_ROOT}/common/sherpa-onnx-model-path-fill.cpp"
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-validate-online-stt.cpp"
     "${STT_ONLINE_DETECT_ROOT}/stt/sherpa-onnx-stt-qnn.cpp"
     "${STT_ONLINE_CPP_ROOT}/sherpa-onnx-stt-qnn-config.cpp"
@@ -2727,6 +2933,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(stt_online_host_test PRIVATE
     "${STT_ONLINE_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${STT_ONLINE_DETECT_ROOT}/common"
     "${STT_ONLINE_DETECT_ROOT}/stt"
     "${_SHERPA_HOST_INCLUDE}"
@@ -2789,6 +2996,7 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(tts_host_test PRIVATE
     "${TTS_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
     "${TTS_DETECT_ROOT}/common"
     "${TTS_DETECT_ROOT}/tts"
     "${TTS_DETECT_ROOT}/stt"
@@ -2859,6 +3067,43 @@ target_include_directories(stt_online_tail_padding_host_test PRIVATE
 target_link_libraries(stt_online_tail_padding_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
 add_test(NAME stt_online_tail_padding_host_test COMMAND $<TARGET_FILE:stt_online_tail_padding_host_test>)
 
+# The shared parse of the STT model option blocks (typed values; links no sherpa library).
+add_executable(stt_model_options_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/stt/stt_model_options_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-model-options.cpp"
+)
+target_include_directories(stt_model_options_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(stt_model_options_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
+add_test(NAME stt_model_options_host_test COMMAND $<TARGET_FILE:stt_model_options_host_test>)
+
+# The shared init core: scalar rules, envelope, option table, required-paths message, re-init
+# registry (header-only).
+add_executable(init_core_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/init/init_core_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/init/start_reservations_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/init/run_tracker_test.cpp"
+)
+target_include_directories(init_core_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(init_core_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
+add_test(NAME init_core_host_test COMMAND $<TARGET_FILE:init_core_host_test>)
+
+# Keyword-spotting init: defaults, option rows, required paths, config invariants, code row and the chunk size rule.
+add_executable(kws_init_defaults_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/kws/kws_init_defaults_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/kws/sherpa-onnx-kws-init.cpp"
+)
+target_include_directories(kws_init_defaults_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/kws"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(kws_init_defaults_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
+add_test(NAME kws_init_defaults_host_test COMMAND $<TARGET_FILE:kws_init_defaults_host_test>)
+
 # Which FFmpeg build is linked: a local prebuilt only when its version matches
 # the branch's (Android CMake), and an installed iOS framework only when its
 # stamp agrees with its content (setup-ios-framework.sh).
@@ -2886,10 +3131,12 @@ add_executable(native_run_exception_test
   "${RUN_EXC_WRAPPER_ROOT}/audio_tagging/sherpa-onnx-audio-tagging-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/slid/sherpa-onnx-slid-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/kws/sherpa-onnx-kws-engine-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/kws/sherpa-onnx-kws-init.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/vad/sherpa-onnx-vad-engine-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/separation/sherpa-onnx-separation-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding/speaker-embedding-runner.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding/speaker-embedding-manager.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding/sherpa-onnx-speaker-embedding-wrapper.cpp"
 )
 # Model detection / validation (enhancement init needs it); no engine calls.
 target_sources(native_run_exception_test PRIVATE ${PRODUCTION_SOURCES})
@@ -2936,9 +3183,11 @@ target_compile_options(native_run_exception_test PRIVATE -UNDEBUG)
 add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)
 
 # OcrTypes.h (OcrLoadOptions.paths) names the OcrModelPaths of sherpa-onnx-model-detect.h, the one
-# type of the OCR detect result and custom init; every OCR host test sees its folder.
+# type of the OCR detect result and custom init; every OCR host test sees its folder. The VAD and
+# audio tagging engine wrappers parse their model type with the same kind tables.
 foreach(_ocr_target ocr_instruction_host_test ppocr_host_test ocr_backend_load_host_test
-                    doctr_host_test doc_vlm_host_test nemotron_parse_host_test paddleocr_vl_host_test)
+                    doctr_host_test doc_vlm_host_test nemotron_parse_host_test paddleocr_vl_host_test
+                    audio_tagging_host_test vad_host_test native_run_exception_test)
   if(TARGET ${_ocr_target})
     target_include_directories(${_ocr_target} PRIVATE
       "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common")

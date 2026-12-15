@@ -4,9 +4,15 @@
  * Offline batch separation via `createSeparation` + `engine.separate(audioIn, audioOuts)`.
  */
 
+import { reportProgress } from '../pipeline/operationProgress';
+import {
+  createInstanceIdFactory,
+  createEngineLifecycle,
+} from '../engine/engineLifecycle';
+import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
@@ -25,16 +31,9 @@ import {
   releasePipelineAudioBuffer,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
-import { createStreamingPipelineCompletionPromise } from '../audiobuffer/streamingPipelineCompletion';
-import {
-  runStreamingPipelineControl,
-  runStreamingPipelineFlush,
-  runStreamingPipelineStop,
-  markPipelineCompletionHandled,
-} from '../audiobuffer/streamingPipelineControl';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type {
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
   OfflineAudioBufferIdSource,
 } from '../audiobuffer/types';
 import { validateLiveOfflinePipelineOptions } from '../livePipeline/validation';
@@ -65,74 +64,18 @@ import {
 } from './orchestrate';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import {
+  executionProviderOf,
+  providerAttemptsOf,
+  sdkInitError,
+} from '../provider';
+import { isLiveAudioSource } from '../livePipeline/sources';
+import {
+  pickDetectPaths,
+  SEPARATION_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
-let separationInstanceCounter = 0;
-
-function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function createSeparationPipelineHandle(
-  instanceId: string,
-  pipelineId: string,
-  attachedEngineId?: string
-): SeparationPipelineHandle {
-  let detached = false;
-  const detachIfNeeded = async () => {
-    if (!attachedEngineId || detached) return;
-    detached = true;
-    try {
-      await detachSegmentationEngine(attachedEngineId, {
-        flushFinal: true,
-      });
-    } catch {
-      // Best effort: segmentation detach must not mask pipeline shutdown.
-    }
-  };
-
-  const completed = markPipelineCompletionHandled(
-    createStreamingPipelineCompletionPromise(pipelineId).finally(detachIfNeeded)
-  );
-
-  return {
-    instanceId,
-    pipelineId,
-    completed,
-    async stop(): Promise<void> {
-      try {
-        await runStreamingPipelineStop(pipelineId, () =>
-          SherpaOnnx.stopStreamingPipeline(pipelineId)
-        );
-      } finally {
-        await detachIfNeeded();
-      }
-    },
-    async flush(): Promise<void> {
-      await runStreamingPipelineFlush(pipelineId, () =>
-        SherpaOnnx.flushStreamingPipeline(pipelineId)
-      );
-    },
-    async reset(): Promise<void> {
-      await runStreamingPipelineControl(pipelineId, () =>
-        SherpaOnnx.resetStreamingPipeline(pipelineId)
-      );
-    },
-    async getStatus() {
-      return SherpaOnnx.getStreamingPipelineStatus(pipelineId);
-    },
-  };
-}
+const nextSeparationInstanceId = createInstanceIdFactory('separation');
 
 async function separateLiveOverload(
   instanceId: string,
@@ -199,12 +142,7 @@ async function separateLiveOverload(
     throw err;
   }
 
-  const handle = createSeparationPipelineHandle(
-    instanceId,
-    pipelineId,
-    attached.engineId
-  );
-
+  const removeListeners: Array<() => void> = [];
   if (options.onSegment) {
     const cb = options.onSegment;
     const stem0OutId = outIds[0];
@@ -212,17 +150,16 @@ async function separateLiveOverload(
       const unsub = subscribeLiveAudioBufferEvents(stem0OutId, {
         onSegment: (event) => cb(liveAudioNotifyToSpeechSegment(event)),
       });
-      handle.completed.then(unsub, unsub);
+      removeListeners.push(unsub);
     }
   }
 
-  return handle;
-}
-
-function readNonEmptyPath(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  return createLivePipelineHandle({
+    instanceId,
+    pipelineId,
+    attachedEngineId: attached.engineId,
+    removeListeners,
+  });
 }
 
 /**
@@ -242,7 +179,7 @@ export async function detectSeparationModel(
     quantization?: QuantizationPreference;
   }
 ): Promise<SeparationDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0
@@ -276,17 +213,7 @@ export async function detectSeparationModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
   const quantization = normalizeQuantization(raw.quantization);
-  const vocals = readNonEmptyPath(raw.paths?.vocals);
-  const accompaniment = readNonEmptyPath(raw.paths?.accompaniment);
-  const model = readNonEmptyPath(raw.paths?.model);
-  const paths =
-    vocals != null || accompaniment != null || model != null
-      ? {
-          ...(vocals != null ? { vocals } : {}),
-          ...(accompaniment != null ? { accompaniment } : {}),
-          ...(model != null ? { model } : {}),
-        }
-      : undefined;
+  const paths = pickDetectPaths(raw.paths, SEPARATION_DETECT_PATH_KEYS);
   return {
     success: raw.success,
     isStreaming: false,
@@ -310,28 +237,27 @@ export async function detectSeparationModel(
 export async function createSeparation(
   options: SeparationInitializeOptions
 ): Promise<SeparationEngine> {
-  const instanceId = `separation_${++separationInstanceCounter}`;
+  const instanceId = nextSeparationInstanceId();
   const bridgeOptions = await buildSeparationInitBridgeOptions(options);
   const init = await SherpaOnnx.initializeSeparation(instanceId, bridgeOptions);
 
   if (!init.success) {
     const nativeError = typeof init.error === 'string' ? init.error.trim() : '';
-    throw new Error(
+    throw sdkInitError(
+      SeparationErrorCode.INIT_FAILED,
       nativeError.length > 0
         ? `Separation initialization failed: ${nativeError}`
-        : `Separation initialization failed for ${instanceId}`
+        : `Separation initialization failed for ${instanceId}`,
+      init
     );
   }
 
-  let destroyed = false;
-  const guard = () => {
-    if (destroyed) {
-      throw sdkError(
-        'SEPARATION_DESTROYED',
-        `Separation instance ${instanceId} has been destroyed; cannot call methods on it.`
-      );
-    }
-  };
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: SeparationErrorCode.DESTROYED,
+    instanceId,
+    label: 'Separation instance',
+  });
+  const guard = lifecycle.guard;
 
   return {
     get instanceId() {
@@ -367,11 +293,13 @@ export async function createSeparation(
             `separate() overload mismatch. Use (OfflineAudio, OfflineAudio[], options?) or (LiveAudio, LiveAudio[], options).`
           );
         }
-        return separateLiveOverload(
-          instanceId,
-          audioIn as LiveAudioBufferIdSource,
-          audioOuts as readonly LiveAudioBufferIdSource[],
-          separateOptions as SeparationLivePipelineOptions
+        return lifecycle.trackPipeline(
+          await separateLiveOverload(
+            instanceId,
+            audioIn as LiveAudioBufferIdSource,
+            audioOuts as readonly LiveAudioBufferIdSource[],
+            separateOptions as SeparationLivePipelineOptions
+          )
         );
       }
 
@@ -387,9 +315,9 @@ export async function createSeparation(
         );
       }
 
-      const inId = resolvePipelineAudioBufferId(audioIn);
+      const inId = resolveOfflineRunAudioBufferId(audioIn);
       for (const out of audioOuts) {
-        resolvePipelineAudioBufferId(out);
+        resolveOfflineRunAudioBufferId(out);
       }
 
       if (mode !== 'off') {
@@ -419,17 +347,13 @@ export async function createSeparation(
         const onProgress = (separateOptions as SeparateOptions | undefined)
           ?.onProgress;
         const emitWhole = (fraction: number, total: number) => {
-          try {
-            onProgress?.({
-              currentSegment: fraction >= 1 ? total : 0,
-              totalSegments: total,
-              fraction,
-              currentSegmentDurationUs: 0,
-              elapsedMs: Date.now() - startedAtMs,
-            });
-          } catch {
-            // Errors thrown by the callback are ignored.
-          }
+          reportProgress(onProgress, {
+            currentSegment: fraction >= 1 ? total : 0,
+            totalSegments: total,
+            fraction,
+            currentSegmentDurationUs: 0,
+            elapsedMs: Date.now() - startedAtMs,
+          });
         };
         emitWhole(0, 1);
         const operationId = onProgress
@@ -511,10 +435,10 @@ export async function createSeparation(
       guard();
       return SherpaOnnx.getSeparationNumStems(instanceId);
     },
-    async destroy(): Promise<void> {
-      if (destroyed) return;
-      destroyed = true;
-      await SherpaOnnx.destroySeparation(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroySeparation(instanceId);
+      });
     },
   };
 }

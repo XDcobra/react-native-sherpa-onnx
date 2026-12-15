@@ -1,8 +1,10 @@
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(
-    async () => '/models/speaker-embedding'
-  ),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/speaker-embedding'),
+    }
+  )
+);
 
 jest.mock('../customConfig', () => ({
   resolveSpeakerEmbeddingCustomConfigPaths: jest.fn(async () => ({
@@ -10,7 +12,6 @@ jest.mock('../customConfig', () => ({
   })),
 }));
 
-import { resolveFileSourceForModelInit } from '../../detect/resolveModelInput';
 import { resolveSpeakerEmbeddingCustomConfigPaths } from '../customConfig';
 import {
   buildSpeakerEmbeddingInitBridgeOptions,
@@ -30,7 +31,9 @@ describe('speakerEmbeddingNativeBridge', () => {
       provider: 'cpu',
     });
 
-    expect(resolveFileSourceForModelInit).toHaveBeenCalled();
+    expect(
+      jest.requireMock('../../detect/resolveModelInput').resolveModes.dir
+    ).toHaveBeenCalled();
     expect(bridge).toEqual({
       initMode: 'auto',
       modelDir: '/models/speaker-embedding',

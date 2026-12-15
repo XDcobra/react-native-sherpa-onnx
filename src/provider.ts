@@ -1,3 +1,4 @@
+import { ProviderErrorCode } from './errors/commonErrorCodes';
 import SherpaOnnx from './NativeSherpaOnnx';
 import { isProviderFailedCode, sdkError, type SdkError } from './sdkError';
 
@@ -127,12 +128,6 @@ export type ExecutionProvider =
   | (string & {});
 
 /**
- * Error code of an invalid `provider` option (an empty string, an empty list, an entry that
- * is not a non-empty single-line string).
- */
-export const PROVIDER_INVALID_REQUEST = 'PROVIDER_INVALID_REQUEST';
-
-/**
  * @internal `<name>:file:///a/b.cfg` becomes `<name>:/a/b.cfg` (percent-escapes decoded),
  * so the file APIs' URIs work; any other entry is returned as it is. Native code does
  * the same (`NormalizeProviderEntry`), because the sherpa-onnx engines read the path.
@@ -153,7 +148,7 @@ export function normalizeProviderEntry(entry: string): string {
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(path)) {
     throw sdkError(
-      PROVIDER_INVALID_REQUEST,
+      ProviderErrorCode.INVALID_REQUEST,
       'a file URI must not decode to a control character.'
     );
   }
@@ -176,13 +171,13 @@ export function encodeProviderRequest(
     entries = provider;
   } else {
     throw sdkError(
-      PROVIDER_INVALID_REQUEST,
+      ProviderErrorCode.INVALID_REQUEST,
       'provider must be a string or a list of strings.'
     );
   }
   if (entries.length === 0) {
     throw sdkError(
-      PROVIDER_INVALID_REQUEST,
+      ProviderErrorCode.INVALID_REQUEST,
       "provider must not be an empty list; pass ['cpu'] for cpu."
     );
   }
@@ -191,7 +186,7 @@ export function encodeProviderRequest(
     const text = typeof entry === 'string' ? entry.trim() : '';
     if (text.length === 0 || /[\r\n]/.test(text)) {
       throw sdkError(
-        PROVIDER_INVALID_REQUEST,
+        ProviderErrorCode.INVALID_REQUEST,
         'every provider entry must be a non-empty single-line string.'
       );
     }
@@ -358,13 +353,13 @@ function probeArguments(
     const text = typeof provider === 'string' ? provider.trim() : '';
     if (text.length === 0 || /[\r\n]/.test(text)) {
       throw sdkError(
-        PROVIDER_INVALID_REQUEST,
+        ProviderErrorCode.INVALID_REQUEST,
         'provider must be a non-empty single-line string.'
       );
     }
     if (text.split(':')[0]!.trim().toLowerCase() !== name) {
       throw sdkError(
-        PROVIDER_INVALID_REQUEST,
+        ProviderErrorCode.INVALID_REQUEST,
         `The ${name} probe takes '${name}' or '${name}:<file>', not '${text}'.`
       );
     }
@@ -464,3 +459,4 @@ export function getCoreMlSupport(
     SherpaOnnx.getCoreMlSupport(model, entry)
   );
 }
+export { ProviderErrorCode } from './errors/commonErrorCodes';

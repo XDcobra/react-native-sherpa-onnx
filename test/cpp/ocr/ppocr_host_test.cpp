@@ -162,7 +162,33 @@ TEST(OcrFactory, UnknownBackendThrows) {
         }
       },
       std::invalid_argument);
-  EXPECT_THROW(CreateOcrBackend("DocVlm"), std::invalid_argument);
+  EXPECT_THROW(CreateOcrBackend("easyocr "), std::invalid_argument);
+  EXPECT_THROW(ResolveOcrFamily("doc vlm"), std::invalid_argument);
+}
+
+// The kind table is the one parse rule: trimmed, case-insensitive, aliases included.
+TEST(OcrFactory, ResolveFamilyUsesTheKindTable) {
+  EXPECT_EQ(ResolveOcrFamily(""), "auto");
+  EXPECT_EQ(ResolveOcrFamily("auto"), "auto");
+  EXPECT_EQ(ResolveOcrFamily(" AUTO "), "auto");
+  EXPECT_EQ(ResolveOcrFamily("DocVlm"), "doc_vlm");
+  EXPECT_EQ(ResolveOcrFamily("Granite-Docling"), "doc_vlm");
+  EXPECT_EQ(ResolveOcrFamily("PaddleOCR-VL"), "paddleocr_vl");
+  EXPECT_EQ(ResolveOcrFamily("paddleocr"), "ppocr");
+  EXPECT_EQ(ResolveOcrFamily("Nemotron-Parse"), "nemotron_parse");
+  EXPECT_EQ(ResolveOcrFamily("OnnxTR"), "doctr");
+  EXPECT_EQ(ResolveOcrFamily("\tDOCTR\n"), "doctr");
+}
+
+TEST(OcrFactory, MixedCaseAndAliasCreateTheCanonicalFamily) {
+  struct Row { const char* in; const char* family; };
+  for (const Row& r : {Row{"DocVlm", "doc_vlm"}, Row{"DOC-VLM", "doc_vlm"},
+                       Row{"Nemotron-Parse", "nemotron_parse"}, Row{"PaddleOCR-VL", "paddleocr_vl"},
+                       Row{"PP-OCR", "ppocr"}, Row{"Doc_Tr", "doctr"}}) {
+    auto backend = CreateOcrBackend(r.in);
+    ASSERT_NE(backend, nullptr) << r.in;
+    EXPECT_STREQ(backend->Family(), r.family) << r.in;
+  }
 }
 
 TEST(OcrFactory, DocVlmAndAliasesCreate) {

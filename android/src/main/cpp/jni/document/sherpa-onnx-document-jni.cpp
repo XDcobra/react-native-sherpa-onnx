@@ -11,28 +11,11 @@
 #include "DocumentExtractor.h"
 #include "ImageMmapThreshold.h"
 #include "ImageRegistry.h"
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
 
 namespace {
-
-std::string JstringToStd(JNIEnv* env, jstring js) {
-  if (!js) return {};
-  const char* c = env->GetStringUTFChars(js, nullptr);
-  std::string s = c ? c : "";
-  if (c) env->ReleaseStringUTFChars(js, c);
-  return s;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  jmethodID init = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID put = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  jobject map = env->NewObject(mapClass, init);
-  env->DeleteLocalRef(mapClass);
-  if (outPut) *outPut = put;
-  return map;
-}
 
 void PutString(JNIEnv* env, jobject map, jmethodID put, const char* key,
                const std::string& value) {
@@ -124,7 +107,7 @@ Java_com_sherpaonnx_document_DocumentNative_nativeExtractTextInto(
   jmethodID put = nullptr;
   jobject map = NewHashMap(env, &put);
   const auto src =
-      sherpa_onnx::fileio::MakeSeekableSource(JstringToStd(env, jpath), fd);
+      sherpa_onnx::fileio::MakeSeekableSource(sherpaonnx::JStringToUtf8(env, jpath), fd);
   sherpa_onnx::document::ExtractOptions opt;
   BindProgress(env, progress, &opt);
   const auto result = sherpa_onnx::document::ExtractDocumentText(src, opt);
@@ -140,7 +123,7 @@ Java_com_sherpaonnx_document_DocumentNative_nativeExtractTextInto(
   // (same path as iOS); only a summary crosses JNI.
   std::string popErr;
   if (!sherpa_onnx::document::PopulateTextBufferFromDocument(
-          JstringToStd(env, jbufferId), result, &popErr)) {
+          sherpaonnx::JStringToUtf8(env, jbufferId), result, &popErr)) {
     PutBool(env, map, put, "ok", JNI_FALSE);
     PutString(env, map, put, "errorCode", "DOCUMENT_INVALID_ARGUMENT");
     PutString(env, map, put, "errorMessage",
@@ -176,7 +159,7 @@ Java_com_sherpaonnx_document_DocumentNative_nativeDetectFormat(JNIEnv* env, jcla
   std::string code;
   std::string msg;
   const std::string format = sherpa_onnx::document::DetectDocumentFormat(
-      sherpa_onnx::fileio::MakeSeekableSource(JstringToStd(env, jpath), fd), &code, &msg);
+      sherpa_onnx::fileio::MakeSeekableSource(sherpaonnx::JStringToUtf8(env, jpath), fd), &code, &msg);
   PutBool(env, map, put, "ok", code.empty() ? JNI_TRUE : JNI_FALSE);
   PutString(env, map, put, "format", format);
   if (!code.empty()) PutString(env, map, put, "errorCode", code);
@@ -196,7 +179,7 @@ Java_com_sherpaonnx_document_DocumentNative_nativeExtractImages(
   opt.lazy = lazy == JNI_TRUE;
   BindProgress(env, progress, &opt);
   const auto src =
-      sherpa_onnx::fileio::MakeSeekableSource(JstringToStd(env, jpath), fd);
+      sherpa_onnx::fileio::MakeSeekableSource(sherpaonnx::JStringToUtf8(env, jpath), fd);
   auto result = sherpa_onnx::document::ExtractDocumentImages(src, opt);
   PutBool(env, map, put, "ok", result.ok ? JNI_TRUE : JNI_FALSE);
   if (!result.error_code.empty()) PutString(env, map, put, "errorCode", result.error_code);

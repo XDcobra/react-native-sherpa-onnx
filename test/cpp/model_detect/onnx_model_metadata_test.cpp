@@ -2,6 +2,7 @@
  * Host tests for onnx-model-metadata (metadata scan without ORT) and the
  * speaker count of DetectTtsModel.
  */
+#include "fake_onnx_model.h"
 #include "onnx-model-metadata.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-tts-accepts-text.h"
@@ -22,53 +23,13 @@ using sherpaonnx::model_detect::ReadOnnxMetadataInt;
 using sherpaonnx::model_detect::ReadOnnxMetadataProps;
 using sherpaonnx::model_detect::ReadSupertonicVoiceStyleSpeakerCount;
 
-void PutVarint(std::string* out, uint64_t v) {
-  while (v >= 0x80) {
-    out->push_back(static_cast<char>((v & 0x7f) | 0x80));
-    v >>= 7;
-  }
-  out->push_back(static_cast<char>(v));
-}
+using fake_onnx::Entry;
+using fake_onnx::PutLengthDelimited;
+using fake_onnx::TempDir;
+using fake_onnx::WriteFile;
 
-void PutLengthDelimited(std::string* out, uint64_t field, const std::string& bytes) {
-  PutVarint(out, (field << 3) | 2);
-  PutVarint(out, bytes.size());
-  out->append(bytes);
-}
-
-std::string Entry(const std::string& key, const std::string& value) {
-  std::string e;
-  PutLengthDelimited(&e, 1, key);
-  PutLengthDelimited(&e, 2, value);
-  return e;
-}
-
-/** ModelProto: ir_version, producer, a large graph, opset, then metadata. */
 std::string FakeModel(const std::string& nSpeakers) {
-  std::string m;
-  PutVarint(&m, (1 << 3) | 0);  // ir_version
-  PutVarint(&m, 8);
-  PutLengthDelimited(&m, 2, "test");                     // producer_name
-  PutLengthDelimited(&m, 7, std::string(1 << 20, 'g'));  // graph (skipped)
-  std::string opset;
-  PutVarint(&opset, (2 << 3) | 0);
-  PutVarint(&opset, 17);
-  PutLengthDelimited(&m, 8, opset);  // opset_import
-  PutLengthDelimited(&m, 14, Entry("sample_rate", "22050"));
-  PutLengthDelimited(&m, 14, Entry("n_speakers", nSpeakers));
-  return m;
-}
-
-fs::path TempDir(const std::string& name) {
-  fs::path dir = fs::temp_directory_path() / ("onnx_meta_test_" + name);
-  fs::remove_all(dir);
-  fs::create_directories(dir);
-  return dir;
-}
-
-void WriteFile(const fs::path& path, const std::string& bytes) {
-  std::ofstream out(path, std::ios::binary);
-  out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  return fake_onnx::FakeOnnxModel({{"sample_rate", "22050"}, {"n_speakers", nSpeakers}});
 }
 
 }  // namespace
@@ -208,4 +169,48 @@ TEST(TtsAcceptsText, OtherEnginesNeedALexicon) {
                     sherpaonnx::TtsModelKind::kUnknown}) {
     EXPECT_FALSE(sherpaonnx::TtsAcceptsText(kind, "", path));
   }
+}
+
+// A bundled piper pack (no "frontend" key, no lexicon file): plain text needs a lexicon, on every
+// platform alike. The detect result carries the pack's own lexicon file when one sits in the
+// folder, and that is what turns acceptsText on (a folder that got one copied next to the model
+// accepts text, a read-only bundle without one does not).
+TEST(TtsAcceptsText, PiperPackAcceptsTextOnlyThroughALexiconInItsFolder) {
+  const fs::path dir = TempDir("vits-piper-en_US-lessac-low");
+  WriteFile(dir / "model.onnx",
+            fake_onnx::FakeOnnxModel({{"model_type", "vits"}, {"comment", "piper"},
+                                      {"has_espeak", "1"}, {"language", "English"}}));
+  WriteFile(dir / "tokens.txt", "_ 0\na 1\n");
+  fs::create_directories(dir / "espeak-ng-data");
+  WriteFile(dir / "espeak-ng-data" / "phontab", "x");
+
+  auto bare = sherpaonnx::DetectTtsModel(dir.string(), std::nullopt, "vits", "");
+  ASSERT_TRUE(bare.ok) << bare.error;
+  EXPECT_TRUE(bare.paths.lexicon.empty());
+  EXPECT_FALSE(sherpaonnx::TtsAcceptsText(bare.selectedKind, bare.paths.lexicon,
+                                          bare.paths.ttsModel));
+
+  WriteFile(dir / "lexicon-en-us.txt", "hello h e l o\n");
+  auto withLexicon = sherpaonnx::DetectTtsModel(dir.string(), std::nullopt, "vits", "");
+  ASSERT_TRUE(withLexicon.ok) << withLexicon.error;
+  EXPECT_FALSE(withLexicon.paths.lexicon.empty());
+  EXPECT_TRUE(sherpaonnx::TtsAcceptsText(withLexicon.selectedKind, withLexicon.paths.lexicon,
+                                         withLexicon.paths.ttsModel));
+  fs::remove_all(dir);
+}
+
+TEST(OnnxModelMetadata, CacheReadsAFileOnce) {
+  const fs::path dir = TempDir("cache");
+  const fs::path model = dir / "model.onnx";
+  WriteFile(model, fake_onnx::FakeOnnxModel({{"model_type", "vits"}, {"n_speakers", "7"}}));
+
+  sherpaonnx::model_detect::OnnxMetadataCache cache;
+  EXPECT_EQ(cache.Props(model.string()).at("model_type"), "vits");
+  // Removing the file proves later lookups come from the cache, not from disk.
+  fs::remove(model);
+  EXPECT_EQ(cache.Int(model.string(), "n_speakers", -1), 7);
+  EXPECT_EQ(cache.Int(model.string(), "missing", -1), -1);
+  EXPECT_TRUE(cache.Props("").empty());
+  EXPECT_TRUE(cache.Props((dir / "none.onnx").string()).empty());
+  fs::remove_all(dir);
 }

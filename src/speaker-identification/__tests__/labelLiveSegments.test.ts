@@ -22,11 +22,13 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(
-    async () => '/models/speaker-embedding'
-  ),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/speaker-embedding'),
+    }
+  )
+);
 
 jest.mock('../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => {
@@ -75,7 +77,10 @@ import SherpaOnnx from '../../NativeSherpaOnnx';
 import * as segment from '../../segment';
 import * as segmentbuffer from '../../segmentbuffer';
 import { createSpeakerIdentification } from '../index';
-import { PIPELINE_OFFLINE_SEGMENTATION_REQUIRED } from '../../livePipeline';
+import { PipelineErrorCode } from '../../errors/commonErrorCodes';
+
+const PIPELINE_OFFLINE_SEGMENTATION_REQUIRED =
+  PipelineErrorCode.OFFLINE_SEGMENTATION_REQUIRED;
 
 describe('labelLiveSegments', () => {
   const native = SherpaOnnx as unknown as {
@@ -403,7 +408,7 @@ describe('labelLiveSegments', () => {
     expect(native.stopStreamingPipeline).toHaveBeenCalledWith(PIPELINE_ID);
     expect(segs.finalizeLiveSegmentBuffer).toHaveBeenCalledWith(SEGS_OUT);
     expect(seg.detachSegmentationEngine).toHaveBeenCalledWith(ENGINE_ID, {
-      flushFinal: true,
+      flushFinal: false,
     });
 
     const status = await handle.getStatus();

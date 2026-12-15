@@ -1,4 +1,5 @@
 #include "speaker-embedding-runner.h"
+#include "../common/SoReleaseNoThrow.h"
 #include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
 #include "../ort/OomInjection.h"
@@ -120,7 +121,7 @@ class SpeakerEmbeddingRunner::Impl {
 SpeakerEmbeddingRunner::SpeakerEmbeddingRunner()
     : impl_(std::make_unique<Impl>()) {}
 
-SpeakerEmbeddingRunner::~SpeakerEmbeddingRunner() { Release(); }
+SpeakerEmbeddingRunner::~SpeakerEmbeddingRunner() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 void SpeakerEmbeddingRunner::Release() {
   if (impl_) {
@@ -237,7 +238,7 @@ Status SpeakerEmbeddingRunner::Compute(
     const std::vector<SampleRange>& ranges, std::vector<float>* out_embedding,
     const CancelToken* cancel) const {
   if (!isReady()) {
-    return Status::Fail(kErrNotInitialized, "embedding runner not acquired");
+    return Status::Fail(kErrInstanceNotFound, "embedding runner not acquired");
   }
   if (audio == nullptr || out_embedding == nullptr || sample_rate <= 0 ||
       num_samples < 0) {

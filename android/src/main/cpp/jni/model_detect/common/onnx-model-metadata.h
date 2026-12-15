@@ -29,6 +29,25 @@ bool ReadOnnxMetadataProps(const std::string& path,
 int32_t ReadOnnxMetadataInt(const std::string& path, const std::string& key,
                             int32_t fallback);
 
+/** Integer value of `key` in already-read `props`, or `fallback` when missing or not an integer. */
+int32_t MetadataPropsInt(const std::unordered_map<std::string, std::string>& props,
+                         const std::string& key, int32_t fallback);
+
+/**
+ * Metadata of several model files read once per path. One detect call keeps one cache so the
+ * same `.onnx` is not scanned again for each key it needs (`model_type`, `n_speakers`, ...).
+ * A file that cannot be read yields the pairs read before the error (possibly none).
+ */
+class OnnxMetadataCache {
+ public:
+  /** Props of the file at `path` (empty map for an empty path). Read on first use. */
+  const std::unordered_map<std::string, std::string>& Props(const std::string& path);
+  int32_t Int(const std::string& path, const std::string& key, int32_t fallback);
+
+ private:
+  std::unordered_map<std::string, std::unordered_map<std::string, std::string>> byPath_;
+};
+
 /**
  * Speaker count from a Supertonic `voice.bin` header (six int64 dims: ttl
  * then dp shape; dims[0] is the speaker count). -1 when the header is invalid.

@@ -13,28 +13,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-sherpaonnx::DiarizationModelKind ParseDiarizationModelType(
-    const std::string& modelType
-) {
-    if (modelType == "pyannote") return sherpaonnx::DiarizationModelKind::kPyannote;
-    if (modelType == "reverb") return sherpaonnx::DiarizationModelKind::kReverb;
-    if (modelType == "sortformer") return sherpaonnx::DiarizationModelKind::kSortformer;
-    return sherpaonnx::DiarizationModelKind::kUnknown;
-}
-
-const char* DiarizationKindToTag(sherpaonnx::DiarizationModelKind kind) {
-    switch (kind) {
-        case sherpaonnx::DiarizationModelKind::kPyannote:
-            return "pyannote";
-        case sherpaonnx::DiarizationModelKind::kReverb:
-            return "reverb";
-        case sherpaonnx::DiarizationModelKind::kSortformer:
-            return "sortformer";
-        default:
-            return "unknown";
-    }
-}
-
 void AppendUniqueDetectionSource(
     std::vector<sherpaonnx::DetectionSource>& out,
     sherpaonnx::DetectionSource s
@@ -45,9 +23,7 @@ void AppendUniqueDetectionSource(
 }
 
 std::string BasenameLower(const std::string& modelDir) {
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    return ToLower(base);
+    return ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 }
 
 bool IsDiarizationPackName(const std::string& lowerBasename) {
@@ -100,14 +76,8 @@ std::string FindDiarizationModelOnnx(const std::vector<FileEntry>& files, const 
             quantization);
         if (!tokenMatch.empty()) return tokenMatch;
 
-        for (const auto& entry : files) {
-            bool isOnnx = (entry.nameLower.size() > 5 && entry.nameLower.substr(entry.nameLower.size() - 5) == ".onnx") ||
-                          (entry.nameLower.size() > 4 && entry.nameLower.substr(entry.nameLower.size() - 4) == ".ort");
-            if (isOnnx && MatchesQuantization(entry.nameLower, quantization)) {
-                return entry.path;
-            }
-        }
-        return "";
+        // The requested variant is not in the pack: take the model the unrequested rules find.
+        return FindDiarizationModelOnnx(files, "");
     }
 
     std::string exact = FindFileByName(files, "model.onnx");
@@ -144,21 +114,21 @@ sherpaonnx::DiarizationDetectResult DetectDiarizationModelFromFiles(
     sherpaonnx::DiarizationDetectResult result;
     result.isStreaming = false;
 
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
         std::vector<sherpaonnx::DiarizationModelKind> nameKinds =
             GetKindsFromDirNameDiarization(modelDir);
         for (sherpaonnx::DiarizationModelKind k : nameKinds) {
-            result.detectedModels.push_back({DiarizationKindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::DiarizationModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "Diarization: heuristic name-only detection cannot validate model files; "
             "run filesystem-backed detection for full validation.";
         if (requestedModelType != "auto") {
             sherpaonnx::DiarizationModelKind selected =
-                ParseDiarizationModelType(requestedModelType);
+                sherpaonnx::ParseDiarizationModelType(requestedModelType);
             if (selected == sherpaonnx::DiarizationModelKind::kUnknown) {
                 result.error = "Diarization: unknown model type: " + requestedModelType;
                 return result;
@@ -168,7 +138,7 @@ sherpaonnx::DiarizationDetectResult DetectDiarizationModelFromFiles(
             result.isStreaming = (selected == sherpaonnx::DiarizationModelKind::kSortformer);
             result.selectedKind = selected;
             result.detectedModels.clear();
-            result.detectedModels.push_back({DiarizationKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::DiarizationModelKindToString(selected), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             return result;
@@ -191,26 +161,21 @@ sherpaonnx::DiarizationDetectResult DetectDiarizationModelFromFiles(
 
     const std::string modelOnnx = FindDiarizationModelOnnx(files, quantization);
     if (modelOnnx.empty()) {
-        if (!quantization.empty() && quantization != "auto") {
-            result.error =
-                "Diarization: requested quantization '" + quantization + "' not found in " + modelDir;
-        } else {
-            result.error =
-                "Diarization: no compatible ONNX model found in " + modelDir;
-        }
+        result.error =
+            "Diarization: no compatible ONNX model found in " + modelDir;
         return result;
     }
 
     std::vector<sherpaonnx::DiarizationModelKind> nameKinds =
         GetKindsFromDirNameDiarization(modelDir);
     for (sherpaonnx::DiarizationModelKind k : nameKinds) {
-        result.detectedModels.push_back({DiarizationKindToTag(k), modelDir});
+        result.detectedModels.push_back({sherpaonnx::DiarizationModelKindToString(k), modelDir});
     }
 
     sherpaonnx::DiarizationModelKind selected =
         sherpaonnx::DiarizationModelKind::kUnknown;
     if (requestedModelType != "auto") {
-        selected = ParseDiarizationModelType(requestedModelType);
+        selected = sherpaonnx::ParseDiarizationModelType(requestedModelType);
         if (selected == sherpaonnx::DiarizationModelKind::kUnknown) {
             result.error = "Diarization: unknown model type: " + requestedModelType;
             return result;
@@ -218,7 +183,7 @@ sherpaonnx::DiarizationDetectResult DetectDiarizationModelFromFiles(
         AppendUniqueDetectionSource(
             result.detectionSources, sherpaonnx::DetectionSource::kExplicitModelType);
         if (result.detectedModels.empty()) {
-            result.detectedModels.push_back({DiarizationKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::DiarizationModelKindToString(selected), modelDir});
         }
     } else {
         if (!nameKinds.empty()) {
@@ -305,7 +270,7 @@ DiarizationDetectResult DetectDiarizationModel(
 
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "Diarization: modelDir and assetName are both empty";
@@ -345,7 +310,7 @@ DiarizationDetectResult DetectDiarizationModel(
         ApplyCuratedDiarizationLanguageRows(result, *asset_name_opt);
     } else {
         ApplyCuratedDiarizationLanguageRows(
-            result, BasenameLastPathComponent(modelDir));
+            result, model_detect::DirLeafName(modelDir));
     }
     return result;
 }
@@ -364,7 +329,7 @@ DiarizationDetectResult DetectDiarizationModelFromFileList(
     }
     result = DetectDiarizationModelFromFiles(files, modelDir, modelType, quantization);
     ApplyCuratedDiarizationLanguageRows(
-        result, BasenameLastPathComponent(modelDir));
+        result, model_detect::DirLeafName(modelDir));
     return result;
 }
 

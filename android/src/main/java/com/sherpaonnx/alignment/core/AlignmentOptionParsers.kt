@@ -29,31 +29,6 @@ internal object AlignmentOptionParsers {
     }
   }
 
-  /** A trimmed optional string option; empty when absent. */
-  fun parseOptionalString(options: ReadableMap?, key: String): String {
-    if (options == null || !options.hasKey(key) || options.isNull(key)) return ""
-    return options.getString(key)?.trim().orEmpty()
-  }
-
-  fun parseAlignmentProvider(options: ReadableMap?): String {
-    return parseOptionalString(options, "provider")
-  }
-
-  fun parseAlignmentNumThreads(options: ReadableMap?): Int {
-    if (options?.hasKey("numThreads") != true) {
-      return 0
-    }
-    val raw = options.getDouble("numThreads")
-    val intValue = raw.toInt()
-    if (!raw.isFinite() || raw != intValue.toDouble() || intValue < 1) {
-      throw NativeCodedException(
-        "ALIGNMENT_OPTIONS_INVALID",
-        "numThreads must be an integer >= 1.",
-      )
-    }
-    return intValue
-  }
-
   fun parseSegmentSampleCounts(options: ReadableMap?): IntArray {
     val direct = options?.getArray("segmentSampleCounts")
     if (direct != null) {

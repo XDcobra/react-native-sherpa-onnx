@@ -1,4 +1,6 @@
 #import "SherpaOnnx+StreamingPipelineCompletion.h"
+#include "common/SoReleaseNoThrow.h"
+#include "SoShutdown.h"
 
 #include <chrono>
 #include <thread>
@@ -13,10 +15,20 @@ void so_start_streaming_pipeline_completion_watcher(
 
   __weak SherpaOnnx *weakModule = module;
 
-  std::thread([weakModule, pipelineId, worker]() {
+  // A queued start can register after invalidate. It still belongs to the old module.
+  const auto invalidated = module.pipelineInvalidated;
+  std::thread([weakModule, pipelineId, worker, invalidated]() {
     using namespace std::chrono_literals;
 
+    bool stopping = false;
     while (worker->isRunning()) {
+      if (!stopping && invalidated->load()) {
+        stopping = true;
+        SoInvalidateStep("mark pipeline stopped", [&] {
+          so_mark_streaming_pipeline_stop_requested(pipelineId, worker);
+        });
+        SoInvalidateStep("stop pipeline", [&] { worker->stop(); });
+      }
       std::this_thread::sleep_for(20ms);
     }
 
@@ -75,11 +87,12 @@ void so_start_streaming_pipeline_completion_watcher(
     // completionHandled is set (a replacing start waits for it, so the replaced pipeline's
     // completion is sent before the new start goes on, as on Android) and the stop request is
     // removed last (a stop that inserts after this take sees the flag and removes its own).
-    std::shared_ptr<StreamingPipelineWorker> handled = worker;
+    // The run drops its engine lease. Holding the worker until the main-queue event
+    // is sent does not delay registry cleanup on the module method queue.
     dispatch_async(dispatch_get_main_queue(), ^{
       SherpaOnnx *strongModule = weakModule;
       if (strongModule == nil) {
-        handled->completionHandled.store(true);
+        worker->completionHandled.store(true);
         so_take_streaming_pipeline_stop_requested(pipelineId);
         return;
       }
@@ -114,13 +127,13 @@ void so_start_streaming_pipeline_completion_watcher(
       }
 
       [strongModule sendEventWithName:@"streamingPipelineCompleted" body:payload];
-      handled->completionHandled.store(true);
+      worker->completionHandled.store(true);
       so_take_streaming_pipeline_stop_requested(pipelineId);
     });
     // The stop request is removed in the main-queue block, after the event was sent and
     // completionHandled was set: after the final state is recorded and the entry is gone, so a
     // control call in between still sees the stop.
-    worker->release();
+    sherpaonnx::SoReleaseNoThrow([&] { worker->release(); });
   }).detach();
 }
 

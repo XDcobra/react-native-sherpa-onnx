@@ -119,8 +119,6 @@ export interface SaveAudioOptions {
  * String values use the `AUDIO_SAVE_*` prefix.
  */
 export const AudioSaveErrorCode = {
-  /** Input argument is invalid (bad buffer ID format, invalid FileSource). */
-  INVALID_ARGUMENT: 'AUDIO_SAVE_INVALID_ARGUMENT',
   /** Buffer not found in native registry. */
   BUFFER_NOT_FOUND: 'AUDIO_SAVE_BUFFER_NOT_FOUND',
   /** Live buffer is still in recording state — must be finalized first. */
@@ -135,8 +133,6 @@ export const AudioSaveErrorCode = {
   UNSUPPORTED_FORMAT: 'AUDIO_SAVE_UNSUPPORTED_FORMAT',
   /** Invalid outputSampleRateHz for the requested format. */
   INVALID_SAMPLE_RATE: 'AUDIO_SAVE_INVALID_SAMPLE_RATE',
-  /** Invalid quality or bitrate value. */
-  INVALID_QUALITY: 'AUDIO_SAVE_INVALID_QUALITY',
   /** Native encoding/conversion error. */
   ENCODE_FAILED: 'AUDIO_SAVE_ENCODE_FAILED',
   /** Output file could not be written. */
@@ -224,3 +220,42 @@ export interface PipelineAudioSessionState {
   /** Currently routed output device ID, or null. */
   currentOutputDeviceId: string | null;
 }
+
+/** Error codes of the audio session API. */
+export const AudioSessionErrorCode = {
+  CONFIG_FAILED: 'AUDIO_SESSION_CONFIG_FAILED',
+  ROUTE_FAILED: 'AUDIO_SESSION_ROUTE_FAILED',
+  STATE_FAILED: 'AUDIO_SESSION_STATE_FAILED',
+} as const;
+
+/** Error codes of the native audio encoder. */
+export const EncodeErrorCode = {
+  ALREADY_FINISHED: 'ENCODE_ALREADY_FINISHED',
+  CANCELLED: 'ENCODE_CANCELLED',
+  CODEC_INIT_FAILED: 'ENCODE_CODEC_INIT_FAILED',
+  CODEC_NOT_FOUND: 'ENCODE_CODEC_NOT_FOUND',
+  FFMPEG_UNAVAILABLE: 'ENCODE_FFMPEG_UNAVAILABLE',
+  FILE_OPEN_FAILED: 'ENCODE_FILE_OPEN_FAILED',
+  FILE_WRITE_FAILED: 'ENCODE_FILE_WRITE_FAILED',
+  FORMAT_INIT_FAILED: 'ENCODE_FORMAT_INIT_FAILED',
+  FORMAT_UNSUPPORTED: 'ENCODE_FORMAT_UNSUPPORTED',
+  INVALID_CHANNEL_COUNT: 'ENCODE_INVALID_CHANNEL_COUNT',
+  INVALID_SAMPLE_RATE: 'ENCODE_INVALID_SAMPLE_RATE',
+  INVALID_SESSION: 'ENCODE_INVALID_SESSION',
+  NO_OUTPUT_PATH: 'ENCODE_NO_OUTPUT_PATH',
+  RESAMPLE_INIT_FAILED: 'ENCODE_RESAMPLE_INIT_FAILED',
+  RESAMPLE_UNAVAILABLE: 'ENCODE_RESAMPLE_UNAVAILABLE',
+} as const;
+
+/** Error codes of the audio probe. */
+export const ProbeErrorCode = {
+  DURATION_UNKNOWN: 'PROBE_DURATION_UNKNOWN',
+  INTERNAL_ERROR: 'PROBE_INTERNAL_ERROR',
+  INVALID_SOURCE: 'PROBE_INVALID_SOURCE',
+  NOT_FOUND: 'PROBE_NOT_FOUND',
+  NO_AUDIO_STREAM: 'PROBE_NO_AUDIO_STREAM',
+  STREAM_INFO_FAILED: 'PROBE_STREAM_INFO_FAILED',
+  UNSUPPORTED: 'PROBE_UNSUPPORTED',
+  FORMAT_UNSUPPORTED: 'PROBE_FORMAT_UNSUPPORTED',
+  OPEN_FAILED: 'PROBE_OPEN_FAILED',
+} as const;

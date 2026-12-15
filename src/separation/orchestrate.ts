@@ -1,25 +1,16 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import { runOfflineAudioMultiOutputPipeline } from '../pipeline/offlineOrchestrator';
 import type { AudioToAudioOrchestrationResult } from '../pipeline/offlineOrchestrator';
 import type {
   OfflineAudioBufferIdSource,
   OfflineAudioBufferRef,
 } from '../audiobuffer/types';
-import type { SegmentationPolicy } from '../segment/engine-types';
 import { validateSegmentationConfig } from '../segment/validation';
 import type { SeparateOptions, SeparationResult } from './types';
 import { SeparationErrorCode } from './customConfig';
 import { sdkError } from '../sdkError';
-
-const DEFAULT_SEPARATION_SEGMENTATION_POLICY: SegmentationPolicy = {
-  evaluator: 'speech_energy_silence',
-  silenceThresholdMs: 500,
-  energyThresholdDb: -40,
-  minSegmentMs: 1000,
-  maxSegmentMs: 120000,
-  hangoverMs: 300,
-};
+import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 /**
  * Single batch call — used by MVP direct path and as orchestrator primitive. With an
@@ -31,8 +22,8 @@ export async function runOfflineSeparationDirect(
   audioOuts: readonly OfflineAudioBufferIdSource[],
   operationId?: string
 ): Promise<void> {
-  const inId = resolvePipelineAudioBufferId(audioIn);
-  const outIds = audioOuts.map(resolvePipelineAudioBufferId);
+  const inId = resolveOfflineRunAudioBufferId(audioIn);
+  const outIds = audioOuts.map((out) => resolveOfflineRunAudioBufferId(out));
   // With an operationId native emits `separationProgress` events for it.
   await SherpaOnnx.separateOfflineAudioBuffers(
     instanceId,
@@ -66,7 +57,7 @@ export async function runOfflineSeparationPipeline(
     featureName: 'offline source separation',
     domain: 'speech',
     supportsManual: false,
-    defaultPolicy: DEFAULT_SEPARATION_SEGMENTATION_POLICY,
+    defaultPolicy: DEFAULT_SPEECH_SEGMENTATION_POLICY,
   });
 
   const orchestrated: AudioToAudioOrchestrationResult<

@@ -1,4 +1,5 @@
-import { isProviderFailedCode, sdkError } from '../sdkError';
+import { PipelineErrorCode } from '../errors/commonErrorCodes';
+import { isProviderFailedCode, sdkError, type SdkError } from '../sdkError';
 import type { StreamingPipelineCompletion } from './streamingPipelineTypes';
 
 /** Terminal state of the last pipelines, so a call on a finished handle can report why it ended. */
@@ -34,22 +35,20 @@ export function pipelineFailureError(completion: StreamingPipelineCompletion) {
     ? { code, provider: completion.errorProvider ?? 'unknown' }
     : undefined;
   const buffer = completion.errorBuffer ?? undefined;
-  return Object.assign(new Error(message), {
-    // The module code of the failure; PIPELINE_FAILED only when native sent none.
-    code: provider?.code ?? code ?? 'PIPELINE_FAILED',
-    completion,
-    ...(provider
-      ? { userInfo: { provider: provider.provider, phase: 'run' as const } }
+  // The module code of the failure; PIPELINE_FAILED only when native sent none.
+  const failureCode = provider?.code ?? code ?? PipelineErrorCode.FAILED;
+  return sdkError(failureCode, message, {
+    assign: { completion },
+    userInfo: provider
+      ? { provider: provider.provider, phase: 'run' as const }
       : buffer
-      ? {
+      ? ({
           // An output that went away: the buffer, like a start rejection's userInfo.
-          userInfo: {
-            bufferId: buffer.bufferId,
-            bufferRole: buffer.bufferRole,
-            bufferKind: buffer.bufferKind,
-          },
-        }
-      : {}),
+          bufferId: buffer.bufferId,
+          bufferRole: buffer.bufferRole,
+          bufferKind: buffer.bufferKind,
+        } as NonNullable<SdkError['userInfo']>)
+      : undefined,
   });
 }
 
@@ -72,7 +71,7 @@ function rejectFinishedPipeline(
 ): never {
   if (finished.reason === 'error') throw pipelineFailureError(finished);
   throw sdkError(
-    'PIPELINE_NOT_RUNNING',
+    PipelineErrorCode.NOT_RUNNING,
     `Streaming pipeline ${pipelineId} already ${
       finished.reason === 'stopped' ? 'stopped' : 'completed'
     }.`

@@ -8,19 +8,21 @@ import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
-import com.sherpaonnx.detect.ModelPathValidationNative
+import com.facebook.react.bridge.ReadableType
+import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
-import com.sherpaonnx.lifecycle.NativeInstanceGate
-import com.sherpaonnx.punctuation.config.PunctuationInitOptionsParser
+import com.sherpaonnx.livePipeline.InstancePipelines
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
 import com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization
 import com.sherpaonnx.text.pipeline.TextErrorCodes
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
-class SherpaOnnxPunctuationHelper(
+class SherpaOnnxPunctuationHelper internal constructor(
+  moduleInvalidated: AtomicBoolean,
   private val nativeDetectPunctuationModel: (
     modelDir: String?,
     assetName: String?,
@@ -28,16 +30,18 @@ class SherpaOnnxPunctuationHelper(
     quantization: String?
   ) -> HashMap<String, Any>?
 ) {
+  constructor(
+    nativeDetectPunctuationModel: (String?, String?, String, String?) -> HashMap<String, Any>?,
+  ) : this(AtomicBoolean(false), nativeDetectPunctuationModel)
+
+  /**
+   * The offline live pipeline of each instance (busy policy of its start; stopped by the
+   * registry's quiesce step before a re-init or a destroy releases the engine).
+   */
+  internal val livePipelines = InstancePipelines(moduleInvalidated)
+
   companion object {
-    /** Kotlin-side bookkeeping that an offline instance id was initialized. */
-    private val offlineInstanceIds = ConcurrentHashMap.newKeySet<String>()
-
-    fun gateKey(instanceId: String): String = "punctOffline:$instanceId"
-
-    fun hasOfflineInstance(instanceId: String): Boolean {
-      return offlineInstanceIds.contains(instanceId) && nativeHasOfflineInstance(instanceId)
-    }
-
+    /** Every call below holds a native lease on the engine for its duration. */
     internal fun addPunctuationOfflineOrThrow(instanceId: String, text: String): String {
       @Suppress("UNCHECKED_CAST")
       val raw = nativeAddPunctuationOffline(instanceId, text) as? HashMap<String, Any>
@@ -52,31 +56,26 @@ class SherpaOnnxPunctuationHelper(
       return raw["text"] as? String ?: ""
     }
 
-    private fun releaseOfflineSafely(instanceId: String) {
-      val gateKey = gateKey(instanceId)
-      val inFlight = NativeInstanceGate.inFlight(gateKey)
-      if (inFlight > 0) {
-        Log.w(
-          "SherpaOnnxPunct",
-          "UNLOAD_DURING_COMPUTE offline instanceId=$instanceId inFlight=$inFlight",
-        )
-      }
-      NativeInstanceGate.releaseWhenIdle(gateKey) {
-        try {
-          nativeUnloadOffline(instanceId)
-        } catch (_: Exception) {
-        }
-      }
-    }
-
+    /**
+     * The whole init in one native call: `options` is the caller's option map as typed values
+     * (initMode, modelDir, modelType, quantization and the option rows; no defaults here),
+     * `modelPaths` the custom path map. The native side resolves everything first (a failure
+     * leaves the old engine untouched), then re-inits the id in the engine registry and runs
+     * `quiesce` (stop the live pipeline of the id) before it waits for the uses of the old engine
+     * to end. Returns success with the model facts, or `code` (the punctuation code row of the
+     * shared C++) and `error`, with the provider fields either way.
+     */
     @JvmStatic
-    private external fun nativeInitializeOffline(
+    private external fun nativeInitialize(
       instanceId: String,
-      ctPath: String,
-      numThreads: Int,
-      provider: String,
-      debug: Boolean,
+      options: HashMap<String, Any>,
+      modelPaths: HashMap<String, Any>?,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
+
+    /** Throws coded PUNCTUATION_INVALID_ARGUMENT / PUNCTUATION_INSTANCE_NOT_FOUND when the id has no usable engine. */
+    @JvmStatic
+    private external fun nativeCheckInstance(instanceId: String)
 
     @JvmStatic
     private external fun nativeAddPunctuationOffline(
@@ -92,24 +91,22 @@ class SherpaOnnxPunctuationHelper(
       textInputNormalization: String?,
     ): HashMap<String, Any>?
 
+    /** Destroy (an unknown id is a no-op); runs `quiesce` once no new use can start; throws coded. */
     @JvmStatic
-    private external fun nativeHasOfflineInstance(instanceId: String): Boolean
+    private external fun nativeUnload(instanceId: String, quiesce: Runnable)
 
     @JvmStatic
-    private external fun nativeUnloadOffline(instanceId: String)
-
-    @JvmStatic
-    private external fun nativeShutdownAllOffline()
+    private external fun nativeShutdownAll()
   }
 
+  /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
-    val ids = offlineInstanceIds.toList()
-    offlineInstanceIds.clear()
-    for (id in ids) {
-      releaseOfflineSafely(id)
-    }
-    nativeShutdownAllOffline()
+    livePipelines.stopAll()
+    nativeShutdownAll()
   }
+
+  /** Throws a coded PUNCTUATION_INVALID_ARGUMENT / PUNCTUATION_INSTANCE_NOT_FOUND when the id has no usable engine. */
+  fun requireInstance(instanceId: String) = nativeCheckInstance(instanceId)
 
   fun detectPunctuationModel(
     modelDir: String,
@@ -173,34 +170,57 @@ class SherpaOnnxPunctuationHelper(
     }
   }
 
+  /**
+   * A converter only: the shared C++ checks the id, resolves the options
+   * (punctuation/sherpa-onnx-punctuation-init.h: envelope, rows, kind, detect or validate),
+   * re-inits the id in the engine registry and names the code of a failure (the punctuation code
+   * row).
+   */
   fun initializePunctuation(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(PunctuationErrorCodes.INVALID_ARGUMENT, "instanceId is required", null)
-      return
-    }
-    val parsed = PunctuationInitOptionsParser.parse(options)
-    if (parsed == null) {
-      promise.reject(
-        PunctuationErrorCodes.INIT_FAILED,
-        if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
-          "custom init requires initMode, modelType, and modelPaths"
-        } else {
-          "auto init requires modelDir"
-        },
-        null
-      )
-      return
-    }
+    val optionMap = typedOptionMap(options)
+    val modelPaths = options
+      .takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
+      ?.getMap("modelPaths")
+      ?.let { typedOptionMap(it) }
     try {
-      if (parsed.initMode == "custom") {
-        initializeOfflinePunctuationCustom(instanceId, parsed, promise)
-      } else {
-        initializeOfflinePunctuationAuto(instanceId, parsed, promise)
+      @Suppress("UNCHECKED_CAST")
+      val raw = nativeInitialize(
+        instanceId,
+        optionMap,
+        modelPaths,
+        Runnable { livePipelines.stopActive(instanceId) },
+      ) as? HashMap<String, Any>
+      if (raw == null) {
+        promise.reject(PunctuationErrorCodes.INIT_FAILED, "Punctuation init returned no result")
+        return
       }
+      if (raw["success"] as? Boolean != true) {
+        ProviderErrors.rejectInitFailure(
+          promise,
+          raw["code"] as? String ?: PunctuationErrorCodes.INIT_FAILED,
+          raw["error"] as? String ?: "Failed to initialize offline punctuation",
+          ProviderErrors.reportOf(raw),
+        )
+        return
+      }
+      val out = Arguments.createMap()
+      out.putBoolean("success", true)
+      out.putString("modelType", raw["modelType"] as? String ?: "")
+      ProviderErrors.putExecutionProvider(out, raw)
+      val arr = Arguments.createArray()
+      for (model in raw["detectedModels"] as? List<*> ?: emptyList<Any>()) {
+        val modelMap = model as? Map<*, *> ?: continue
+        val w = Arguments.createMap()
+        w.putString("type", modelMap["type"] as? String ?: "")
+        w.putString("modelDir", modelMap["modelDir"] as? String ?: "")
+        arr.pushMap(w)
+      }
+      out.putArray("detectedModels", arr)
+      promise.resolve(out)
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "initializePunctuation", e)
       promise.reject(
@@ -211,160 +231,6 @@ class SherpaOnnxPunctuationHelper(
     }
   }
 
-  private fun initializeOfflinePunctuationCustom(
-    instanceId: String,
-    parsed: PunctuationInitOptionsParser.Parsed,
-    promise: Promise
-  ) {
-    val modelTypeStr = parsed.modelType.trim()
-    if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
-      promise.reject(
-        PunctuationErrorCodes.INIT_FAILED,
-        "custom init requires a concrete modelType",
-        null
-      )
-      return
-    }
-    if (modelTypeStr != "ct_transformer") {
-      promise.reject(
-        PunctuationErrorCodes.INIT_FAILED,
-        "Unsupported modelType for offline engine: $modelTypeStr",
-        null
-      )
-      return
-    }
-
-    val pathStrings = parsed.modelPaths.orEmpty()
-    ModelPathValidationNative.validate("punctuation", modelTypeStr, pathStrings)?.let { errorMsg ->
-      promise.reject(PunctuationErrorCodes.INIT_FAILED, errorMsg, null)
-      return
-    }
-
-    finishInitializeOfflineWithPaths(
-      instanceId = instanceId,
-      ctPath = pathStrings["ct_transformer"]?.trim().orEmpty(),
-      parsed = parsed,
-      detectedModels = arrayListOf(
-        hashMapOf("type" to "ct_transformer", "modelDir" to "custom")
-      ),
-      promise = promise
-    )
-  }
-
-  private fun initializeOfflinePunctuationAuto(
-    instanceId: String,
-    parsed: PunctuationInitOptionsParser.Parsed,
-    promise: Promise
-  ) {
-    val modelDir = parsed.modelDir?.trim().orEmpty()
-    if (modelDir.isEmpty()) {
-      promise.reject(PunctuationErrorCodes.INIT_FAILED, "modelDir is required", null)
-      return
-    }
-
-    val detect = nativeDetectPunctuationModel(modelDir, null, "ct_transformer", parsed.quantization)
-    if (detect == null) {
-      promise.reject(PunctuationErrorCodes.INIT_FAILED, "Punctuation model detection returned null", null)
-      return
-    }
-    val success = detect["success"] as? Boolean ?: false
-    if (!success) {
-      val reason = (detect["error"] as? String)?.trim()
-      promise.reject(
-        PunctuationErrorCodes.INIT_FAILED,
-        if (reason.isNullOrEmpty()) "Punctuation: model is not a valid offline CT-Transformer layout for this directory" else reason
-      )
-      return
-    }
-    val resolvedType = (detect["modelType"] as? String)?.trim() ?: ""
-    if (resolvedType != "ct_transformer") {
-      promise.reject(
-        PunctuationErrorCodes.INIT_FAILED,
-        "Offline punctuation requires ct_transformer; native detect reported: $resolvedType"
-      )
-      return
-    }
-    @Suppress("UNCHECKED_CAST")
-    val paths = detect["paths"] as? HashMap<*, *>
-    val ctPath = (paths?.get("ct_transformer") as? String)?.trim() ?: ""
-    if (ctPath.isEmpty()) {
-      promise.reject(PunctuationErrorCodes.INIT_FAILED, "Punctuation: missing ct_transformer onnx path in detect result", null)
-      return
-    }
-    val req = parsed.modelType.lowercase()
-    if (req != "auto" && req != "ct_transformer") {
-      promise.reject(PunctuationErrorCodes.INIT_FAILED, "Unsupported modelType for offline engine: ${parsed.modelType}", null)
-      return
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    val dms = detect["detectedModels"] as? ArrayList<HashMap<String, String>> ?: arrayListOf()
-    finishInitializeOfflineWithPaths(
-      instanceId = instanceId,
-      ctPath = ctPath,
-      parsed = parsed,
-      detectedModels = dms,
-      promise = promise
-    )
-  }
-
-  private fun finishInitializeOfflineWithPaths(
-    instanceId: String,
-    ctPath: String,
-    parsed: PunctuationInitOptionsParser.Parsed,
-    detectedModels: ArrayList<HashMap<String, String>>,
-    promise: Promise
-  ) {
-    if (ctPath.isEmpty()) {
-      promise.reject(PunctuationErrorCodes.INIT_FAILED, "Punctuation: missing ct_transformer onnx path", null)
-      return
-    }
-
-    val threads = parsed.numThreads.toInt().coerceAtLeast(1)
-    val prov = parsed.provider?.trim().takeIf { !it.isNullOrEmpty() } ?: "cpu"
-
-    if (offlineInstanceIds.contains(instanceId)) {
-      releaseOfflineSafely(instanceId)
-      offlineInstanceIds.remove(instanceId)
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    val raw = nativeInitializeOffline(instanceId, ctPath, threads, prov, parsed.debug)
-      as? HashMap<String, Any>
-    val ok = raw?.get("success") as? Boolean ?: false
-    if (!ok) {
-      val err = raw?.get("error") as? String ?: "Failed to initialize offline punctuation"
-      if (NativeFailures.isOutOfMemory(raw)) {
-        promise.reject(
-          PunctuationErrorCodes.OUT_OF_MEMORY,
-          OfflineOomError.initMessage("punctuation", err),
-          null
-        )
-        return
-      }
-      ProviderErrors.rejectInit(promise, raw, PunctuationErrorCodes.INIT_FAILED, err)
-      return
-    }
-    offlineInstanceIds.add(instanceId)
-
-    val out = Arguments.createMap()
-    out.putBoolean("success", true)
-    out.putString("modelType", "ct_transformer")
-    ProviderErrors.putExecutionProvider(out, raw)
-    val arr = Arguments.createArray()
-    for (m in detectedModels) {
-      val w = Arguments.createMap()
-      w.putString("type", m["type"] ?: "")
-      w.putString("modelDir", m["modelDir"] ?: "")
-      arr.pushMap(w)
-    }
-    out.putArray("detectedModels", arr)
-    promise.resolve(out)
-  }
-
-  /** True when native offline instance exists (for live pipeline helpers). */
-  fun hasOfflineEngine(instanceId: String): Boolean = hasOfflineInstance(instanceId)
-
   fun punctuateOfflineTextBuffers(
     instanceId: String,
     textInBufferId: String,
@@ -372,11 +238,11 @@ class SherpaOnnxPunctuationHelper(
     textInputNormalization: String?,
     promise: Promise
   ) {
-    if (!hasOfflineInstance(instanceId)) {
-      promise.reject(
-        PunctuationErrorCodes.NOT_FOUND,
-        "Offline punctuation instance not found: $instanceId"
-      )
+    // The instance first (blank id, no usable engine: coded), then the buffers.
+    try {
+      nativeCheckInstance(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     if (!textInBufferId.startsWith("txt_off_")) {
@@ -409,14 +275,6 @@ class SherpaOnnxPunctuationHelper(
       return
     }
     val t0 = SystemClock.elapsedRealtime()
-    val gateKey = gateKey(instanceId)
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      promise.reject(
-        PunctuationErrorCodes.NOT_FOUND,
-        "Offline punctuation instance released: $instanceId"
-      )
-      return
-    }
     val outText: String
     val lang: String
     try {
@@ -463,8 +321,6 @@ class SherpaOnnxPunctuationHelper(
         e
       )
       return
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
     }
     val t1 = SystemClock.elapsedRealtime()
     val ms = (t1 - t0).toDouble()
@@ -494,11 +350,10 @@ class SherpaOnnxPunctuationHelper(
     textInputNormalization: String?,
     promise: Promise
   ) {
-    if (!hasOfflineInstance(instanceId)) {
-      promise.reject(
-        PunctuationErrorCodes.NOT_FOUND,
-        "Offline punctuation instance not found: $instanceId"
-      )
+    try {
+      nativeCheckInstance(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     if (!textOutBufferId.startsWith("txt_off_")) {
@@ -530,17 +385,13 @@ class SherpaOnnxPunctuationHelper(
         PunctuationTextInputNormalization.DEFAULT_MODE_OFFLINE,
       )
     val t0 = SystemClock.elapsedRealtime()
-    val gateKey = gateKey(instanceId)
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      promise.reject(
-        PunctuationErrorCodes.NOT_FOUND,
-        "Offline punctuation instance released: $instanceId"
-      )
-      return
-    }
     val outText: String
     try {
       outText = addPunctuationOfflineOrThrow(instanceId, normalizedPlain)
+    } catch (e: NativeCodedException) {
+      // A gone instance (destroyed or re-initialized since the check).
+      rejectCoded(promise, e)
+      return
     } catch (e: NativeOutOfMemoryException) {
       Log.e("SherpaOnnxPunct", "punctuateOfflineString OOM (native): ${e.message}", e)
       promise.reject(
@@ -558,8 +409,6 @@ class SherpaOnnxPunctuationHelper(
         e
       )
       return
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
     }
     val t1 = SystemClock.elapsedRealtime()
     val ms = (t1 - t0).toDouble()
@@ -586,8 +435,15 @@ class SherpaOnnxPunctuationHelper(
     instanceId: String,
     promise: Promise
   ) {
-    offlineInstanceIds.remove(instanceId)
-    releaseOfflineSafely(instanceId)
-    promise.resolve(null)
+    try {
+      // Deferred-free: native drops the id at once (no new use), runs the pipeline stop and
+      // releases the engine when its last running use ends. Never waits, never busy.
+      nativeUnload(instanceId, Runnable { livePipelines.stopActive(instanceId) })
+      promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+    } catch (e: Exception) {
+      promise.reject(PunctuationErrorCodes.DESTROY_FAILED, "Failed to release punctuation resources", e)
+    }
   }
 }

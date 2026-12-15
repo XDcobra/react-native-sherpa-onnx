@@ -32,8 +32,18 @@ export const PunctuationErrorCode = {
   OUT_OF_MEMORY: 'PUNCTUATION_OUT_OF_MEMORY',
   /** A punctuation run or pipeline failed natively (not a provider or memory failure). */
   FAILED: 'PUNCTUATION_FAILED',
-  /** The engine instance id is unknown or already destroyed. */
+  /**
+   * No usable engine for the instance id: never initialized, destroyed, or its re-init failed
+   * (the id stays registered without an engine until an init succeeds or it is destroyed).
+   */
   INSTANCE_NOT_FOUND: 'PUNCTUATION_INSTANCE_NOT_FOUND',
+  /**
+   * An init of the same instance id already runs, or a running use of its engine (or the release of
+   * a destroyed instance's engine) did not end within 10 s. Any init waits like this, a first init
+   * too. Nothing was released or loaded, the engine is still usable. A destroy never waits and is
+   * never busy.
+   */
+  INSTANCE_BUSY: 'PUNCTUATION_INSTANCE_BUSY',
   /** The model type could not be detected from the given files. */
   DETECT_FAILED: 'PUNCTUATION_DETECT_FAILED',
   BUFFER_NOT_FOUND: 'PUNCTUATION_BUFFER_NOT_FOUND',
@@ -44,6 +54,9 @@ export const PunctuationErrorCode = {
    * replace wait (it keeps the engine).
    */
   PIPELINE_ALREADY_RUNNING: 'PUNCTUATION_PIPELINE_ALREADY_RUNNING',
+  DESTROY_FAILED: 'PUNCTUATION_DESTROY_FAILED',
+  INTERNAL_ERROR: 'PUNCTUATION_INTERNAL_ERROR',
+  PIPELINE_FAILED: 'PUNCTUATION_PIPELINE_FAILED',
 } as const;
 
 export type PunctuationCustomPathKey = 'ct_transformer';

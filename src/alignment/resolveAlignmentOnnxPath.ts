@@ -1,6 +1,6 @@
 import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { resolveAlignmentCustomConfigPaths } from './customConfig';
 import {
   applyVocabRomanizerToProfile,
@@ -14,6 +14,10 @@ import {
 } from './romanization';
 import type { AlignmentAccurateModelConfig } from './types';
 import { sdkError } from '../sdkError';
+import {
+  ALIGNMENT_DETECT_PATH_KEYS,
+  pickDetectPaths,
+} from '../detect/detectPathKeys';
 
 export interface AlignmentResolvedModelPaths {
   modelPath: string;
@@ -25,7 +29,11 @@ export interface AlignmentResolvedModelPaths {
   profileHint: string;
 }
 
-async function profileWithVocabRomanizer(
+/**
+ * The pack profile of a model (name heuristics), with the romanizer taken from the vocabulary
+ * file when one is given and readable.
+ */
+export async function profileWithVocabRomanizer(
   profileHint: string,
   vocabPath: string
 ): Promise<AlignmentModelProfile> {
@@ -84,9 +92,7 @@ export async function resolveAlignmentOnnxPath(
     };
   }
 
-  const modelDir = (
-    await resolveFileSourceForModelInit(model.modelSource)
-  ).trim();
+  const modelDir = (await resolveFileSource(model.modelSource, 'dir')).trim();
   if (!modelDir) {
     throw sdkError(
       'ALIGNMENT_MODEL_MISSING',
@@ -98,8 +104,8 @@ export async function resolveAlignmentOnnxPath(
     'auto',
     model.quantization ?? null
   );
-  const onnxPath =
-    typeof det.paths?.model === 'string' ? det.paths.model.trim() : '';
+  const detPaths = pickDetectPaths(det.paths, ALIGNMENT_DETECT_PATH_KEYS);
+  const onnxPath = detPaths?.model ?? '';
   if (!det.success || !onnxPath) {
     const err =
       typeof det.error === 'string' && det.error.trim().length > 0
@@ -107,8 +113,7 @@ export async function resolveAlignmentOnnxPath(
         : 'Alignment model detection failed: no ONNX path.';
     throw sdkError('ALIGNMENT_MODEL_LOAD_FAILED', `${err}`);
   }
-  const vocabPath =
-    typeof det.paths?.vocab === 'string' ? det.paths.vocab.trim() : '';
+  const vocabPath = detPaths?.vocab ?? '';
   const profileHint = modelDir;
   const profile = await profileWithVocabRomanizer(profileHint, vocabPath);
   return {

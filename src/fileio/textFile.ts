@@ -1,6 +1,7 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { saveText } from './index';
 import { FileIOErrorCode } from './types';
+import { nativeErrorCode } from '../nativeBridge/nativeErrors';
 
 /**
  * Internal helpers for large app-owned UTF-8 text files (catalog caches).
@@ -20,9 +21,7 @@ export async function readTextFileOrNull(path: string): Promise<string | null> {
   try {
     return await SherpaOnnx.readText({ kind: 'fs', path }, 'utf8');
   } catch (error) {
-    if (
-      (error as { code?: string } | null)?.code === FileIOErrorCode.NOT_FOUND
-    ) {
+    if (nativeErrorCode(error) === FileIOErrorCode.NOT_FOUND) {
       return null;
     }
     throw error;

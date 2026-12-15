@@ -1,4 +1,5 @@
 #include "SttPipelineWorker.h"
+#include "common/SoReleaseNoThrow.h"
 #include "LiveInputState.h"
 #import <Foundation/Foundation.h>
 #include "TxtMetaBridge.h"
@@ -27,14 +28,15 @@ NSString *NsUtf8(const std::string &s) {
 }  // namespace
 
 SttPipelineWorker::SttPipelineWorker(
-  sherpaonnx::OnlineSttWrapper *wrapper,
+  sherpaonnx::SoEngineLease<sherpaonnx::OnlineSttWrapper> engine,
   const std::string &streamId,
   std::shared_ptr<PaLiveEntry> inputEntry,
   int inputCursorId,
   std::shared_ptr<TxtLiveEntry> outputEntry,
   int chunkSize
 )
-  : wrapper_(wrapper),
+  : engine_(std::move(engine)),
+    wrapper_(engine_.get()),
     streamId_(streamId),
     inputEntry_(std::move(inputEntry)),
     outputEntry_(std::move(outputEntry)),
@@ -48,7 +50,7 @@ SttPipelineWorker::SttPipelineWorker(
 }
 
 SttPipelineWorker::~SttPipelineWorker() {
-  release();
+  sherpaonnx::SoReleaseNoThrow([this] { release(); });
   // A worker that never ran still owns the cursor the start handed it.
   if (cursorId_ >= 0 && inputEntry_) {
     inputEntry_->releaseCursor(cursorId_);
@@ -209,6 +211,10 @@ void SttPipelineWorker::runLoop() {
   if (wrapper_) {
     wrapper_->releaseStream(streamId_);
   }
+  // No command can reach the recognizer any more: the lease ends with the run, so a re-init or
+  // destroy of the id waiting for it goes on (the worker object may stay for its status).
+  wrapper_ = nullptr;
+  engine_.reset();
 
   {
     std::lock_guard<std::mutex> lock(cmdMtx_);

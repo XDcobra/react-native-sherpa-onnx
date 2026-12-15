@@ -1,7 +1,11 @@
+import {
+  createEngineLifecycle,
+  createInstanceIdFactory,
+} from '../engine/engineLifecycle';
 import SherpaOnnx, {
   type LanguageIdProcessNativeResult,
 } from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import type {
   LiveAudioBufferIdSource,
@@ -10,11 +14,8 @@ import type {
 import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { LiveTextBufferIdSource } from '../textbuffer/types';
 import { buildLanguageIdInitBridgeOptions } from './languageIdNativeBridge';
-import {
-  identifyLiveOverload,
-  isLiveAudioSource,
-  isLiveTextSource,
-} from './live';
+import { identifyLiveOverload } from './live';
+import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 import {
   runOfflineLanguageIdLabeling,
   runOfflineLanguageIdSegmentation,
@@ -38,12 +39,13 @@ import {
   sdkInitError,
 } from '../provider';
 
-let instanceCounter = 0;
+const nextLanguageIdInstanceId = createInstanceIdFactory('lang_id');
 
 /**
  * Create a language-identification engine. Call `destroy()` when finished.
  * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — options, `modelSource`, or custom paths are invalid.
- * @throws {Error} `LANGUAGE_ID_INIT_FAILED` — detect or native init failed (`LANGUAGE_ID_INIT_FAILED` / `LANGUAGE_ID_OUT_OF_MEMORY`).
+ * @throws {Error} `LANGUAGE_ID_INIT_FAILED` — the model was not found, detected or loaded (`LANGUAGE_ID_INIT_FAILED` / `LANGUAGE_ID_PROVIDER_FAILED` / `LANGUAGE_ID_OUT_OF_MEMORY`).
+ * @throws {Error} `LANGUAGE_ID_INSTANCE_BUSY` — an init of the same instance id already runs.
  */
 export async function createLanguageId(
   options: LanguageIdInitializeOptions
@@ -56,7 +58,7 @@ export async function createLanguageId(
   }
 
   const bridgeOptions = await buildLanguageIdInitBridgeOptions(options);
-  const instanceId = `lang_id_${++instanceCounter}_${Date.now()}`;
+  const instanceId = nextLanguageIdInstanceId();
 
   const initResult = await SherpaOnnx.initializeLanguageId(
     instanceId,
@@ -70,7 +72,12 @@ export async function createLanguageId(
     );
   }
 
-  let isDestroyed = false;
+  const lifecycle = createEngineLifecycle({
+    destroyedCode: LanguageIdErrorCode.DESTROYED,
+    instanceId,
+    label: 'Language identification engine instance',
+  });
+  const guard = lifecycle.guard;
 
   const identifyImpl = async (
     audioOrLive: OfflineAudioBufferIdSource | LiveAudioBufferIdSource,
@@ -82,12 +89,7 @@ export async function createLanguageId(
   ): Promise<
     LanguageIdResult | SegmentedLanguageIdResult | LanguageIdPipelineHandle
   > => {
-    if (isDestroyed) {
-      throw sdkError(
-        LanguageIdErrorCode.DESTROYED,
-        `Language identification engine instance ${instanceId} has been destroyed`
-      );
-    }
+    guard();
     if (audioOrLive == null) {
       throw sdkError(
         LanguageIdErrorCode.INVALID_ARGUMENT,
@@ -103,11 +105,13 @@ export async function createLanguageId(
           `live identify requires options with segmentation`
         );
       }
-      return identifyLiveOverload(
-        instanceId,
-        audioOrLive,
-        second,
-        third as LanguageIdLivePipelineOptions
+      return lifecycle.trackPipeline(
+        await identifyLiveOverload(
+          instanceId,
+          audioOrLive,
+          second,
+          third as LanguageIdLivePipelineOptions
+        )
       );
     }
 
@@ -133,24 +137,11 @@ export async function createLanguageId(
 
     let audioBufferId: string;
     try {
-      audioBufferId = resolvePipelineAudioBufferId(audioOrLive);
+      audioBufferId = resolveOfflineRunAudioBufferId(audioOrLive);
     } catch (e: any) {
       throw sdkError(
         LanguageIdErrorCode.INVALID_ARGUMENT,
         `${e?.message ?? String(e)}`
-      );
-    }
-
-    if (
-      typeof audioBufferId !== 'string' ||
-      !audioBufferId.startsWith('off_')
-    ) {
-      throw new Error(
-        `${
-          LanguageIdErrorCode.INVALID_ARGUMENT
-        }: expected an offline audio buffer (off_...), got ${String(
-          audioBufferId
-        )}`
       );
     }
 
@@ -185,12 +176,7 @@ export async function createLanguageId(
       segmentsOut: OfflineSegmentBufferIdSource,
       labelOptions?: LanguageIdLabelOptions
     ): Promise<LanguageIdLabelResult> {
-      if (isDestroyed) {
-        throw sdkError(
-          LanguageIdErrorCode.DESTROYED,
-          `Language identification engine instance ${instanceId} has been destroyed`
-        );
-      }
+      guard();
       if (audioIn == null) {
         throw sdkError(
           LanguageIdErrorCode.INVALID_ARGUMENT,
@@ -219,10 +205,10 @@ export async function createLanguageId(
       );
     },
 
-    async destroy(): Promise<void> {
-      if (isDestroyed) return;
-      isDestroyed = true;
-      await SherpaOnnx.destroyLanguageId(instanceId);
+    destroy(): Promise<void> {
+      return lifecycle.destroyOnce(async () => {
+        await SherpaOnnx.destroyLanguageId(instanceId);
+      });
     },
   };
 }

@@ -12,6 +12,7 @@
  */
 
 #import "../../SherpaOnnx.h"
+#include "SoCancel.h"
 #include "SoError.h"
 #include "SoReject.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
@@ -90,16 +91,8 @@ static dispatch_queue_t SherpaAudioSaveQueue(void) {
 static NSString *const kPAErrBufferNotFound   = @"AUDIO_BUFFER_NOT_FOUND";
 static NSString *const kPAErrInvalidArgument  = @"AUDIO_INVALID_ARGUMENT";
 static NSString *const kPAErrInvalidState     = @"AUDIO_INVALID_STATE";
-// Set by the shared C++ registry (pa_create_offline_from_difference); listed for parity.
-static NSString *const kPAErrSampleRateMismatch = @"AUDIO_SAMPLE_RATE_MISMATCH";
-static NSString *const kPAErrChannelCountMismatch = @"AUDIO_CHANNEL_COUNT_MISMATCH";
 static NSString *const kPAErrFileNotFound     = @"AUDIO_FILE_NOT_FOUND";
-static NSString *const kPAErrFileReadError    = @"AUDIO_FILE_READ_FAILED";
-static NSString *const kPAErrFileWriteError   = @"AUDIO_FILE_WRITE_FAILED";
 static NSString *const kPAErrBufferNotRecording = @"AUDIO_BUFFER_NOT_RECORDING";
-static NSString *const kPAErrTransferInvalidState = @"AUDIO_TRANSFER_INVALID_STATE";
-static NSString *const kPAErrTransferSpoolUnavailable = @"AUDIO_TRANSFER_SPOOL_UNAVAILABLE";
-static NSString *const kPAErrTransferCursorsActive = @"AUDIO_TRANSFER_CURSORS_ACTIVE";
 static NSString *const kPAErrBufferInvalidated = @"AUDIO_BUFFER_INVALIDATED";
 static NSString *const kPAErrSourceModified = @"AUDIO_BUFFER_SOURCE_MODIFIED";
 static NSString *const kPAErrSpoolUnavailable = @"AUDIO_SPOOL_UNAVAILABLE";
@@ -133,17 +126,24 @@ static int pa_resolveEffectiveTargetSampleRateHz(NSDictionary *options, int sour
 
 // ==================== Registry ====================
 
-// g_pa_* registry lives in AudioRegistry.cpp; cancel maps stay bridge-local.
-static std::unordered_map<std::string, std::shared_ptr<std::atomic<bool>>> g_pa_saveCancelFlags;
-static std::mutex g_pa_saveCancelMutex;
-static std::unordered_map<std::string, std::shared_ptr<std::atomic<bool>>> g_pa_decodeCancelFlags;
-static std::mutex g_pa_decodeCancelMutex;
+// g_pa_* registry lives in AudioRegistry.cpp; the cancel flags of the decode, ingest and save
+// operations live in the one native cancel registry (common/SoCancel.h).
+
+/**
+ * Registers a decode / ingest / save operation on the calling thread. The returned flag shares the
+ * registration's lifetime: it ends when the last block that captured the flag is released.
+ */
+static std::shared_ptr<std::atomic<bool>> PaRegisterCancel(const std::string &opId,
+                                                          sherpaonnx::cancel::Group group) {
+  auto scope = std::make_shared<sherpaonnx::cancel::ScopedCancel>(
+      opId, sherpaonnx::cancel::Early::kIgnore, group);
+  return std::shared_ptr<std::atomic<bool>>(scope, scope->flag());
+}
 
 // Module teardown (JS reload): ends every running decode and ingest, so none stays blocked
 // behind a reader that stopped. See SherpaOnnx.mm invalidate.
 extern "C" void paCancelAllDecodes(void) {
-  std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
-  for (auto &kv : g_pa_decodeCancelFlags) kv.second->store(true);
+  sherpaonnx::cancel::CancelGroup(sherpaonnx::cancel::Group::kDecode);
 }
 
 struct PaFileIngestStatus {
@@ -211,7 +211,7 @@ static bool pa_parseVisualizationOptions(
 ) {
   NSString *kind = options[@"kind"];
   if (kind != nil && ![kind isEqualToString:@"spectrum_bars"]) {
-    if (errCode) *errCode = @"AUDIO_VISUALIZATION_INVALID_OPTIONS";
+    if (errCode) *errCode = @"AUDIO_INVALID_ARGUMENT";
     if (errMsg) *errMsg = @"kind must be 'spectrum_bars'";
     return false;
   }
@@ -223,7 +223,7 @@ static bool pa_parseVisualizationOptions(
     } else if ([timeAggregate isEqualToString:@"mean"]) {
       out.aggregateMode = sherpa::AudioVisualizationAggregateMode::MEAN;
     } else {
-      if (errCode) *errCode = @"AUDIO_VISUALIZATION_INVALID_OPTIONS";
+      if (errCode) *errCode = @"AUDIO_INVALID_ARGUMENT";
       if (errMsg) *errMsg = @"timeAggregate must be 'max_hold' or 'mean'";
       return false;
     }
@@ -258,7 +258,7 @@ static bool pa_parseVisualizationOptions(
   if (hasFrameCount) {
     out.frameCount = [frameCount intValue];
     if (out.frameCount < 8 || out.frameCount > 512) {
-      if (errCode) *errCode = @"AUDIO_VISUALIZATION_INVALID_OPTIONS";
+      if (errCode) *errCode = @"AUDIO_INVALID_ARGUMENT";
       if (errMsg) *errMsg = @"frameCount must be between 8 and 512";
       return false;
     }
@@ -266,7 +266,7 @@ static bool pa_parseVisualizationOptions(
   } else if (hasFrameDuration) {
     out.frameDurationUs = [frameDurationUs doubleValue];
     if (out.frameDurationUs < 50000.0 || out.frameDurationUs > 10000000.0) {
-      if (errCode) *errCode = @"AUDIO_VISUALIZATION_INVALID_OPTIONS";
+      if (errCode) *errCode = @"AUDIO_INVALID_ARGUMENT";
       if (errMsg) *errMsg = @"frameDurationUs must be between 50000 and 10000000";
       return false;
     }
@@ -294,7 +294,7 @@ static bool pa_parseVisualizationOptions(
     } else if (raw >= 4000 && raw <= 96000) {
       out.analysisSampleRateHz = raw;
     } else {
-      if (errCode) *errCode = @"AUDIO_VISUALIZATION_INVALID_OPTIONS";
+      if (errCode) *errCode = @"AUDIO_INVALID_ARGUMENT";
       if (errMsg) *errMsg = @"analysisSampleRateHz must be 0 or between 4000 and 96000";
       return false;
     }
@@ -596,21 +596,13 @@ static void pa_pruneFinishedIngestsLocked()
     return;
   }
 
-  auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
   std::string opId = [operationId UTF8String];
-  {
-    std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
-    g_pa_decodeCancelFlags[opId] = cancelFlag;
-  }
+  auto cancelFlag = PaRegisterCancel(opId, sherpaonnx::cancel::Group::kDecode);
 
   NSString *errCode = nil;
   NSString *errMsg = nil;
   FileIOReadHandle *readHandle = [FileIOResolver resolveSource:source error:&errCode message:&errMsg];
   if (!readHandle) {
-    {
-      std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
-      g_pa_decodeCancelFlags.erase(opId);
-    }
     reject(errCode ?: kPAErrFileNotFound, errMsg ?: @"Failed to resolve audio source", nil);
     return;
   }
@@ -649,10 +641,6 @@ static void pa_pruneFinishedIngestsLocked()
         [readHandle cleanup];
         if (tmpPathCleanup) {
           [[NSFileManager defaultManager] removeItemAtPath:tmpPathCleanup error:nil];
-        }
-        {
-          std::lock_guard<std::mutex> lk(g_pa_decodeCancelMutex);
-          g_pa_decodeCancelFlags.erase(opId);
         }
         dispatch_async(dispatch_get_main_queue(), ^{
           reject(@"DECODE_INTERNAL_ERROR", @"Cannot open temp file for decoded PCM", nil);
@@ -721,10 +709,6 @@ static void pa_pruneFinishedIngestsLocked()
 
         if (writeError) {
           unlink(outPathStr.c_str());
-          {
-            std::lock_guard<std::mutex> lk(g_pa_decodeCancelMutex);
-            g_pa_decodeCancelFlags.erase(opId);
-          }
           dispatch_async(dispatch_get_main_queue(), ^{
             reject(@"DECODE_INTERNAL_ERROR", @"Write error while decoding audio", nil);
           });
@@ -740,10 +724,6 @@ static void pa_pruneFinishedIngestsLocked()
 
         if (numSamples <= 0) {
           unlink(outPathStr.c_str());
-          {
-            std::lock_guard<std::mutex> lk(g_pa_decodeCancelMutex);
-            g_pa_decodeCancelFlags.erase(opId);
-          }
           dispatch_async(dispatch_get_main_queue(), ^{
             reject(@"DECODE_EMPTY", @"No samples decoded", nil);
           });
@@ -764,10 +744,6 @@ static void pa_pruneFinishedIngestsLocked()
           auto region = PaMmapRegion::mapFile(outPathStr, 0, true);
           if (!region) {
             unlink(outPathStr.c_str());
-            {
-              std::lock_guard<std::mutex> lk(g_pa_decodeCancelMutex);
-              g_pa_decodeCancelFlags.erase(opId);
-            }
             dispatch_async(dispatch_get_main_queue(), ^{
               reject(kPAErrInternalError, @"Failed to mmap decoded audio", nil);
             });
@@ -779,10 +755,6 @@ static void pa_pruneFinishedIngestsLocked()
           FILE *rf = fopen(outPathStr.c_str(), "rb");
           if (!rf) {
             unlink(outPathStr.c_str());
-            {
-              std::lock_guard<std::mutex> lk(g_pa_decodeCancelMutex);
-              g_pa_decodeCancelFlags.erase(opId);
-            }
             dispatch_async(dispatch_get_main_queue(), ^{
               reject(kPAErrInternalError, @"Failed to read decoded audio", nil);
             });
@@ -792,10 +764,6 @@ static void pa_pruneFinishedIngestsLocked()
           fclose(rf);
           unlink(outPathStr.c_str());
           if (nread != (size_t)numSamples) {
-            {
-              std::lock_guard<std::mutex> lk(g_pa_decodeCancelMutex);
-              g_pa_decodeCancelFlags.erase(opId);
-            }
             dispatch_async(dispatch_get_main_queue(), ^{
               reject(kPAErrInternalError, @"Short read of decoded audio", nil);
             });
@@ -807,10 +775,6 @@ static void pa_pruneFinishedIngestsLocked()
         {
           std::lock_guard<std::mutex> lock(g_pa_mutex);
           g_pa_offline[bufferId] = entry;
-        }
-        {
-          std::lock_guard<std::mutex> lk(g_pa_decodeCancelMutex);
-          g_pa_decodeCancelFlags.erase(opId);
         }
 
         NSDictionary *dict = entry->toDict();
@@ -825,10 +789,6 @@ static void pa_pruneFinishedIngestsLocked()
         [readHandle cleanup];
         if (tmpPathCleanup) {
           [[NSFileManager defaultManager] removeItemAtPath:tmpPathCleanup error:nil];
-        }
-        {
-          std::lock_guard<std::mutex> lk(g_pa_decodeCancelMutex);
-          g_pa_decodeCancelFlags.erase(opId);
         }
         std::string code = e.code().compare(0, 7, "DECODE_") == 0 ? e.code() : "DECODE_INTERNAL_ERROR";
         std::string message = e.message();
@@ -845,10 +805,6 @@ static void pa_pruneFinishedIngestsLocked()
         if (tmpPathCleanup) {
           [[NSFileManager defaultManager] removeItemAtPath:tmpPathCleanup error:nil];
         }
-        {
-          std::lock_guard<std::mutex> lk(g_pa_decodeCancelMutex);
-          g_pa_decodeCancelFlags.erase(opId);
-        }
         std::string msg = e.what();
         NSString *nsMsg = [NSString stringWithUTF8String:msg.c_str()];
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -862,10 +818,6 @@ static void pa_pruneFinishedIngestsLocked()
         [readHandle cleanup];
         if (tmpPathCleanup) {
           [[NSFileManager defaultManager] removeItemAtPath:tmpPathCleanup error:nil];
-        }
-        {
-          std::lock_guard<std::mutex> lk(g_pa_decodeCancelMutex);
-          g_pa_decodeCancelFlags.erase(opId);
         }
         dispatch_async(dispatch_get_main_queue(), ^{
           reject(@"DECODE_INTERNAL_ERROR", @"Unknown error during file decode", nil);
@@ -1085,7 +1037,7 @@ static void pa_pruneFinishedIngestsLocked()
   }
 
   if (!options || ![options isKindOfClass:[NSDictionary class]]) {
-    reject(@"AUDIO_VISUALIZATION_INVALID_OPTIONS", @"options object is required", nil);
+    reject(@"AUDIO_INVALID_ARGUMENT", @"options object is required", nil);
     return;
   }
 
@@ -1099,7 +1051,7 @@ static void pa_pruneFinishedIngestsLocked()
   NSString *optionsErrCode = nil;
   NSString *optionsErrMsg = nil;
   if (!pa_parseVisualizationOptions(options, parsedOptions, &optionsErrCode, &optionsErrMsg)) {
-    reject(optionsErrCode ?: @"AUDIO_VISUALIZATION_INVALID_OPTIONS", optionsErrMsg ?: @"Invalid visualization options", nil);
+    reject(optionsErrCode ?: @"AUDIO_INVALID_ARGUMENT", optionsErrMsg ?: @"Invalid visualization options", nil);
     return;
   }
 
@@ -1276,13 +1228,13 @@ static void pa_pruneFinishedIngestsLocked()
 {
   if (![profile isKindOfClass:[NSDictionary class]] ||
       ![persist isKindOfClass:[NSDictionary class]]) {
-    reject(@"AUDIO_VISUALIZATION_INVALID_OPTIONS", @"profile and persist are required", nil);
+    reject(@"AUDIO_INVALID_ARGUMENT", @"profile and persist are required", nil);
     return;
   }
 
   NSDictionary *destination = persist[@"destination"];
   if (![destination isKindOfClass:[NSDictionary class]]) {
-    reject(@"AUDIO_VISUALIZATION_INVALID_OPTIONS", @"persist.destination is required", nil);
+    reject(@"AUDIO_INVALID_ARGUMENT", @"persist.destination is required", nil);
     return;
   }
 
@@ -2572,12 +2524,8 @@ static PaSaveError pa_encodeViaDecodeFile(
   }
 
   // Register cancel flag
-  auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
   std::string opId = [operationId UTF8String];
-  {
-    std::lock_guard<std::mutex> lock(g_pa_saveCancelMutex);
-    g_pa_saveCancelFlags[opId] = cancelFlag;
-  }
+  auto cancelFlag = PaRegisterCancel(opId, sherpaonnx::cancel::Group::kNone);
 
   // Resolve destination
   NSString *errCode = nil, *errMsg = nil;
@@ -2585,10 +2533,6 @@ static PaSaveError pa_encodeViaDecodeFile(
   FileIOWriteHandle *wh = [FileIOResolver resolveDestination:destination overwrite:YES
                                      createParentDirectories:YES error:&errCode message:&errMsg];
   if (!wh) {
-    {
-      std::lock_guard<std::mutex> lock(g_pa_saveCancelMutex);
-      g_pa_saveCancelFlags.erase(opId);
-    }
     reject(errCode, errMsg, nil);
     return;
   }
@@ -2661,7 +2605,6 @@ static PaSaveError pa_encodeViaDecodeFile(
   if (lookupErrCode) {
     // Nothing was written: a file already at the destination stays.
     [wh cleanup];
-    { std::lock_guard<std::mutex> lk(g_pa_saveCancelMutex); g_pa_saveCancelFlags.erase(opId); }
     reject(lookupErrCode, lookupErrMsg, nil);
     return;
   }
@@ -2703,10 +2646,6 @@ static PaSaveError pa_encodeViaDecodeFile(
       }
       liveHold.reset();
 
-      {
-        std::lock_guard<std::mutex> lk(g_pa_saveCancelMutex);
-        g_pa_saveCancelFlags.erase(opId);
-      }
 
       if (!err.code.empty()) {
         // Delete first: cleanup may end the access to a security-scoped destination.
@@ -2755,21 +2694,13 @@ static PaSaveError pa_encodeViaDecodeFile(
   }
 
   // Register cancel flag
-  auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
   std::string opId = [operationId UTF8String];
-  {
-    std::lock_guard<std::mutex> lock(g_pa_saveCancelMutex);
-    g_pa_saveCancelFlags[opId] = cancelFlag;
-  }
+  auto cancelFlag = PaRegisterCancel(opId, sherpaonnx::cancel::Group::kNone);
 
   // Resolve source
   NSString *srcErrCode = nil, *srcErrMsg = nil;
   FileIOReadHandle *rh = [FileIOResolver resolveSource:source error:&srcErrCode message:&srcErrMsg];
   if (!rh) {
-    {
-      std::lock_guard<std::mutex> lock(g_pa_saveCancelMutex);
-      g_pa_saveCancelFlags.erase(opId);
-    }
     reject(srcErrCode, srcErrMsg, nil);
     return;
   }
@@ -2782,10 +2713,6 @@ static PaSaveError pa_encodeViaDecodeFile(
                                      createParentDirectories:YES error:&dstErrCode message:&dstErrMsg];
   if (!wh) {
     [rh cleanup];
-    {
-      std::lock_guard<std::mutex> lock(g_pa_saveCancelMutex);
-      g_pa_saveCancelFlags.erase(opId);
-    }
     reject(dstErrCode, dstErrMsg, nil);
     return;
   }
@@ -2820,10 +2747,6 @@ static PaSaveError pa_encodeViaDecodeFile(
         err = pa_saveFail("AUDIO_SAVE_ENCODE_FAILED", e.what());
       }
 
-      {
-        std::lock_guard<std::mutex> lk(g_pa_saveCancelMutex);
-        g_pa_saveCancelFlags.erase(opId);
-      }
 
       [rh cleanup];
 
@@ -2855,13 +2778,7 @@ static PaSaveError pa_encodeViaDecodeFile(
                  reject:(RCTPromiseRejectBlock)reject
 {
   std::string opId = [operationId UTF8String];
-  {
-    std::lock_guard<std::mutex> lock(g_pa_saveCancelMutex);
-    auto it = g_pa_saveCancelFlags.find(opId);
-    if (it != g_pa_saveCancelFlags.end()) {
-      it->second->store(true);
-    }
-  }
+  sherpaonnx::cancel::Cancel(opId);
   resolve(nil);
 }
 
@@ -2976,12 +2893,8 @@ static PaSaveError pa_encodeViaDecodeFile(
   }
 
   // Register cancel flag + ingest status
-  auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
+  auto cancelFlag = PaRegisterCancel(opId, sherpaonnx::cancel::Group::kDecode);
   std::string ingestId = pa_generate_id("ingest");
-  {
-    std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
-    g_pa_decodeCancelFlags[opId] = cancelFlag;
-  }
   auto status = std::make_shared<PaFileIngestStatus>();
   {
     std::lock_guard<std::mutex> lock(g_pa_fileIngestMutex);
@@ -2993,10 +2906,6 @@ static PaSaveError pa_encodeViaDecodeFile(
   NSString *errCode = nil, *errMsg = nil;
   FileIOReadHandle *readHandle = [FileIOResolver resolveSource:source error:&errCode message:&errMsg];
   if (!readHandle) {
-    {
-      std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
-      g_pa_decodeCancelFlags.erase(opId);
-    }
     {
       std::lock_guard<std::mutex> lock(g_pa_fileIngestMutex);
       g_pa_fileIngestStatuses.erase(ingestId);
@@ -3186,10 +3095,6 @@ static PaSaveError pa_encodeViaDecodeFile(
 
     // Cleanup
     {
-      std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
-      g_pa_decodeCancelFlags.erase(opId);
-    }
-    {
       std::lock_guard<std::mutex> lock(g_pa_fileIngestMutex);
       g_pa_ingestingLiveBuffers.erase(liveBufId);
     }
@@ -3244,13 +3149,7 @@ static PaSaveError pa_encodeViaDecodeFile(
               reject:(RCTPromiseRejectBlock)reject
 {
   std::string opId = [operationId UTF8String];
-  {
-    std::lock_guard<std::mutex> lock(g_pa_decodeCancelMutex);
-    auto it = g_pa_decodeCancelFlags.find(opId);
-    if (it != g_pa_decodeCancelFlags.end()) {
-      it->second->store(true);
-    }
-  }
+  sherpaonnx::cancel::Cancel(opId);
   resolve(nil);
 }
 

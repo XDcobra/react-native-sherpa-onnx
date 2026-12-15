@@ -123,6 +123,28 @@ static inline void SherpaRejectInit(RCTPromiseRejectBlock reject, NSString *init
 }
 
 /**
+ * Rejects a failed init with the code the shared C++ chose (common/init/SoInitError.h through the
+ * module's code row; the bridge writes no code of its own): a `<MODULE>_PROVIDER_FAILED` gets
+ * `userInfo` { provider, phase: 'init', attempts }, every other code `{ attempts }` (empty without
+ * a report, e.g. an invalid option or a busy instance).
+ */
+static inline void SherpaRejectInitFailure(RCTPromiseRejectBlock reject, const char *code,
+                                           const std::string &message, const std::string &report) {
+  NSString *c = [NSString stringWithUTF8String:code ?: ""] ?: @"";
+  NSString *m = [NSString stringWithUTF8String:message.c_str()] ?: c;
+  NSArray *attempts = SherpaProviderAttempts(report);
+  if (sherpaonnx::IsProviderFailedCode(std::string(code ?: ""))) {
+    NSDictionary *parsed = SherpaParseProviderReport(report);
+    NSString *provider = [parsed[@"provider"] isKindOfClass:[NSString class]] ? parsed[@"provider"] : @"unknown";
+    reject(c, m, SherpaProviderError(c, m, std::string([provider UTF8String] ?: ""), @"init", attempts));
+    return;
+  }
+  reject(c, m, [NSError errorWithDomain:@"SherpaOnnx"
+                                   code:0
+                               userInfo:@{NSLocalizedDescriptionKey : m, @"attempts" : attempts}]);
+}
+
+/**
  * Rejects an init that ran out of memory with `code` (`<MODULE>_OUT_OF_MEMORY`): `userInfo`
  * `{ attempts }` lists what was tried (empty without a report). The list ends there, so
  * there is no `provider` or `phase`.

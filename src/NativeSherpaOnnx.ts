@@ -87,22 +87,23 @@ export type TtsInitBridgeOptions = {
 
 /** `initializeVad(instanceId, options)` — streaming VAD. */
 export type VadInitBridgeOptions = {
+  // The envelope (shared by every engine init; common/init/SoInitRequest.h).
   initMode?: string;
   modelDir?: string;
   /** Resolved path map (`model`); NSDictionary / ReadableMap at native boundary. */
   modelPaths?: Object;
   quantization?: string;
   modelType: string;
-  sampleRate?: number;
-  threshold?: number;
-  silenceDurationMs?: number;
-  speechDurationMs?: number;
-  minSpeechDurationMs?: number;
-  maxSpeechDurationS?: number;
-  windowSize?: number;
-  provider?: string;
+  // The option rows (public names, the keys of kVadInitRows in vad/sherpa-onnx-vad-init.h).
   numThreads?: number;
+  provider?: string;
   debug?: boolean;
+  sampleRate?: number;
+  scoreThreshold?: number;
+  minSpeechDurationMs?: number;
+  minSilenceDurationMs?: number;
+  maxSpeechDurationMs?: number;
+  windowSize?: number;
 };
 
 /** `initializeEnhancement` / `initializeStreamingEnhancement(instanceId, options)`. */
@@ -148,7 +149,6 @@ export type SpeakerEmbeddingInitBridgeOptions = {
 export type DiarizationInitBridgeOptions = {
   segmentationModel: string;
   embeddingModel: string;
-  quantization?: string;
   windowShiftRatio?: number;
   numClusters?: number;
   threshold?: number;
@@ -164,8 +164,12 @@ export type DiarizationInitBridgeOptions = {
 
 /** `initializeLanguageId(instanceId, options)`. */
 export type LanguageIdInitBridgeOptions = {
-  encoder: string;
-  decoder: string;
+  initMode?: string;
+  modelDir?: string;
+  /** Resolved path map (`encoder`, `decoder`); NSDictionary / ReadableMap at native boundary. */
+  modelPaths?: Object;
+  quantization?: string;
+  modelType: string;
   tailPaddings?: number;
   numThreads?: number;
   provider?: string;
@@ -305,15 +309,26 @@ export type PunctuationInitBridgeOptions = {
   debug?: boolean;
 };
 
-/** `initializeAlignment(instanceId, options)`. All fields are optional: without `modelPath` the engine has no model. */
+/**
+ * `initializeAlignment(instanceId, options)`. Every field is optional: an init without `modelDir`
+ * and `modelPaths` is an engine without a model. The keys are the envelope of every engine init
+ * plus the alignment options.
+ */
 export type AlignmentInitBridgeOptions = {
-  /** Absolute path of the alignment ONNX model. */
-  modelPath?: string;
-  /** Absolute path of the model's vocab.json (otherwise a sidecar next to the model, else the baked English defaults). */
-  vocabPath?: string;
+  /** `'auto'` (default) detects the model in `modelDir`; `'custom'` takes `modelPaths`. */
+  initMode?: string;
+  /** Model folder (auto). */
+  modelDir?: string;
+  /** Resolved absolute path map of a custom init: `model` (required), `vocab` (optional vocab.json). */
+  modelPaths?: Object;
+  /** `'wav2vec2'` (custom: required; auto: optional hint). */
+  modelType?: string;
+  /** Quantization preference of the auto detection. */
+  quantization?: string;
+  /** ONNX Runtime intra-op threads: unset = 0 = ONNX Runtime's own choice, otherwise a whole number >= 1. */
+  numThreads?: number;
   /** Encoded provider request (`encodeProviderRequest`). */
   provider?: string;
-  numThreads?: number;
 };
 
 /** `initializeOcr(instanceId, options)`. */
@@ -385,26 +400,7 @@ export type OcrDetectNativeResult = {
   modelType?: string;
   family?: string;
   detectedModels?: Array<{ type: string; modelDir: string }>;
-  paths?: {
-    det?: string;
-    rec?: string;
-    cls?: string;
-    rec_dict?: string;
-    /** `ocr_manifest.json` — doctr and doc_vlm. */
-    manifest?: string;
-    vision_encoder?: string;
-    vision_encoder_data?: string;
-    embed_tokens?: string;
-    embed_tokens_data?: string;
-    embedding?: string;
-    embedding_data?: string;
-    decoder?: string;
-    decoder_data?: string;
-    tokenizer?: string;
-    patch_embed?: string;
-    patch_embed_data?: string;
-    pos_embed?: string;
-  };
+  paths?: Object;
   detectionSources?: string[];
   /** Curated / heuristic language rows from native detect. */
   languages?: NativePublicLanguageRow[];
@@ -573,7 +569,7 @@ export interface Spec extends TurboModule {
    * Initialize OnlineRecognizer for streaming STT (single options object to avoid iOS TurboModule marshalling crash with many args).
    * @param instanceId - Unique ID for this engine instance (from createStreamingStt)
    * @param options - All init options (modelDir, modelType, enableEndpoint, decodingMethod, maxActivePaths, and optional endpoint/rule params).
-   *   `options.dither`: **Android** only; **iOS** ignores it (native `FeatureConfig` has no dither field).
+   *   `options.dither`: accepted; currently has no effect on either platform (native `FeatureConfig` has no dither field).
    * @returns `{ success: true }` on success, or `{ success: false, error?: string }` on structured native failure.
    */
   initializeStreamingStt(
@@ -2223,13 +2219,19 @@ export interface Spec extends TurboModule {
   // ==================== Alignment / Subtitle Methods ====================
 
   /**
-   * Create an alignment engine. With `options.modelPath` the engine owns its alignment model
-   * (an ONNX Runtime session, built here under `options.provider`, with `options.vocabPath` and
-   * `options.numThreads`) until `destroyAlignment`; without it the engine runs the modes that
-   * need no model. Rejects like the other engines' init: `ALIGNMENT_PROVIDER_FAILED` (phase
-   * `init`) / `ALIGNMENT_INIT_FAILED` / `ALIGNMENT_OUT_OF_MEMORY`, each with `userInfo.attempts`.
-   * A `options.vocabPath` that cannot be read or is not a usable vocabulary is an
-   * `ALIGNMENT_INIT_FAILED` (empty attempts), not a silent switch to the English defaults.
+   * Create (or re-init) an alignment engine. With `options.modelDir` (auto) or `options.modelPaths`
+   * (custom) the engine owns its alignment model (an ONNX Runtime session, built here under
+   * `options.provider` with `options.numThreads`: unset, 0 or negative lets ONNX Runtime choose, a
+   * value that is not whole is invalid) until `destroyAlignment`; without them the
+   * engine runs the modes that need no model. One native call: the shared resolve (rows, kind,
+   * detection with `options.quantization`, custom path validation) runs before anything is
+   * released. Initializing an id that already exists is a re-init (the old model is released
+   * before the new one loads). Rejects like the other engines' init: `ALIGNMENT_INVALID_ARGUMENT` /
+   * `ALIGNMENT_PROVIDER_FAILED` (phase `init`) / `ALIGNMENT_INIT_FAILED` / `ALIGNMENT_OUT_OF_MEMORY`
+   * / `ALIGNMENT_INSTANCE_BUSY`, each init failure with `userInfo.attempts`. A vocabulary that
+   * cannot be read or is not a usable vocabulary is an `ALIGNMENT_INIT_FAILED` (empty attempts),
+   * not a silent switch to the English defaults. Resolves with the model facts, `vocabPath`
+   * included (the vocabulary the detection found, for the romanizer profile).
    */
   initializeAlignment(
     instanceId: string,
@@ -2241,6 +2243,8 @@ export interface Spec extends TurboModule {
   ): Promise<{
     instanceId: string;
     hasModel: boolean;
+    /** Absolute path of the vocab.json in use; empty / absent when the engine uses the English defaults. */
+    vocabPath?: string;
     /** Execution provider that runs: the bare name of the attempt that created the model (cpu, coreml, ...). Set with a model. */
     executionProvider?: string;
     providerAttempts?: Array<{
@@ -2253,10 +2257,11 @@ export interface Spec extends TurboModule {
   }>;
 
   /**
-   * Free the engine's model at once. A native call that runs keeps its own reference and
-   * finishes (the memory goes when it returns); a call that has not started, or starts later,
-   * rejects with `ALIGNMENT_DESTROYED`, on both platforms. The JS engine waits for its own
-   * calls before it calls this. An unknown id resolves.
+   * Destroy, deferred-free: the id is gone at once, a native call that runs keeps its engine and
+   * finishes (the model is freed when it returns); a call that has not started, or starts later,
+   * rejects with `ALIGNMENT_INSTANCE_NOT_FOUND`, on both platforms. Never waits and is never
+   * `ALIGNMENT_INSTANCE_BUSY`. The JS engine waits for its own calls before it calls this. An
+   * unknown id resolves; a blank id is `ALIGNMENT_INVALID_ARGUMENT`.
    */
   destroyAlignment(instanceId: string): Promise<void>;
 
@@ -2344,10 +2349,7 @@ export interface Spec extends TurboModule {
     error?: string;
     detectedModels: Array<{ type: string; modelDir: string }>;
     modelType?: string;
-    paths?: {
-      model?: string;
-      vocab?: string;
-    };
+    paths?: Object;
     /** Raw heuristic language tags from folder name (catalog). */
     languages?: NativePublicLanguageRow[];
     /** fp16, int8, int8-quantized, unknown — from name heuristics. */
@@ -2468,11 +2470,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      model?: string;
-      enrollModel?: string;
-      chunkModel?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
@@ -2492,11 +2490,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      vocals?: string;
-      accompaniment?: string;
-      model?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
@@ -2517,9 +2511,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      model?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
@@ -2540,10 +2532,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      model?: string;
-      metadata?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
@@ -2564,10 +2553,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      encoder?: string;
-      decoder?: string;
-    };
+    paths?: Object;
   }>;
 
   /** Online keyword spotting transducer model detection. */
@@ -2585,13 +2571,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      encoder?: string;
-      decoder?: string;
-      joiner?: string;
-      tokens?: string;
-      keywords?: string;
-    };
+    paths?: Object;
   }>;
 
   /** Offline audio tagging model detection (zipformer / CED + labels CSV). */
@@ -2609,10 +2589,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      model?: string;
-      labels?: string;
-    };
+    paths?: Object;
   }>;
 
   /** Initialize an offline audio tagging engine instance. */
@@ -3076,9 +3053,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      model?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
@@ -3099,11 +3074,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      ct_transformer?: string;
-      cnn_bilstm?: string;
-      bpe_vocab?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
@@ -3624,7 +3595,9 @@ export interface Spec extends TurboModule {
   ): Promise<ExtractArchiveResult>;
 
   /**
-   * Cancel an in-progress extraction for the given `operationId`.
+   * Cancel an extraction for the given `operationId`: a running one resolves `paused`, and so does
+   * one that was called but has not started yet (`lastEntryIndex = skipEntries - 1`). A cancel of an
+   * id that is not running (finished or never called) is ignored.
    */
   cancelExtraction(operationId: string): Promise<void>;
 
@@ -3638,6 +3611,17 @@ export interface Spec extends TurboModule {
    * Compute SHA-256 of a file and return the hex digest.
    */
   computeFileSha256(filePath: string): Promise<string>;
+
+  /**
+   * Remove a file, a symbolic link or a directory with everything below it, never following a
+   * symbolic link (a link is removed, not what it points to). The SDK's one delete of model and
+   * download paths. Resolves also when nothing is there; rejects with FILEIO_INVALID_ARGUMENT,
+   * FILEIO_PERMISSION_DENIED or FILEIO_WRITE_FAILED (the first failing entry). A path with a NUL
+   * character, or an empty one, or one ending in `.` / `..`, rejects with FILEIO_INVALID_ARGUMENT.
+   *
+   * @internal Used by the SDK's own download code; not part of the public API.
+   */
+  removeFileTree(path: string): Promise<void>;
 
   // ==================== Helper - Audio save ====================
 

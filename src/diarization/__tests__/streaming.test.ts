@@ -40,26 +40,30 @@ jest.mock('../../detect/validateCustomModelPaths', () => {
   };
 });
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveModelFileSources: jest.fn(async (sources: Record<string, unknown>) => {
-    const out: Record<string, string> = {};
-    for (const [key, value] of Object.entries(sources)) {
-      const path = (value as { path?: string })?.path;
-      if (path) out[key] = path;
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      files: jest.fn(async (sources: Record<string, unknown>) => {
+        const out: Record<string, string> = {};
+        for (const [key, value] of Object.entries(sources)) {
+          const path = (value as { path?: string })?.path;
+          if (path) out[key] = path;
+        }
+        return out;
+      }),
+      detect: jest.fn(async () => ({
+        modelDir: '/models/sortformer',
+        assetName: 'sortformer-streaming',
+      })),
+      dir: jest.fn(async (src: unknown) => {
+        if (typeof src === 'object' && src && 'path' in src) {
+          return (src as { path: string }).path;
+        }
+        return '/models/sortformer';
+      }),
     }
-    return out;
-  }),
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/sortformer',
-    assetName: 'sortformer-streaming',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async (src: unknown) => {
-    if (typeof src === 'object' && src && 'path' in src) {
-      return (src as { path: string }).path;
-    }
-    return '/models/sortformer';
-  }),
-}));
+  )
+);
 
 jest.mock('../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: jest.fn((val: unknown) =>
@@ -370,10 +374,10 @@ describe('createStreamingDiarization', () => {
     (SherpaOnnx.feedStreamingDiarization as jest.Mock).mockResolvedValue({
       success: false,
       error: 'gone',
-      errorCode: 'DIARIZATION_NOT_INITIALIZED',
+      errorCode: 'DIARIZATION_INSTANCE_NOT_FOUND',
     });
     await expect(engine.feed('off_audio_1')).rejects.toMatchObject({
-      code: 'DIARIZATION_NOT_INITIALIZED',
+      code: 'DIARIZATION_INSTANCE_NOT_FOUND',
     });
     await engine.destroy();
     await expect(engine.feed('off_audio_1')).rejects.toMatchObject({
@@ -463,10 +467,10 @@ describe('createStreamingDiarization', () => {
     (SherpaOnnx.feedStreamingDiarization as jest.Mock).mockResolvedValue({
       success: false,
       error: 'gone',
-      errorCode: 'DIARIZATION_NOT_INITIALIZED',
+      errorCode: 'DIARIZATION_INSTANCE_NOT_FOUND',
     });
     const err = await engine.feed('off_audio_1').catch((e: unknown) => e);
-    expect(err).toMatchObject({ code: 'DIARIZATION_NOT_INITIALIZED' });
+    expect(err).toMatchObject({ code: 'DIARIZATION_INSTANCE_NOT_FOUND' });
     expect((err as { userInfo?: unknown }).userInfo).toBeUndefined();
   });
 

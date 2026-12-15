@@ -1,4 +1,5 @@
 import {
+  DeviceEventEmitter,
   NativeEventEmitter,
   NativeModules,
   Platform,
@@ -8,9 +9,11 @@ import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
   appendFile,
+  copyFile,
   exists,
   mkdir,
   moveFile,
+  readDir,
   unlink,
   readFile,
   stat,
@@ -42,6 +45,7 @@ import {
   createEmptyOfflineAudioBuffer,
   createOfflineAudioBufferFromFile,
   createOfflineAudioBufferFromLive,
+  createOfflineAudioBufferFromSamples,
   finalizeLiveAudioBuffer,
   getLiveAudioBufferSamplesSlice,
   getOfflineAudioBufferSamplesSlice,
@@ -51,19 +55,25 @@ import {
   type OfflineAudioBufferRef,
 } from 'react-native-sherpa-onnx/audiobuffer';
 import { saveAudioAsFile } from 'react-native-sherpa-onnx/audio';
-import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
+import {
+  createOfflineImageBufferFromFiles,
+  releasePipelineImageBuffer,
+} from 'react-native-sherpa-onnx/imagebuffer';
 import {
   createEmptyLiveTextBuffer,
+  createEmptyOfflineTextBuffer,
   createOfflineTextBufferFromLive,
   createOfflineTextBufferFromText,
   finalizeLiveTextBuffer,
   getOfflineTextBufferTextSlice,
+  getPipelineTextBufferInfo,
   releasePipelineTextBuffer,
 } from 'react-native-sherpa-onnx/textbuffer';
 import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import {
   detectModel,
   getCustomModelPathRequirements,
+  resolveFileSource,
 } from 'react-native-sherpa-onnx/detect';
 import { setDebugQnnSimulation } from 'react-native-sherpa-onnx/diagnostics';
 import {
@@ -79,38 +89,61 @@ import {
   type ProviderAttempt,
   type ProviderRequest,
 } from 'react-native-sherpa-onnx/provider';
-import { createStreamingVad } from 'react-native-sherpa-onnx/vad';
+import {
+  createStreamingVad,
+  detectVadModel,
+} from 'react-native-sherpa-onnx/vad';
+import { createAlignment } from 'react-native-sherpa-onnx/alignment';
 import {
   createEmptyLiveSegmentBuffer,
+  createEmptyOfflineSegmentBuffer,
+  createOfflineSegmentBufferFromLive,
   finalizeLiveSegmentBuffer,
+  getLiveSegmentBufferSegmentCount,
+  getLiveSegmentBufferSegments,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
-import { createKws } from 'react-native-sherpa-onnx/kws';
-import { createTts } from 'react-native-sherpa-onnx/tts';
+import { createKws, detectKwsModel } from 'react-native-sherpa-onnx/kws';
+import { createTts, detectTtsModel } from 'react-native-sherpa-onnx/tts';
 import {
   createStreamingStt,
   createStt,
+  detectSttModel,
   type SttConcreteModelType,
   type SttCustomConfig,
 } from 'react-native-sherpa-onnx/stt';
 import {
   createEnhancement,
   createStreamingEnhancement,
+  detectEnhancementModel,
 } from 'react-native-sherpa-onnx/enhancement';
 import {
   createPunctuation,
   createStreamingPunctuation,
+  detectPunctuationModel,
 } from 'react-native-sherpa-onnx/punctuation';
-import { createAudioTagging } from 'react-native-sherpa-onnx/audio-tagging';
+import {
+  createAudioTagging,
+  detectAudioTaggingModel,
+} from 'react-native-sherpa-onnx/audio-tagging';
 import { createSpeakerIdentification } from 'react-native-sherpa-onnx/speaker-identification';
-import { createLanguageId } from 'react-native-sherpa-onnx/language-identification';
-import { createOcr } from 'react-native-sherpa-onnx/ocr';
-import { createSeparation } from 'react-native-sherpa-onnx/separation';
+import { detectSpeakerEmbeddingModel } from 'react-native-sherpa-onnx/speaker-embedding';
+import {
+  createLanguageId,
+  detectLanguageIdModel,
+} from 'react-native-sherpa-onnx/language-identification';
+import { createOcr, detectOcrModel } from 'react-native-sherpa-onnx/ocr';
+import {
+  createSeparation,
+  detectSeparationModel,
+} from 'react-native-sherpa-onnx/separation';
 import {
   createDiarization,
   createStreamingDiarization,
+  detectDiarizationModel,
 } from 'react-native-sherpa-onnx/diarization';
 import { getBundledModelFileSource } from './modelConfig';
+import { bundledEnUsTtsLexicon } from './utils/enUsTtsLexicon';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 // The text orchestrator has no public entry point of its own (punctuation
 // needs a model); the check drives it straight from the library sources.
@@ -2978,17 +3011,17 @@ async function errorCodeChecks(): Promise<CaseResult[]> {
     [
       'tts_sample_rate_unknown',
       () => native.getTtsSampleRate('tts_release_check_none'),
-      'TTS_NOT_INITIALIZED',
+      'TTS_INSTANCE_NOT_FOUND',
     ],
     [
       'tts_num_speakers_unknown',
       () => native.getTtsNumSpeakers('tts_release_check_none'),
-      'TTS_NOT_INITIALIZED',
+      'TTS_INSTANCE_NOT_FOUND',
     ],
     [
       'diarization_stream_flush_unknown',
       () => native.flushStreamingDiarization('diar_release_check_none'),
-      'DIARIZATION_NOT_INITIALIZED',
+      'DIARIZATION_INSTANCE_NOT_FOUND',
     ],
     [
       'diarization_stream_feed_no_id',
@@ -3004,17 +3037,28 @@ async function errorCodeChecks(): Promise<CaseResult[]> {
           'seg_off_release_check_none',
           {}
         ),
+      'VAD_INSTANCE_NOT_FOUND',
+    ],
+    [
+      'vad_offline_blank_instance',
+      () =>
+        native.runVadOffline(
+          '',
+          'off_release_check_none',
+          'seg_off_release_check_none',
+          {}
+        ),
       'VAD_INVALID_ARGUMENT',
     ],
     [
       'separation_sample_rate_unknown',
       () => native.getSeparationSampleRate('sep_release_check_none'),
-      'SEPARATION_INVALID_ARGUMENT',
+      'SEPARATION_INSTANCE_NOT_FOUND',
     ],
     [
       'enhancement_sample_rate_unknown',
       () => native.getEnhancementSampleRate('enh_release_check_none'),
-      'ENHANCEMENT_INVALID_ARGUMENT',
+      'ENHANCEMENT_INSTANCE_NOT_FOUND',
     ],
     [
       'tts_sample_rate_no_id',
@@ -3030,7 +3074,7 @@ async function errorCodeChecks(): Promise<CaseResult[]> {
           'seg_live_release_check_none',
           {}
         ),
-      'DIARIZATION_NOT_INITIALIZED',
+      'DIARIZATION_INSTANCE_NOT_FOUND',
     ],
   ];
   const cases: CaseResult[] = [];
@@ -4580,15 +4624,206 @@ async function providerChecks(): Promise<CaseResult[]> {
 const STREAMING_STT_TAIL_MODEL =
   'sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06';
 
-/** The text a streaming STT session writes for `pcm` (16 kHz mono). */
-async function streamingSttTextOfPcm(
-  modelPath: string,
-  pcm: Float32Array
-): Promise<string> {
+type LivePayload = Record<string, unknown>;
+
+// Compare raw bridge events with live_event_payload_goldens.txt. The public callbacks
+// normalize fields and suppress duplicate segment indices, which would hide wire errors.
+function livePayloadShape(
+  event: LivePayload,
+  strings: string[],
+  numbers: string[]
+): boolean {
+  return (
+    Object.keys(event).length === strings.length + numbers.length &&
+    strings.every((key) => typeof event[key] === 'string') &&
+    numbers.every((key) => Number.isFinite(event[key]))
+  );
+}
+
+function observeLivePayloads(textId: string, segmentId?: string) {
+  const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
+  const partials: LivePayload[] = [];
+  const commits: LivePayload[] = [];
+  const segments: LivePayload[] = [];
+  const subscriptions = [
+    emitter.addListener('pipelineLiveTextPartial', (raw: unknown) => {
+      const e = raw as LivePayload;
+      if (e?.liveBufferId === textId) partials.push(e);
+    }),
+    emitter.addListener('pipelineLiveTextSegmentAppended', (raw: unknown) => {
+      const e = raw as LivePayload;
+      if (e?.liveBufferId === textId) commits.push(e);
+    }),
+  ];
+  if (segmentId) {
+    subscriptions.push(
+      emitter.addListener('pipelineLiveSegmentAppended', (raw: unknown) => {
+        const e = raw as LivePayload;
+        if (e?.segmentBufferId === segmentId) segments.push(e);
+      })
+    );
+  }
+  return {
+    remove() {
+      for (const subscription of subscriptions) subscription.remove();
+    },
+    async checks(prefix: string): Promise<CaseResult[]> {
+      const info = await getPipelineTextBufferInfo(textId);
+      if (info.kind !== 'liveTextBuffer') throw new Error('Expected live text');
+      const count = segmentId
+        ? await getLiveSegmentBufferSegmentCount(segmentId)
+        : 0;
+      const records =
+        segmentId && count
+          ? await getLiveSegmentBufferSegments(segmentId, 0, count)
+          : [];
+      // Completion can beat main-queue delivery. Wait for the final events, then
+      // leave the listeners up for late duplicates from a second emit path.
+      for (let i = 0; i < 100; i++) {
+        if (
+          partials[partials.length - 1]?.revision === info.revision &&
+          commits.length >= info.segmentCount &&
+          segments.length >= count
+        )
+          break;
+        await sleep(20);
+      }
+      await sleep(100);
+      const revisions = partials.map((e) => e.revision);
+      const indices = commits.map((e) => e.segmentIndex);
+      const rows: CaseResult[] = [
+        {
+          name: `${prefix}_text_partial_payload`,
+          ok:
+            partials.length > 0 &&
+            partials.every((e) =>
+              livePayloadShape(
+                e,
+                ['liveBufferId', 'source'],
+                ['utf16Length', 'revision']
+              )
+            ),
+          observed: partials.length,
+        },
+        {
+          name: `${prefix}_text_partial_revisions_strictly_increasing`,
+          ok:
+            revisions.length > 0 &&
+            revisions.every(
+              (r, i) =>
+                typeof r === 'number' && r > (i ? Number(revisions[i - 1]) : 0)
+            ),
+          revisions,
+        },
+        {
+          name: `${prefix}_text_partial_final_revision`,
+          ok:
+            revisions.length > 0 &&
+            revisions[revisions.length - 1] === info.revision,
+          revision: info.revision,
+          last: revisions[revisions.length - 1],
+        },
+        {
+          name: `${prefix}_text_segment_appended_payload`,
+          ok:
+            commits.length > 0 &&
+            commits.every((e) =>
+              livePayloadShape(
+                e,
+                ['liveBufferId', 'source'],
+                ['totalSegments', 'segmentIndex', 'utf16Length']
+              )
+            ),
+          observed: commits.length,
+        },
+        {
+          name: `${prefix}_text_segment_appended_once_per_commit`,
+          ok:
+            info.segmentCount > 0 &&
+            indices.length === info.segmentCount &&
+            indices.every((_, i) => indices.includes(i)),
+          expected: info.segmentCount,
+          indices,
+        },
+      ];
+      if (segmentId) {
+        rows.push(
+          {
+            name: `${prefix}_segment_appended_payload`,
+            ok:
+              segments.length > 0 &&
+              segments.every((e) => {
+                const record = records.find((r) => r.id === e.segmentId);
+                return (
+                  record !== undefined &&
+                  livePayloadShape(
+                    e,
+                    [
+                      'segmentBufferId',
+                      'segmentId',
+                      'kind',
+                      'sourceAudioBufferId',
+                      'reason',
+                      'source',
+                    ],
+                    [
+                      'segmentIndex',
+                      'totalSegments',
+                      'startSample',
+                      'endSample',
+                      'sampleRate',
+                      'durationUs',
+                      'createdAtMs',
+                      ...(record.confidence == null ? [] : ['confidence']),
+                    ]
+                  )
+                );
+              }),
+            observed: segments.length,
+          },
+          {
+            name: `${prefix}_segment_appended_once_per_commit`,
+            ok:
+              count > 0 &&
+              records.length === count &&
+              segments.length === count &&
+              records.every((r, i) =>
+                segments.some(
+                  (e) => e.segmentIndex === i && e.segmentId === r.id
+                )
+              ),
+            expected: count,
+            indices: segments.map((e) => e.segmentIndex),
+          }
+        );
+      }
+      return rows;
+    },
+  };
+}
+
+/** What a streaming STT session wrote for `pcm`. */
+type StreamingSttRun = { text: string; segmentCount: number };
+
+/**
+ * Runs a streaming STT session over `pcm` (16 kHz mono). `enableEndpoint` is passed only when the
+ * run sets it (omitted = the native default); `chunkSize` is the pipeline chunk (omitted = native).
+ */
+async function streamingSttRun(
+  modelSource: FileSource,
+  pcm: Float32Array,
+  opts: {
+    enableEndpoint?: boolean;
+    chunkSize?: number;
+    eventChecks?: CaseResult[];
+  } = {}
+): Promise<StreamingSttRun> {
   const engine = await createStreamingStt({
-    modelSource: { kind: 'fs', path: modelPath },
+    modelSource,
     modelType: 'auto',
-    enableEndpoint: false,
+    ...(opts.enableEndpoint === undefined
+      ? {}
+      : { enableEndpoint: opts.enableEndpoint }),
   });
   let audioIn:
     | Awaited<ReturnType<typeof createEmptyLiveAudioBuffer>>
@@ -4599,15 +4834,24 @@ async function streamingSttTextOfPcm(
   let offline:
     | Awaited<ReturnType<typeof createOfflineTextBufferFromLive>>
     | undefined;
+  let events: ReturnType<typeof observeLivePayloads> | undefined;
   try {
     audioIn = await createEmptyLiveAudioBuffer({
       sampleRate: 16000,
       channelCount: 1,
     });
-    textOut = await createEmptyLiveTextBuffer({ maxSegments: 64 });
-    const pipeline = await engine.transcribe(audioIn, textOut, {
-      chunkSize: 3200,
+    textOut = await createEmptyLiveTextBuffer({
+      maxSegments: 64,
+      ...(opts.eventChecks
+        ? { streamEvents: { partial: { enabled: true, minIntervalMs: 50 } } }
+        : {}),
     });
+    if (opts.eventChecks) events = observeLivePayloads(textOut.bufferId);
+    const pipeline = await engine.transcribe(
+      audioIn,
+      textOut,
+      opts.chunkSize === undefined ? undefined : { chunkSize: opts.chunkSize }
+    );
     // 0.1 s pieces, as a recording would deliver them.
     for (let at = 0; at < pcm.length; at += 1600) {
       appendSamplesToLiveAudioBuffer(audioIn, pcm.slice(at, at + 1600), 16000);
@@ -4615,12 +4859,23 @@ async function streamingSttTextOfPcm(
     await finalizeLiveAudioBuffer(audioIn);
     await pipeline.completed;
     await finalizeLiveTextBuffer(textOut);
+    if (events && opts.eventChecks) {
+      opts.eventChecks.push(...(await events.checks('stt_stream')));
+    }
+    const liveInfo = await getPipelineTextBufferInfo(textOut);
+    const segmentCount =
+      liveInfo.kind === 'liveTextBuffer' ? liveInfo.segmentCount : 0;
     offline = await createOfflineTextBufferFromLive(textOut);
     const length = offline.info.utf16Length;
-    return length > 0
-      ? await getOfflineTextBufferTextSlice(offline, 0, length)
-      : '';
+    return {
+      text:
+        length > 0
+          ? await getOfflineTextBufferTextSlice(offline, 0, length)
+          : '',
+      segmentCount,
+    };
   } finally {
+    events?.remove();
     if (offline)
       await releasePipelineTextBuffer(offline).catch(() => undefined);
     if (textOut)
@@ -4629,6 +4884,19 @@ async function streamingSttTextOfPcm(
       await releasePipelineAudioBuffer(audioIn).catch(() => undefined);
     await engine.destroy().catch(() => undefined);
   }
+}
+
+/** The text a streaming STT session writes for `pcm`: no endpoint detection, chunk 3200. */
+async function streamingSttTextOfPcm(
+  modelPath: string,
+  pcm: Float32Array
+): Promise<string> {
+  return (
+    await streamingSttRun({ kind: 'fs', path: modelPath }, pcm, {
+      enableEndpoint: false,
+      chunkSize: 3200,
+    })
+  ).text;
 }
 
 /**
@@ -4696,6 +4964,3574 @@ async function streamingSttTailChecks(): Promise<CaseResult[]> {
 }
 
 /**
+ * STT model options (parsed once in shared native code with their types kept), on the bundled
+ * Whisper tiny:
+ * - `tailPaddings: 12345678` (a number the old text round trip turned into 1 on Android) creates the
+ *   engine and it transcribes the clip;
+ * - an empty block `whisper: {}` is the same as none (the transcript equals a run without a block);
+ * - a value of the wrong type, an integer option that is not a whole number (1.5), a whole number
+ *   outside the 32-bit range and an array value reject the init with `STT_INVALID_ARGUMENT` that
+ *   names the key.
+ * The large-number row is a smoke test only (the engine accepts it and runs): that the value arrives
+ * unchanged is proven by the host test `stt_model_options_host_test` (seed 123456789).
+ */
+async function sttModelOptionsChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const modelSource = getBundledModelFileSource('sherpa-onnx-whisper-tiny');
+  const transcribeClip = async (modelOptions: any): Promise<string> => {
+    const engine = await createStt({
+      modelSource,
+      quantization: 'int8',
+      modelOptions,
+    });
+    let clip: OfflineAudioBufferRef | undefined;
+    let textOut:
+      | Awaited<ReturnType<typeof createEmptyOfflineTextBuffer>>
+      | undefined;
+    try {
+      clip = await createOfflineAudioBufferFromFile(
+        fileSourceFromBundledPath(TEST_AUDIO_FILES.EN_1),
+        { targetSampleRateHz: 16000 }
+      );
+      textOut = await createEmptyOfflineTextBuffer();
+      await engine.transcribe(clip, textOut);
+      const info = await getPipelineTextBufferInfo(textOut);
+      const length = info.kind === 'offlineTextBuffer' ? info.utf16Length : 0;
+      return length > 0
+        ? await getOfflineTextBufferTextSlice(textOut, 0, length)
+        : '';
+    } finally {
+      if (textOut)
+        await releasePipelineTextBuffer(textOut).catch(() => undefined);
+      if (clip) await releasePipelineAudioBuffer(clip).catch(() => undefined);
+      await engine.destroy().catch(() => undefined);
+    }
+  };
+  const rejection = async (modelOptions: any) => {
+    try {
+      await transcribeClip(modelOptions);
+      return { code: 'resolved', message: '' };
+    } catch (e) {
+      return {
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      };
+    }
+  };
+  try {
+    // Smoke only: the host test proves the value fidelity of large whole numbers.
+    const large = await transcribeClip({ whisper: { tailPaddings: 12345678 } });
+    cases.push({
+      name: 'stt_model_options_large_whole_number_smoke',
+      ok: large.trim().length > 0,
+      text: large,
+    });
+    const none = await transcribeClip(undefined);
+    const empty = await transcribeClip({ whisper: {} });
+    cases.push({
+      name: 'stt_model_options_empty_block_is_the_same_as_none',
+      ok: none.trim().length > 0 && empty === none,
+      text: empty,
+      textWithoutBlock: none,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'stt_model_options_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  }
+  const wrongType = await rejection({ whisper: { tailPaddings: 'many' } });
+  cases.push({
+    name: 'stt_model_options_wrong_type_rejects_the_init',
+    ok:
+      wrongType.code === 'STT_INVALID_ARGUMENT' &&
+      wrongType.message.includes('tailPaddings'),
+    ...wrongType,
+  });
+  const fractional = await rejection({ whisper: { tailPaddings: 1.5 } });
+  cases.push({
+    name: 'stt_model_options_fractional_integer_rejects_the_init',
+    ok:
+      fractional.code === 'STT_INVALID_ARGUMENT' &&
+      fractional.message.includes('tailPaddings') &&
+      fractional.message.includes('must be a whole number'),
+    ...fractional,
+  });
+  const arrayValue = await rejection({ whisper: { language: ['en'] } });
+  cases.push({
+    name: 'stt_model_options_array_value_rejects_the_init',
+    ok:
+      arrayValue.code === 'STT_INVALID_ARGUMENT' &&
+      arrayValue.message.includes('language') &&
+      arrayValue.message.includes('unsupported value type'),
+    ...arrayValue,
+  });
+  const outOfRange = await rejection({ whisper: { tailPaddings: 3e9 } });
+  cases.push({
+    name: 'stt_model_options_out_of_range_rejects_the_init',
+    ok:
+      outOfRange.code === 'STT_INVALID_ARGUMENT' &&
+      outOfRange.message.includes('tailPaddings'),
+    ...outOfRange,
+  });
+  return cases;
+}
+
+/** The streaming model of the default-endpoint rows: on the device as an asset and in `provider-models`. */
+const STREAMING_STT_DEFAULTS_MODEL =
+  'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile';
+
+/**
+ * Streaming defaults owned by the shared native code (the same values on both platforms):
+ * - a session created without `enableEndpoint` commits a segment at the pause between two
+ *   utterances (clip, 2 s of silence, clip: at least two segments), and the same input with
+ *   `enableEndpoint: false` stays one segment;
+ * - a pipeline `chunkSize` of 0 (and a negative one) uses the native default and still gives text;
+ *   a chunkSize that is not a whole number (1.5) or above 30 s of audio rejects the start with
+ *   `STT_INVALID_ARGUMENT`;
+ * - a keyword spotting session started with `chunkSize: 0` or `-1` runs to its end (it used to
+ *   allocate a zero-length drain buffer on Android), within a timeout, and a fractional one rejects
+ *   the start with `KWS_INVALID_ARGUMENT`.
+ */
+async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const providerPath = `${baseDir()}/../provider-models/${STREAMING_STT_DEFAULTS_MODEL}`;
+  const modelSource: FileSource = (await exists(providerPath).catch(
+    () => false
+  ))
+    ? { kind: 'fs', path: providerPath }
+    : getBundledModelFileSource(STREAMING_STT_DEFAULTS_MODEL);
+  let clip: OfflineAudioBufferRef | undefined;
+  try {
+    clip = await createOfflineAudioBufferFromFile(
+      fileSourceFromBundledPath(TEST_AUDIO_FILES.EN_1),
+      { targetSampleRateHz: 16000 }
+    );
+    const all = getOfflineAudioBufferSamplesSlice(
+      clip,
+      0,
+      clip.info.numSamples
+    );
+    const speech = all.slice(0, Math.min(Math.round(4 * 16000), all.length));
+    // 3 s of silence between the two utterances: longer than every endpoint rule needs.
+    const twice = new Float32Array(speech.length * 2 + 3 * 16000);
+    twice.set(speech, 0);
+    twice.set(speech, speech.length + 3 * 16000);
+    const byDefault = await streamingSttRun(modelSource, twice, {
+      eventChecks: cases,
+    });
+    const noEndpoint = await streamingSttRun(modelSource, twice, {
+      enableEndpoint: false,
+    });
+    cases.push({
+      name: 'stt_stream_default_endpoint_commits_at_the_pause',
+      ok: byDefault.segmentCount >= 2 && noEndpoint.segmentCount === 1,
+      model: STREAMING_STT_DEFAULTS_MODEL,
+      defaultSegments: byDefault.segmentCount,
+      noEndpointSegments: noEndpoint.segmentCount,
+      text: byDefault.text,
+    });
+    for (const chunkSize of [0, -1]) {
+      const run = await streamingSttRun(modelSource, speech, { chunkSize });
+      cases.push({
+        name: `stt_stream_chunk_size_${
+          chunkSize < 0 ? 'negative' : 'zero'
+        }_uses_the_default`,
+        ok: run.text.trim().length > 0,
+        model: STREAMING_STT_DEFAULTS_MODEL,
+        text: run.text,
+      });
+    }
+    for (const chunkSize of [1.5, 10_000_000]) {
+      const rejected = await streamingSttRun(modelSource, speech, {
+        chunkSize,
+      }).then(
+        () => 'resolved',
+        (e) => `${codeOf(e)}`
+      );
+      cases.push({
+        name: `stt_stream_chunk_size_${
+          chunkSize === 1.5 ? 'fractional' : 'above_30s'
+        }_rejects_the_start`,
+        ok: rejected.startsWith('STT_INVALID_ARGUMENT'),
+        model: STREAMING_STT_DEFAULTS_MODEL,
+        result: rejected,
+      });
+    }
+  } catch (e) {
+    cases.push({
+      name: 'stt_stream_defaults_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    if (clip) await releasePipelineAudioBuffer(clip).catch(() => undefined);
+  }
+
+  // KWS: a chunkSize of 0 / -1 runs to its end (within 20 s, so a stuck worker fails the row
+  // instead of hanging the run); a fractional one rejects the start.
+  const kwsRun = async (chunkSize: number): Promise<string> => {
+    let kws: Awaited<ReturnType<typeof createKws>> | undefined;
+    let audioIn:
+      | Awaited<ReturnType<typeof createEmptyLiveAudioBuffer>>
+      | undefined;
+    let textOut:
+      | Awaited<ReturnType<typeof createEmptyLiveTextBuffer>>
+      | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      kws = await createKws({
+        modelSource: getBundledModelFileSource(
+          'sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'
+        ),
+      });
+      audioIn = await createEmptyLiveAudioBuffer({
+        sampleRate: 16000,
+        channelCount: 1,
+      });
+      textOut = await createEmptyLiveTextBuffer({ maxSegments: 16 });
+      const pipeline = await kws.spot(audioIn, textOut, { chunkSize });
+      for (let at = 0; at < 10; at++) {
+        appendSamplesToLiveAudioBuffer(audioIn, new Float32Array(1600), 16000);
+      }
+      await finalizeLiveAudioBuffer(audioIn);
+      const outcome = await Promise.race([
+        pipeline.completed.then(() => 'completed'),
+        new Promise<string>((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), 20000);
+        }),
+      ]);
+      if (outcome === 'timeout') await pipeline.stop().catch(() => undefined);
+      return outcome;
+    } catch (e) {
+      return codeOf(e);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      if (textOut)
+        await releasePipelineTextBuffer(textOut).catch(() => undefined);
+      if (audioIn)
+        await releasePipelineAudioBuffer(audioIn).catch(() => undefined);
+      await kws?.destroy().catch(() => undefined);
+    }
+  };
+  for (const chunkSize of [0, -1]) {
+    const outcome = await kwsRun(chunkSize);
+    cases.push({
+      name: `kws_chunk_size_${
+        chunkSize < 0 ? 'negative' : 'zero'
+      }_runs_to_its_end`,
+      ok: outcome === 'completed',
+      result: outcome,
+    });
+  }
+  const kwsFractional = await kwsRun(1.5);
+  cases.push({
+    name: 'kws_chunk_size_fractional_rejects_the_start',
+    ok: kwsFractional === 'KWS_INVALID_ARGUMENT',
+    result: kwsFractional,
+  });
+  return cases;
+}
+
+/**
+ * The shared STT init (one C++ resolve and two lease registries, offline and streaming, for both
+ * platforms), on the bundled Whisper tiny (offline) and the streaming zipformer:
+ * - an init with no option, and with every public option set once (a negative `hotwordsScore`
+ *   passes through), loads;
+ * - an option that is not usable (not whole, negative dither) rejects with `STT_INVALID_ARGUMENT`;
+ * - a re-init with an invalid option keeps the old engine usable (resolved before any release);
+ * - a re-init whose load fails releases first and leaves the id without an engine: every use
+ *   (`setSttConfig`, `transcribe`, a live start, a streaming pipeline start) answers
+ *   `STT_INSTANCE_NOT_FOUND` (the streaming start no longer `STT_PIPELINE_INSTANCE_NOT_FOUND`),
+ *   and a later successful init of the same id works again;
+ * - a blank id is `STT_INVALID_ARGUMENT` (on an init too), an unknown id `STT_INSTANCE_NOT_FOUND`;
+ * - `quantization` is honoured on an auto init (offline: the detect echoes the chosen files;
+ *   streaming: the option is forwarded and the model loads with each preference);
+ * - the effective options echo back (the offline init reports its decoding method), the offline
+ *   text options are checked at init (`hotwordsFile` on a kind without hotwords and an unknown
+ *   `modelingUnit` reject with `STT_INVALID_ARGUMENT`), `setConfig` rejects a value that is not
+ *   usable with `STT_INVALID_ARGUMENT` and keeps a negative `blankPenalty`;
+ * - every streaming option loads once.
+ * The same codes on both platforms. The QNN rows (`qnn_engine_*`) keep their expectations.
+ */
+async function sttInitChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  const offlineSource = getBundledModelFileSource('sherpa-onnx-whisper-tiny');
+  const streamingPath = `${baseDir()}/../provider-models/${STREAMING_STT_DEFAULTS_MODEL}`;
+  const streamingSource: FileSource = (await exists(streamingPath).catch(
+    () => false
+  ))
+    ? { kind: 'fs', path: streamingPath }
+    : getBundledModelFileSource(STREAMING_STT_DEFAULTS_MODEL);
+
+  const load = async (name: string, extra: Record<string, unknown>) => {
+    let engine: Awaited<ReturnType<typeof createStt>> | undefined;
+    try {
+      engine = await createStt({
+        modelSource: offlineSource,
+        quantization: 'int8',
+        ...extra,
+      } as Parameters<typeof createStt>[0]);
+      cases.push({ name, ok: true });
+    } catch (e) {
+      cases.push({
+        name,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  const rejects = async (
+    name: string,
+    create: () => Promise<{ destroy(): Promise<void> }>,
+    expected: string
+  ) => {
+    let code = 'resolved';
+    let engine: { destroy(): Promise<void> } | undefined;
+    try {
+      engine = await create();
+    } catch (e) {
+      code = codeOf(e);
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+    cases.push({ name, ok: code === expected, got: code });
+  };
+
+  await load('stt_init_defaults_loads', {});
+  const options: Array<[string, Record<string, unknown>]> = [
+    ['num_threads', { numThreads: 2 }],
+    ['provider', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['hotwords_score_negative', { hotwordsScore: -1.5 }],
+    ['dither', { dither: 0.5 }],
+  ];
+  for (const [name, extra] of options) {
+    await load(`stt_init_option_${name}_loads`, extra);
+  }
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['negative_dither', { dither: -1 }],
+  ];
+  for (const [name, extra] of invalid) {
+    await rejects(
+      `stt_init_${name}_rejects`,
+      () =>
+        createStt({
+          modelSource: offlineSource,
+          quantization: 'int8',
+          ...extra,
+        } as Parameters<typeof createStt>[0]),
+      'STT_INVALID_ARGUMENT'
+    );
+  }
+  for (const [name, extra] of [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['negative_dither', { dither: -1 }],
+  ] as Array<[string, Record<string, unknown>]>) {
+    await rejects(
+      `stt_stream_init_${name}_rejects`,
+      () =>
+        createStreamingStt({
+          modelSource: streamingSource,
+          modelType: 'auto',
+          ...extra,
+        } as Parameters<typeof createStreamingStt>[0]),
+      'STT_INVALID_ARGUMENT'
+    );
+  }
+
+  // quantization is honoured on an auto init: the detect (the one the init runs) echoes the files
+  // it picks; the init loads with each preference, offline and streaming.
+  for (const [quant, fragment] of [
+    ['int8', '.int8.'],
+    ['fp32', ''],
+  ] as const) {
+    try {
+      const detected = await detectSttModel(offlineSource, {
+        modelType: 'auto',
+        quantization: quant,
+      });
+      const encoder = String(
+        (detected.paths as Record<string, string> | undefined)
+          ?.whisperEncoder ?? ''
+      );
+      cases.push({
+        name: `stt_init_quantization_${quant}_is_honoured_on_auto_init`,
+        ok:
+          encoder.length > 0 &&
+          (quant === 'int8'
+            ? encoder.includes(fragment)
+            : !encoder.includes('.int8.')),
+        encoder,
+      });
+    } catch (e) {
+      cases.push({
+        name: `stt_init_quantization_${quant}_is_honoured_on_auto_init`,
+        ok: false,
+        code: codeOf(e),
+      });
+    }
+    await load(`stt_init_quantization_${quant}_loads`, { quantization: quant });
+    let streamEngine:
+      | Awaited<ReturnType<typeof createStreamingStt>>
+      | undefined;
+    try {
+      streamEngine = await createStreamingStt({
+        modelSource: streamingSource,
+        modelType: 'auto',
+        quantization: quant,
+      } as Parameters<typeof createStreamingStt>[0]);
+      cases.push({
+        name: `stt_stream_init_quantization_${quant}_loads`,
+        ok: true,
+      });
+    } catch (e) {
+      cases.push({
+        name: `stt_stream_init_quantization_${quant}_loads`,
+        ok: false,
+        code: codeOf(e),
+      });
+    } finally {
+      await streamEngine?.destroy().catch(() => undefined);
+    }
+  }
+
+  // Effective options: the offline init reports the decoding method it runs (no hotwords: greedy).
+  // Hotwords on a model kind without hotwords, and an unknown modeling unit, are invalid options.
+  const hotwordsFile = `${baseDir()}/stt-hotwords-check.txt`;
+  await writeFile(hotwordsFile, 'hello world\n', 'utf8');
+  try {
+    const detected = await detectSttModel(offlineSource, {
+      modelType: 'auto',
+      quantization: 'int8',
+    });
+    const whisperPaths = (detected.paths ?? {}) as Record<string, string>;
+    const echoOptions = (extra = {}) => ({
+      initMode: 'custom',
+      modelType: 'whisper',
+      modelPaths: whisperPaths,
+      ...extra,
+    });
+    const echoId = 'stt-init-echo-check';
+    const echo = await native.initializeStt(echoId, echoOptions()).then(
+      (r: { decodingMethod?: string }) => r,
+      (e: unknown) => ({ decodingMethod: codeOf(e) })
+    );
+    cases.push({
+      name: 'stt_init_effective_decoding_method_is_echoed',
+      ok: echo.decodingMethod === 'greedy_search',
+      got: echo.decodingMethod,
+    });
+    const hotwordsOnWhisper = await native
+      .initializeStt(echoId, echoOptions({ hotwordsFile }))
+      .then(
+        () => ({ code: 'resolved', message: '' }),
+        (e: unknown) => ({
+          code: codeOf(e),
+          message: String((e as { message?: unknown })?.message ?? ''),
+        })
+      );
+    // Resolved before any release: the engine of the id answers afterwards.
+    const keptAfterHotwords = await outcome(native.setSttConfig(echoId, {}));
+    cases.push({
+      name: 'stt_init_hotwords_on_a_kind_without_hotwords_rejects',
+      ok:
+        hotwordsOnWhisper.code === 'STT_INVALID_ARGUMENT' &&
+        hotwordsOnWhisper.message.includes('STT_HOTWORDS_UNSUPPORTED') &&
+        keptAfterHotwords === 'resolved',
+      hotwordsOnWhisper,
+      keptAfterHotwords,
+    });
+    const unknownUnit = await outcome(
+      native.initializeStt(echoId, echoOptions({ modelingUnit: 'phone' }))
+    );
+    cases.push({
+      name: 'stt_init_unknown_modeling_unit_rejects',
+      ok: unknownUnit === 'STT_INVALID_ARGUMENT',
+      got: unknownUnit,
+    });
+    const missingFst = await outcome(
+      native.initializeStt(
+        echoId,
+        echoOptions({ ruleFsts: '/nonexistent/stt-rule-check/itn.fst' })
+      )
+    );
+    cases.push({
+      name: 'stt_init_rule_fsts_missing_file_does_not_load',
+      ok: missingFst !== 'resolved',
+      got: missingFst,
+    });
+    // setConfig: a value that is not usable rejects; a negative blank penalty is a value.
+    // The row has its own engine: a failed load of the rows above frees the id by design.
+    const configId = 'stt-set-config-check';
+    const configLoad = await outcome(
+      native.initializeStt(configId, echoOptions())
+    );
+    const badConfig = await outcome(
+      native.setSttConfig(configId, { maxActivePaths: 1.5 })
+    );
+    const negativeBlank = await outcome(
+      native.setSttConfig(configId, { blankPenalty: -0.5 })
+    );
+    await native.destroyStt(configId).catch(() => undefined);
+    cases.push({
+      name: 'stt_set_config_invalid_value_rejects_and_negative_blank_penalty_passes',
+      ok:
+        configLoad === 'resolved' &&
+        badConfig === 'STT_INVALID_ARGUMENT' &&
+        negativeBlank === 'resolved',
+      configLoad,
+      badConfig,
+      negativeBlank,
+    });
+    // A blank id on an init is an invalid argument (checked before the options).
+    const blankInit = await outcome(native.initializeStt('  ', echoOptions()));
+    cases.push({
+      name: 'stt_init_blank_id_is_invalid_argument',
+      ok: blankInit === 'STT_INVALID_ARGUMENT',
+      got: blankInit,
+    });
+    // A destroy resolves at once (never busy): the id is gone for every later use, and a second
+    // destroy of it is a no-op.
+    const destroyed = await outcome(native.destroyStt(echoId));
+    const afterDestroy = await outcome(native.setSttConfig(echoId, {}));
+    const destroyedAgain = await outcome(native.destroyStt(echoId));
+    cases.push({
+      name: 'stt_destroy_resolves_at_once_and_the_id_is_gone',
+      ok:
+        destroyed === 'resolved' &&
+        afterDestroy === 'STT_INSTANCE_NOT_FOUND' &&
+        destroyedAgain === 'resolved',
+      destroyed,
+      afterDestroy,
+      destroyedAgain,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'stt_init_effective_options_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  }
+
+  // Streaming: every public option once (the rule and the files that need a real FST are left out).
+  const streamingOptions: Array<[string, Record<string, unknown>]> = [
+    ['num_threads', { numThreads: 2 }],
+    ['provider', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['enable_endpoint', { enableEndpoint: false }],
+    ['decoding_method', { decodingMethod: 'greedy_search' }],
+    ['max_active_paths', { maxActivePaths: 6 }],
+    ['hotwords_score_negative', { hotwordsScore: -1.5 }],
+    ['blank_penalty_negative', { blankPenalty: -0.5 }],
+    ['dither', { dither: 0.5 }],
+    ['modeling_unit', { modelingUnit: 'cjkchar' }],
+    [
+      'endpoint_rules',
+      {
+        endpointConfig: {
+          rule1: {
+            mustContainNonSilence: false,
+            minTrailingSilenceMs: 2400,
+            minUtteranceLengthMs: 0,
+          },
+          rule2: {
+            mustContainNonSilence: true,
+            minTrailingSilenceMs: 1200,
+            minUtteranceLengthMs: 300,
+          },
+          rule3: {
+            mustContainNonSilence: false,
+            minTrailingSilenceMs: 0,
+            minUtteranceLengthMs: 15000,
+          },
+        },
+      },
+    ],
+    [
+      'hotwords_file',
+      {
+        hotwordsFile: { kind: 'fs', path: hotwordsFile },
+        decodingMethod: 'modified_beam_search',
+      },
+    ],
+  ];
+  for (const [name, extra] of streamingOptions) {
+    let streamEngine:
+      | Awaited<ReturnType<typeof createStreamingStt>>
+      | undefined;
+    try {
+      streamEngine = await createStreamingStt({
+        modelSource: streamingSource,
+        modelType: 'auto',
+        ...extra,
+      } as Parameters<typeof createStreamingStt>[0]);
+      cases.push({ name: `stt_stream_init_option_${name}_loads`, ok: true });
+    } catch (e) {
+      cases.push({
+        name: `stt_stream_init_option_${name}_loads`,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      await streamEngine?.destroy().catch(() => undefined);
+    }
+  }
+  for (const key of ['hotwordsFile', 'ruleFsts', 'ruleFars']) {
+    await rejects(
+      `stt_stream_init_${key}_string_rejects`,
+      () =>
+        createStreamingStt({
+          modelSource: streamingSource,
+          modelType: 'auto',
+          [key]: hotwordsFile,
+        } as unknown as Parameters<typeof createStreamingStt>[0]),
+      'STT_INVALID_ARGUMENT'
+    );
+  }
+  await rejects(
+    'stt_stream_init_unknown_modeling_unit_rejects',
+    () =>
+      createStreamingStt({
+        modelSource: streamingSource,
+        modelType: 'auto',
+        modelingUnit: 'phone',
+      } as unknown as Parameters<typeof createStreamingStt>[0]),
+    'STT_INVALID_ARGUMENT'
+  );
+
+  // Offline re-init: an invalid option keeps the old engine; a failed load leaves the id without one.
+  let engine: Awaited<ReturnType<typeof createStt>> | undefined;
+  try {
+    const detected = await detectSttModel(offlineSource, {
+      modelType: 'auto',
+      quantization: 'int8',
+    });
+    const modelPaths = detected.paths;
+    engine = await createStt({
+      modelSource: offlineSource,
+      quantization: 'int8',
+    });
+    const id = engine.instanceId;
+    const custom = (paths: Record<string, string>, extra = {}) => ({
+      initMode: 'custom',
+      modelType: 'whisper',
+      modelPaths: paths,
+      ...extra,
+    });
+    const invalidReinit = await outcome(
+      native.initializeStt(id, custom(modelPaths ?? {}, { numThreads: 1.5 }))
+    );
+    const keptAfterInvalid = await outcome(native.setSttConfig(id, {}));
+    cases.push({
+      name: 'stt_reinit_with_an_invalid_option_keeps_the_old_engine',
+      ok:
+        invalidReinit === 'STT_INVALID_ARGUMENT' &&
+        keptAfterInvalid === 'resolved',
+      invalidReinit,
+      keptAfterInvalid,
+    });
+
+    const failed = await outcome(
+      native.initializeStt(
+        id,
+        custom({
+          whisperEncoder: '/nonexistent/stt-reinit-check/encoder.onnx',
+          whisperDecoder: '/nonexistent/stt-reinit-check/decoder.onnx',
+          tokens: '/nonexistent/stt-reinit-check/tokens.txt',
+        })
+      )
+    );
+    const config = await outcome(native.setSttConfig(id, {}));
+    const run = await outcome(
+      native.transcribe(id, 'off_missing', 'txt_off_missing')
+    );
+    const live = await outcome(
+      native.startSttOfflineLivePipeline(
+        id,
+        'live_missing',
+        'txt_live_missing',
+        {
+          attachedSegmentationEngineId: 'seg_missing',
+          segmentLiveBufferId: 'seg_live_missing',
+        }
+      )
+    );
+    cases.push({
+      name: 'stt_failed_reinit_leaves_the_instance_without_an_engine',
+      ok:
+        failed === 'STT_INIT_FAILED' &&
+        config === 'STT_INSTANCE_NOT_FOUND' &&
+        run === 'STT_INSTANCE_NOT_FOUND' &&
+        live === 'STT_INSTANCE_NOT_FOUND',
+      failed,
+      config,
+      run,
+      live,
+    });
+    const again = await outcome(
+      native.initializeStt(id, custom(modelPaths ?? {}))
+    );
+    const usable = await outcome(native.setSttConfig(id, {}));
+    cases.push({
+      name: 'stt_reinit_after_a_failed_one_loads_again',
+      ok: again === 'resolved' && usable === 'resolved',
+      again,
+      usable,
+    });
+    const blank = await outcome(native.setSttConfig('  ', {}));
+    const unknown = await outcome(native.setSttConfig('stt-never-created', {}));
+    cases.push({
+      name: 'stt_instance_codes_blank_is_invalid_unknown_is_not_found',
+      ok:
+        blank === 'STT_INVALID_ARGUMENT' &&
+        unknown === 'STT_INSTANCE_NOT_FOUND',
+      blank,
+      unknown,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'stt_reinit_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+
+  // Streaming re-init: the same rules; a pipeline start is the use that shows the state.
+  let stream: Awaited<ReturnType<typeof createStreamingStt>> | undefined;
+  try {
+    stream = await createStreamingStt({
+      modelSource: streamingSource,
+      modelType: 'auto',
+    });
+    const id = stream.instanceId;
+    const detected = await detectSttModel(streamingSource, {
+      modelType: 'auto',
+    });
+    const modelPaths = detected.paths;
+    const modelType = detected.modelType;
+    const custom = (paths: Record<string, string>, extra = {}) => ({
+      initMode: 'custom',
+      modelType,
+      modelPaths: paths,
+      ...extra,
+    });
+    const invalidReinit = await outcome(
+      native.initializeStreamingStt(
+        id,
+        custom(modelPaths ?? {}, { numThreads: 1.5 })
+      )
+    );
+    // The engine still answers: the start gets as far as its buffer check.
+    const keptAfterInvalid = await outcome(
+      native.startSttPipeline(id, 'live_missing', 'txt_live_missing', 0)
+    );
+    cases.push({
+      name: 'stt_stream_reinit_with_an_invalid_option_keeps_the_old_engine',
+      ok:
+        invalidReinit === 'STT_INVALID_ARGUMENT' &&
+        keptAfterInvalid !== 'STT_INSTANCE_NOT_FOUND' &&
+        keptAfterInvalid !== 'STT_INVALID_ARGUMENT',
+      invalidReinit,
+      keptAfterInvalid,
+    });
+    const failed = await outcome(
+      native.initializeStreamingStt(
+        id,
+        custom({
+          encoder: '/nonexistent/stt-stream-reinit/encoder.onnx',
+          decoder: '/nonexistent/stt-stream-reinit/decoder.onnx',
+          joiner: '/nonexistent/stt-stream-reinit/joiner.onnx',
+          tokens: '/nonexistent/stt-stream-reinit/tokens.txt',
+        })
+      )
+    );
+    const start = await outcome(
+      native.startSttPipeline(id, 'live_missing', 'txt_live_missing', 0)
+    );
+    cases.push({
+      name: 'stt_stream_failed_reinit_leaves_the_instance_without_an_engine',
+      ok: failed === 'STT_INIT_FAILED' && start === 'STT_INSTANCE_NOT_FOUND',
+      failed,
+      start,
+    });
+    const again = await outcome(
+      native.initializeStreamingStt(id, custom(modelPaths ?? {}))
+    );
+    cases.push({
+      name: 'stt_stream_reinit_after_a_failed_one_loads_again',
+      ok: again === 'resolved',
+      again,
+    });
+    const blank = await outcome(
+      native.startSttPipeline('  ', 'live_missing', 'txt_live_missing', 0)
+    );
+    const unknown = await outcome(
+      native.startSttPipeline(
+        'stt-stream-never-created',
+        'live_missing',
+        'txt_live_missing',
+        0
+      )
+    );
+    const blankInit = await outcome(
+      native.initializeStreamingStt('  ', custom(modelPaths ?? {}))
+    );
+    cases.push({
+      name: 'stt_stream_init_blank_id_is_invalid_argument',
+      ok: blankInit === 'STT_INVALID_ARGUMENT',
+      got: blankInit,
+    });
+    cases.push({
+      name: 'stt_stream_instance_codes_blank_is_invalid_unknown_is_not_found',
+      ok:
+        blank === 'STT_INVALID_ARGUMENT' &&
+        unknown === 'STT_INSTANCE_NOT_FOUND',
+      blank,
+      unknown,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'stt_stream_reinit_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await stream?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
+ * The shared TTS init and generation options (one C++ resolve and one lease registry for both
+ * platforms), on the bundled piper VITS (lessac low):
+ * - an init with no option, and with every public option set once, loads; the engine echoes
+ *   `acceptsText` and its sample rate;
+ * - an option that is not usable (not whole, negative, wrong type) rejects with
+ *   `TTS_INVALID_ARGUMENT`; `quantization` is honoured on an auto init (a pack without that file
+ *   answers a coded failure on both platforms, never a silent default);
+ * - a re-init with an invalid option leaves the old engine usable (resolved before any release);
+ * - a re-init whose load fails releases first and leaves the id without an engine: every use
+ *   (`getTtsSampleRate`, `updateTtsParams`, `synthesizeTts`, a live start) answers
+ *   `TTS_INSTANCE_NOT_FOUND`, and a
+ *   later successful init of the same id works again; a blank id is `TTS_INVALID_ARGUMENT`;
+ * - a re-init while a synthesis runs (started by its first progress event, not by a clock) waits
+ *   for it (the run holds a lease) or answers `TTS_INSTANCE_BUSY`, and the synthesis ends
+ *   normally: no use after free; a destroy during a synthesis resolves at once, the synthesis
+ *   finishes, and a later use is `TTS_INSTANCE_NOT_FOUND`;
+ * - an update never stops a live pipeline: it is `TTS_INSTANCE_BUSY` at once while one runs; a
+ *   destroy ends that pipeline as stopped;
+ * - quantization on an auto init is deterministic: a temporary copy of the bundled piper pack
+ *   with the real model as `model.int8.onnx` and a 1-byte `model.onnx` loads with
+ *   `quantization: 'int8'` and fails (`TTS_INIT_FAILED`) without it;
+ * - generation options: `silenceScale` + `lang` on the plain path and an `extra` with numbers
+ *   resolve; a `silenceScale` / `speed` / `numSteps` / `lengthScale` out of range is
+ *   `TTS_INVALID_ARGUMENT`; `numSteps` on VITS is `TTS_NUM_STEPS_UNSUPPORTED`; `silenceScale` is
+ *   observable (a longer value gives longer audio on multi-sentence text), per call and at init.
+ * The same codes on both platforms.
+ */
+async function ttsInitChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  const source = getBundledModelFileSource('vits-piper-en_US-lessac-low');
+  // A piper pack has no text frontend of its own, and the app bundle is read-only: the engines
+  // that take plain text get the bundled en-US lexicon (an auto init: option `lexicon`; a custom
+  // init: `modelPaths.lexicon`), the same on both platforms.
+  const enUsLexicon = bundledEnUsTtsLexicon();
+  const enUsLexiconPath = await resolveFileSource(enUsLexicon, 'dir');
+
+  const load = async (name: string, extra: Record<string, unknown>) => {
+    let engine: Awaited<ReturnType<typeof createTts>> | undefined;
+    try {
+      engine = await createTts({
+        modelSource: source,
+        modelType: 'vits',
+        ...extra,
+      } as Parameters<typeof createTts>[0]);
+      const sampleRate = await engine.getSampleRate();
+      cases.push({
+        name,
+        ok: sampleRate > 0,
+        sampleRate,
+        acceptsText: engine.acceptsText,
+      });
+    } catch (e) {
+      cases.push({
+        name,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  const rejects = async (
+    name: string,
+    create: () => Promise<{ destroy(): Promise<void> }>,
+    expected: string[]
+  ) => {
+    let code = 'resolved';
+    let engine: { destroy(): Promise<void> } | undefined;
+    try {
+      engine = await create();
+    } catch (e) {
+      code = codeOf(e);
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+    cases.push({ name, ok: expected.includes(code), got: code });
+  };
+
+  await load('tts_init_defaults_loads', {});
+  const options: Array<[string, Record<string, unknown>]> = [
+    ['num_threads', { numThreads: 2 }],
+    ['provider', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['silence_scale', { silenceScale: 0.5 }],
+    ['max_num_sentences', { maxNumSentences: 2 }],
+    [
+      'noise_and_length_scales',
+      {
+        modelOptions: {
+          vits: { noiseScale: 0.5, noiseScaleW: 0.6, lengthScale: 1.1 },
+        },
+      },
+    ],
+  ];
+  for (const [name, extra] of options) {
+    await load(`tts_init_option_${name}_loads`, extra);
+  }
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['negative_silence_scale', { silenceScale: -1 }],
+    ['zero_silence_scale', { silenceScale: 0 }],
+    ['too_large_silence_scale', { silenceScale: 11 }],
+    ['negative_length_scale', { modelOptions: { vits: { lengthScale: -1 } } }],
+    ['zero_length_scale', { modelOptions: { vits: { lengthScale: 0 } } }],
+  ];
+  for (const [name, extra] of invalid) {
+    await rejects(
+      `tts_init_${name}_rejects`,
+      () =>
+        createTts({
+          modelSource: source,
+          modelType: 'vits',
+          ...extra,
+        } as Parameters<typeof createTts>[0]),
+      ['TTS_INVALID_ARGUMENT']
+    );
+  }
+  // Through the public API: the TypeScript builder checks the shape of the option (a string for a
+  // number) before the call, the same on both platforms (iOS codegen would drop it unseen).
+  const wrongType = await outcome(
+    createTts({
+      initMode: 'custom',
+      modelType: 'vits',
+      customConfig: {
+        ttsModel: { kind: 'fs', path: '/x.onnx' },
+        tokens: { kind: 'fs', path: '/t.txt' },
+      },
+      numThreads: 'two',
+    } as unknown as Parameters<typeof createTts>[0])
+  );
+  cases.push({
+    name: 'tts_init_wrong_type_rejects',
+    ok: wrongType === 'TTS_INVALID_ARGUMENT',
+    got: wrongType,
+  });
+  // Quantization reaches the detection of an auto init (on both platforms): a temporary copy of the
+  // bundled pack holds the real model as model.int8.onnx and a 1-byte model.onnx. With 'int8' the
+  // int8 file is chosen and loads; without it the 1-byte model.onnx is chosen and the init fails.
+  const quantRoot = `${baseDir()}/tts-quantization-pack`;
+  try {
+    const detectedPack = await detectTtsModel(source, { modelType: 'vits' });
+    const realModel = detectedPack.paths?.ttsModel;
+    if (!realModel) throw new Error('the bundled pack has no model path');
+    const packDir = realModel.slice(0, realModel.lastIndexOf('/'));
+    await unlink(quantRoot).catch(() => undefined);
+    await mkdir(quantRoot);
+    // Everything of the pack but its model (tokens, the espeak data, ...), by a readDir loop.
+    const copyTree = async (from: string, to: string, top: boolean) => {
+      for (const entry of await readDir(from)) {
+        if (top && entry.name.endsWith('.onnx')) continue;
+        if (entry.isDirectory()) {
+          await mkdir(`${to}/${entry.name}`);
+          await copyTree(entry.path, `${to}/${entry.name}`, false);
+        } else {
+          await copyFile(entry.path, `${to}/${entry.name}`);
+        }
+      }
+    };
+    await copyTree(packDir, quantRoot, true);
+    await copyFile(realModel, `${quantRoot}/model.int8.onnx`);
+    await writeFile(`${quantRoot}/model.onnx`, 'x', 'utf8');
+    const quantSource = { kind: 'fs', path: quantRoot } as FileSource;
+    let int8: string = 'resolved';
+    let plain: string = 'resolved';
+    let int8Engine: Awaited<ReturnType<typeof createTts>> | undefined;
+    let plainEngine: Awaited<ReturnType<typeof createTts>> | undefined;
+    try {
+      int8Engine = await createTts({
+        modelSource: quantSource,
+        modelType: 'vits',
+        quantization: 'int8',
+      });
+      if ((await int8Engine.getSampleRate()) <= 0) int8 = 'no sample rate';
+    } catch (e) {
+      int8 = codeOf(e);
+    } finally {
+      await int8Engine?.destroy().catch(() => undefined);
+    }
+    try {
+      // With no preference the largest file wins (model.int8.onnx); fp32 asks for the 1-byte
+      // model.onnx, which is not a model.
+      plainEngine = await createTts({
+        modelSource: quantSource,
+        modelType: 'vits',
+        quantization: 'fp32',
+      });
+    } catch (e) {
+      plain = codeOf(e);
+    } finally {
+      await plainEngine?.destroy().catch(() => undefined);
+    }
+    cases.push({
+      name: 'tts_init_quantization_is_honoured_on_auto_init',
+      ok: int8 === 'resolved' && plain === 'TTS_INIT_FAILED',
+      int8,
+      fp32: plain,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'tts_init_quantization_is_honoured_on_auto_init',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await unlink(quantRoot).catch(() => undefined);
+  }
+
+  // Re-init: an invalid option keeps the old engine; a failed load leaves the id without one.
+  let engine: Awaited<ReturnType<typeof createTts>> | undefined;
+  try {
+    const detected = await detectTtsModel(source, { modelType: 'vits' });
+    const modelPaths = { ...(detected.paths ?? {}), lexicon: enUsLexiconPath };
+    engine = await createTts({
+      modelSource: source,
+      modelType: 'vits',
+      lexicon: enUsLexicon,
+    });
+    const id = engine.instanceId;
+    const custom = (paths: Record<string, string>, extra = {}) => ({
+      initMode: 'custom',
+      modelType: 'vits',
+      modelPaths: paths,
+      ...extra,
+    });
+    const invalidReinit = await outcome(
+      native.initializeTts(id, custom(modelPaths ?? {}, { numThreads: 1.5 }))
+    );
+    const keptAfterInvalid = await outcome(native.getTtsSampleRate(id));
+    cases.push({
+      name: 'tts_reinit_with_an_invalid_option_keeps_the_old_engine',
+      ok:
+        invalidReinit === 'TTS_INVALID_ARGUMENT' &&
+        keptAfterInvalid === 'resolved',
+      invalidReinit,
+      keptAfterInvalid,
+    });
+
+    const failed = await outcome(
+      native.initializeTts(
+        id,
+        custom({
+          ttsModel: '/nonexistent/tts-reinit-check/model.onnx',
+          tokens: '/nonexistent/tts-reinit-check/tokens.txt',
+        })
+      )
+    );
+    const rate = await outcome(native.getTtsSampleRate(id));
+    const speakers = await outcome(native.getTtsNumSpeakers(id));
+    const update = await outcome(native.updateTtsParams(id, 1, 1, 1));
+    const run = await outcome(
+      native.synthesizeTts(id, 'txt_off_missing', 'off_missing', {})
+    );
+    const live = await outcome(
+      native.startTtsOfflineLivePipeline(
+        id,
+        'txt_live_missing',
+        'live_missing',
+        {
+          attachedSegmentationEngineId: 'seg_missing',
+          segmentLiveBufferId: 'seg_live_missing',
+        }
+      )
+    );
+    cases.push({
+      name: 'tts_failed_reinit_leaves_the_instance_without_an_engine',
+      ok:
+        failed === 'TTS_INIT_FAILED' &&
+        rate === 'TTS_INSTANCE_NOT_FOUND' &&
+        speakers === 'TTS_INSTANCE_NOT_FOUND' &&
+        update === 'TTS_INSTANCE_NOT_FOUND' &&
+        run === 'TTS_INSTANCE_NOT_FOUND' &&
+        live === 'TTS_INSTANCE_NOT_FOUND',
+      failed,
+      rate,
+      speakers,
+      update,
+      run,
+      live,
+    });
+    const again = await outcome(
+      native.initializeTts(id, custom(modelPaths ?? {}))
+    );
+    const usable = await outcome(native.getTtsSampleRate(id));
+    cases.push({
+      name: 'tts_reinit_after_a_failed_one_loads_again',
+      ok: again === 'resolved' && usable === 'resolved',
+      again,
+      usable,
+    });
+    // A custom init built from the paths of a detect gives the engine of the auto init (same
+    // paths, same text frontend): acceptsText is the same after it.
+    const autoAcceptsText = engine.acceptsText;
+    const customResult: any = await native
+      .initializeTts(id, custom(modelPaths ?? {}))
+      .catch((e: unknown) => ({ code: codeOf(e) }));
+    cases.push({
+      name: 'tts_custom_init_from_detected_paths_keeps_accepts_text',
+      ok:
+        customResult?.success === true &&
+        customResult.acceptsText === autoAcceptsText,
+      autoAcceptsText,
+      customAcceptsText: customResult?.acceptsText,
+      detectedPathKeys: Object.keys(modelPaths ?? {}).join(','),
+      detectedLexicon:
+        (modelPaths as Record<string, string> | undefined)?.lexicon ?? '',
+    });
+    const blank = await outcome(native.getTtsSampleRate('  '));
+    const unknown = await outcome(native.getTtsSampleRate('tts-never-created'));
+    cases.push({
+      name: 'tts_instance_codes_blank_is_invalid_unknown_is_not_found',
+      ok:
+        blank === 'TTS_INVALID_ARGUMENT' &&
+        unknown === 'TTS_INSTANCE_NOT_FOUND',
+      blank,
+      unknown,
+    });
+
+    // A synthesis with an operationId has a cancel hook (template v2.5): a re-init or a destroy during it
+    // cancels it (it rejects TTS_CANCELLED, never finishes), the re-init then succeeds at once and
+    // nothing is freed under the run. The re-init and the destroy start at the first progress event of
+    // the synthesis, not after a clock.
+    const sampleRate = await engine.getSampleRate();
+    const longText = 'The quick brown fox jumps over the lazy dog. '.repeat(40);
+    const idOf = (buffer: unknown) => (buffer as any).bufferId ?? buffer;
+    const settled = (p: Promise<string>) =>
+      p.then((code) => ({ code, at: Date.now() }));
+    const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
+    const duringSynthesis = async (
+      targetId: string,
+      action: () => Promise<string>
+    ) => {
+      const textBuf = await createOfflineTextBufferFromText(longText);
+      const audioBuf = await createEmptyOfflineAudioBuffer(sampleRate);
+      const operationId = `tts_release_check_${Date.now()}`;
+      const state: { triggered?: ReturnType<typeof settled> } = {};
+      let synthesisSettledAt = 0;
+      const subscription = emitter.addListener(
+        'ttsGenerateProgress',
+        (event: any) => {
+          if (event?.operationId === operationId && !state.triggered) {
+            state.triggered = settled(action());
+          }
+        }
+      );
+      try {
+        const synthesis = await settled(
+          outcome(
+            native.synthesizeTts(targetId, idOf(textBuf), idOf(audioBuf), {
+              operationId,
+            })
+          )
+        );
+        synthesisSettledAt = synthesis.at;
+        const performed = state.triggered ? await state.triggered : undefined;
+        return {
+          synthesis,
+          action: performed,
+          synthesisSettledAt,
+          started: state.triggered !== undefined,
+        };
+      } finally {
+        subscription.remove();
+        await releasePipelineTextBuffer(textBuf).catch(() => undefined);
+        await releasePipelineAudioBuffer(audioBuf).catch(() => undefined);
+      }
+    };
+    const reinitRun = await duringSynthesis(id, () =>
+      outcome(native.initializeTts(id, custom(modelPaths ?? {})))
+    );
+    const afterReinit = await outcome(native.getTtsSampleRate(id));
+    cases.push({
+      name: 'tts_reinit_during_a_synthesis_cancels_it_and_succeeds',
+      ok:
+        reinitRun.started &&
+        reinitRun.synthesis.code === 'TTS_CANCELLED' &&
+        reinitRun.action?.code === 'resolved' &&
+        afterReinit === 'resolved',
+      started: reinitRun.started,
+      synthesis: reinitRun.synthesis.code,
+      reinit: reinitRun.action?.code,
+      after: afterReinit,
+    });
+
+    // A destroy during a synthesis resolves at once and cancels it (TTS_CANCELLED, deterministic); the
+    // engine is freed when the cancelled run ends; a later use of the id is TTS_INSTANCE_NOT_FOUND.
+    const doomed = await createTts({
+      modelSource: source,
+      modelType: 'vits',
+      lexicon: enUsLexicon,
+    });
+    try {
+      const destroyRun = await duringSynthesis(doomed.instanceId, () =>
+        outcome(native.destroyTts(doomed.instanceId))
+      );
+      const laterUse = await outcome(
+        native.getTtsSampleRate(doomed.instanceId)
+      );
+      cases.push({
+        name: 'tts_destroy_during_a_synthesis_resolves_at_once_and_cancels_it',
+        ok:
+          destroyRun.started &&
+          destroyRun.action?.code === 'resolved' &&
+          destroyRun.action.at <= destroyRun.synthesisSettledAt &&
+          destroyRun.synthesis.code === 'TTS_CANCELLED' &&
+          laterUse === 'TTS_INSTANCE_NOT_FOUND',
+        started: destroyRun.started,
+        destroy: destroyRun.action?.code,
+        destroyBeforeSynthesisEnd:
+          destroyRun.action !== undefined &&
+          destroyRun.action.at <= destroyRun.synthesisSettledAt,
+        synthesis: destroyRun.synthesis.code,
+        laterUse,
+      });
+    } finally {
+      await doomed.destroy().catch(() => undefined);
+    }
+
+    // Generation options: the same parser on every platform.
+    const generate = async (
+      name: string,
+      generationOptions: Record<string, unknown>,
+      expected: string
+    ) => {
+      const text = await createOfflineTextBufferFromText('Hello there.');
+      const audio = await createEmptyOfflineAudioBuffer(sampleRate);
+      try {
+        const got = await outcome(
+          native.synthesizeTts(
+            id,
+            (text as any).bufferId ?? text,
+            (audio as any).bufferId ?? audio,
+            generationOptions
+          )
+        );
+        cases.push({ name, ok: got === expected, got, expected });
+      } finally {
+        await releasePipelineTextBuffer(text).catch(() => undefined);
+        await releasePipelineAudioBuffer(audio).catch(() => undefined);
+      }
+    };
+    await generate(
+      'tts_generate_silence_scale_and_lang_resolve',
+      { silenceScale: 0.5, lang: 'en' },
+      'resolved'
+    );
+    await generate(
+      'tts_generate_extra_numbers_resolve',
+      { extra: { temperature: 0.5, seed: 7, flag: true } },
+      'resolved'
+    );
+    await generate(
+      'tts_generate_negative_silence_scale_rejects',
+      { silenceScale: -1 },
+      'TTS_INVALID_ARGUMENT'
+    );
+    for (const [name, rangeOptions] of [
+      ['zero_speed', { speed: 0 }],
+      ['zero_silence_scale', { silenceScale: 0 }],
+      ['too_large_silence_scale', { silenceScale: 11 }],
+      ['zero_num_steps', { numSteps: 0 }],
+    ] as Array<[string, Record<string, unknown>]>) {
+      await generate(
+        `tts_generate_${name}_rejects`,
+        rangeOptions,
+        'TTS_INVALID_ARGUMENT'
+      );
+    }
+    await generate(
+      'tts_generate_num_steps_on_vits_is_unsupported',
+      { numSteps: 4 },
+      'TTS_NUM_STEPS_UNSUPPORTED'
+    );
+    const updated = await outcome(
+      engine.updateParams({
+        modelType: 'vits',
+        modelOptions: { vits: { lengthScale: 1.2 } },
+      })
+    );
+    cases.push({
+      name: 'tts_update_params_reinits_from_the_same_request',
+      ok: updated === 'resolved',
+      got: updated,
+    });
+
+    // silenceScale is observable: multi-sentence text is longer with 3 than with 0.2, per call and
+    // at init (the init level also applies to a call with `extra`, which takes the GenerationConfig path).
+    const sentences =
+      'Hello there. How are you today. I am fine thank you. See you soon. Have a nice day. Goodbye for now.';
+    const lengthWith = async (
+      targetId: string,
+      generationOptions: Record<string, unknown>
+    ): Promise<number> => {
+      const text = await createOfflineTextBufferFromText(sentences);
+      const audio = await createEmptyOfflineAudioBuffer(sampleRate);
+      try {
+        await native.synthesizeTts(
+          targetId,
+          idOf(text),
+          idOf(audio),
+          generationOptions
+        );
+        const info = await getPipelineAudioBufferInfo(idOf(audio));
+        return (info as { numSamples?: number }).numSamples ?? 0;
+      } finally {
+        await releasePipelineTextBuffer(text).catch(() => undefined);
+        await releasePipelineAudioBuffer(audio).catch(() => undefined);
+      }
+    };
+    const margin = sampleRate / 4;
+    const callLong = await lengthWith(id, { silenceScale: 3 });
+    const callShort = await lengthWith(id, { silenceScale: 0.2 });
+    cases.push({
+      name: 'tts_silence_scale_per_call_changes_the_output_length',
+      ok: callShort > 0 && callLong > callShort + margin,
+      callLong,
+      callShort,
+    });
+    const initLong = await createTts({
+      modelSource: source,
+      modelType: 'vits',
+      lexicon: enUsLexicon,
+      silenceScale: 3,
+    });
+    const initShort = await createTts({
+      modelSource: source,
+      modelType: 'vits',
+      lexicon: enUsLexicon,
+      silenceScale: 0.2,
+    });
+    try {
+      for (const [path, generationOptions] of [
+        ['plain', {}],
+        ['extra', { extra: { temperature: 0.5 } }],
+      ] as Array<[string, Record<string, unknown>]>) {
+        // Silence is only scaled where the audio has a pause of 0.2 s or more, which the model
+        // does not always produce: an attempt without one is repeated (a bug never differs).
+        let longer = 0;
+        let shorter = 0;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          longer = await lengthWith(initLong.instanceId, generationOptions);
+          shorter = await lengthWith(initShort.instanceId, generationOptions);
+          if (longer > shorter + margin) break;
+        }
+        cases.push({
+          name: `tts_init_silence_scale_changes_the_output_length_on_the_${path}_path`,
+          ok: shorter > 0 && longer > shorter + margin,
+          longer,
+          shorter,
+        });
+      }
+    } finally {
+      await initLong.destroy().catch(() => undefined);
+      await initShort.destroy().catch(() => undefined);
+    }
+
+    // An update never stops a live pipeline: it is busy at once while one runs; a destroy of the
+    // instance ends that pipeline as stopped (no error).
+    const liveCleanup: Array<() => Promise<unknown>> = [];
+    const liveCompletions = new Map<
+      string,
+      { reason: string; errorCode?: string }
+    >();
+    const liveSubscription = emitter.addListener(
+      'streamingPipelineCompleted',
+      (event: any) => {
+        if (typeof event?.pipelineId === 'string') {
+          liveCompletions.set(event.pipelineId, {
+            reason: String(event.reason),
+            errorCode:
+              typeof event.errorCode === 'string' ? event.errorCode : undefined,
+          });
+        }
+      }
+    );
+    try {
+      const textIn = await prepareStarterBuffer(
+        'text',
+        'valid',
+        sampleRate,
+        liveCleanup
+      );
+      const segIn = await prepareStarterBuffer(
+        'seg',
+        'valid',
+        sampleRate,
+        liveCleanup
+      );
+      const audioOut = await prepareStarterBuffer(
+        'audio',
+        'valid',
+        sampleRate,
+        liveCleanup
+      );
+      const started = await native.startTtsOfflineLivePipeline(
+        id,
+        textIn,
+        audioOut,
+        {
+          attachedSegmentationEngineId: CONTRACT_SEG_ENGINE_ID,
+          segmentLiveBufferId: segIn,
+        }
+      );
+      const pipelineId: string = started.pipelineId;
+      const updateWhileLive = await outcome(
+        native.updateTtsParams(id, 1, 1, 1)
+      );
+      const usableWhileLive = await outcome(native.getTtsSampleRate(id));
+      const destroyWhileLive = await outcome(native.destroyTts(id));
+      let ended: { reason: string; errorCode?: string } | undefined;
+      for (let i = 0; i < 50 && !ended; i++) {
+        ended = liveCompletions.get(pipelineId);
+        if (!ended) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const afterDestroy = await outcome(native.getTtsSampleRate(id));
+      cases.push({
+        name: 'tts_update_refuses_while_a_live_pipeline_runs_and_a_destroy_stops_it',
+        ok:
+          updateWhileLive === 'TTS_INSTANCE_BUSY' &&
+          usableWhileLive === 'resolved' &&
+          destroyWhileLive === 'resolved' &&
+          ended?.reason === 'stopped' &&
+          afterDestroy === 'TTS_INSTANCE_NOT_FOUND',
+        updateWhileLive,
+        usableWhileLive,
+        destroyWhileLive,
+        ended: ended
+          ? `${ended.reason} ${ended.errorCode ?? ''}`.trim()
+          : 'no end',
+        afterDestroy,
+      });
+    } finally {
+      liveSubscription.remove();
+      for (const c of liveCleanup.reverse()) await c().catch(() => undefined);
+    }
+  } catch (e) {
+    cases.push({
+      name: 'tts_reinit_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
+ * The shared VAD init (one C++ resolve and one lease registry for both platforms), with the
+ * bundled silero_vad_v5:
+ * - an init with no option, and with every public option set once, loads;
+ * - the window the engine runs with is the resolved one: a 1 s offline buffer takes 32 windows
+ *   with the default window of silero_vad and with an explicit windowSize 512 (silero v5 takes
+ *   only 512 at 16 kHz, so no other window can be shown with the bundled model);
+ * - an option that is not usable (not whole, negative) rejects with `VAD_INVALID_ARGUMENT`;
+ * - quantization is a per-file preference on an auto init (int8 is not in the bundled folder: the detection falls back to the file it has);
+ * - a re-init with an invalid option leaves the old engine usable (resolved before any release);
+ * - a re-init whose load fails releases first and leaves the id without an engine: every use
+ *   (isSpeechDetected, runVadOffline, a pipeline start) answers `VAD_INSTANCE_NOT_FOUND`, and a
+ *   later successful init of the same id works again; a blank id is `VAD_INVALID_ARGUMENT`.
+ * The same codes on both platforms.
+ */
+async function vadInitChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const source = getBundledModelFileSource('silero_vad_v5');
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  const load = async (name: string, extra: Record<string, unknown>) => {
+    let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
+    try {
+      engine = await createStreamingVad({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createStreamingVad>[0]);
+      const speech = await engine.isSpeechDetected();
+      cases.push({ name, ok: speech === false });
+    } catch (e) {
+      cases.push({
+        name,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  const rejects = async (
+    name: string,
+    extra: Record<string, unknown>,
+    expected: string,
+    messageHas?: string
+  ) => {
+    let code = 'resolved';
+    let message = '';
+    let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
+    try {
+      engine = await createStreamingVad({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createStreamingVad>[0]);
+    } catch (e) {
+      code = codeOf(e);
+      message = e instanceof Error ? e.message : String(e);
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+    cases.push({
+      name,
+      ok:
+        code === expected &&
+        (messageHas === undefined || message.includes(messageHas)),
+      got: code,
+      message,
+    });
+  };
+
+  await load('vad_init_defaults_loads', {});
+  const options: Array<[string, Record<string, unknown>]> = [
+    [
+      'runtime_options',
+      {
+        runtimeOptions: {
+          sileroVad: {
+            scoreThreshold: 0.4,
+            minSpeechDurationMs: 200,
+            minSilenceDurationMs: 300,
+            maxSpeechDurationMs: 6500,
+            windowSize: 512,
+          },
+        },
+      },
+    ],
+    ['sample_rate', { sampleRate: 16000 }],
+    ['num_threads', { numThreads: 2 }],
+    ['provider_cpu', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+  ];
+  for (const [name, extra] of options) {
+    await load(`vad_init_option_${name}_loads`, extra);
+  }
+
+  // The effective window, seen through the windows an offline run of 1 s takes.
+  const audio = await createOfflineAudioBufferFromSamples(
+    new Float32Array(16000).fill(0.01),
+    16000
+  );
+  const segOuts: Array<{ bufferId: string }> = [];
+  try {
+    for (const [windowSize, windows] of [
+      [undefined, 32],
+      [512, 32],
+    ] as const) {
+      let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
+      let chunks: unknown = 'no run';
+      try {
+        engine = await createStreamingVad({
+          modelSource: source,
+          ...(windowSize === undefined
+            ? {}
+            : { runtimeOptions: { sileroVad: { windowSize } } }),
+        });
+        // A fresh output per run: a run fills its segment output once.
+        const segOut = await createEmptyOfflineSegmentBuffer();
+        segOuts.push(segOut);
+        const summary = await native.runVadOffline(
+          engine.instanceId,
+          audio.bufferId,
+          segOut.bufferId,
+          {}
+        );
+        chunks = summary?.chunksProcessed;
+      } catch (e) {
+        chunks = codeOf(e);
+      } finally {
+        await engine?.destroy().catch(() => undefined);
+      }
+      cases.push({
+        name: `vad_init_window_${
+          windowSize ?? 'default'
+        }_is_the_effective_window`,
+        ok: chunks === windows,
+        chunks,
+        expected: windows,
+      });
+    }
+  } finally {
+    for (const segOut of segOuts) {
+      await releasePipelineSegmentBuffer(segOut as any).catch(() => undefined);
+    }
+    await releasePipelineAudioBuffer(audio).catch(() => undefined);
+  }
+
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['sample_rate_not_whole', { sampleRate: 16000.5 }],
+    [
+      'window_size_not_whole',
+      { runtimeOptions: { sileroVad: { windowSize: 511.5 } } },
+    ],
+    [
+      'negative_threshold',
+      { runtimeOptions: { sileroVad: { scoreThreshold: -0.1 } } },
+    ],
+    [
+      'negative_duration',
+      { runtimeOptions: { sileroVad: { minSilenceDurationMs: -1 } } },
+    ],
+  ];
+  for (const [name, extra] of invalid) {
+    await rejects(`vad_init_${name}_rejects`, extra, 'VAD_INVALID_ARGUMENT');
+  }
+  // int8 is not in the bundled folder: the detection falls back per file to the file it has.
+  await load('vad_init_quantization_missing_in_the_pack_falls_back_per_file', {
+    quantization: 'int8',
+  });
+
+  // Re-init: an invalid option keeps the old engine; a failed load leaves the id without one.
+  let engine: Awaited<ReturnType<typeof createStreamingVad>> | undefined;
+  try {
+    const detected = await detectVadModel(source, { modelType: 'auto' });
+    const modelPath = detected.paths?.model;
+    engine = await createStreamingVad({ modelSource: source });
+    const id = engine.instanceId;
+    const invalidReinit = await outcome(
+      native.initializeVad(id, {
+        initMode: 'custom',
+        modelType: 'silero_vad',
+        modelPaths: { model: modelPath ?? '/missing.onnx' },
+        numThreads: 1.5,
+      })
+    );
+    const keptAfterInvalid = await outcome(native.isVadSpeechDetected(id));
+    cases.push({
+      name: 'vad_reinit_with_an_invalid_option_keeps_the_old_engine',
+      ok:
+        invalidReinit === 'VAD_INVALID_ARGUMENT' &&
+        keptAfterInvalid === 'resolved',
+      invalidReinit,
+      keptAfterInvalid,
+    });
+
+    const failed = await outcome(
+      native.initializeVad(id, {
+        initMode: 'custom',
+        modelType: 'silero_vad',
+        modelPaths: { model: '/nonexistent/vad-reinit-check/silero.onnx' },
+      })
+    );
+    const speech = await outcome(native.isVadSpeechDetected(id));
+    const offline = await outcome(
+      native.runVadOffline(id, 'off_missing', 'seg_off_missing', {})
+    );
+    const start = await outcome(
+      native.startVadPipeline(id, 'live_missing', 'seg_live_missing', {})
+    );
+    cases.push({
+      name: 'vad_failed_reinit_leaves_the_instance_without_an_engine',
+      ok:
+        failed === 'VAD_INIT_FAILED' &&
+        speech === 'VAD_INSTANCE_NOT_FOUND' &&
+        offline === 'VAD_INSTANCE_NOT_FOUND' &&
+        start === 'VAD_INSTANCE_NOT_FOUND',
+      failed,
+      speech,
+      offline,
+      start,
+    });
+    let again = 'no model path';
+    if (modelPath) {
+      again = await outcome(
+        native.initializeVad(id, {
+          initMode: 'custom',
+          modelType: 'silero_vad',
+          modelPaths: { model: modelPath },
+        })
+      );
+    }
+    const usable = await outcome(native.isVadSpeechDetected(id));
+    cases.push({
+      name: 'vad_reinit_after_a_failed_one_loads_again',
+      ok: again === 'resolved' && usable === 'resolved',
+      again,
+      usable,
+    });
+    const blank = await outcome(native.isVadSpeechDetected('  '));
+    const unknown = await outcome(
+      native.isVadSpeechDetected('vad-never-created')
+    );
+    cases.push({
+      name: 'vad_instance_codes_blank_is_invalid_unknown_is_not_found',
+      ok:
+        blank === 'VAD_INVALID_ARGUMENT' &&
+        unknown === 'VAD_INSTANCE_NOT_FOUND',
+      blank,
+      unknown,
+    });
+  } catch (e) {
+    cases.push({
+      name: 'vad_reinit_setup',
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
+ * What the shared init checks of a module drive (punctuation, enhancement, separation, speaker
+ * embedding): the bundled model, the public init options and a use of an instance by id.
+ */
+type ModuleInitSpec = {
+  /** Case-name prefix (`punctuation_offline`). */
+  prefix: string;
+  /** The module code prefix (`PUNCTUATION`). */
+  codePrefix: string;
+  /** Creates an engine through the public API; `extra` is merged over the bundled model source. */
+  create: (
+    extra: Record<string, unknown>
+  ) => Promise<{ instanceId: string; destroy(): Promise<void> }>;
+  /** A use of the instance by id through the native module; resolves on a usable engine. */
+  use: (native: any, id: string) => Promise<unknown>;
+  /** A native re-init of the id with a custom model path (`extra` is merged over the options). */
+  nativeInit: (
+    native: any,
+    id: string,
+    extra: Record<string, unknown>,
+    modelPath: string
+  ) => Promise<unknown>;
+  /** The path of the bundled model file the custom re-init loads. */
+  modelPath: () => Promise<string | undefined>;
+  /** Public init options, each loads once. */
+  options: Array<[string, Record<string, unknown>]>;
+  /** Options that are not usable: `<CODE>_INVALID_ARGUMENT`. */
+  invalid: Array<[string, Record<string, unknown>]>;
+  /** The quantization option of an auto init whose pack has no such variant: it falls back to the pack's file. */
+  quantization: Record<string, unknown>;
+  /** The quantization option that matches a file of the bundled pack: the init resolves (positive echo). */
+  quantizationHit?: Record<string, unknown>;
+  /**
+   * An offline run on a real buffer that takes a while (not a getter); resolves when the run
+   * finished. Drives the destroy and re-init rows during an in-flight run.
+   */
+  longRun?: (native: any, id: string) => Promise<unknown>;
+  /**
+   * The `cursorStarters()` name of the module's live pipeline: its worker ends `stopped` when the
+   * engine is destroyed or re-initialized under it.
+   */
+  liveStarter?: string;
+  /** The module's engine also owns a speaker embedding manager (speaker identification). */
+  hasManager?: boolean;
+  /**
+   * The module's run has a cancel hook (template v2.5: offline diarization, OCR). A destroy and a
+   * re-init during it cancel it: the run ends with `<CODE>_CANCELLED`, deterministically (never
+   * "finishes or is cancelled"), and the re-init succeeds at once instead of waiting for it. Without
+   * a hook the run finishes on its lease and a re-init waits for it or answers busy.
+   */
+  cancellableRun?: boolean;
+};
+
+/** The completion reasons of the streaming pipelines, from the completion event. */
+function watchPipelineCompletions() {
+  const reasons = new Map<string, string>();
+  const subscription = new NativeEventEmitter(
+    NativeModules.SherpaOnnx as any
+  ).addListener('streamingPipelineCompleted', (event: any) => {
+    if (typeof event?.pipelineId === 'string') {
+      reasons.set(event.pipelineId, String(event.reason));
+    }
+  });
+  return {
+    /** The reason a pipeline ended with, waiting up to `ms` for its event. */
+    async reasonOf(
+      pipelineId: string,
+      ms = 10000
+    ): Promise<string | undefined> {
+      const end = Date.now() + ms;
+      while (Date.now() < end && !reasons.has(pipelineId)) await sleep(50);
+      return reasons.get(pipelineId);
+    },
+    remove: () => subscription.remove(),
+  };
+}
+
+/** A mono noise buffer of `seconds` at `rate` for a run that takes a while. */
+function noiseBuffer(rate: number, seconds: number) {
+  const samples = new Float32Array(rate * seconds);
+  for (let i = 0; i < samples.length; i++) {
+    samples[i] =
+      0.2 * Math.sin(i * 0.05) * Math.sin(i * 0.0007) +
+      (0.01 * ((i * 7919) % 13)) / 13;
+  }
+  return createOfflineAudioBufferFromSamples(samples, rate, {
+    targetSampleRateHz: rate,
+  });
+}
+
+/**
+ * The init rules every migrated module shares, on one bundled model: an init with no option and
+ * with each public option loads; an option that is not usable rejects with `<MOD>_INVALID_ARGUMENT`;
+ * quantization falls back per file on an auto init (a missing variant loads the file that is there);
+ * a re-init with an invalid option keeps the old engine;
+ * a re-init whose load fails leaves the id without an engine (every use `<MOD>_INSTANCE_NOT_FOUND`)
+ * and a later init works; a blank id is `<MOD>_INVALID_ARGUMENT`, an unknown one
+ * `<MOD>_INSTANCE_NOT_FOUND`; a destroy that comes during a use resolves at once (never
+ * `<MOD>_INSTANCE_BUSY`) and every later use is `<MOD>_INSTANCE_NOT_FOUND`. Same codes on both
+ * platforms.
+ */
+async function moduleInitChecks(spec: ModuleInitSpec): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const name = (suffix: string) => `${spec.prefix}_${suffix}`;
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  const attempt = async (extra: Record<string, unknown>) => {
+    let engine: Awaited<ReturnType<ModuleInitSpec['create']>> | undefined;
+    try {
+      engine = await spec.create(extra);
+      return { code: 'resolved', message: '' };
+    } catch (e) {
+      return {
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      };
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  const loads = async (caseName: string, extra: Record<string, unknown>) => {
+    const r = await attempt(extra);
+    cases.push({ name: caseName, ok: r.code === 'resolved', ...r });
+  };
+
+  await loads(name('init_defaults_loads'), {});
+  for (const [option, extra] of spec.options) {
+    await loads(name(`init_option_${option}_loads`), extra);
+  }
+  for (const [option, extra] of spec.invalid) {
+    const r = await attempt(extra);
+    cases.push({
+      name: name(`init_${option}_rejects`),
+      ok: r.code === `${spec.codePrefix}_INVALID_ARGUMENT`,
+      got: r.code,
+      message: r.message,
+    });
+  }
+  // The requested variant is not in the pack: the pick falls back per file to the file that
+  // is there, so the init loads (a request is a preference, never a reason to fail).
+  const quantization = await attempt(spec.quantization);
+  cases.push({
+    name: name('init_quantization_is_honoured_on_auto_init'),
+    ok: quantization.code === 'resolved',
+    got: quantization.code,
+    message: quantization.message,
+  });
+
+  if (spec.quantizationHit) {
+    const hit = await attempt(spec.quantizationHit);
+    cases.push({
+      name: name('init_quantization_matching_the_pack_loads'),
+      ok: hit.code === 'resolved',
+      got: hit.code,
+      message: hit.message,
+    });
+  }
+
+  let engine: Awaited<ReturnType<ModuleInitSpec['create']>> | undefined;
+  try {
+    const modelPath = await spec.modelPath();
+    engine = await spec.create({});
+    const id = engine.instanceId;
+    if (!modelPath) {
+      cases.push(
+        skippedCase(name('reinit'), 'no model path of the bundled pack')
+      );
+      return cases;
+    }
+    const invalidReinit = await outcome(
+      spec.nativeInit(native, id, { numThreads: 1.5 }, modelPath)
+    );
+    const keptAfterInvalid = await outcome(spec.use(native, id));
+    cases.push({
+      name: name('reinit_with_an_invalid_option_keeps_the_old_engine'),
+      ok:
+        invalidReinit === `${spec.codePrefix}_INVALID_ARGUMENT` &&
+        keptAfterInvalid === 'resolved',
+      invalidReinit,
+      keptAfterInvalid,
+    });
+
+    const failed = await outcome(
+      spec.nativeInit(native, id, {}, '/nonexistent/init-check/model.onnx')
+    );
+    const afterFailed = await outcome(spec.use(native, id));
+    cases.push({
+      name: name('failed_reinit_leaves_the_instance_without_an_engine'),
+      ok:
+        failed === `${spec.codePrefix}_INIT_FAILED` &&
+        afterFailed === `${spec.codePrefix}_INSTANCE_NOT_FOUND`,
+      failed,
+      afterFailed,
+    });
+    const again = await outcome(spec.nativeInit(native, id, {}, modelPath));
+    const usable = await outcome(spec.use(native, id));
+    cases.push({
+      name: name('reinit_after_a_failed_one_loads_again'),
+      ok: again === 'resolved' && usable === 'resolved',
+      again,
+      usable,
+    });
+    const blank = await outcome(spec.use(native, '  '));
+    const unknown = await outcome(
+      spec.use(native, `${spec.prefix}-never-created`)
+    );
+    cases.push({
+      name: name('instance_codes_blank_is_invalid_unknown_is_not_found'),
+      ok:
+        blank === `${spec.codePrefix}_INVALID_ARGUMENT` &&
+        unknown === `${spec.codePrefix}_INSTANCE_NOT_FOUND`,
+      blank,
+      unknown,
+    });
+
+    // A destroy during a use resolves at once and is never busy; later uses find no engine.
+    const running = outcome(spec.use(native, id));
+    const destroyed = await outcome(engine.destroy());
+    await running;
+    const after = await outcome(spec.use(native, id));
+    cases.push({
+      name: name('destroy_during_a_use_resolves_and_later_uses_find_no_engine'),
+      ok:
+        destroyed === 'resolved' &&
+        after === `${spec.codePrefix}_INSTANCE_NOT_FOUND`,
+      destroyed,
+      after,
+    });
+    engine = undefined;
+
+    if (spec.longRun) {
+      cases.push(
+        ...(await runningUseRows(spec, name, outcome, native, modelPath))
+      );
+    }
+    if (spec.liveStarter) {
+      cases.push(
+        ...(await liveWorkerRows(spec, name, outcome, native, modelPath))
+      );
+    }
+  } catch (e) {
+    cases.push({
+      name: name('reinit_setup'),
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
+ * A destroy and a re-init while an offline run holds the engine (a real buffer, not a getter): the
+ * destroy resolves at once and the run still finishes; a re-init waits for the run and then
+ * succeeds, or answers `<MOD>_INSTANCE_BUSY` (nothing released), and the engine is usable after.
+ */
+async function runningUseRows(
+  spec: ModuleInitSpec,
+  name: (suffix: string) => string,
+  outcome: (p: Promise<unknown>) => Promise<string>,
+  native: any,
+  modelPath: string
+): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const run = spec.longRun!;
+  let engine: Awaited<ReturnType<ModuleInitSpec['create']>> | undefined;
+  try {
+    engine = await spec.create({});
+    const id = engine.instanceId;
+    let endedAt = 0;
+    const running = outcome(run(native, id)).then((r) => {
+      endedAt = Date.now();
+      return r;
+    });
+    await sleep(150);
+    const startedDestroy = Date.now();
+    const runEndedBeforeDestroy = endedAt !== 0;
+    const destroyed = await outcome(engine.destroy());
+    const destroyMs = Date.now() - startedDestroy;
+    const ran = await running;
+    const after = await outcome(spec.use(native, id));
+    cases.push({
+      name: name(
+        spec.cancellableRun === true
+          ? 'destroy_during_a_run_resolves_at_once_and_cancels_the_run'
+          : 'destroy_during_a_run_resolves_at_once_and_the_run_finishes'
+      ),
+      ok:
+        !runEndedBeforeDestroy &&
+        destroyed === 'resolved' &&
+        destroyMs < 2000 &&
+        // Deterministic: a cancellable run is cancelled, any other run finishes on its lease.
+        ran ===
+          (spec.cancellableRun === true
+            ? `${spec.codePrefix}_CANCELLED`
+            : 'resolved') &&
+        endedAt >= startedDestroy &&
+        after === `${spec.codePrefix}_INSTANCE_NOT_FOUND`,
+      runEndedBeforeDestroy,
+      destroyed,
+      destroyMs,
+      ran,
+      after,
+    });
+    engine = undefined;
+
+    engine = await spec.create({});
+    const id2 = engine.instanceId;
+    const running2 = outcome(run(native, id2));
+    await sleep(150);
+    const reinit = await outcome(spec.nativeInit(native, id2, {}, modelPath));
+    const ran2 = await running2;
+    const usable = await outcome(spec.use(native, id2));
+    cases.push({
+      name: name(
+        spec.cancellableRun === true
+          ? 'reinit_during_a_run_cancels_it_and_succeeds'
+          : 'reinit_during_a_run_waits_then_succeeds_or_is_busy'
+      ),
+      ok:
+        spec.cancellableRun === true
+          ? reinit === 'resolved' &&
+            ran2 === `${spec.codePrefix}_CANCELLED` &&
+            usable === 'resolved'
+          : (reinit === 'resolved' ||
+              reinit === `${spec.codePrefix}_INSTANCE_BUSY`) &&
+            ran2 === 'resolved' &&
+            usable === 'resolved',
+      reinit,
+      ran2,
+      usable,
+    });
+  } catch (e) {
+    cases.push({
+      name: name('run_rows_setup'),
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
+ * A live worker on the engine ends `stopped` (never an error) when the engine is destroyed or
+ * re-initialized under it; speaker identification also when its manager is destroyed or created
+ * again. The engine is usable after a re-init.
+ */
+async function liveWorkerRows(
+  spec: ModuleInitSpec,
+  name: (suffix: string) => string,
+  outcome: (p: Promise<unknown>) => Promise<string>,
+  native: any,
+  modelPath: string
+): Promise<CaseResult[]> {
+  const starter = cursorStarters().find((s) => s.name === spec.liveStarter);
+  if (!starter) {
+    return [skippedCase(name('live_worker'), `no starter ${spec.liveStarter}`)];
+  }
+  const hows: Array<
+    'destroy' | 'reinit' | 'manager_destroy' | 'manager_recreate'
+  > = spec.hasManager
+    ? ['destroy', 'reinit', 'manager_destroy', 'manager_recreate']
+    : ['destroy', 'reinit'];
+  const cases: CaseResult[] = [];
+  for (const how of hows) {
+    const watch = watchPipelineCompletions();
+    const cleanup: Array<() => Promise<unknown>> = [];
+    let engine: any;
+    let pid: string | undefined;
+    try {
+      engine = await spec.create({});
+      const ids: string[] = [];
+      for (const role of starter.roles) {
+        ids.push(
+          await prepareStarterBuffer(role.kind, 'valid', starter.rate, cleanup)
+        );
+      }
+      pid = (await starter.start(native, engine.instanceId, ids, engine))
+        .pipelineId;
+      await sleep(300);
+      let step: string;
+      if (how === 'destroy') step = await outcome(engine.destroy());
+      else if (how === 'reinit') {
+        step = await outcome(
+          spec.nativeInit(native, engine.instanceId, {}, modelPath)
+        );
+      } else if (how === 'manager_destroy') {
+        step = await outcome(
+          native.destroySpeakerEmbeddingManager(engine.managerId)
+        );
+      } else {
+        step = await outcome(
+          native.createSpeakerEmbeddingManager(engine.managerId, 192)
+        );
+      }
+      const reason = await watch.reasonOf(pid);
+      const usable =
+        how === 'reinit'
+          ? await outcome(spec.use(native, engine.instanceId))
+          : 'n/a';
+      cases.push({
+        name: name(`live_worker_ends_stopped_after_${how}`),
+        ok:
+          step === 'resolved' &&
+          reason === 'stopped' &&
+          (how !== 'reinit' || usable === 'resolved'),
+        step,
+        reason,
+        usable,
+      });
+    } catch (e) {
+      cases.push({
+        name: name(`live_worker_ends_stopped_after_${how}`),
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      watch.remove();
+      if (pid) await starter.stop(native, pid).catch(() => undefined);
+      for (const c of cleanup.reverse()) await c().catch(() => undefined);
+      await engine?.destroy().catch(() => undefined);
+    }
+  }
+  return cases;
+}
+
+/** The punctuation init rules (offline CT-Transformer and streaming CNN-BiLSTM) on the bundled packs. */
+async function punctuationInitChecks(): Promise<CaseResult[]> {
+  const offlineSource = getBundledModelFileSource(
+    'sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8'
+  );
+  const onlineSource = getBundledModelFileSource(
+    'sherpa-onnx-online-punct-en-2024-08-06'
+  );
+  const common: Array<[string, Record<string, unknown>]> = [
+    ['num_threads', { numThreads: 2 }],
+    ['provider_cpu', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+  ];
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['num_threads_negative_infinity', { numThreads: Number.NEGATIVE_INFINITY }],
+  ];
+  const outText = async (run: (outId: string) => Promise<unknown>) => {
+    const out = await createEmptyOfflineTextBuffer();
+    try {
+      return await run(out.bufferId);
+    } finally {
+      await releasePipelineTextBuffer(out).catch(() => undefined);
+    }
+  };
+  const cases: CaseResult[] = [];
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'punctuation_offline',
+      codePrefix: 'PUNCTUATION',
+      create: (extra) =>
+        createPunctuation({
+          modelSource: offlineSource,
+          ...extra,
+        } as Parameters<typeof createPunctuation>[0]),
+      use: (native, id) =>
+        outText((outId) =>
+          native.punctuateOfflineString(id, 'how are you', outId, undefined)
+        ),
+      nativeInit: (native, id, extra, modelPath) =>
+        native.initializePunctuation(id, {
+          initMode: 'custom',
+          modelType: 'ct_transformer',
+          modelPaths: { ct_transformer: modelPath },
+          ...extra,
+        }),
+      modelPath: async () =>
+        (
+          await detectPunctuationModel(offlineSource, { modelType: 'auto' })
+        ).paths?.ct_transformer,
+      options: common,
+      invalid,
+      quantization: { quantization: 'fp16' },
+      // The pack is the int8 one: the matching request finds its file.
+      quantizationHit: { quantization: 'int8' },
+      liveStarter: 'punctuation_offline_live',
+    }))
+  );
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'punctuation_streaming',
+      codePrefix: 'PUNCTUATION',
+      create: (extra) =>
+        createStreamingPunctuation({
+          modelSource: onlineSource,
+          ...extra,
+        } as Parameters<typeof createStreamingPunctuation>[0]),
+      use: (native, id) =>
+        native.processStreamingPunctuationChunk(id, 'how are you', undefined),
+      nativeInit: (native, id, extra, modelPath) =>
+        native.initializeStreamingPunctuation(id, {
+          initMode: 'custom',
+          modelType: 'cnn_bilstm',
+          modelPaths: {
+            cnn_bilstm: modelPath,
+            bpe_vocab: modelPath.replace(/[^/]+$/, 'bpe.vocab'),
+          },
+          ...extra,
+        }),
+      modelPath: async () =>
+        (
+          await detectPunctuationModel(onlineSource, { modelType: 'auto' })
+        ).paths?.cnn_bilstm,
+      options: common,
+      invalid,
+      quantization: { quantization: 'fp16' },
+      liveStarter: 'punctuation_online',
+    }))
+  );
+  return cases;
+}
+
+/** The enhancement init rules (offline and streaming engine) on the bundled gtcrn_simple pack. */
+async function enhancementInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource('gtcrn_simple');
+  const options: Array<[string, Record<string, unknown>]> = [
+    ['num_threads', { numThreads: 2 }],
+    ['provider_cpu', { provider: 'cpu' }],
+    ['debug', { debug: true }],
+    ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+  ];
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['num_threads_not_whole', { numThreads: 1.5 }],
+    ['num_threads_negative_infinity', { numThreads: Number.NEGATIVE_INFINITY }],
+  ];
+  const modelPath = async () =>
+    (await detectEnhancementModel(source, { modelType: 'auto' })).paths?.model;
+  // The rate of the engine of an id, from the native lease registry: resolves on a usable engine.
+  const use = (native: any, id: string) => native.getEnhancementSampleRate(id);
+  const cases: CaseResult[] = [];
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'enhancement_offline',
+      codePrefix: 'ENHANCEMENT',
+      create: (extra) =>
+        createEnhancement({
+          modelSource: source,
+          ...extra,
+        } as Parameters<typeof createEnhancement>[0]),
+      use,
+      nativeInit: (native, id, extra, path) =>
+        native.initializeEnhancement(id, {
+          initMode: 'custom',
+          modelType: 'gtcrn',
+          modelPaths: { model: path },
+          ...extra,
+        }),
+      modelPath,
+      options,
+      invalid,
+      quantization: { quantization: 'int8' },
+      longRun: async (native, id) => {
+        const input = noiseBuffer(16000, 60);
+        const out = await createEmptyOfflineAudioBuffer(16000);
+        try {
+          return await native.enhanceOfflineAudioBuffers(
+            id,
+            input.bufferId,
+            out.bufferId
+          );
+        } finally {
+          await releasePipelineAudioBuffer(input).catch(() => undefined);
+          await releasePipelineAudioBuffer(out).catch(() => undefined);
+        }
+      },
+      liveStarter: 'enhancement_offline_live',
+    }))
+  );
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'enhancement_streaming',
+      codePrefix: 'ENHANCEMENT',
+      create: (extra) =>
+        createStreamingEnhancement({
+          modelSource: source,
+          ...extra,
+        } as Parameters<typeof createStreamingEnhancement>[0]),
+      use,
+      nativeInit: (native, id, extra, path) =>
+        native.initializeStreamingEnhancement(id, {
+          initMode: 'custom',
+          modelType: 'gtcrn',
+          modelPaths: { model: path },
+          ...extra,
+        }),
+      modelPath,
+      options,
+      invalid,
+      quantization: { quantization: 'int8' },
+      liveStarter: 'enhancement_online',
+    }))
+  );
+  return cases;
+}
+
+/** The separation init rules on the bundled spleeter pack (fp16 files: an int8 request finds none). */
+async function separationInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource('sherpa-onnx-spleeter-2stems-fp16');
+  return moduleInitChecks({
+    prefix: 'separation',
+    codePrefix: 'SEPARATION',
+    create: (extra) =>
+      createSeparation({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createSeparation>[0]),
+    // The stem count of the engine of an id, from the native lease registry: resolves on a usable engine.
+    use: (native, id) => native.getSeparationNumStems(id),
+    nativeInit: async (native, id, extra, modelPath) => {
+      const vocals = modelPath;
+      const accompaniment = (
+        await detectSeparationModel(source, { modelType: 'auto' })
+      ).paths?.accompaniment;
+      return native.initializeSeparation(id, {
+        initMode: 'custom',
+        modelType: 'spleeter',
+        modelPaths: { vocals, accompaniment: accompaniment ?? vocals },
+        ...extra,
+      });
+    },
+    modelPath: async () =>
+      (await detectSeparationModel(source, { modelType: 'auto' })).paths
+        ?.vocals,
+    options: [
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+    ],
+    invalid: [
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      [
+        'num_threads_negative_infinity',
+        { numThreads: Number.NEGATIVE_INFINITY },
+      ],
+    ],
+    quantization: { quantization: 'int8' },
+    longRun: async (native, id) => {
+      const input = noiseBuffer(44100, 40);
+      const outs = [
+        await createEmptyOfflineAudioBuffer(44100),
+        await createEmptyOfflineAudioBuffer(44100),
+      ];
+      try {
+        return await native.separateOfflineAudioBuffers(
+          id,
+          input.bufferId,
+          outs.map((o) => o.bufferId),
+          null
+        );
+      } finally {
+        await releasePipelineAudioBuffer(input).catch(() => undefined);
+        for (const o of outs) {
+          await releasePipelineAudioBuffer(o).catch(() => undefined);
+        }
+      }
+    },
+    liveStarter: 'separation_live',
+  });
+}
+
+/**
+ * The language identification init rules on the bundled whisper tiny pack (the int8 files): every
+ * option, the invalid ones (a non-whole tailPaddings included), the quantization, the re-init
+ * rules, a destroy and a re-init during an identify and the live worker ending `stopped`.
+ */
+async function languageIdInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource('sherpa-onnx-whisper-tiny');
+  const detected = async () =>
+    (await detectLanguageIdModel(source, { modelType: 'auto' })).paths;
+  return moduleInitChecks({
+    prefix: 'language_id',
+    codePrefix: 'LANGUAGE_ID',
+    create: (extra) =>
+      createLanguageId({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createLanguageId>[0]),
+    // The instance check of a native call: a usable engine gets past it (an unknown buffer then
+    // rejects with its own code, which still proves the engine was found).
+    use: async (native, id) => {
+      try {
+        await native.identifyLanguageOffline(
+          id,
+          'off_init_check_unknown',
+          null,
+          null
+        );
+      } catch (e) {
+        const code = codeOf(e);
+        if (
+          code === 'LANGUAGE_ID_INSTANCE_NOT_FOUND' ||
+          code === 'LANGUAGE_ID_INVALID_ARGUMENT'
+        ) {
+          throw e;
+        }
+      }
+    },
+    nativeInit: async (native, id, extra, modelPath) => {
+      const decoder = (await detected())?.decoder;
+      return native.initializeLanguageId(id, {
+        initMode: 'custom',
+        modelType: 'whisper',
+        modelPaths: { encoder: modelPath, decoder: decoder ?? modelPath },
+        ...extra,
+      });
+    },
+    modelPath: async () => (await detected())?.encoder,
+    options: [
+      ['tail_paddings', { tailPaddings: 300 }],
+      ['tail_paddings_zero', { tailPaddings: 0 }],
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+    ],
+    invalid: [
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      ['tail_paddings_not_whole', { tailPaddings: 0.5 }],
+      [
+        'num_threads_negative_infinity',
+        { numThreads: Number.NEGATIVE_INFINITY },
+      ],
+    ],
+    quantization: { quantization: 'fp16' },
+    // The pack is the int8 one: the matching request finds its file.
+    quantizationHit: { quantization: 'int8' },
+    // A long identify (whisper reads at most ~30 s of the buffer).
+    longRun: async (native, id) => {
+      const input = noiseBuffer(16000, 30);
+      try {
+        return await native.identifyLanguageOffline(
+          id,
+          input.bufferId,
+          null,
+          null
+        );
+      } finally {
+        await releasePipelineAudioBuffer(input).catch(() => undefined);
+      }
+    },
+    liveStarter: 'language_id_live',
+  });
+}
+
+/**
+ * The audio tagging init rules on the bundled audio tagging pack: every option (topK included),
+ * the invalid ones (a non-whole topK, a custom init without a concrete type), the quantization,
+ * the re-init rules, a destroy and a re-init during a tag run and the live worker ending
+ * `stopped`. The resolved default topK echoes back from the init (`topK`) and from a tag run
+ * that sets none.
+ */
+async function audioTaggingInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource(
+    'sherpa-onnx-ced-mini-audio-tagging-2024-04-19'
+  );
+  const detected = async () =>
+    (await detectAudioTaggingModel(source, { modelType: 'auto' })).paths;
+  const cases = await moduleInitChecks({
+    prefix: 'audio_tagging',
+    codePrefix: 'AUDIO_TAGGING',
+    create: (extra) =>
+      createAudioTagging({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createAudioTagging>[0]),
+    use: async (native, id) => {
+      try {
+        await native.tagAudioOffline(
+          id,
+          'off_init_check_unknown',
+          null,
+          null,
+          null
+        );
+      } catch (e) {
+        const code = codeOf(e);
+        if (
+          code === 'AUDIO_TAGGING_INSTANCE_NOT_FOUND' ||
+          code === 'AUDIO_TAGGING_INVALID_ARGUMENT'
+        ) {
+          throw e;
+        }
+      }
+    },
+    nativeInit: async (native, id, extra, modelPath) => {
+      const labels = (await detected())?.labels;
+      return native.initializeAudioTagging(id, {
+        initMode: 'custom',
+        modelType: 'ced',
+        modelPaths: { model: modelPath, labels: labels ?? modelPath },
+        ...extra,
+      });
+    },
+    modelPath: async () => (await detected())?.model,
+    options: [
+      ['top_k', { topK: 3 }],
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+      ['top_k_below_one_is_the_default', { topK: 0 }],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+    ],
+    invalid: [
+      ['top_k_not_whole', { topK: 2.5 }],
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      ['top_k_infinity', { topK: Number.POSITIVE_INFINITY }],
+    ],
+    quantization: { quantization: 'fp16' },
+    longRun: async (native, id) => {
+      const input = noiseBuffer(16000, 30);
+      try {
+        return await native.tagAudioOffline(
+          id,
+          input.bufferId,
+          null,
+          null,
+          null
+        );
+      } finally {
+        await releasePipelineAudioBuffer(input).catch(() => undefined);
+      }
+    },
+    liveStarter: 'audio_tagging_live',
+  });
+  // The resolved default topK: 5 with no option, the option value when set; a tag call without
+  // topK takes it (the echo of the effective option).
+  const echo = async (extra: Record<string, unknown>) => {
+    let engine: Awaited<ReturnType<typeof createAudioTagging>> | undefined;
+    const input = noiseBuffer(16000, 3);
+    try {
+      engine = await createAudioTagging({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createAudioTagging>[0]);
+      const native = NativeModules.SherpaOnnx as any;
+      const r = await native.tagAudioOffline(
+        engine.instanceId,
+        input.bufferId,
+        null,
+        null,
+        null
+      );
+      return r?.topK;
+    } catch (e) {
+      return codeOf(e);
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+      await releasePipelineAudioBuffer(input).catch(() => undefined);
+    }
+  };
+  const defaultTopK = await echo({});
+  const setTopK = await echo({ topK: 3 });
+  const belowOne = await echo({ topK: 0 });
+  cases.push({
+    name: 'audio_tagging_init_top_k_echoes_the_resolved_default',
+    ok: defaultTopK === 5 && setTopK === 3 && belowOne === 5,
+    defaultTopK,
+    setTopK,
+    belowOne,
+  });
+  // A model type the kind table does not know rejects as an invalid option (no silent "ced").
+  const noKind = async (
+    modelType?: string,
+    extra: Record<string, unknown> = {}
+  ) => {
+    let engine: Awaited<ReturnType<typeof createAudioTagging>> | undefined;
+    try {
+      engine = await createAudioTagging({
+        modelSource: source,
+        ...(modelType ? { modelType } : {}),
+        ...extra,
+      } as Parameters<typeof createAudioTagging>[0]);
+      return 'resolved';
+    } catch (e) {
+      return codeOf(e);
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  // The quantization preference reaches the native detection on both platforms: the detect echoes
+  // the file it picks and the init loads with each preference.
+  for (const quant of ['int8', 'fp32'] as const) {
+    let picked = 'none';
+    try {
+      picked = String(
+        (await detectAudioTaggingModel(source, { quantization: quant })).paths
+          ?.model ?? ''
+      );
+    } catch (e) {
+      picked = codeOf(e);
+    }
+    const loaded = await noKind(undefined, { quantization: quant });
+    cases.push({
+      name: `audio_tagging_init_quantization_${quant}_loads_the_picked_file`,
+      ok: picked.length > 0 && loaded === 'resolved',
+      picked,
+      loaded,
+    });
+  }
+  cases.push({
+    name: 'audio_tagging_init_unknown_model_type_rejects',
+    ok: (await noKind('spleeter')) === 'AUDIO_TAGGING_INVALID_ARGUMENT',
+    got: await noKind('spleeter'),
+  });
+  return cases;
+}
+
+/**
+ * The offline diarization init rules on the bundled pyannote segmentation and titanet embedding
+ * packs: every option (the ms durations and the ranges), the invalid ones, the re-init rules, a
+ * destroy and a re-init during a diarize run. The quantization is applied by the detection of the
+ * model source before the init (no native detect), so the quantization rows load the packs with
+ * each preference.
+ */
+async function diarizationInitChecks(): Promise<CaseResult[]> {
+  const segSource = getBundledModelFileSource(
+    'sherpa-onnx-pyannote-segmentation-3-0'
+  );
+  const embSource = getBundledModelFileSource('nemo_en_titanet_small');
+  const segPath = async () =>
+    (await detectDiarizationModel(segSource, { modelType: 'auto' })).paths
+      ?.model;
+  const embPath = async () =>
+    (await detectSpeakerEmbeddingModel(embSource, { modelType: 'auto' })).paths
+      ?.model;
+  return moduleInitChecks({
+    prefix: 'diarization',
+    codePrefix: 'DIARIZATION',
+    create: (extra) =>
+      createDiarization({
+        segmentation: { modelSource: segSource },
+        embedding: { modelSource: embSource },
+        ...extra,
+      } as Parameters<typeof createDiarization>[0]),
+    // A usable engine answers the (empty) cluster embeddings; no engine is a coded rejection.
+    use: (native, id) => native.getDiarizationClusterEmbeddings(id),
+    nativeInit: async (native, id, extra, modelPath) =>
+      native.initializeDiarization(id, {
+        segmentationModel: modelPath,
+        embeddingModel: (await embPath()) ?? modelPath,
+        ...extra,
+      }),
+    modelPath: segPath,
+    options: [
+      [
+        'segmentation_window_shift_ratio',
+        { segmentation: { modelSource: segSource, windowShiftRatio: 0.2 } },
+      ],
+      [
+        'clustering',
+        {
+          clustering: {
+            threshold: 0.6,
+            computeConfidence: true,
+            minActiveRatio: 0.3,
+          },
+        },
+      ],
+      ['clustering_num_clusters', { clustering: { numClusters: 2 } }],
+      ['min_duration_on_ms', { minDurationOnMs: 0 }],
+      ['min_duration_off_ms', { minDurationOffMs: 800 }],
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+    ],
+    invalid: [
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      [
+        'min_duration_on_ms_infinite',
+        { minDurationOnMs: Number.POSITIVE_INFINITY },
+      ],
+      ['min_active_ratio_above_one', { clustering: { minActiveRatio: 1.5 } }],
+    ],
+    // The quantization of a model source is applied by its detection (before the init).
+    quantization: {
+      segmentation: { modelSource: segSource, quantization: 'fp16' },
+    },
+    quantizationHit: {
+      segmentation: { modelSource: segSource, quantization: 'fp32' },
+    },
+    // A long diarize run on noise; a destroy and a re-init cancel it (DIARIZATION_CANCELLED).
+    cancellableRun: true,
+    longRun: async (native, id) => {
+      const input = noiseBuffer(16000, 60);
+      const out = await createEmptyOfflineSegmentBuffer();
+      try {
+        return await native.diarizeOffline(
+          id,
+          input.bufferId,
+          out.bufferId,
+          false,
+          null
+        );
+      } finally {
+        await releasePipelineAudioBuffer(input).catch(() => undefined);
+        await releasePipelineSegmentBuffer(out).catch(() => undefined);
+      }
+    },
+  });
+}
+
+/**
+ * The streaming diarization init rules on the bundled sortformer pack: every option (medianWindow
+ * and the µs / ms units included), the invalid ones, the re-init rules, a destroy and a re-init
+ * during a feed and the stream worker ending `stopped`. The resolved options echo back from the
+ * init (`sampleRate`, `feedSamples`, `strideSamples`, `latencySeconds`): `chunkLen` and the latency
+ * preset change them, `medianWindow` is accepted from 1.
+ */
+async function streamingDiarizationInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource(
+    'diar_streaming_sortformer_4spk-v2.1'
+  );
+  const detected = async () =>
+    (await detectDiarizationModel(source, { modelType: 'sortformer' })).paths;
+  const cases = await moduleInitChecks({
+    prefix: 'diarization_streaming',
+    codePrefix: 'DIARIZATION',
+    create: (extra) =>
+      createStreamingDiarization({
+        modelSource: source,
+        modelType: 'sortformer',
+        ...extra,
+      } as Parameters<typeof createStreamingDiarization>[0]),
+    // A usable engine resets; no engine is a coded rejection.
+    use: (native, id) => native.resetStreamingDiarization(id),
+    nativeInit: async (native, id, extra, modelPath) =>
+      native.initializeStreamingDiarization(id, { model: modelPath, ...extra }),
+    modelPath: async () => (await detected())?.model,
+    options: [
+      ['onset_offset', { onset: 0.6, offset: 0.4 }],
+      ['pad_us', { padOnsetUs: 100000, padOffsetUs: 50000 }],
+      ['min_duration_ms', { minDurationOnMs: 200, minDurationOffMs: 800 }],
+      ['median_window', { medianWindow: 5 }],
+      ['median_window_one', { medianWindow: 1 }],
+      ['median_window_below_one_is_the_default', { medianWindow: 0 }],
+      ['chunk_len', { chunkLen: 6, rightContext: 7, fifoLen: 188 }],
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+    ],
+    invalid: [
+      ['median_window_not_whole', { medianWindow: 2.5 }],
+      ['onset_above_one', { onset: 1.5 }],
+      ['pad_negative', { padOnsetUs: -1 }],
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+    ],
+    quantization: { quantization: 'fp16' },
+    quantizationHit: { quantization: 'fp32' },
+    // A long feed (several windows of noise).
+    longRun: async (native, id) => {
+      const input = noiseBuffer(16000, 120);
+      try {
+        return await native.feedStreamingDiarization(id, input.bufferId);
+      } finally {
+        await releasePipelineAudioBuffer(input).catch(() => undefined);
+      }
+    },
+    liveStarter: 'diarization_streaming',
+  });
+  // The effective options echo back from the init: the default chunk and a chunkLen override
+  // change the feed / stride sizes the engine reports; medianWindow does not change them.
+  const echo = async (extra: Record<string, unknown>) => {
+    let engine:
+      | Awaited<ReturnType<typeof createStreamingDiarization>>
+      | undefined;
+    try {
+      engine = await createStreamingDiarization({
+        modelSource: source,
+        modelType: 'sortformer',
+        ...extra,
+      } as Parameters<typeof createStreamingDiarization>[0]);
+      return { feed: engine.feedSamples, stride: engine.strideSamples };
+    } catch (e) {
+      return { feed: codeOf(e), stride: '' };
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  const defaults = await echo({});
+  const withMedian = await echo({ medianWindow: 3 });
+  const lowLatency = await echo({ chunkLen: 6, rightContext: 7 });
+  cases.push({
+    name: 'diarization_streaming_init_chunk_len_changes_the_feed_size_median_window_does_not',
+    ok:
+      typeof defaults.feed === 'number' &&
+      defaults.feed === withMedian.feed &&
+      typeof lowLatency.feed === 'number' &&
+      lowLatency.feed < defaults.feed,
+    defaults,
+    withMedian,
+    lowLatency,
+  });
+  return cases;
+}
+
+/**
+ * The keyword spotting init rules on the bundled keyword pack: every option (a negative
+ * keywordsScore passes through), the invalid ones (a non-whole count, a non-finite score), a missing
+ * model path, the re-init rules (an init of an existing id is a re-init now, not a rejected
+ * duplicate), a destroy and a re-init during a running pipeline (the worker ends `stopped`).
+ */
+async function kwsInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource(
+    'sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'
+  );
+  const detected = async () => (await detectKwsModel(source)).paths;
+  const cases = await moduleInitChecks({
+    prefix: 'kws',
+    codePrefix: 'KWS',
+    create: (extra) =>
+      createKws({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createKws>[0]),
+    use: async (native, id) => {
+      try {
+        // The instance is checked before the buffers: an unusable engine answers the instance code.
+        await native.startKwsPipeline(
+          id,
+          'live_init_check_unknown',
+          'txt_live_init_check_unknown',
+          undefined,
+          undefined
+        );
+      } catch (e) {
+        const code = codeOf(e);
+        if (
+          code === 'KWS_INSTANCE_NOT_FOUND' ||
+          code === 'KWS_INVALID_ARGUMENT'
+        ) {
+          throw e;
+        }
+      }
+    },
+    nativeInit: async (native, id, extra, modelPath) => {
+      const paths = (await detected()) ?? {};
+      return native.initializeKws(id, {
+        encoder: modelPath,
+        decoder: paths.decoder,
+        joiner: paths.joiner,
+        tokens: paths.tokens,
+        keywords: paths.keywords,
+        ...extra,
+      });
+    },
+    modelPath: async () => (await detected())?.encoder,
+    options: [
+      ['keywords_score', { keywordsScore: 2.5 }],
+      ['keywords_score_negative_passes_through', { keywordsScore: -0.5 }],
+      ['keywords_threshold', { keywordsThreshold: 0.1 }],
+      ['num_trailing_blanks', { numTrailingBlanks: 1 }],
+      ['num_trailing_blanks_zero', { numTrailingBlanks: 0 }],
+      ['max_active_paths', { maxActivePaths: 8 }],
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+      ['max_active_paths_below_one_is_the_default', { maxActivePaths: 0 }],
+    ],
+    invalid: [
+      ['num_trailing_blanks_not_whole', { numTrailingBlanks: 1.5 }],
+      ['max_active_paths_not_whole', { maxActivePaths: 2.5 }],
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      ['keywords_score_infinity', { keywordsScore: Number.POSITIVE_INFINITY }],
+    ],
+    quantization: { quantization: 'fp16' },
+    liveStarter: 'kws',
+  });
+  // A native init without a model path is an invalid option (no hidden fallback).
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const missing = await native
+    .initializeKws('kws_init_check_missing_path', { numThreads: 1 })
+    .then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  await native.destroyKws('kws_init_check_missing_path').catch(() => undefined);
+  cases.push({
+    name: 'kws_init_missing_model_path_rejects',
+    ok: missing === 'KWS_INVALID_ARGUMENT',
+    got: missing,
+  });
+  return cases;
+}
+
+/**
+ * The OCR init rules on the bundled ppocr pack: the defaults (4 threads, 960 side), every option,
+ * invalid values, the quantization fallback, the re-init rules, a destroy and a re-init during a
+ * recognize (both cancel the run: `OCR_CANCELLED`), and the early-cancel parity: a cancel sent
+ * before the recognize call is dropped on both platforms, a cancel sent right after it applies.
+ * The recognize rows need `model-checks/in/page.png` (the model checks input); without it they
+ * are skipped.
+ */
+async function ocrInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource('ppocrv6-tiny');
+  const base =
+    Platform.OS === 'android' ? ExternalDirectoryPath : DocumentDirectoryPath;
+  const pagePath = `${base}/model-checks/in/page.png`;
+  const hasPage = await exists(pagePath).catch(() => false);
+  const detected = async () =>
+    (await detectOcrModel(source, { modelType: 'ppocr' })).paths;
+  const pageBuffer = (frames: number) =>
+    createOfflineImageBufferFromFiles(
+      Array.from({ length: frames }, () => ({
+        kind: 'fs' as const,
+        path: pagePath,
+      }))
+    );
+  const recognize = async (
+    native: any,
+    id: string,
+    frames: number,
+    operationId?: string,
+    beforeCall?: () => Promise<unknown>
+  ) => {
+    const image = await pageBuffer(frames);
+    const textOut = await createEmptyOfflineTextBuffer();
+    try {
+      await beforeCall?.();
+      return await native.ocrRecognize(
+        id,
+        image.bufferId,
+        textOut.bufferId,
+        operationId ? { operationId } : {}
+      );
+    } finally {
+      await releasePipelineImageBuffer(image).catch(() => undefined);
+      await releasePipelineTextBuffer(textOut).catch(() => undefined);
+    }
+  };
+  const cases = await moduleInitChecks({
+    prefix: 'ocr',
+    codePrefix: 'OCR',
+    create: (extra) =>
+      createOcr({
+        modelSource: source,
+        modelType: 'ppocr',
+        ...extra,
+      } as Parameters<typeof createOcr>[0]),
+    // The instance check of a native call: a usable engine gets past it (an unknown image then
+    // rejects with its own code, which still proves the engine was found).
+    use: async (native, id) => {
+      const textOut = await createEmptyOfflineTextBuffer();
+      try {
+        await native.ocrRecognize(
+          id,
+          'img_off_init_check_unknown',
+          textOut.bufferId,
+          {}
+        );
+      } catch (e) {
+        const code = codeOf(e);
+        if (
+          code === 'OCR_INSTANCE_NOT_FOUND' ||
+          code === 'OCR_INVALID_ARGUMENT'
+        ) {
+          throw e;
+        }
+      } finally {
+        await releasePipelineTextBuffer(textOut).catch(() => undefined);
+      }
+    },
+    nativeInit: async (native, id, extra, modelPath) => {
+      const paths = await detected();
+      return native.initializeOcr(id, {
+        initMode: 'custom',
+        modelType: 'ppocr',
+        modelPaths: {
+          det: modelPath,
+          rec: paths?.rec ?? modelPath,
+          rec_dict: paths?.rec_dict ?? modelPath,
+        },
+        ...extra,
+      });
+    },
+    modelPath: async () => (await detected())?.det,
+    options: [
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['max_side_len', { ppocr: { maxSideLen: 640 } }],
+      [
+        'orientation_classifier_off',
+        { ppocr: { enableOrientationClassifier: false } },
+      ],
+      [
+        'det_thresholds',
+        {
+          ppocr: {
+            detBoxThresh: 0.3,
+            detBoxScoreThresh: 0.5,
+            detUnclipRatio: 2,
+          },
+        },
+      ],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+      ['max_side_len_below_one_is_the_default', { ppocr: { maxSideLen: 0 } }],
+    ],
+    invalid: [
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      ['max_side_len_not_whole', { ppocr: { maxSideLen: 960.5 } }],
+      [
+        'det_unclip_ratio_infinite',
+        { ppocr: { detUnclipRatio: Number.POSITIVE_INFINITY } },
+      ],
+    ],
+    quantization: { quantization: 'fp16' },
+    cancellableRun: true,
+    ...(hasPage
+      ? { longRun: (native: any, id: string) => recognize(native, id, 24) }
+      : {}),
+  });
+
+  const name = (suffix: string) => `ocr_${suffix}`;
+  if (!hasPage) {
+    cases.push(
+      skippedCase(name('early_cancel'), `no ${pagePath} (model checks input)`)
+    );
+    return cases;
+  }
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  let engine: Awaited<ReturnType<typeof createOcr>> | undefined;
+  try {
+    engine = await createOcr({ modelSource: source, modelType: 'ppocr' });
+    const id = engine.instanceId;
+    // A cancel that came before the call belongs to an older operation of the id: dropped.
+    const droppedOp = `ocr-early-cancel-dropped-${Date.now()}`;
+    const dropped = await outcome(
+      recognize(native, id, 2, droppedOp, () =>
+        native.cancelOcrRecognize(droppedOp)
+      )
+    );
+    cases.push({
+      name: name('cancel_before_the_call_is_dropped_on_both_platforms'),
+      ok: dropped === 'resolved',
+      dropped,
+    });
+    // A cancel sent right after the call finds the registered operation and ends the run.
+    const appliedOp = `ocr-early-cancel-applied-${Date.now()}`;
+    const image = await pageBuffer(24);
+    const textOut = await createEmptyOfflineTextBuffer();
+    let applied: string;
+    try {
+      const running = outcome(
+        native.ocrRecognize(id, image.bufferId, textOut.bufferId, {
+          operationId: appliedOp,
+        })
+      );
+      const cancelled = native.cancelOcrRecognize(appliedOp);
+      applied = await running;
+      await cancelled;
+    } finally {
+      await releasePipelineImageBuffer(image).catch(() => undefined);
+      await releasePipelineTextBuffer(textOut).catch(() => undefined);
+    }
+    cases.push({
+      name: name('cancel_right_after_the_call_ends_the_run'),
+      ok: applied === 'OCR_CANCELLED',
+      applied,
+    });
+  } catch (e) {
+    cases.push({
+      name: name('early_cancel_setup'),
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
+ * The alignment init rules. Without a model: `createAlignment()` registers an engine with no session
+ * (`hasModel` false, no provider echo), the proportional mode runs, an accurate call answers
+ * `ALIGNMENT_MODEL_MISSING` (not an instance code), a second init of the id is a re-init (no
+ * duplicate-id rejection), a blank id is `ALIGNMENT_INVALID_ARGUMENT` and an unknown one
+ * `ALIGNMENT_INSTANCE_NOT_FOUND`. With the wav2vec2 pack (`provider-models/wav2vec2-base-960h-int8`,
+ * the provider gate's; the model rows are skipped without it): the shared init rows (defaults, each
+ * option once, `numThreads` 0 / 1.5 / negative / infinite are invalid, quantization on auto init,
+ * a re-init with an invalid option keeps the engine, a failed re-init leaves every use
+ * `ALIGNMENT_INSTANCE_NOT_FOUND`), a destroy during a long accurate run resolves at once (never
+ * `ALIGNMENT_INSTANCE_BUSY`) while the run finishes on its deferred session, a re-init during it
+ * waits or answers busy (alignment has no cancel hook), and a forced-CTC native slice holds its own
+ * lease.
+ */
+async function alignmentInitChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const name = (suffix: string) => `alignment_${suffix}`;
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  const base =
+    Platform.OS === 'android' ? ExternalDirectoryPath : DocumentDirectoryPath;
+  const packDir = `${base}/provider-models/wav2vec2-base-960h-int8`;
+  const hasPack = await exists(`${packDir}/model.onnx`).catch(() => false);
+  const source = { kind: 'fs' as const, path: packDir };
+
+  // The buffers of one run: an audio buffer of `seconds`, a text and an empty segment output.
+  const withBuffers = async <T>(
+    seconds: number,
+    text: string,
+    run: (b: { audio: string; text: string; seg: string }) => Promise<T>
+  ): Promise<T> => {
+    const audio = await noiseBuffer(16000, seconds);
+    const textBuffer = await createOfflineTextBufferFromText(text);
+    const seg = await createEmptyOfflineSegmentBuffer({
+      sourceAudioBufferId: audio,
+    });
+    try {
+      return await run({
+        audio: audio.bufferId,
+        text: textBuffer.bufferId,
+        seg: seg.bufferId,
+      });
+    } finally {
+      await releasePipelineAudioBuffer(audio).catch(() => undefined);
+      await releasePipelineTextBuffer(textBuffer).catch(() => undefined);
+      await releasePipelineSegmentBuffer(seg).catch(() => undefined);
+    }
+  };
+  const accurate = (id: string, seconds: number, text: string) =>
+    withBuffers(seconds, text, (b) =>
+      native.alignOfflineTextToAudio(
+        id,
+        b.text,
+        b.audio,
+        b.seg,
+        'accurate',
+        'word',
+        {}
+      )
+    );
+  // The instance check of a native call: a usable engine gets past it (the unknown slice then
+  // rejects with its own code, which still proves the engine was found).
+  const touch = async (n: any, id: string) => {
+    try {
+      await n.alignAccurateFromPcm(
+        id,
+        'hello world',
+        {
+          audioBufferId: 'off_alignment_init_check_none',
+          startSample: 0,
+          sampleCount: 16,
+        },
+        16000,
+        'word',
+        null
+      );
+    } catch (e) {
+      const code = codeOf(e);
+      if (
+        code === 'ALIGNMENT_INSTANCE_NOT_FOUND' ||
+        code === 'ALIGNMENT_INVALID_ARGUMENT'
+      ) {
+        throw e;
+      }
+    }
+  };
+
+  // ---- an engine without a model ----
+  let engine: Awaited<ReturnType<typeof createAlignment>> | undefined;
+  try {
+    engine = await createAlignment();
+    const id = engine.instanceId;
+    cases.push({
+      name: name('no_model_engine_reports_no_provider'),
+      ok:
+        engine.executionProvider === undefined &&
+        engine.providerAttempts.length === 0,
+      executionProvider: engine.executionProvider,
+    });
+    const proportional = await outcome(
+      withBuffers(1, 'hello world', (b) =>
+        engine!.alignTextToAudio(b.text, b.audio, b.seg, {
+          mode: 'proportional',
+        })
+      )
+    );
+    cases.push({
+      name: name('no_model_engine_runs_proportional'),
+      ok: proportional === 'resolved',
+      proportional,
+    });
+    const missingJs = await outcome(
+      withBuffers(1, 'hello world', (b) =>
+        engine!.alignTextToAudio(b.text, b.audio, b.seg, { mode: 'accurate' })
+      )
+    );
+    const missingNative = await outcome(accurate(id, 1, 'hello world'));
+    cases.push({
+      name: name('accurate_without_a_model_is_model_missing'),
+      ok:
+        missingJs === 'ALIGNMENT_MODEL_MISSING' &&
+        missingNative === 'ALIGNMENT_MODEL_MISSING',
+      missingJs,
+      missingNative,
+    });
+    // A second init of the id is a re-init (the duplicate-id rejection is gone).
+    const again = await outcome(native.initializeAlignment(id, {}));
+    const stillThere = await outcome(accurate(id, 1, 'hello world'));
+    cases.push({
+      name: name('second_init_of_an_id_is_a_reinit'),
+      ok: again === 'resolved' && stillThere === 'ALIGNMENT_MODEL_MISSING',
+      again,
+      stillThere,
+    });
+    const blank = await outcome(native.initializeAlignment('  ', {}));
+    const blankUse = await outcome(touch(native, '  '));
+    const unknown = await outcome(touch(native, 'alignment-never-created'));
+    cases.push({
+      name: name('instance_codes_blank_is_invalid_unknown_is_not_found'),
+      ok:
+        blank === 'ALIGNMENT_INVALID_ARGUMENT' &&
+        blankUse === 'ALIGNMENT_INVALID_ARGUMENT' &&
+        unknown === 'ALIGNMENT_INSTANCE_NOT_FOUND',
+      blank,
+      blankUse,
+      unknown,
+    });
+    // A call after destroy: native code no longer knows the id (INSTANCE_NOT_FOUND); the JS engine
+    // answers ALIGNMENT_DESTROYED before any native call.
+    const destroyed = await outcome(engine.destroy());
+    const afterNative = await outcome(accurate(id, 1, 'hello world'));
+    const afterJs = await outcome(
+      withBuffers(1, 'hello world', (b) =>
+        engine!.alignTextToAudio(b.text, b.audio, b.seg, {
+          mode: 'proportional',
+        })
+      )
+    );
+    cases.push({
+      name: name('calls_after_destroy_are_destroyed_in_js_not_found_native'),
+      ok:
+        destroyed === 'resolved' &&
+        afterNative === 'ALIGNMENT_INSTANCE_NOT_FOUND' &&
+        afterJs === 'ALIGNMENT_DESTROYED',
+      destroyed,
+      afterNative,
+      afterJs,
+    });
+    engine = undefined;
+  } catch (e) {
+    cases.push({
+      name: name('no_model_setup'),
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await engine?.destroy().catch(() => undefined);
+  }
+
+  if (!hasPack) {
+    cases.push(
+      skippedCase(
+        name('model_rows'),
+        `no ${packDir}/model.onnx (provider-models)`
+      )
+    );
+    return cases;
+  }
+
+  // ---- the shared init rows on the wav2vec2 pack ----
+  const modelPath = `${packDir}/model.onnx`;
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'alignment',
+      codePrefix: 'ALIGNMENT',
+      create: (extra) =>
+        createAlignment({
+          model: { modelSource: source, ...extra },
+        } as Parameters<typeof createAlignment>[0]),
+      use: touch,
+      nativeInit: (n, id, extra, path) =>
+        n.initializeAlignment(id, {
+          initMode: 'custom',
+          modelType: 'wav2vec2',
+          modelPaths: { model: path },
+          ...extra,
+        }),
+      modelPath: async () => modelPath,
+      options: [
+        ['num_threads', { numThreads: 2 }],
+        ['num_threads_one', { numThreads: 1 }],
+        // 0 and negatives are ONNX Runtime's own choice (the engine default), valid options.
+        ['num_threads_zero', { numThreads: 0 }],
+        ['num_threads_negative', { numThreads: -1 }],
+        ['provider_cpu', { provider: 'cpu' }],
+        ['provider_list_ends_in_cpu', { provider: ['cpu'] }],
+      ],
+      invalid: [
+        ['num_threads_not_whole', { numThreads: 1.5 }],
+        [
+          'num_threads_negative_infinity',
+          { numThreads: Number.NEGATIVE_INFINITY },
+        ],
+      ],
+      // The pack has the int8 file only: another variant falls back per file.
+      quantization: { quantization: 'fp16' },
+      quantizationHit: { quantization: 'int8' },
+      // 25 s of noise (~1250 CTC frames at 20 ms) and a text of ~720 tokens: a run that takes a
+      // while on its engine yet fits low-RAM phones and resolves (tokens < frames).
+      longRun: (_n, id) =>
+        accurate(
+          id,
+          25,
+          Array.from({ length: 60 }, () => 'hello world').join(' ')
+        ),
+    }))
+  );
+
+  // ---- a forced-CTC native slice (the chunked / ASR-mediated drivers' call) holds its own lease ----
+  let sliceEngine: Awaited<ReturnType<typeof createAlignment>> | undefined;
+  try {
+    sliceEngine = await createAlignment({ model: { modelSource: source } });
+    const slice = await outcome(
+      withBuffers(2, 'hello world', (b) =>
+        native.alignAccurateForcedCtcFromPcm(
+          sliceEngine!.instanceId,
+          'hello world',
+          { audioBufferId: b.audio, startSample: 0, sampleCount: 16000 },
+          16000,
+          'word',
+          'en'
+        )
+      )
+    );
+    cases.push({
+      name: name('forced_ctc_native_slice_runs_under_a_lease'),
+      ok: slice === 'resolved',
+      slice,
+    });
+  } catch (e) {
+    cases.push({
+      name: name('forced_ctc_native_slice'),
+      ok: false,
+      code: codeOf(e),
+      message: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    await sliceEngine?.destroy().catch(() => undefined);
+  }
+  return cases;
+}
+
+/**
+ * The speaker embedding init rules (extractor of a speaker identification engine) on the bundled
+ * titanet pack, then the manager rules: a dimension that is not a whole number of at least 1
+ * rejects, a manager id never created or destroyed is `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND`.
+ */
+async function speakerEmbeddingInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource('nemo_en_titanet_small');
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  cases.push(
+    ...(await moduleInitChecks({
+      prefix: 'speaker_embedding',
+      codePrefix: 'SPEAKER_EMBEDDING',
+      create: (extra) =>
+        createSpeakerIdentification({
+          modelSource: source,
+          ...extra,
+        } as Parameters<typeof createSpeakerIdentification>[0]),
+      // The instance check of a compute: a usable engine gets past it (the unknown buffer then
+      // rejects with its own code, which still proves the engine was found).
+      use: async (n, id) => {
+        try {
+          await n.computeSpeakerEmbeddingOffline(
+            id,
+            'init-check-no-buffer',
+            null,
+            null,
+            null
+          );
+        } catch (e) {
+          const code = codeOf(e);
+          if (
+            code === 'SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND' ||
+            code === 'SPEAKER_EMBEDDING_INVALID_ARGUMENT'
+          ) {
+            throw e;
+          }
+        }
+      },
+      nativeInit: (n, id, extra, modelPath) =>
+        n.initializeSpeakerEmbeddingExtractor(id, {
+          initMode: 'custom',
+          modelType: 'nemo',
+          modelPaths: { model: modelPath },
+          ...extra,
+        }),
+      modelPath: async () =>
+        (
+          await detectSpeakerEmbeddingModel(source, { modelType: 'auto' })
+        ).paths?.model,
+      options: [
+        ['num_threads', { numThreads: 2 }],
+        ['provider_cpu', { provider: 'cpu' }],
+        ['debug', { debug: true }],
+        ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+      ],
+      invalid: [
+        ['num_threads_not_whole', { numThreads: 1.5 }],
+        [
+          'num_threads_negative_infinity',
+          { numThreads: Number.NEGATIVE_INFINITY },
+        ],
+      ],
+      quantization: { quantization: 'fp16' },
+      // The live pipeline holds the extractor and the manager: a destroy or re-init of the
+      // extractor and a destroy or re-create of the manager each end it `stopped`.
+      liveStarter: 'speaker_identification_live',
+      hasManager: true,
+    }))
+  );
+  const outcome = (p: Promise<unknown>): Promise<string> =>
+    p.then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  const managerId = 'speaker-embedding-init-check-manager';
+  const badDims = await Promise.all(
+    [0, -1, 1.5, Number.NaN].map((dim) =>
+      outcome(native.createSpeakerEmbeddingManager(managerId, dim))
+    )
+  );
+  const created = await outcome(
+    native.createSpeakerEmbeddingManager(managerId, 192)
+  );
+  const used = await outcome(
+    native.speakerEmbeddingManagerNumSpeakers(managerId)
+  );
+  const destroyed = await outcome(
+    native.destroySpeakerEmbeddingManager(managerId)
+  );
+  const afterDestroy = await outcome(
+    native.speakerEmbeddingManagerNumSpeakers(managerId)
+  );
+  const blank = await outcome(native.speakerEmbeddingManagerNumSpeakers(' '));
+  cases.push({
+    name: 'speaker_embedding_manager_rules',
+    ok:
+      badDims.every((c) => c === 'SPEAKER_EMBEDDING_INVALID_ARGUMENT') &&
+      created === 'resolved' &&
+      used === 'resolved' &&
+      destroyed === 'resolved' &&
+      afterDestroy === 'SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND' &&
+      blank === 'SPEAKER_EMBEDDING_INVALID_ARGUMENT',
+    badDims,
+    created,
+    used,
+    destroyed,
+    afterDestroy,
+    blank,
+  });
+  return cases;
+}
+
+/**
  * Control calls on a streaming pipeline that already completed (a stop that raced the
  * completion): stop, status and flush resolve, reset rejects with PIPELINE_NOT_RUNNING on both
  * platforms; an id that never existed still answers PIPELINE_NOT_FOUND.
@@ -4707,6 +8543,10 @@ async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
   let textOut:
     | Awaited<ReturnType<typeof createEmptyLiveTextBuffer>>
     | undefined;
+  let segmentOut:
+    | Awaited<ReturnType<typeof createEmptyLiveSegmentBuffer>>
+    | undefined;
+  let events: ReturnType<typeof observeLivePayloads> | undefined;
   let tagging: Awaited<ReturnType<typeof createAudioTagging>> | undefined;
   const outcome = async (run: () => Promise<unknown>): Promise<string> => {
     try {
@@ -4722,18 +8562,26 @@ async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
       ringMs: 1000,
       retention: { mode: 'maxDuration', maxMs: 60000 },
     });
-    textOut = await createEmptyLiveTextBuffer();
+    textOut = await createEmptyLiveTextBuffer({
+      streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
+    });
+    segmentOut = await createEmptyLiveSegmentBuffer({
+      streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
+    });
+    events = observeLivePayloads(textOut.bufferId, segmentOut.bufferId);
     tagging = await createAudioTagging({
       modelSource: getBundledModelFileSource(
         'sherpa-onnx-ced-mini-audio-tagging-2024-04-19'
       ),
     });
     const pipeline = await tagging.tag(live, textOut, {
+      targetSegmentBuffer: segmentOut,
       segmentation: { policy: { evaluator: 'speech_energy_silence' } },
     });
-    appendSamplesToLiveAudioBuffer(live, new Float32Array(16000), 16000);
-    await finalizeLiveAudioBuffer(live);
+    // Exercise both outputs of this same pipeline with a known speech span.
+    await feedSegmentedTone(live.bufferId);
     await pipeline.completed;
+    cases.push(...(await events.checks('audio_tagging_live')));
     const id = pipeline.pipelineId;
     cases.push({
       name: 'pipeline_control_after_complete_stop_resolves',
@@ -4790,7 +8638,10 @@ async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
       message: e instanceof Error ? e.message : String(e),
     });
   } finally {
+    events?.remove();
     await tagging?.destroy().catch(() => undefined);
+    if (segmentOut)
+      await releasePipelineSegmentBuffer(segmentOut).catch(() => undefined);
     if (textOut)
       await releasePipelineTextBuffer(textOut).catch(() => undefined);
     if (live) await releasePipelineAudioBuffer(live).catch(() => undefined);
@@ -5014,6 +8865,1007 @@ async function pocketEosChecks(params: PocketEosParams): Promise<CaseResult[]> {
   return cases;
 }
 
+// ── Archive extraction (the one shared native extractor of both platforms) ─────────────────────
+//
+// Every archive is an uncompressed ustar file the check writes itself (no download, no model), so
+// the same bytes run on both platforms: a model-shaped tree, a resume run and one hostile archive
+// per attack (the extractor must refuse each with a "Blocked" reason and leave nothing outside the
+// target).
+
+/* eslint-disable no-bitwise -- byte-level tar and base64 encoding */
+type TarEntry = {
+  path: string;
+  type?: 'file' | 'dir' | 'symlink' | 'hardlink' | 'chardev';
+  data?: string;
+  link?: string;
+};
+
+const TAR_TYPEFLAG = {
+  file: '0',
+  hardlink: '1',
+  symlink: '2',
+  chardev: '3',
+  dir: '5',
+} as const;
+
+function tarField(
+  buf: Uint8Array,
+  offset: number,
+  size: number,
+  text: string
+): void {
+  for (let i = 0; i < text.length && i < size; i++) {
+    buf[offset + i] = text.charCodeAt(i) & 0xff;
+  }
+}
+
+function tarOctal(
+  buf: Uint8Array,
+  offset: number,
+  size: number,
+  value: number
+): void {
+  tarField(buf, offset, size, value.toString(8).padStart(size - 1, '0'));
+}
+
+/** Splits a path longer than 100 characters into the ustar prefix and name fields. */
+function tarSplitPath(path: string): { prefix: string; name: string } {
+  if (path.length <= 100) return { prefix: '', name: path };
+  for (let i = path.length - 1; i > 0; i--) {
+    if (path[i] === '/' && path.length - i - 1 <= 100 && i <= 155) {
+      return { prefix: path.slice(0, i), name: path.slice(i + 1) };
+    }
+  }
+  throw new Error(`tar path too long: ${path}`);
+}
+
+/** An uncompressed ustar archive; `data` is Latin-1 text (one byte per character). */
+function buildTar(entries: readonly TarEntry[]): Uint8Array {
+  const parts: Uint8Array[] = [];
+  for (const e of entries) {
+    const type = e.type ?? 'file';
+    const data = type === 'file' ? e.data ?? '' : '';
+    const header = new Uint8Array(512);
+    const { prefix, name } = tarSplitPath(e.path);
+    tarField(header, 0, 100, name);
+    tarOctal(header, 100, 8, type === 'dir' ? 0o755 : 0o644);
+    tarOctal(header, 108, 8, 0);
+    tarOctal(header, 116, 8, 0);
+    tarOctal(header, 124, 12, data.length);
+    tarOctal(header, 136, 12, 0);
+    tarField(header, 148, 8, '        ');
+    tarField(header, 156, 1, TAR_TYPEFLAG[type]);
+    tarField(header, 157, 100, e.link ?? '');
+    tarField(header, 257, 6, 'ustar\0');
+    tarField(header, 263, 2, '00');
+    tarField(header, 345, 155, prefix);
+    let sum = 0;
+    for (const b of header) sum += b;
+    tarField(header, 148, 8, `${sum.toString(8).padStart(6, '0')}\0 `);
+    parts.push(header);
+    if (data.length > 0) {
+      const body = new Uint8Array(Math.ceil(data.length / 512) * 512);
+      for (let i = 0; i < data.length; i++) body[i] = data.charCodeAt(i) & 0xff;
+      parts.push(body);
+    }
+  }
+  parts.push(new Uint8Array(1024));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+const BASE64_ALPHABET =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function toBase64(bytes: Uint8Array): string {
+  const chars = BASE64_ALPHABET;
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i] ?? 0;
+    const b = bytes[i + 1] ?? 0;
+    const c = bytes[i + 2] ?? 0;
+    out += chars.charAt(a >> 2) + chars.charAt(((a & 3) << 4) | (b >> 4));
+    out +=
+      i + 1 < bytes.length ? chars.charAt(((b & 15) << 2) | (c >> 6)) : '=';
+    out += i + 2 < bytes.length ? chars.charAt(c & 63) : '=';
+  }
+  return out;
+}
+
+async function writeTar(
+  path: string,
+  entries: readonly TarEntry[]
+): Promise<void> {
+  await writeFile(path, toBase64(buildTar(entries)), 'base64');
+}
+
+/* eslint-enable no-bitwise */
+
+type NativeExtract = {
+  success: boolean;
+  paused: boolean;
+  lastEntryIndex: number;
+  lastEntryPath: string;
+  bytesExtracted: number;
+  sha256?: string;
+  reason?: string;
+};
+
+async function archiveChecks(): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  // The app-internal directory on both platforms: Android's external app directory cannot hold
+  // symlinks, which the archives of this group create.
+  const root = `${DocumentDirectoryPath}/${DIR}/archive-check`;
+  // The SDK's no-follow delete: a hostile case may have left a link pointing out of its target.
+  const removeTree = (path: string): Promise<void> =>
+    native.removeFileTree(path).catch(() => undefined);
+  await removeTree(root);
+  await mkdir(root);
+  let seq = 0;
+  /** A fresh case directory with the path of its `target/` (to extract into) and its archive. */
+  const caseDir = async (name: string) => {
+    const dir = `${root}/${String(++seq)}-${name}`;
+    await mkdir(dir);
+    return { dir, target: `${dir}/target`, archive: `${dir}/test.tar` };
+  };
+  const extract = (
+    archive: string,
+    target: string,
+    skip = 0,
+    op = archive
+  ): Promise<NativeExtract> =>
+    native.extractArchive(
+      archive,
+      target,
+      false,
+      skip,
+      op,
+      false,
+      '',
+      '',
+      false
+    );
+  const read = (path: string) => readFile(path, 'utf8').catch(() => '');
+
+  try {
+    // A model-shaped tree: nested directories, a larger file, a symlink and a hard link inside it.
+    {
+      const c = await caseDir('model_tree');
+      const treeEntries: TarEntry[] = [
+        { path: 'model/', type: 'dir' },
+        { path: 'model/data/', type: 'dir' },
+        { path: 'model/model.onnx', data: 'w'.repeat(40_000) },
+        { path: 'model/tokens.txt', data: 'a 0\nb 1\n' },
+        { path: 'model/data/en_dict', data: 'dict' },
+        { path: 'model/link.txt', type: 'symlink', link: 'tokens.txt' },
+      ];
+      const hardEntry: TarEntry = {
+        path: 'model/hard.txt',
+        type: 'hardlink',
+        link: 'model/tokens.txt',
+      };
+      await writeTar(c.archive, [...treeEntries, hardEntry]);
+      const probe = await native.probeArchive(c.archive, null);
+      const r = await extract(c.archive, c.target);
+      // Android app storage can refuse link(2) (SELinux denies it for untrusted_app on
+      // app_data_file: EACCES / EPERM), so an archive with a hard link cannot be extracted
+      // there; real model archives hold none. The row reports that platform denial as skipped
+      // only when the same tree without the hard link extracts cleanly.
+      let hardLinkDenied = false;
+      if (
+        Platform.OS === 'android' &&
+        r.success === false &&
+        /hard\.txt/.test(r.reason ?? '')
+      ) {
+        const control = await caseDir('model_tree_without_hard_link');
+        await writeTar(control.archive, treeEntries);
+        hardLinkDenied = (await extract(control.archive, control.target))
+          .success;
+      }
+      if (hardLinkDenied) {
+        cases.push(
+          skippedCase(
+            'archive_extract_model_tree',
+            `Android app storage refused to create the hard link (${r.reason}); the same tree without it extracts`
+          )
+        );
+      } else {
+        const sha = await native.computeFileSha256(c.archive);
+        const dict = await read(`${c.target}/model/data/en_dict`);
+        const viaLink = await read(`${c.target}/model/link.txt`);
+        const viaHard = await read(`${c.target}/model/hard.txt`);
+        cases.push({
+          name: 'archive_extract_model_tree',
+          ok:
+            probe.ok === true &&
+            r.success === true &&
+            r.paused === false &&
+            r.sha256 === sha &&
+            dict === 'dict' &&
+            viaLink === 'a 0\nb 1\n' &&
+            viaHard === 'a 0\nb 1\n',
+          probeOk: probe.ok,
+          success: r.success,
+          sha256Matches: r.sha256 === sha,
+          reason: r.reason,
+        });
+      }
+    }
+
+    // A symlink an archive created inside the target is kept and resolves inside it. A later
+    // extraction that would write THROUGH a symlink already on disk is refused, even an in-tree
+    // one (libarchive ARCHIVE_EXTRACT_SECURE_SYMLINKS); real model archives contain no symlinks.
+    {
+      const c = await caseDir('symlink_inside_tree');
+      await writeTar(`${c.dir}/first.tar`, [
+        { path: 'real/', type: 'dir' },
+        { path: 'real/data.txt', data: 'd' },
+        { path: 'via', type: 'symlink', link: 'real' },
+      ]);
+      const first = await extract(`${c.dir}/first.tar`, c.target);
+      const keptThroughLink = await read(`${c.target}/via/data.txt`);
+      await writeTar(c.archive, [{ path: 'via/inside.txt', data: 'x' }]);
+      const second = await extract(c.archive, c.target).catch(
+        (e: unknown) => ({ success: false, reason: String(e) } as NativeExtract)
+      );
+      const written = await exists(`${c.target}/real/inside.txt`);
+      cases.push({
+        name: 'archive_symlink_inside_tree',
+        ok:
+          first.success === true &&
+          keptThroughLink === 'd' &&
+          second.success === false &&
+          typeof second.reason === 'string' &&
+          second.reason.length > 0 &&
+          !written,
+        first: first.success,
+        keptThroughLink,
+        second: second.success,
+        written,
+        reason: second.reason,
+      });
+    }
+
+    // Probe: shorter than the expected size, not an archive at all, and a missing file.
+    {
+      const c = await caseDir('probe');
+      await writeTar(c.archive, [{ path: 'a.txt', data: 'a' }]);
+      const size = (await stat(c.archive)).size;
+      const shorter = await native.probeArchive(c.archive, size + 1);
+      await writeFile(
+        `${c.dir}/junk.tar`,
+        'this is not an archive, only some text',
+        'utf8'
+      );
+      const junk = await native.probeArchive(`${c.dir}/junk.tar`, null);
+      const missing = await native.probeArchive(`${c.dir}/missing.tar`, null);
+      cases.push({
+        name: 'archive_probe_codes',
+        ok:
+          shorter.ok === false &&
+          shorter.code === 'DOWNLOAD_INTEGRITY_TRUNCATED' &&
+          junk.ok === false &&
+          junk.code === 'DOWNLOAD_EXTRACT_UNSUPPORTED_FORMAT' &&
+          missing.ok === false &&
+          missing.code === 'DOWNLOAD_INTEGRITY_TRUNCATED',
+        shorter: shorter.code,
+        junk: junk.code,
+        missing: missing.code,
+      });
+    }
+
+    // Resume, deterministic: skipEntries = K into a fresh target writes only the entries from K on
+    // (the ones before are skipped, as after a pause) and the SHA-256 still covers the whole archive.
+    {
+      const c = await caseDir('resume_skip');
+      const count = 8;
+      const skip = 3;
+      const entries: TarEntry[] = [];
+      for (let i = 0; i < count; i++) {
+        entries.push({ path: `f${i}.txt`, data: `file ${i}` });
+      }
+      await writeTar(c.archive, entries);
+      const r = await extract(c.archive, c.target, skip);
+      const sha = await native.computeFileSha256(c.archive);
+      const present: number[] = [];
+      for (let i = 0; i < count; i++) {
+        if ((await read(`${c.target}/f${i}.txt`)) === `file ${i}`) {
+          present.push(i);
+        }
+      }
+      const expected = entries.map((_, i) => i).filter((i) => i >= skip);
+      cases.push({
+        name: 'archive_resume_skip_entries',
+        ok:
+          r.success === true &&
+          r.lastEntryIndex === count - 1 &&
+          r.sha256 === sha &&
+          JSON.stringify(present) === JSON.stringify(expected),
+        success: r.success,
+        present,
+        sha256Matches: r.sha256 === sha,
+        reason: r.reason,
+      });
+    }
+
+    // Cancel mid-run, then resume with lastEntryIndex + 1 (best effort: on a fast device the run
+    // may finish before the cancel arrives; Android cancels on the first progress event).
+    {
+      const c = await caseDir('cancel_resume');
+      const count = 3000;
+      const name = (i: number) => `d/f${String(i).padStart(4, '0')}.txt`;
+      const entries: TarEntry[] = [];
+      for (let i = 0; i < count; i++) {
+        entries.push({ path: name(i), data: `file ${i}` });
+      }
+      await writeTar(c.archive, entries);
+      const op = `archive-check-resume-${Date.now()}`;
+      let cancelled = false;
+      const sub = DeviceEventEmitter.addListener(
+        'extractArchiveProgress',
+        (e: { operationId?: string; entryIndex?: number }) => {
+          const due = Platform.OS === 'android' || (e.entryIndex ?? 0) >= 50;
+          if (e.operationId === op && due && !cancelled) {
+            cancelled = true;
+            native.cancelExtraction(op).catch(() => undefined);
+          }
+        }
+      );
+      let first: NativeExtract;
+      try {
+        first = await extract(c.archive, c.target, 0, op);
+      } finally {
+        sub.remove();
+      }
+      if (first.success) {
+        // The whole archive was written before the cancel reached the native side.
+        cases.push(
+          skippedCase(
+            'archive_cancel_resume',
+            'the extraction finished before the cancel arrived'
+          )
+        );
+      } else {
+        const resumeAt = first.lastEntryIndex + 1;
+        const second = await extract(c.archive, c.target, resumeAt, op);
+        const sha = await native.computeFileSha256(c.archive);
+        cases.push({
+          name: 'archive_cancel_resume',
+          ok:
+            first.paused === true &&
+            first.lastEntryIndex >= 0 &&
+            second.success === true &&
+            second.sha256 === sha &&
+            (await read(`${c.target}/${name(count - 1)}`)) ===
+              `file ${count - 1}` &&
+            (await read(`${c.target}/${name(resumeAt)}`)) ===
+              `file ${resumeAt}`,
+          pausedAt: first.lastEntryIndex,
+          resumed: second.success,
+          sha256Matches: second.sha256 === sha,
+          reason: second.reason,
+        });
+      }
+    }
+
+    // One hostile archive per attack: refused with a "Blocked" reason, nothing outside the target.
+    const hostile: {
+      name: string;
+      entries: (dir: string) => TarEntry[];
+      guarded?: string[];
+      /** Paths under the target that would reach the case dir's canary.txt through a left link. */
+      throughLink?: string[];
+    }[] = [
+      {
+        // "a/." is "a": a link a -> ".." would point at the target's parent.
+        name: 'dot_suffixed_symlink',
+        entries: () => [
+          { path: 'a/', type: 'dir' },
+          { path: 'a/.', type: 'symlink', link: '..' },
+        ],
+        throughLink: ['a/canary.txt'],
+      },
+      {
+        // "./" is the target itself: the link would replace the (empty) target directory.
+        name: 'target_replaced_by_link',
+        entries: () => [{ path: './', type: 'symlink', link: '.' }],
+        throughLink: ['canary.txt'],
+      },
+      {
+        // Each link stays inside by its text; the chain s/up/.. leaves the target.
+        name: 'symlink_chain_out',
+        entries: () => [
+          { path: 's/', type: 'dir' },
+          { path: 's/up', type: 'symlink', link: '..' },
+          { path: 'esc', type: 'symlink', link: 's/up/..' },
+        ],
+        throughLink: ['esc/canary.txt'],
+      },
+      {
+        name: 'dotdot_path',
+        entries: () => [{ path: '../escape.txt', data: 'x' }],
+        guarded: ['escape.txt'],
+      },
+      {
+        name: 'absolute_path',
+        entries: (dir) => [{ path: `${dir}/abs-escape.txt`, data: 'x' }],
+        guarded: ['abs-escape.txt'],
+      },
+      {
+        name: 'symlink_out',
+        entries: () => [{ path: 'evil', type: 'symlink', link: '../outside' }],
+        guarded: ['outside'],
+      },
+      {
+        name: 'symlink_absolute',
+        entries: (dir) => [{ path: 'evil', type: 'symlink', link: dir }],
+      },
+      {
+        name: 'write_through_symlink',
+        entries: () => [
+          { path: 'evil', type: 'symlink', link: '../outside' },
+          { path: 'evil/payload.txt', data: 'x' },
+        ],
+        guarded: ['outside'],
+      },
+      {
+        name: 'hardlink_out',
+        entries: () => [
+          { path: 'h', type: 'hardlink', link: '../outside.txt' },
+        ],
+      },
+      {
+        name: 'hardlink_absolute',
+        entries: () => [{ path: 'h', type: 'hardlink', link: '/etc/hosts' }],
+      },
+      {
+        name: 'device_node',
+        entries: () => [{ path: 'dev', type: 'chardev' }],
+      },
+    ];
+    for (const h of hostile) {
+      const c = await caseDir(h.name);
+      await writeFile(`${c.dir}/canary.txt`, 'canary', 'utf8');
+      await writeTar(c.archive, h.entries(c.dir));
+      const r = await extract(c.archive, c.target).catch(
+        (e): Partial<NativeExtract> => ({ success: false, reason: String(e) })
+      );
+      const leaked: string[] = [];
+      for (const guarded of h.guarded ?? []) {
+        if (await exists(`${c.dir}/${guarded}`).catch(() => false)) {
+          leaked.push(guarded);
+        }
+      }
+      // A link left under the target that still leads out of it.
+      for (const through of h.throughLink ?? []) {
+        if ((await read(`${c.target}/${through}`)) === 'canary') {
+          leaked.push(`target/${through}`);
+        }
+      }
+      // The SDK's cleanup of a failed extraction must not reach outside the target either.
+      await removeTree(c.target);
+      const canaryKept = (await read(`${c.dir}/canary.txt`)) === 'canary';
+      cases.push({
+        name: `archive_blocks_${h.name}`,
+        ok:
+          r.success === false &&
+          /Blocked/.test(r.reason ?? '') &&
+          leaked.length === 0 &&
+          canaryKept,
+        success: r.success,
+        reason: r.reason,
+        leaked,
+        canaryKept,
+      });
+    }
+  } finally {
+    await removeTree(root);
+  }
+  return cases;
+}
+
+/**
+ * One offline run of the shared preflight (common/OfflineRunCodes.h): the engine is created and
+ * the run is made through the PUBLIC JS wrapper of the module, so a check that the wrapper makes
+ * before the native one (a prefix test, an own code) shows up here; the code must be the native one.
+ * A run never reaches the model: an input that fails the checks rejects first.
+ */
+type OfflineRunOuts = {
+  audio: () => Promise<string>;
+  text: () => Promise<string>;
+  seg: () => Promise<string>;
+  /** An offline text buffer that holds `text`. */
+  textFilled: (text: string) => Promise<string>;
+  /** An offline audio buffer that holds samples. */
+  audioFilled: () => Promise<string>;
+  /** An offline segment buffer that is already populated. */
+  segFilled: () => Promise<string>;
+};
+
+type OfflineRunRow = {
+  name: string;
+  /** The module prefix of the codes (`<MODULE>_BUFFER_EMPTY`, ...). */
+  module: string;
+  /**
+   * The code of an empty input (language identification keeps the audio-qualified one); `null`
+   * for a run whose audio buffer is an output (TTS), which has no empty-input case.
+   */
+  empty?: string | null;
+  create: () => Promise<any>;
+  /** The run through the public wrapper; `input` is the buffer under test. */
+  run: (engine: any, input: string, outs: OfflineRunOuts) => Promise<unknown>;
+  /** A run whose audio OUTPUT is not empty: the module's code of it. */
+  output?: {
+    code: string;
+    run: (
+      engine: any,
+      populated: string,
+      validIn: string,
+      outs: OfflineRunOuts
+    ) => Promise<unknown>;
+  };
+  /**
+   * A run whose segment OUTPUT is already populated: `SEGMENT_INVALID_STATE`, before the run
+   * (the same on both platforms).
+   */
+  segmentOutput?: (
+    engine: any,
+    populatedSeg: string,
+    validIn: string,
+    outs: OfflineRunOuts
+  ) => Promise<unknown>;
+  /** The same run straight through the TurboModule, with a live buffer of the wrong kind. */
+  native?: (
+    native: any,
+    instanceId: string,
+    input: string,
+    outs: OfflineRunOuts
+  ) => Promise<unknown>;
+};
+
+function offlineRunRows(): OfflineRunRow[] {
+  const src = getBundledModelFileSource;
+  return [
+    {
+      name: 'stt',
+      module: 'STT',
+      create: () =>
+        createStt({
+          modelSource: src('sherpa-onnx-whisper-tiny'),
+          quantization: 'int8',
+        }),
+      run: async (e, input, outs) => e.transcribe(input, await outs.text()),
+      native: async (native, iid, input, outs) =>
+        native.transcribe(iid, input, await outs.text()),
+    },
+    {
+      name: 'language_id',
+      module: 'LANGUAGE_ID',
+      empty: 'LANGUAGE_ID_AUDIO_BUFFER_EMPTY',
+      create: () =>
+        createLanguageId({ modelSource: src('sherpa-onnx-whisper-tiny') }),
+      run: (e, input) => e.identify(input),
+      segmentOutput: async (e, populatedSeg, validIn, outs) =>
+        e.labelOfflineSegments(validIn, await outs.seg(), populatedSeg),
+      native: (native, iid, input) =>
+        native.identifyLanguageOffline(iid, input, null, null),
+    },
+    {
+      name: 'audio_tagging',
+      module: 'AUDIO_TAGGING',
+      create: () =>
+        createAudioTagging({
+          modelSource: src('sherpa-onnx-ced-mini-audio-tagging-2024-04-19'),
+        }),
+      run: (e, input) => e.tag(input),
+      native: (native, iid, input) =>
+        native.tagAudioOffline(iid, input, null, null, null),
+    },
+    {
+      name: 'speaker_embedding',
+      module: 'SPEAKER_EMBEDDING',
+      create: () =>
+        createSpeakerIdentification({
+          modelSource: src('nemo_en_titanet_small'),
+        }),
+      run: (e, input) => e.identify(input),
+      segmentOutput: async (e, populatedSeg, validIn, outs) =>
+        e.labelOfflineSegments(validIn, await outs.seg(), populatedSeg),
+    },
+    {
+      name: 'enhancement',
+      module: 'ENHANCEMENT',
+      create: () => createEnhancement({ modelSource: src('gtcrn_simple') }),
+      run: async (e, input, outs) => e.enhance(input, await outs.audio()),
+      output: {
+        code: 'ENHANCEMENT_OUTPUT_NOT_EMPTY',
+        run: (e, populated, validIn) => e.enhance(validIn, populated),
+      },
+      native: async (native, iid, input, outs) =>
+        native.enhanceOfflineAudioBuffers(iid, input, await outs.audio()),
+    },
+    {
+      name: 'separation',
+      module: 'SEPARATION',
+      create: () =>
+        createSeparation({
+          modelSource: src('sherpa-onnx-spleeter-2stems-fp16'),
+        }),
+      run: async (e, input, outs) =>
+        e.separate(input, [await outs.audio(), await outs.audio()]),
+      output: {
+        code: 'SEPARATION_OUTPUT_NOT_EMPTY',
+        run: async (e, populated, validIn, outs) =>
+          e.separate(validIn, [populated, await outs.audio()]),
+      },
+      native: async (native, iid, input, outs) =>
+        native.separateOfflineAudioBuffers(
+          iid,
+          input,
+          [await outs.audio(), await outs.audio()],
+          null
+        ),
+    },
+    {
+      name: 'diarization',
+      module: 'DIARIZATION',
+      create: () =>
+        createDiarization({
+          segmentation: {
+            modelSource: src('sherpa-onnx-pyannote-segmentation-3-0'),
+          },
+          embedding: { modelSource: src('nemo_en_titanet_small') },
+        }),
+      run: async (e, input, outs) => e.diarize(input, await outs.seg()),
+      segmentOutput: async (e, populatedSeg, validIn) =>
+        e.diarize(validIn, populatedSeg),
+      native: async (native, iid, input, outs) =>
+        native.diarizeOffline(iid, input, await outs.seg(), false, null),
+    },
+    {
+      name: 'vad',
+      module: 'VAD',
+      create: () => createStreamingVad({ modelSource: src('silero_vad_v5') }),
+      run: async (e, input, outs) =>
+        e.process({ audioIn: input, segmentOut: await outs.seg() }),
+      segmentOutput: async (e, populatedSeg, validIn) =>
+        e.process({ audioIn: validIn, segmentOut: populatedSeg }),
+    },
+    {
+      // The audio buffer of a TTS run is its OUTPUT: no empty-input case, the output must be
+      // empty and in memory. (The reference audio of a voice-cloning run needs a Zipvoice or Pocket
+      // model: see offline_run_tts_reference.)
+      name: 'tts',
+      module: 'TTS',
+      empty: null,
+      // A piper pack has no text frontend of its own: the app passes the bundled en-US lexicon
+      // (read in place, as on every platform), so plain text is accepted the same on both.
+      create: () =>
+        createTts({
+          modelSource: src('vits-piper-en_US-lessac-low'),
+          modelType: 'vits',
+          lexicon: bundledEnUsTtsLexicon(),
+        }),
+      run: async (e, input, outs) =>
+        e.synthesize(await outs.textFilled('hello'), input as any),
+      output: {
+        code: 'TTS_AUDIO_OUT_ALREADY_POPULATED',
+        run: async (e, populated, _validIn, outs) =>
+          e.synthesize(await outs.textFilled('hello'), populated as any),
+      },
+    },
+    {
+      // Alignment without a model: the preflight runs for every mode before the engine.
+      name: 'alignment',
+      module: 'ALIGNMENT',
+      create: () => createAlignment(),
+      run: async (e, input, outs) =>
+        e.alignTextToAudio(
+          await outs.textFilled('hello world'),
+          input as any,
+          await outs.seg(),
+          { mode: 'proportional' }
+        ),
+      segmentOutput: async (e, populatedSeg, validIn, outs) =>
+        e.alignTextToAudio(
+          await outs.textFilled('hello world'),
+          validIn as any,
+          populatedSeg,
+          { mode: 'proportional' }
+        ),
+    },
+  ];
+}
+
+/**
+ * The input checks of the offline runs, made through the public wrappers: an empty buffer, a
+ * buffer of another kind (an offline text buffer, so no wrapper takes it for a live overload)
+ * and an unknown id give one code per condition, `<MODULE>_BUFFER_EMPTY` /
+ * `_BUFFER_KIND_MISMATCH` / `_BUFFER_NOT_FOUND`, the same on Android and iOS; an audio output
+ * that already holds samples gives the module's `_OUTPUT_NOT_EMPTY` code. Where the module's
+ * TurboModule call is a plain run, a live audio buffer is tried there as well.
+ */
+async function offlineRunPreflightChecks(): Promise<CaseResult[]> {
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const cases: CaseResult[] = [];
+  for (const row of offlineRunRows()) {
+    const cleanup: Array<() => Promise<unknown>> = [];
+    let engine: any;
+    try {
+      engine = await row.create();
+    } catch (e) {
+      cases.push({
+        name: `offline_run_${row.name}_setup`,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+      continue;
+    }
+    const iid: string = engine.instanceId;
+    const outs: OfflineRunOuts = {
+      audio: async () => {
+        const b = await createEmptyOfflineAudioBuffer(16000);
+        cleanup.push(() => releasePipelineAudioBuffer(b));
+        return b.bufferId;
+      },
+      text: async () => {
+        const b = await createEmptyOfflineTextBuffer();
+        cleanup.push(() => releasePipelineTextBuffer(b));
+        return b.bufferId;
+      },
+      seg: async () => {
+        const b = await createEmptyOfflineSegmentBuffer();
+        cleanup.push(() => releasePipelineSegmentBuffer(b));
+        return b.bufferId;
+      },
+      textFilled: async (text) => {
+        const b = await createOfflineTextBufferFromText(text);
+        cleanup.push(() => releasePipelineTextBuffer(b));
+        return b.bufferId;
+      },
+      audioFilled: async () => {
+        const b = await createOfflineAudioBufferFromSamples(
+          new Float32Array(16000).fill(0.01),
+          16000
+        );
+        cleanup.push(() => releasePipelineAudioBuffer(b));
+        return b.bufferId;
+      },
+      segFilled: async () => {
+        // A finished live buffer snapshotted into an offline one: populated, whatever it holds.
+        const live = await createEmptyLiveSegmentBuffer();
+        cleanup.push(() => releasePipelineSegmentBuffer(live));
+        await finalizeLiveSegmentBuffer(live);
+        const b = await createOfflineSegmentBufferFromLive(live);
+        cleanup.push(() => releasePipelineSegmentBuffer(b));
+        return b.bufferId;
+      },
+    };
+    const codeOfRun = async (run: () => Promise<unknown>) => {
+      try {
+        await run();
+        return 'resolved';
+      } catch (e) {
+        return codeOf(e);
+      }
+    };
+    try {
+      const rows: Array<[string, () => Promise<unknown>, string]> = [];
+      if (row.empty !== null) {
+        const emptyBuf = await createEmptyOfflineAudioBuffer(16000);
+        cleanup.push(() => releasePipelineAudioBuffer(emptyBuf));
+        rows.push([
+          'empty',
+          () => row.run(engine, emptyBuf.bufferId, outs),
+          row.empty ?? `${row.module}_BUFFER_EMPTY`,
+        ]);
+      }
+      const wrongKind = await outs.text();
+      rows.push([
+        'wrong_kind',
+        () => row.run(engine, wrongKind, outs),
+        `${row.module}_BUFFER_KIND_MISMATCH`,
+      ]);
+      rows.push([
+        'not_found',
+        () => row.run(engine, 'off_00000000-0000-4000-8000-00000000c0de', outs),
+        `${row.module}_BUFFER_NOT_FOUND`,
+      ]);
+      if (row.native != null) {
+        const live = await createEmptyLiveAudioBuffer({
+          sampleRate: 16000,
+          ringMs: 1000,
+        });
+        cleanup.push(() => releasePipelineAudioBuffer(live));
+        const nativeRun = row.native;
+        rows.push([
+          'wrong_kind_live_native',
+          () => nativeRun(native, iid, live.bufferId, outs),
+          `${row.module}_BUFFER_KIND_MISMATCH`,
+        ]);
+      }
+      if (row.output != null) {
+        const output = row.output;
+        const populated = await outs.audioFilled();
+        const validIn = await outs.audioFilled();
+        rows.push([
+          'output_not_empty',
+          () => output.run(engine, populated, validIn, outs),
+          output.code,
+        ]);
+      }
+      if (row.segmentOutput != null) {
+        const segmentOutput = row.segmentOutput;
+        const populatedSeg = await outs.segFilled();
+        const validIn = await outs.audioFilled();
+        rows.push([
+          'segment_output_populated',
+          () => segmentOutput(engine, populatedSeg, validIn, outs),
+          'SEGMENT_INVALID_STATE',
+        ]);
+      }
+      if (row.name === 'tts') {
+        // The text frontend the runs above rely on: the lexicon passed at init turns it on.
+        cases.push({
+          name: 'offline_run_tts_accepts_text',
+          ok: engine.acceptsText === true,
+          acceptsText: engine.acceptsText,
+        });
+      }
+      for (const [what, run, want] of rows) {
+        const got = await codeOfRun(run);
+        cases.push({
+          name: `offline_run_${row.name}_${what}`,
+          ok: got === want,
+          want,
+          got,
+        });
+      }
+    } catch (e) {
+      cases.push({
+        name: `offline_run_${row.name}_prepare`,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      for (const c of cleanup) await c().catch(() => undefined);
+      await engine.destroy().catch(() => undefined);
+    }
+  }
+  cases.push(
+    skippedCase(
+      'offline_run_tts_reference',
+      'the reference audio of a run needs a Zipvoice or Pocket model; the voice-cloning checks cover it'
+    )
+  );
+  return cases;
+}
+
+/** The names of the process's threads on Android (`/proc/self/task/<tid>/comm`), by tid. */
+async function androidThreadNames(): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  const tids = await readDir('/proc/self/task').catch(() => []);
+  for (const entry of tids) {
+    const comm = await readFile(`/proc/self/task/${entry.name}/comm`)
+      .then((v) => v.trim())
+      .catch(() => '');
+    if (comm) names.set(entry.name, comm);
+  }
+  return names;
+}
+
+/**
+ * Cancel of the native operations that a JS operationId stops (one native cancel registry on both
+ * platforms): a decode, a save and a video audio extract, each cancelled right after it started
+ * (the cancel overtakes the work that is still queued, so it always applies), and on Android that
+ * no thread polls for the cancel while a decode runs.
+ */
+async function nativeCancelChecks(video: FileSource): Promise<CaseResult[]> {
+  const cases: CaseResult[] = [];
+  const source = fileSourceFromBundledPath(TEST_AUDIO_FILES.EN_1);
+  const cancelled = async (
+    name: string,
+    want: string,
+    start: (signal: AbortSignal) => Promise<unknown>
+  ) => {
+    const controller = new AbortController();
+    const pending = start(controller.signal).then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+    controller.abort();
+    const got = await pending;
+    cases.push(
+      got === 'resolved'
+        ? skippedCase(name, 'the operation finished before the cancel')
+        : { name, ok: got === want, want, got }
+    );
+  };
+  await cancelled('cancel_decode', 'DECODE_CANCELLED', (signal) =>
+    createOfflineAudioBufferFromFile(source, {
+      targetSampleRateHz: 16000,
+      signal,
+    }).then((b) => releasePipelineAudioBuffer(b))
+  );
+  const clipBuf = await createOfflineAudioBufferFromFile(source, {
+    targetSampleRateHz: 16000,
+  });
+  try {
+    const path = `${baseDir()}/cancel_save.wav`;
+    await cancelled('cancel_save', 'AUDIO_SAVE_CANCELLED', (signal) =>
+      saveAudioAsFile(clipBuf, { kind: 'fs', path }, 'wav', { signal })
+    );
+    await unlink(path).catch(() => undefined);
+  } finally {
+    await releasePipelineAudioBuffer(clipBuf).catch(() => undefined);
+  }
+  const videoBuf = await createOfflineVideoBufferFromFile(video);
+  try {
+    await cancelled('cancel_video_extract', 'VIDEO_CANCELLED', (signal) =>
+      createOfflineAudioBufferFromVideo(videoBuf, {
+        targetSampleRateHz: 16000,
+        signal,
+      }).then((r) => releasePipelineAudioBuffer(r.audio))
+    );
+  } finally {
+    await releasePipelineVideoBuffer(videoBuf).catch(() => undefined);
+  }
+  if (Platform.OS === 'android') {
+    // The old poll bridge started one unnamed `Thread-<n>` per running decode; the pool workers
+    // and every other thread of the process have names of their own.
+    const before = await androidThreadNames();
+    let finished = false;
+    const run = createOfflineAudioBufferFromFile(source, {
+      targetSampleRateHz: 16000,
+    }).finally(() => {
+      finished = true;
+    });
+    const during = new Map<string, string>();
+    // Only a sample taken while the decode is still running says anything about its threads.
+    let sampledWhileRunning = 0;
+    for (let i = 0; i < 20 && !finished; i++) {
+      const names = await androidThreadNames();
+      if (finished) break;
+      sampledWhileRunning++;
+      for (const [tid, name] of names) during.set(tid, name);
+      await sleep(5);
+    }
+    const buf = await run;
+    await releasePipelineAudioBuffer(buf).catch(() => undefined);
+    const pollers = [...during]
+      .filter(([tid, name]) => !before.has(tid) && /^Thread-\d+$/.test(name))
+      .map(([, name]) => name);
+    cases.push(
+      sampledWhileRunning === 0
+        ? skippedCase(
+            'cancel_no_poll_thread_while_decoding',
+            'the decode finished before a thread sample'
+          )
+        : {
+            name: 'cancel_no_poll_thread_while_decoding',
+            ok: pollers.length === 0,
+            want: 0,
+            got: pollers.length,
+            pollers,
+            sampledWhileRunning,
+          }
+    );
+  } else {
+    cases.push(
+      skippedCase('cancel_no_poll_thread_while_decoding', 'Android only')
+    );
+  }
+  return cases;
+}
+
 export async function runReleaseChecks(): Promise<void> {
   const dir = baseDir();
   const clip = fileSourceFromBundledPath(TEST_VIDEO_FILES.PREVIEW_H264_AAC);
@@ -5036,8 +9888,10 @@ export async function runReleaseChecks(): Promise<void> {
   };
   // Optional request fields: `only: 'providers'` runs just the execution provider checks,
   // `only: 'detect_smoke'` (with `params`) just the native detect of each category's model,
+  // `only: 'stt_defaults'` just the streaming STT / KWS default and chunkSize rows,
   // `only: 'live_start'` just the start contract of the cursor starters and the live-output rows,
   // `only: 'pocket_eos'` (with `params`) just the Pocket end-of-speech measurement,
+  // `only: 'archive'` just the archive extractor rows (tar files the check writes itself),
   // `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
   // repeats the pause check n times (a flake hunt).
   let only = '';
@@ -5088,6 +9942,23 @@ export async function runReleaseChecks(): Promise<void> {
       console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
+    if (only === 'archive') {
+      // The shared archive extractor on tar files the check writes itself (no download).
+      await step('archive', async () => {
+        cases.push(...(await archiveChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'qnn_pack') {
       // The QNN System API reads the SoC of a downloaded pack: `params.packDir` is the pack's
       // folder (a small QNN pack of the Qnn download category), `params.expectSoc` optionally
@@ -5125,11 +9996,279 @@ export async function runReleaseChecks(): Promise<void> {
       console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
+    if (only === 'stt_defaults') {
+      // The streaming STT / KWS defaults and the chunkSize guards (onlineSttDefaultsChecks), and
+      // the STT model option parse (sttModelOptionsChecks).
+      await step('stt_defaults', async () => {
+        cases.push(...(await onlineSttDefaultsChecks()));
+      });
+      await step('stt_model_options', async () => {
+        cases.push(...(await sttModelOptionsChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'stt_init') {
+      // The shared STT init: defaults, every option, invalid values, both re-init rules.
+      await step('stt_init', async () => {
+        cases.push(...(await sttInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'tts_init') {
+      // The shared TTS init and generation options: defaults, every option, invalid values, both re-init rules.
+      await step('tts_init', async () => {
+        cases.push(...(await ttsInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'punctuation_init') {
+      // The shared punctuation init (offline + streaming): defaults, every option, invalid values, quantization and both re-init rules.
+      await step('punctuation_init', async () => {
+        cases.push(...(await punctuationInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'enhancement_init') {
+      // The shared enhancement init (offline + streaming): defaults, every option, invalid values, quantization and both re-init rules.
+      await step('enhancement_init', async () => {
+        cases.push(...(await enhancementInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'separation_init') {
+      // The shared separation init: defaults, every option, invalid values, quantization and both re-init rules.
+      await step('separation_init', async () => {
+        cases.push(...(await separationInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'diarization_init') {
+      // The shared diarization init (offline and streaming engine): defaults, every option, invalid values, quantization and both re-init rules.
+      await step('diarization_init', async () => {
+        cases.push(...(await diarizationInitChecks()));
+      });
+      await step('diarization_streaming_init', async () => {
+        cases.push(...(await streamingDiarizationInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'audio_tagging_init') {
+      // The shared audio tagging init: defaults, every option, invalid values, quantization, the topK echo and both re-init rules.
+      await step('audio_tagging_init', async () => {
+        cases.push(...(await audioTaggingInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'kws_init') {
+      // The shared keyword spotting init: defaults, every option, invalid values, quantization, re-init rules and the stopped worker.
+      await step('kws_init', async () => {
+        cases.push(...(await kwsInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'language_id_init') {
+      // The shared language identification init: defaults, every option, invalid values, quantization and both re-init rules.
+      await step('language_id_init', async () => {
+        cases.push(...(await languageIdInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'ocr_init') {
+      // The shared OCR init: defaults, every option, invalid values, quantization, both re-init rules, destroy / re-init during a recognize and the early-cancel parity.
+      await step('ocr_init', async () => {
+        cases.push(...(await ocrInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'alignment_init') {
+      // The shared alignment init: no-model engine, defaults, every option, invalid values (numThreads 0 included), quantization, re-init rules, destroy / re-init during a long accurate run and the forced-CTC lease.
+      await step('alignment_init', async () => {
+        cases.push(...(await alignmentInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'speaker_embedding_init') {
+      // The shared speaker embedding init: defaults, every option, invalid values, quantization, re-init and manager rules.
+      await step('language_id_init', async () => {
+        cases.push(...(await languageIdInitChecks()));
+      });
+      await step('speaker_embedding_init', async () => {
+        cases.push(...(await speakerEmbeddingInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'vad_init') {
+      // The shared VAD init: defaults, every option, invalid values and the failed re-init.
+      await step('vad_init', async () => {
+        cases.push(...(await vadInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'qnn_engine') {
       // The QNN engine wiring with a downloaded QNN pack (`params.packDir`, optionally
       // `expectSoc`, `repeat`, `streamingPackDir`): see qnnEngineChecks.
       await step('qnn_engine', async () => {
         cases.push(...(await qnnEngineChecks(params)));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'offline_run') {
+      // The input checks of the offline runs and the native cancel of decode / save / video.
+      await step('offline_run_preflight', async () => {
+        cases.push(...(await offlineRunPreflightChecks()));
+      });
+      await step('native_cancel', async () => {
+        cases.push(...(await nativeCancelChecks(clip)));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
@@ -5237,11 +10376,68 @@ export async function runReleaseChecks(): Promise<void> {
     await step('stt_stream_tail', async () => {
       cases.push(...(await streamingSttTailChecks()));
     });
+    await step('stt_defaults', async () => {
+      cases.push(...(await onlineSttDefaultsChecks()));
+    });
+    await step('stt_model_options', async () => {
+      cases.push(...(await sttModelOptionsChecks()));
+    });
+    await step('stt_init', async () => {
+      cases.push(...(await sttInitChecks()));
+    });
+    await step('tts_init', async () => {
+      cases.push(...(await ttsInitChecks()));
+    });
+    await step('vad_init', async () => {
+      cases.push(...(await vadInitChecks()));
+    });
+    await step('punctuation_init', async () => {
+      cases.push(...(await punctuationInitChecks()));
+    });
+    await step('enhancement_init', async () => {
+      cases.push(...(await enhancementInitChecks()));
+    });
+    await step('separation_init', async () => {
+      cases.push(...(await separationInitChecks()));
+    });
+    await step('speaker_embedding_init', async () => {
+      cases.push(...(await speakerEmbeddingInitChecks()));
+    });
+    await step('language_id_init', async () => {
+      cases.push(...(await languageIdInitChecks()));
+    });
+    await step('audio_tagging_init', async () => {
+      cases.push(...(await audioTaggingInitChecks()));
+    });
+    await step('diarization_init', async () => {
+      cases.push(...(await diarizationInitChecks()));
+    });
+    await step('diarization_streaming_init', async () => {
+      cases.push(...(await streamingDiarizationInitChecks()));
+    });
+    await step('kws_init', async () => {
+      cases.push(...(await kwsInitChecks()));
+    });
+    await step('ocr_init', async () => {
+      cases.push(...(await ocrInitChecks()));
+    });
+    await step('alignment_init', async () => {
+      cases.push(...(await alignmentInitChecks()));
+    });
     await step('pipeline_control_after_complete', async () => {
       cases.push(...(await pipelineControlAfterCompleteChecks()));
     });
     await step('providers', async () => {
       cases.push(...(await providerChecks()));
+    });
+    await step('archive', async () => {
+      cases.push(...(await archiveChecks()));
+    });
+    await step('offline_run_preflight', async () => {
+      cases.push(...(await offlineRunPreflightChecks()));
+    });
+    await step('native_cancel', async () => {
+      cases.push(...(await nativeCancelChecks(clip)));
     });
   } catch (e) {
     error = String(e);

@@ -10,6 +10,8 @@
 #include "../../livePipeline/SoInstancePipelines.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
+#include "init/SoInitError.h"
+#include "sherpa-onnx-audio-tagging-init.h"
 #include "../core/AudioTaggingBridgeState.h"
 #include "../pipeline/AudioTaggingOfflineLivePipelineWorker.h"
 
@@ -18,54 +20,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
-
-namespace {
-
-/**
- * Stops the live pipeline of the instance, waits and drops it. False when it still runs after the
- * wait (it stays registered and tracked): a start that replaces it is rejected, never run next to
- * it on the same engine.
- */
-bool StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
-  std::string pipelineId;
-  {
-    std::lock_guard<std::mutex> lock(sherpaonnx::audio_tagging::bridge::g_audio_tagging_mutex);
-    auto it = sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.find(instanceIdStr);
-    if (it == sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.end()) {
-      return true;
-    }
-    pipelineId = it->second->activeLivePipelineId;
-    it->second->activeLivePipelineId.clear();
-  }
-  if (pipelineId.empty()) {
-    return true;
-  }
-
-  std::shared_ptr<StreamingPipelineWorker> worker;
-  {
-    std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-    auto it = g_streaming_pipelines.find(pipelineId);
-    if (it != g_streaming_pipelines.end()) {
-      worker = it->second;
-    }
-  }
-  if (!worker) {
-    return true;
-  }
-
-  if (!so_stop_pipeline_for_replace(pipelineId, worker)) {
-    // Still running: keep it tracked so a later stop or release finds it.
-    {
-      std::lock_guard<std::mutex> lock(sherpaonnx::audio_tagging::bridge::g_audio_tagging_mutex);
-      auto it = sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.find(instanceIdStr);
-      if (it != sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.end()) it->second->activeLivePipelineId = pipelineId;
-    }
-    return false;
-  }
-  return true;
-}
-
-}  // namespace
+#include "SoObjC.h"
 
 @implementation SherpaOnnx (AudioTaggingLive)
 
@@ -83,9 +38,20 @@ bool StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
   NSString *targetOpt = options.targetSegmentLiveBufferId();
   auto topKOpt = options.topK();
 
-  SherpaOnnxRunPipelineStartOnInstance(@"audioTagging", instanceId, @"AUDIO_TAGGING_FAILED", reject, ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"AUDIO_TAGGING_INVALID_ARGUMENT", @"instanceId is required", nil);
+  SherpaOnnxRunPipelineStart(@"audioTagging", @"AUDIO_TAGGING_FAILED", reject, ^{
+  // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run
+  // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
+  // step) and the engine is released when it ended.
+  // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+  // it can never miss the pipeline (common/SoStartReservations.h).
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
+  auto reservation = AudioTaggingLivePipelines().reserve(instanceIdStr);
+  sherpaonnx::SoRegistryStatus atStatus = sherpaonnx::SoRegistryStatus::kOk;
+  auto engine = AudioTaggingEngines().acquire(instanceIdStr, &atStatus);
+  if (!engine) {
+    const sherpaonnx::SoInitError error =
+        sherpaonnx::SoRegistryError(atStatus, "audio tagging", instanceIdStr);
+    SoRejectInitError(reject, sherpaonnx::kAudioTaggingCodes, error);
     return;
   }
 
@@ -99,19 +65,10 @@ bool StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
     return;
   }
 
-  std::string instanceIdStr = [instanceId UTF8String];
   std::string audioInIdStr = (audioInLiveBufferId ? [audioInLiveBufferId UTF8String] : "");
   std::string textOutIdStr = (textOutLiveBufferId ? [textOutLiveBufferId UTF8String] : "");
   std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
   std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
-
-  auto taggingState = sherpaonnx::audio_tagging::bridge::LookupAudioTagging(instanceIdStr);
-  if (!taggingState || !taggingState->isReady()) {
-    reject(@"AUDIO_TAGGING_NOT_INITIALIZED",
-           [NSString stringWithFormat:@"Audio tagging instance not found: %@", instanceId],
-           nil);
-    return;
-  }
 
   std::string targetSegmentsOutIdStr;
   if (targetOpt != nil && [targetOpt length] > 0) {
@@ -133,13 +90,13 @@ bool StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
     return;
   }
 
-  int32_t effectiveTopK = taggingState->defaultTopK;
+  int32_t effectiveTopK = engine->defaultTopK();
   if (topKOpt.has_value()) {
     effectiveTopK = std::max<int32_t>(1, static_cast<int32_t>(topKOpt.value()));
   }
 
   try {
-    if (!StopActiveAudioTaggingLivePipeline(instanceIdStr)) {
+    if (!AudioTaggingLivePipelines().replaceActive(instanceIdStr)) {
       // The old pipeline still runs after the wait: do not run a second one on the same engine.
       reject(@"AUDIO_TAGGING_PIPELINE_ALREADY_RUNNING",
              [NSString stringWithFormat:@"Audio tagging pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
@@ -159,30 +116,19 @@ bool StopActiveAudioTaggingLivePipeline(const std::string &instanceIdStr) {
       audioInIdStr,
       lease.liveText(2),
       targetSegmentsOutIdStr,
-      taggingState,
+      std::move(engine),
       effectiveTopK
     );
 
-    {
-      std::lock_guard<std::mutex> lock(sherpaonnx::audio_tagging::bridge::g_audio_tagging_mutex);
-      auto it = sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.find(instanceIdStr);
-      if (it != sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.end()) {
-        it->second->activeLivePipelineId = pipelineId;
-      }
-    }
-
-    try {
-      // A start() that throws leaves no registered pipeline behind.
-      so_register_and_start_streaming_pipeline(self, pipelineId, worker);
-    } catch (...) {
-      // Nor an active pipeline id on the instance.
-      std::lock_guard<std::mutex> lock(sherpaonnx::audio_tagging::bridge::g_audio_tagging_mutex);
-      auto it = sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.find(instanceIdStr);
-      if (it != sherpaonnx::audio_tagging::bridge::g_audio_tagging_instances.end() &&
-          it->second->activeLivePipelineId == pipelineId) {
-        it->second->activeLivePipelineId.clear();
-      }
-      throw;
+    // A start() that throws leaves no registered pipeline behind.
+    so_register_and_start_streaming_pipeline(self, pipelineId, worker);
+    if (!reservation.commit(pipelineId)) {
+      // A destroy or re-init of the id ran since the start began and may have missed the worker.
+      so_stop_pipeline_for_replace(pipelineId, worker);
+      const sherpaonnx::SoInitError gone = sherpaonnx::SoRegistryError(
+          sherpaonnx::SoRegistryStatus::kNotFound, "audio tagging", instanceIdStr);
+      SoRejectInitError(reject, sherpaonnx::kAudioTaggingCodes, gone);
+      return;
     }
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });

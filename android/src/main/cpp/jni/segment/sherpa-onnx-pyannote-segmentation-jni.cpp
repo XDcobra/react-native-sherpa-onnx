@@ -1,4 +1,5 @@
 #include "pyannote-segmentation-session.h"
+#include "jni/jni_native_guard.h"
 #include "jni/jni_utf8.h"
 
 #include <android/log.h>
@@ -10,6 +11,10 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "jni/jni_common.h"
+
+using sherpaonnx::NewHashMap;
+using sherpaonnx::JStringToUtf8;
 
 #define PYANNOTE_SEG_JNI_TAG "SherpaOnnxPyannoteSegJNI"
 #define LOGE(...) \
@@ -31,41 +36,6 @@ LookupSession(const std::string& id) {
     return nullptr;
   }
   return it->second;
-}
-
-std::string CopyJstring(JNIEnv* env, jstring value) {
-  if (value == nullptr) {
-    return {};
-  }
-  const char* chars = env->GetStringUTFChars(value, nullptr);
-  if (chars == nullptr) {
-    return {};
-  }
-  std::string out(chars);
-  env->ReleaseStringUTFChars(value, chars);
-  return out;
-}
-
-jobject NewHashMap(JNIEnv* env, jmethodID* outPut) {
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!mapClass) {
-    return nullptr;
-  }
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut = env->GetMethodID(
-      mapClass, "put",
-      "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!mapInit || !mapPut) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jobject map = env->NewObject(mapClass, mapInit);
-  env->DeleteLocalRef(mapClass);
-  if (!map) {
-    return nullptr;
-  }
-  *outPut = mapPut;
-  return map;
 }
 
 bool PutBool(JNIEnv* env, jobject map, jmethodID putId, const char* key,
@@ -154,8 +124,8 @@ Java_com_sherpaonnx_segment_core_PyannoteSegmentationRuntime_nativeCreate(
     return nullptr;
   }
 
-  const std::string instanceId = CopyJstring(env, jInstanceId);
-  const std::string modelPath = CopyJstring(env, jModelPath);
+  const std::string instanceId = JStringToUtf8(env, jInstanceId);
+  const std::string modelPath = JStringToUtf8(env, jModelPath);
   if (instanceId.empty() || modelPath.empty()) {
     PutBool(env, map, mapPut, "ok", JNI_FALSE);
     PutString(env, map, mapPut, "error", "instanceId and modelPath are required");
@@ -201,7 +171,7 @@ Java_com_sherpaonnx_segment_core_PyannoteSegmentationRuntime_nativeProcess(
     return nullptr;
   }
 
-  const std::string instanceId = CopyJstring(env, jInstanceId);
+  const std::string instanceId = JStringToUtf8(env, jInstanceId);
   auto session = LookupSession(instanceId);
   if (!session) {
     PutBool(env, map, mapPut, "ok", JNI_FALSE);
@@ -285,23 +255,25 @@ Java_com_sherpaonnx_segment_core_PyannoteSegmentationRuntime_nativeProcess(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_core_PyannoteSegmentationRuntime_nativeRelease(
     JNIEnv* env, jclass /*clazz*/, jstring jInstanceId) {
-  const std::string instanceId = CopyJstring(env, jInstanceId);
-  if (instanceId.empty()) {
-    return;
-  }
-  std::shared_ptr<sherpaonnx::diarization::PyannoteSegmentationSession>
-      doomed;
-  {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    auto it = g_instances.find(instanceId);
-    if (it != g_instances.end()) {
-      doomed = std::move(it->second);
-      g_instances.erase(it);
+  sherpaonnx::JniGuardNativeRun(env, "release segmentation session", [&] {
+    const std::string instanceId = JStringToUtf8(env, jInstanceId);
+    if (instanceId.empty()) {
+      return;
     }
-  }
-  if (doomed) {
-    doomed->Release();
-  }
+    std::shared_ptr<sherpaonnx::diarization::PyannoteSegmentationSession>
+        doomed;
+    {
+      std::lock_guard<std::mutex> lock(g_mutex);
+      auto it = g_instances.find(instanceId);
+      if (it != g_instances.end()) {
+        doomed = std::move(it->second);
+        g_instances.erase(it);
+      }
+    }
+    if (doomed) {
+      doomed->Release();
+    }
+  });
 }
 
 }  // extern "C"

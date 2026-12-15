@@ -151,7 +151,13 @@ All signatures below are exported from `react-native-sherpa-onnx/textbuffer`.
 
 Ref-first usage is recommended: pass `LiveTextBufferRef` directly.
 
-Partial events: optional `streamEvents.partial` (`enabled` + `minIntervalMs`); if omitted, registering `onPartial` opts in to events (see [`CreateEmptyLiveTextBufferOptions`](../src/textbuffer/types.ts)). **Committed segments:** register **`onSegment`** for push notifications per commit (see [Committed text segments](#committed-text-segments-onsegment-no-polling)).
+### Partial events and ordering
+
+Registering `onPartial` enables partial events by default. You can also set `streamEvents.partial.enabled` and `streamEvents.partial.minIntervalMs` when creating the buffer (see [`CreateEmptyLiveTextBufferOptions`](../src/textbuffer/types.ts)).
+
+On Android and iOS, every write to an enabled buffer emits a partial notification, including writes by native components such as the segmentation engine writing a remainder. A segment commit also emits a partial for the updated window, even when the window becomes empty. Use [`onSegment`](#committed-text-segments-onsegment-no-polling) for one notification per committed text segment.
+
+For each buffer, delivered `revision` values increase strictly. Concurrent writes, batching, or a minimum interval can combine multiple updates. When writes stop, the newest revision is always delivered last, even if the last write falls inside the interval. Keep the buffer and subscription alive until that notification arrives. Releasing the buffer cancels pending delivery.
 
 ### General
 
@@ -204,7 +210,6 @@ const live = await createEmptyLiveTextBuffer({
   onPartial: async (e) => console.log(await readLiveTextPartial(e)),
   onSegment: async (e) =>
     console.log('[commit]', (await readLiveTextSegment(e))?.text),
-  onError: (e) => console.warn(e.message),
 });
 ```
 
@@ -230,14 +235,13 @@ const unsub = subscribeLiveTextBufferEvents(live, {
   onPartial: async (e) => console.log(await readLiveTextPartial(e)),
   onSegment: async (e) =>
     console.log((await readLiveTextSegment(e))?.text),
-  onError: (e) => console.error(e.message),
 });
 
 // later:
 unsub();
 ```
 
-`onError` is reserved: native does not send `pipelineLiveTextError` yet. Failures reject the call that failed, and a pipeline reports them in its `completed` result.
+The live text buffer has no error event: a failure rejects the call that failed, and a pipeline reports it in its `completed` result.
 
 Use this for the **advanced "two-level" event story** (shared with `audiobuffer`):
 1. **Default:** Pass callbacks to `createEmptyLiveTextBuffer` and use `live.unsubscribeEvents()`.
@@ -418,7 +422,6 @@ import type {
   LiveTextSegment, // committed segment shape from live segment log
   LiveTextBufferPartialEvent, // partial event payload for streaming updates
   LiveTextBufferSegmentEvent, // committed-segment event payload (`onSegment`)
-  LiveTextBufferErrorEvent, // error event payload for live buffer
   CreateEmptyLiveTextBufferOptions, // options for createEmptyLiveTextBuffer
   OfflineTextBufferFromLiveMode, // conversion mode from live to offline
   PipelineTextBufferInfo, // offline/live metadata union

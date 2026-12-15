@@ -2,6 +2,7 @@ package com.sherpaonnx.text.pipeline
 
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
+import com.sherpaonnx.textbuffer.LiveTextPartialDelivery
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
@@ -15,8 +16,6 @@ class LiveTextEntry(
   val bufferId: String,
   val windowMaxChars: Int = 65536,
   val maxSegments: Int = 4096,
-  val emitPartialEvents: Boolean = false,
-  val partialEventMinIntervalMs: Long = 0,
   private val spoolingMode: TextSpoolingMode = TextSpoolingMode.ON,
   private val spoolPath: String? = null,
   private val spoolTemporary: Boolean = true,
@@ -35,10 +34,6 @@ class LiveTextEntry(
 
   val currentText: String
     get() = TextBufferNative.nativeSnapshotText(bufferId) ?: ""
-
-  /** UTF-16 length of the current partial window (no full-string materialize). */
-  val partialUtf16Length: Int
-    get() = TextBufferNative.nativeLivePartialUtf16Length(bufferId).coerceAtLeast(0)
 
   val totalCharsWritten: Long
     get() = TextBufferNative.nativeLiveTotalChars(bufferId).coerceAtLeast(0)
@@ -76,16 +71,15 @@ class LiveTextEntry(
    */
   fun writePartial(text: String) {
     textNative { TextBufferNative.nativeWritePartial(bufferId, text) }
-    // Engine notify: C txt_live_* → seg_engine_on_text_write (SegEngine)
-    // "replace": the documented source of a partial overwrite (as iOS sends it).
-    TextPipelineRegistry.notifyLivePartialWritten(this, "replace")
+    // Native txt_live_* notifies the segmentation engine (seg_engine_on_text_write) and emits
+    // pipelineLiveTextPartial (source "replace") itself.
     notifyAppendListeners()
   }
 
   fun appendText(text: String) {
     textNative { TextBufferNative.nativeAppendText(bufferId, text) }
-    // Engine notify: C txt_live_* → seg_engine_on_text_write (SegEngine)
-    TextPipelineRegistry.notifyLivePartialWritten(this, "append")
+    // Native txt_live_* notifies the segmentation engine and emits pipelineLiveTextPartial
+    // (source "append") itself.
     notifyAppendListeners()
   }
 
@@ -199,6 +193,7 @@ class LiveTextEntry(
       }
     } catch (_: Exception) {
     }
+    LiveTextPartialDelivery.forget(bufferId)
     TextBufferNative.nativeRelease(bufferId)
     // Engine release: C release → seg_engine_on_buffer_released (SegEngine)
     appendListeners.clear()

@@ -5,11 +5,10 @@ import android.os.SystemClock
 import android.util.Log
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
 import com.sherpaonnx.slid.core.LanguageIdDebug
 import com.sherpaonnx.slid.core.LanguageIdErrorCodes
-import com.sherpaonnx.slid.core.LanguageIdInstance
 import com.sherpaonnx.slid.facade.SherpaOnnxLanguageIdHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
 import org.json.JSONObject
@@ -28,7 +27,7 @@ internal class SlidOfflineLivePipelineWorker(
   private val audioInputRef: AudioInput,
   private val audioInBufferId: String,
   private val languageIdHelper: SherpaOnnxLanguageIdHelper,
-  private val slidInstance: LanguageIdInstance,
+  private val instanceId: String,
   private val textOutputEntry: LiveTextEntry,
   private val segmentsOutEntry: LiveSegmentEntry?,
 ) : OfflineLivePipelineWorker(
@@ -38,13 +37,12 @@ internal class SlidOfflineLivePipelineWorker(
   textInput = null,
 ) {
 
-  private val gateKey = slidInstance.gateKey()
-  private val slidIdentity = slidInstance.instanceId.hashCode()
+  private val slidIdentity = instanceId.hashCode()
 
   init {
     LanguageIdDebug.lifecycle(
       "worker.created",
-      "pipelineId=$pipelineId audioIn=$audioInBufferId instanceId=${slidInstance.instanceId} " +
+      "pipelineId=$pipelineId audioIn=$audioInBufferId instanceId=$instanceId " +
         "segOut=${segmentsOutEntry?.bufferId ?: "-"}",
     )
   }
@@ -52,6 +50,9 @@ internal class SlidOfflineLivePipelineWorker(
   override val outOfMemoryCode = LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY
   override val failureCode = LanguageIdErrorCodes.IDENTIFY_FAILED
   override val featureName = "language identification"
+
+  override fun isEngineGone(e: Throwable) =
+    e is NativeCodedException && e.code == LanguageIdErrorCodes.INSTANCE_NOT_FOUND
 
   private val outputs = LiveOutputs(
     StartCodesId.LanguageId,
@@ -124,14 +125,6 @@ internal class SlidOfflineLivePipelineWorker(
       return
     }
 
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      LanguageIdDebug.warn(
-        "live.skipReleased pipelineId=$pipelineId instanceId=${slidInstance.instanceId} " +
-          "start=${speech.startSample} end=${speech.endSample}",
-      )
-      return
-    }
-
     val opId = LanguageIdDebug.nextOpId()
     LanguageIdDebug.computeEnter(
       slidIdentity = slidIdentity,
@@ -147,7 +140,7 @@ internal class SlidOfflineLivePipelineWorker(
         "op=$opId pipelineId=$pipelineId samples=${samples.size}",
       )
       lang = languageIdHelper.computeForLive(
-        slidInstance.instanceId,
+        instanceId,
         samples,
         speech.sampleRate,
       )
@@ -163,7 +156,6 @@ internal class SlidOfflineLivePipelineWorker(
         opId = opId,
         detail = "pipelineId=$pipelineId elapsedMs=${SystemClock.uptimeMillis() - t0}",
       )
-      NativeInstanceGate.endUse(gateKey)
     }
 
     if (lang.isEmpty()) {

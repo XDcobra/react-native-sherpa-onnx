@@ -2,6 +2,12 @@
 
 #import "../../SherpaOnnx.h"
 #include "../core/SherpaOnnx+StreamingPipeline.h"
+#include "SoStartReservations.h"
+
+// Captured at module creation, before a live start can be queued.
+@interface SherpaOnnx ()
+@property(nonatomic, readonly) sherpaonnx::SoPipelineInvalidation pipelineInvalidated;
+@end
 
 /** `{ bufferId, bufferRole, bufferKind }` of a failure that names a buffer (event and status). */
 static inline NSDictionary *so_error_buffer_dictionary(const StreamingPipelineErrorBuffer &buffer) {

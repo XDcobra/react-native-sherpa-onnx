@@ -2,36 +2,28 @@
 
 #ifdef __cplusplus
 
+#import <Foundation/Foundation.h>
+
 #include "sherpa-onnx-slid-wrapper.h"
+#include "init/SoEngineRegistry.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 
-#include <memory>
-#include <mutex>
 #include <string>
-#include <unordered_map>
 
-namespace sherpaonnx {
-namespace language_id {
-namespace bridge {
+/**
+ * The language identification engines of the bridge, shared by the offline bridge, the live start
+ * and the live worker: instance id -> engine, with leases (common/init/SoEngineRegistry.h). Every
+ * use holds a lease while it touches the engine; a live pipeline holds one for its run.
+ */
+inline sherpaonnx::SoEngineRegistry<sherpaonnx::SpokenLanguageIdWrapper> &SlidEngines() {
+  static sherpaonnx::SoEngineRegistry<sherpaonnx::SpokenLanguageIdWrapper> engines;
+  return engines;
+}
 
-struct LanguageIdInstanceState {
-  std::shared_ptr<sherpaonnx::SpokenLanguageIdWrapper> wrapper;
-  int32_t numThreads = 1;
-  std::string provider = "cpu";
-
-  bool isReady() const {
-    return wrapper != nullptr && wrapper->isInitialized();
-  }
-};
-
-extern std::unordered_map<std::string, std::shared_ptr<LanguageIdInstanceState>>
-    g_language_id_instances;
-extern std::mutex g_language_id_mutex;
-
-std::shared_ptr<LanguageIdInstanceState> LookupLanguageId(const std::string &id);
-void RemoveLanguageId(const std::string &id);
-
-}  // namespace bridge
-}  // namespace language_id
-}  // namespace sherpaonnx
+/** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
+inline SoInstancePipelines &SlidLivePipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
 
 #endif

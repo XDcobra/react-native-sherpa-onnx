@@ -1,3 +1,6 @@
+import { nativeErrorCode } from '../../nativeBridge/nativeErrors';
+import { sdkError, type SdkError } from '../../sdkError';
+import { sdkAbortError } from '../../pipeline/operationProgress';
 import type { ModelCategory } from '../types';
 
 export const DOWNLOAD_ERROR_CODES = {
@@ -17,6 +20,25 @@ export const DOWNLOAD_ERROR_CODES = {
   CANCELLED: 'DOWNLOAD_CANCELLED',
   PAUSED: 'DOWNLOAD_PAUSED',
   INVALID_LAYOUT: 'DOWNLOAD_INVALID_LAYOUT',
+} as const;
+
+/**
+ * Codes of the download task, the native downloader and the asset download that are not
+ * source-contract codes (`DOWNLOAD_ERROR_CODES` above stays the frozen set of `DownloadError`).
+ */
+export const DownloadTaskErrorCode = {
+  /** Some files of the model failed to download: the retry downloads only those. */
+  ASSETS_INCOMPLETE: 'DOWNLOAD_ASSETS_INCOMPLETE',
+  CANCEL_FAILED: 'DOWNLOAD_CANCEL_FAILED',
+  CHECKSUM_FAILED: 'DOWNLOAD_CHECKSUM_FAILED',
+  CHECKSUM_MISMATCH: 'DOWNLOAD_CHECKSUM_MISMATCH',
+  FILES_MISSING: 'DOWNLOAD_FILES_MISSING',
+  INTERNAL_ERROR: 'DOWNLOAD_INTERNAL_ERROR',
+  INVALID_ARGUMENT: 'DOWNLOAD_INVALID_ARGUMENT',
+  INVALID_URL: 'DOWNLOAD_INVALID_URL',
+  PAUSE_FAILED: 'DOWNLOAD_PAUSE_FAILED',
+  RESUME_FAILED: 'DOWNLOAD_RESUME_FAILED',
+  START_FAILED: 'DOWNLOAD_START_FAILED',
 } as const;
 
 export type DownloadErrorCode =
@@ -43,7 +65,8 @@ export class DownloadError extends Error {
     message: string,
     metadata?: DownloadErrorMetadata
   ) {
-    super(message);
+    // `CODE: detail`, like every coded error (the prefix is not added twice).
+    super(sdkError(code, message).message);
     this.name = 'DownloadError';
     this.code = code;
     this.source = metadata?.source;
@@ -52,6 +75,32 @@ export class DownloadError extends Error {
     this.modelId = metadata?.modelId;
     this.cause = metadata?.cause;
   }
+}
+
+/**
+ * @internal the error of a download, extraction or fetch stopped through its `signal`:
+ * `name` is `'AbortError'`, `code` is `DOWNLOAD_CANCELLED`.
+ */
+export function createDownloadAbortError(message: string): SdkError {
+  return sdkAbortError(DOWNLOAD_ERROR_CODES.CANCELLED, message);
+}
+
+/**
+ * @internal the rejection of a failed native download: the native `errorCode` when it sent one,
+ * else `DOWNLOAD_INTERNAL_ERROR`.
+ */
+export function nativeDownloadFailure(
+  error: unknown,
+  errorCode: unknown
+): SdkError {
+  const code =
+    typeof errorCode === 'string' && errorCode.length > 0
+      ? errorCode
+      : DownloadTaskErrorCode.INTERNAL_ERROR;
+  return sdkError(
+    code,
+    typeof error === 'string' ? error : String(errorCode ?? error)
+  );
 }
 
 export function isDownloadError(error: unknown): error is DownloadError {
@@ -73,6 +122,5 @@ export function isPauseCompatibleError(error: unknown): boolean {
     return true;
   }
 
-  const maybeCode = (error as { code?: unknown }).code;
-  return maybeCode === DOWNLOAD_ERROR_CODES.PAUSED;
+  return nativeErrorCode(error) === DOWNLOAD_ERROR_CODES.PAUSED;
 }

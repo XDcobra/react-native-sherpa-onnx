@@ -289,7 +289,7 @@ Error codes thrown by file I/O operations:
 | `FILEIO_READ_FAILED` | Error while reading source |
 | `FILEIO_WRITE_FAILED` | Error while writing destination |
 | `FILEIO_RESOLVE_FAILED` | Resolver could not map source/destination |
-| `FILEIO_CANCELLED` | Operation cancelled via AbortSignal |
+| `FILEIO_CANCELLED` | Operation cancelled via AbortSignal (`name: 'AbortError'`) |
 | `FILEIO_PATH_TRAVERSAL_BLOCKED` | App-relative path escaped base directory |
 
 ## Integration with other modules

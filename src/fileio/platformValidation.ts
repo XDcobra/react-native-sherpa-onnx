@@ -1,12 +1,11 @@
 import { Platform } from 'react-native';
+import { sdkError } from '../sdkError';
 import { FileIOErrorCode } from './types';
 import type { FileDestination, FileSource } from './types';
 
-/** Build an `Error` with a `FILEIO_*` `code` property. */
+/** Build an `Error` with a `FILEIO_*` `code` property (an {@link sdkError}). */
 export function createFileIOError(code: string, message: string): Error {
-  const err = new Error(message) as Error & { code?: string };
-  err.code = code;
-  return err;
+  return sdkError(code, message);
 }
 
 /**

@@ -19,7 +19,6 @@ import type {
   LiveSegmentBufferSpoolInfo,
   LiveSegmentBufferIdSource,
   LiveSegmentBufferRecordingSource,
-  LiveSegmentBufferErrorEvent,
   LiveSegmentBufferSegmentAppendedEvent,
   OfflineSegmentBufferFromLiveMode,
   OfflineSegmentBufferIdSource,
@@ -39,6 +38,7 @@ import type {
   SegmentBufferSpoolingMode,
 } from './types';
 import { sdkError } from '../sdkError';
+import { dispatchSafely } from '../utils/dispatchSafely';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -144,10 +144,9 @@ function assertValidSegmentKind(
 ): SegmentKind {
   const kind = typeof value === 'string' ? value.trim() : '';
   if (SEGMENT_KIND_VALUES.has(kind as SegmentKind)) return kind as SegmentKind;
-  throw new Error(
-    `${
-      PipelineSegmentErrorCode.INVALID_ARGUMENT
-    }: ${sourceName} must be one of "speech", "alignment", or "diarization"; received "${String(
+  throw sdkError(
+    PipelineSegmentErrorCode.INVALID_ARGUMENT,
+    `${sourceName} must be one of "speech", "alignment", or "diarization"; received "${String(
       value
     )}".`
   );
@@ -583,10 +582,9 @@ function normalizeOfflineFromLiveMode(
   if (mode === 'fullIfSpooled' || mode === 'windowSnapshot') {
     return mode;
   }
-  throw new Error(
-    `${
-      PipelineSegmentErrorCode.INVALID_ARGUMENT
-    }: mode must be 'fullIfSpooled' or 'windowSnapshot'; received "${String(
+  throw sdkError(
+    PipelineSegmentErrorCode.INVALID_ARGUMENT,
+    `mode must be 'fullIfSpooled' or 'windowSnapshot'; received "${String(
       mode
     )}".`
   );
@@ -665,14 +663,9 @@ const segmentAppendedCallbacks = new Map<
   string,
   Set<(event: LiveSegmentBufferSegmentAppendedEvent) => void>
 >();
-const segmentErrorCallbacks = new Map<
-  string,
-  Set<(event: LiveSegmentBufferErrorEvent) => void>
->();
 const lastSegmentIndexByBuffer = new Map<string, number>();
 
 let segmentAppendedSub: NativeSubscription | null = null;
-let segmentErrorSub: NativeSubscription | null = null;
 
 function dispatchLiveSegmentNotify(
   event: LiveSegmentBufferSegmentAppendedEvent
@@ -687,16 +680,12 @@ function dispatchLiveSegmentNotify(
   lastSegmentIndexByBuffer.set(event.segmentBufferId, event.segmentIndex);
 
   for (const cb of cbs) {
-    try {
-      cb(event);
-    } catch {
-      /* swallow callback errors */
-    }
+    dispatchSafely(cb, event);
   }
 }
 
 function ensureLiveSegmentEventSubscriptions(): void {
-  if (segmentAppendedSub && segmentErrorSub) return;
+  if (segmentAppendedSub) return;
   const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
 
   if (!segmentAppendedSub) {
@@ -755,30 +744,12 @@ function ensureLiveSegmentEventSubscriptions(): void {
       }
     );
   }
-
-  if (!segmentErrorSub) {
-    segmentErrorSub = emitter.addListener(
-      'pipelineLiveSegmentError',
-      (raw: { segmentBufferId?: string; message?: string }) => {
-        const id = raw?.segmentBufferId;
-        if (typeof id !== 'string' || id.length === 0) return;
-        const cbs = segmentErrorCallbacks.get(id);
-        if (!cbs || cbs.size === 0) return;
-        const e: LiveSegmentBufferErrorEvent = {
-          segmentBufferId: id,
-          message: raw?.message ?? 'Unknown live segment buffer error',
-        };
-        for (const cb of cbs) cb(e);
-      }
-    );
-  }
 }
 
 function registerLiveSegmentBufferCallbacks(
   segmentBufferId: string,
   callbacks: {
     onSegmentAppended?: (event: LiveSegmentBufferSegmentAppendedEvent) => void;
-    onError?: (event: LiveSegmentBufferErrorEvent) => void;
   }
 ): () => void {
   if (callbacks.onSegmentAppended) {
@@ -790,28 +761,12 @@ function registerLiveSegmentBufferCallbacks(
     }
     set.add(callbacks.onSegmentAppended);
   }
-  if (callbacks.onError) {
-    ensureLiveSegmentEventSubscriptions();
-    let setE = segmentErrorCallbacks.get(segmentBufferId);
-    if (!setE) {
-      setE = new Set();
-      segmentErrorCallbacks.set(segmentBufferId, setE);
-    }
-    setE.add(callbacks.onError);
-  }
   return () => {
     if (callbacks.onSegmentAppended) {
       const set = segmentAppendedCallbacks.get(segmentBufferId);
       if (set) {
         set.delete(callbacks.onSegmentAppended);
         if (set.size === 0) segmentAppendedCallbacks.delete(segmentBufferId);
-      }
-    }
-    if (callbacks.onError) {
-      const setE = segmentErrorCallbacks.get(segmentBufferId);
-      if (setE) {
-        setE.delete(callbacks.onError);
-        if (setE.size === 0) segmentErrorCallbacks.delete(segmentBufferId);
       }
     }
   };
@@ -826,7 +781,6 @@ export function subscribeLiveSegmentBufferEvents(
   liveBufferId: LiveSegmentBufferIdSource,
   callbacks: {
     onSegmentAppended?: (event: LiveSegmentBufferSegmentAppendedEvent) => void;
-    onError?: (event: LiveSegmentBufferErrorEvent) => void;
   }
 ): () => void {
   const id = resolveLiveSegmentBufferId(liveBufferId);
@@ -875,7 +829,6 @@ export async function createEmptyLiveSegmentBuffer(
     segmentBufferId,
     {
       onSegmentAppended: options.onSegmentAppended,
-      onError: options.onError,
     }
   );
 
@@ -1208,7 +1161,6 @@ export async function releasePipelineSegmentBuffer(
 ): Promise<void> {
   const id = resolvePipelineSegmentBufferId(buffer);
   segmentAppendedCallbacks.delete(id);
-  segmentErrorCallbacks.delete(id);
   lastSegmentIndexByBuffer.delete(id);
   await getNative().releasePipelineSegmentBuffer(id);
 }
@@ -1315,7 +1267,6 @@ export type {
   CreateEmptyLiveSegmentBufferOptions,
   CreateEmptyOfflineSegmentBufferOptions,
   LiveSegmentBufferSegmentAppendedEvent,
-  LiveSegmentBufferErrorEvent,
   PipelineSegmentErrorCodeValue,
 } from './types';
 export { PipelineSegmentErrorCode } from './types';

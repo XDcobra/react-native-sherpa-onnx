@@ -14,6 +14,8 @@ For live/real-time recognition, see [Streaming STT](stt-streaming.md).
 
 This example skips most buffer ceremony; it shows **how to initialize** the offline engine and **where model-specific knobs live**. Only the `modelOptions.*` block that matches **`modelType`** is applied (e.g. `modelOptions.whisper` is ignored for a paraformer pack).
 
+The option blocks are parsed once, in shared native code, with their types kept (numbers stay numbers), so large whole numbers are safe on both platforms (`funasrNano: { seed: 123456789 }`). An empty block (`funasrNano: {}`) is the same as no block, keys you omit keep the model's own defaults, and a value of the wrong type (for example a string for `seed`), an integer option that is not a whole number (`tailPaddings: 1.5` is rejected, not rounded) or outside the 32-bit range, a float beyond the float range, or an array/object value rejects the init with `STT_INIT_FAILED` (the message names `modelOptions.<block>` and the key). Keys the native side does not know are ignored. `dither` is accepted but currently has no effect on either platform. The Qwen3 `hotwords` list is split at `,`, `，` and line breaks and trimmed of Unicode spaces in the shared native code.
+
 ```ts
 import { createStt } from 'react-native-sherpa-onnx/stt';
 import {
@@ -179,12 +181,12 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory 
 | --- | --- | --- |
 | `transducer`, `nemo_transducer` | `encoder*.onnx`, `decoder*.onnx`, `joiner*.onnx`, `tokens.txt` (optional `bpeVocab`) | `encoder`, `decoder`, `joiner`, `tokens` |
 | `paraformer` | `model*.onnx` or paraformer model, `tokens.txt` | `paraformerModel` or `encoder`+`decoder`, `tokens` |
-| `zipformer_ctc`, `ctc`, `nemo_ctc`, `wenet_ctc`, `sense_voice`, `telespeech_ctc` | `model*.onnx`, `tokens.txt` | `ctcModel`, `tokens` |
+| `zipformer_ctc`, `ctc`, `nemo_ctc`, `wenet_ctc`, `sense_voice`, `telespeech_ctc`, `tone_ctc` | `model*.onnx`, `tokens.txt` | `ctcModel`, `tokens` |
 | `whisper` | `encoder*.onnx`, `decoder*.onnx`, `tokens.txt` | `whisperEncoder`, `whisperDecoder`, `tokens` |
 | `qwen3_asr` | qwen3 frontend / encoder / decoder / tokenizer files | family-specific keys |
 | `cohere_transcribe` | cohere encoder / decoder, `tokens.txt` | family-specific keys |
 | `fire_red_asr`, `canary` | encoder, decoder | family-specific keys |
-| `moonshine`, `dolphin`, `omnilingual`, `medasr`, `funasr_nano` | model-family specific | query `getCustomModelPathRequirements('stt', modelType)` |
+| `moonshine`, `moonshine_v2`, `dolphin`, `omnilingual`, `medasr`, `funasr_nano` | model-family specific | query `getCustomModelPathRequirements('stt', modelType)` |
 | QNN pack of `sense_voice`, `zipformer_ctc` / `ctc`, `nemo_ctc` | `model.bin`, `tokens.txt` | `qnnModel`, `tokens` |
 | QNN pack of `paraformer` | `encoder.bin`, `predictor.bin`, `decoder.bin`, `tokens.txt` | `qnnEncoder`, `qnnPredictor`, `qnnDecoder`, `tokens` |
 | QNN pack of `transducer`, `nemo_transducer` | `encoder.bin`, `decoder.bin`, `joiner.bin`, `tokens.txt` | `qnnEncoder`, `qnnDecoder`, `qnnJoiner`, `tokens` |
@@ -258,6 +260,22 @@ const engine = await createStt({
 });
 ```
 
+The shared native code (one C++ resolve for Android and iOS) applies every default and range rule; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+| `hotwordsScore` | any number, negative values included, default 1.5 |
+| `dither` | number ≥ 0, default 0.0 (accepted, no runtime effect) |
+
+An option value that is not usable rejects with `STT_INVALID_ARGUMENT` naming the option, before any model file is read and before a running engine of the same instance is touched: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded) or outside the 32-bit range, a number that is not finite or beyond the float range, a negative `dither`, a malformed `modelOptions` value, a hotwords file the model kind cannot use or that is not valid, a `modelingUnit` that is unknown or needs a missing `bpeVocab`, or a value of the wrong type. So does an unknown `modelType`, a custom init without `modelType` or `customConfig` (or with required paths missing in it), a QNN context binary that is not a file, and an `initMode` other than `'auto'` / `'custom'`. With `initMode: 'auto'`, `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `STT_INIT_FAILED`, `STT_PROVIDER_FAILED` or `STT_OUT_OF_MEMORY`. `engine.setConfig` reads `decodingMethod`, `maxActivePaths`, `hotwordsScore`, `blankPenalty`, `hotwordsFile`, `ruleFsts` and `ruleFars` with the same rules (`maxActivePaths` below 1 is not applied; `hotwordsScore` and `blankPenalty` keep negative values).
+
+**Re-creating an instance.** Creating an engine again under an instance id that exists follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: every later use (`transcribe`, `setConfig`, the live overload) of an id without a usable engine rejects with `STT_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `STT_INSTANCE_BUSY`.
+
+**Re-init and destroy while a run is going on.** A transcription (`transcribe`) has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A re-init waits for it, a destroy does not ([engine lifecycle](engine-lifecycle.md#destroy)).
+
 ### `engine.transcribe(audio, textOut, options?)`
 
 Writes recognition output into the given **offline text buffer**. Resolves when native transcription finishes (or throws on failure).
@@ -316,7 +334,7 @@ await engine.setConfig({ decodingMethod: 'modified_beam_search', maxActivePaths:
 
 ### `engine.destroy()`
 
-Releases the native offline recognizer. Does not release pipeline buffers you still own.
+Stops the live pipeline of the engine, drops the instance at once (a later use of the id rejects with `STT_INSTANCE_NOT_FOUND`) and resolves without waiting; a `transcribe` that is still running finishes on its engine, and the native recognizer is released when that last use ends. Does not release pipeline buffers you still own.
 
 ```ts
 destroy(): Promise<void>;
@@ -418,7 +436,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `SttWhisperModelOptions` | `{ language?, task?, tailPaddings?, enableTokenTimestamps?, enableSegmentTimestamps? }` |
 | `SttSenseVoiceModelOptions` | `{ language?, enableItn? }` |
 | `SttCanaryModelOptions` | `{ srcLang?, tgtLang?, enablePunctuation? }` (`enablePunctuation`: punctuation and capitalization) |
-| `SttFunAsrNanoModelOptions` | `{ systemPrompt?, userPrompt?, maxNewTokens?, temperature?, topP?, seed?, language?, enableItn?, hotwords? }` |
+| `SttFunAsrNanoModelOptions` | `{ systemPrompt?, userPrompt?, maxNewTokens?, temperature?, topP?, seed?, language?, enableItn?, hotwords? }`; parsed in shared native code, so `seed: 123456789` arrives intact on both platforms |
 | `SttQwen3AsrModelOptions` | `{ hotwords?, maxTotalLen?, maxNewTokens?, temperature?, topP?, seed? }` |
 | `SttCohereTranscribeModelOptions` | `{ language?, enablePunctuation?, enableItn? }` |
 | `SttRuntimeConfig` | Arg to `setConfig()` — `decodingMethod?`, `maxActivePaths?`, `hotwordsFile?`, `hotwordsScore?`, `blankPenalty?`, `ruleFsts?`, `ruleFars?` |
@@ -448,15 +466,15 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 
 | Code | Typical reason |
 | --- | --- |
-| `STT_INIT_FAILED` | Native init failed (model dir missing or not a directory, missing `modelType` / `modelPaths` for custom init, unresolved rule FST/FAR or BPE paths, the model did not load). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `STT_INIT_FAILED` | Native init failed (model dir missing or not a directory, unresolved rule FST/FAR or BPE paths, the model did not load). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `STT_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `STT_MODEL_NOT_OFFLINE` | Reported inside an `STT_INIT_FAILED` rejection: the transducer is a streaming model (its encoder metadata has `decode_chunk_len` or `cache_last_channel_dim1`, or it takes cache inputs). It cannot run in the offline recognizer; use `createStreamingStt`. Models whose detect result has `isStreaming: true` belong there. |
-| `STT_CONFIG_FAILED` | `setConfig` / hotwords / rule FST/FAR paths could not be applied |
-| `STT_INVALID_ARGUMENT` | Custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live overload started natively without `attachedSegmentationEngineId` / `segmentLiveBufferId` |
+| `STT_CONFIG_FAILED` | `setConfig` failed (hotwords unsupported or invalid, rule FST/FAR paths could not be applied) |
+| `STT_INVALID_ARGUMENT` | An init or `setConfig` option that is not usable (see `createStt`), among them a malformed `modelOptions` value, a `hotwordsFile` the model cannot use or that is not a valid hotwords file (the message starts with `STT_HOTWORDS_UNSUPPORTED` / `STT_HOTWORDS_FILE_INVALID`) and a `modelingUnit` that is unknown or needs a `bpeVocab` that is missing (`STT_MODELING_UNIT_INVALID` / `STT_BPE_VOCAB_REQUIRED`); custom model paths or `customConfig` values invalid; `transcribe()` overload mismatch; live overload started natively without `attachedSegmentationEngineId` / `segmentLiveBufferId`; an empty or missing `instanceId` on any call (both platforms; an unknown id is `STT_INSTANCE_NOT_FOUND`) |
 | `STT_DETECT_FAILED` | `detectSttModel`: native model detection failed |
-| `STT_INSTANCE_NOT_FOUND` | Unknown or destroyed engine instance (iOS also reports an uninitialized engine with this code) |
-| `STT_NOT_INITIALIZED` | Android: engine not ready, or released during the call |
+| `STT_INSTANCE_NOT_FOUND` | No usable engine for the instance id: never initialized, destroyed natively, or its re-init failed (the id stays registered without an engine); the same on both platforms and on every use (`transcribe`, `setConfig`, a live start). A method of an engine object after its own `destroy()` throws `STT_DESTROYED` in JS instead (no native call). |
+| `STT_INSTANCE_BUSY` | A create of the same instance id already runs, or a running use of its engine did not end within the wait of a re-create: nothing was released or loaded, the engine is still usable. A destroy is never busy |
 | `STT_DESTROYED` | The engine was used after `destroy()` |
 | `STT_TRANSCRIBE_FAILED` | Native decode / recognizer failure |
 | `STT_BUFFER_NOT_FOUND` | Invalid or released audio buffer id or offline text buffer id. Live overload: a live audio, text or segment buffer id is unknown or released |
@@ -470,8 +488,14 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `STT_OUT_OF_MEMORY` | Not enough memory for offline processing. Prefer streaming STT for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). |
 | `TEXT_ALREADY_POPULATED` | `textOut` already filled; use a new empty buffer |
 | `AUDIO_BUFFER_SOURCE_MODIFIED` | The offline audio buffer maps a file that was changed in place |
-| `STT_INTERNAL_ERROR` | The native release (`destroy`) failed |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |
+| `ORCHESTRATION_CONSUMER_FAILED` | A consumer of the offline orchestration cannot write to its output buffer. |
+| `ORCHESTRATION_INTERNAL_ERROR` | An unexpected internal failure of the offline orchestration. |
+| `ORCHESTRATION_INVALID_ARGUMENT` | An orchestration option is invalid. |
+| `ORCHESTRATION_INVALID_SEGMENT` | The orchestration received a segment of the wrong domain. |
+| `ORCHESTRATION_INVALID_STATE` | The orchestration was used in the wrong state. |
+| `ORCHESTRATION_TRANSFER_FAILED` | Moving the finished accumulator into the offline buffer failed. |
+| `STT_DESTROY_FAILED` | The native release failed for the offline or streaming engine. On both platforms, a destroy that runs out of memory rejects with `STT_OUT_OF_MEMORY`. |
 
 Text slice / validation errors are reported via the **textbuffer** pipeline; see **`PipelineTextErrorCode`** in [`src/textbuffer/types.ts`](../src/textbuffer/types.ts).
 

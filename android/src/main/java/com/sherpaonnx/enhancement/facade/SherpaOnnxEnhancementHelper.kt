@@ -1,6 +1,7 @@
 package com.sherpaonnx.enhancement.facade
 
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -9,23 +10,21 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableNativeMap
 import com.sherpaonnx.audio.pipeline.OfflineEntry
+import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
-import com.sherpaonnx.detect.ModelPathValidationNative
-import com.sherpaonnx.enhancement.config.EnhancementInitOptionsParser
+import com.facebook.react.bridge.ReadableType
+import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
 import com.sherpaonnx.enhancement.core.EnhancementErrorCodes
-import com.sherpaonnx.enhancement.core.EnhancementInstance
 import com.sherpaonnx.enhancement.core.EnhancementResultMapper
 import com.sherpaonnx.enhancement.core.NativeEnhanceAudio
-import com.sherpaonnx.enhancement.core.OnlineEnhancementInstance
 import com.sherpaonnx.enhancement.pipeline.EnhancementOfflineLivePipelineWorker
 import com.sherpaonnx.enhancement.pipeline.EnhancementPipelineWorker
-import com.sherpaonnx.lifecycle.ActivePipelineStop
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.LiveBufKind
@@ -39,9 +38,10 @@ import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class SherpaOnnxEnhancementHelper(
+  moduleInvalidated: AtomicBoolean,
   private val context: ReactApplicationContext,
   private val nativeDetectEnhancementModel: (
     modelDir: String?,
@@ -50,54 +50,18 @@ internal class SherpaOnnxEnhancementHelper(
     quantization: String?
   ) -> HashMap<String, Any>?,
 ) {
-  private val instances = ConcurrentHashMap<String, EnhancementInstance>()
-  private val onlineInstances = ConcurrentHashMap<String, OnlineEnhancementInstance>()
-  private val activeLivePipelineByInstance = ConcurrentHashMap<String, String>()
-  private val activeOnlinePipelineByInstance = ConcurrentHashMap<String, String>()
-
   /**
-   * Stops the live pipeline of the instance and waits for it. False when it still runs after the
-   * wait: a start that replaces it is rejected, never run next to it on the same engine.
+   * The offline live pipeline of each instance (busy policy of its start; stopped by the
+   * registry's quiesce step before a re-init or a destroy releases the engine) and the streaming
+   * pipeline of each instance (a new start replaces it, the same quiesce step stops it).
    */
-  private fun stopActiveLivePipeline(instanceId: String): Boolean =
-    ActivePipelineStop.stopForReplace(
-      instanceId = instanceId,
-      activeByInstance = activeLivePipelineByInstance,
-    )
+  private val livePipelines = InstancePipelines(moduleInvalidated)
+  private val onlinePipelines = InstancePipelines(moduleInvalidated)
 
-  private fun stopActiveOnlinePipeline(instanceId: String) {
-    ActivePipelineStop.stopForInstance(
-      instanceId = instanceId,
-      activeByInstance = activeOnlinePipelineByInstance,
-      removeFromRegistry = true,
-    )
-  }
-
+  /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
-    for (id in activeLivePipelineByInstance.keys.toList()) {
-      stopActiveLivePipeline(id)
-    }
-    for (id in activeOnlinePipelineByInstance.keys.toList()) {
-      stopActiveOnlinePipeline(id)
-    }
-    for (inst in instances.values.toList()) {
-      NativeInstanceGate.releaseWhenIdle(inst.gateKey()) {
-        try {
-          nativeUnloadOffline(inst.instanceId)
-        } catch (_: Exception) {
-        }
-      }
-    }
-    instances.clear()
-    for (inst in onlineInstances.values.toList()) {
-      NativeInstanceGate.releaseWhenIdle(inst.gateKey()) {
-        try {
-          nativeUnloadOnline(inst.instanceId)
-        } catch (_: Exception) {
-        }
-      }
-    }
-    onlineInstances.clear()
+    livePipelines.stopAll()
+    onlinePipelines.stopAll()
     nativeShutdownAll()
   }
 
@@ -125,33 +89,70 @@ internal class SherpaOnnxEnhancementHelper(
     }
   }
 
+  /**
+   * A converter only: the shared C++ checks the id, resolves the options
+   * (enhancement/sherpa-onnx-enhancement-init.h: envelope, rows, kind, detect or validate),
+   * re-inits the id in the engine registry and names the code of a failure (the enhancement code
+   * row).
+   */
   fun initializeEnhancement(
     instanceId: String,
     options: ReadableMap,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    val parsed = EnhancementInitOptionsParser.parse(options)
-    if (parsed == null) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
-        if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
-          "custom init requires initMode, modelType, and modelPaths"
-        } else {
-          "auto init requires modelDir"
-        }
-      )
-      return
-    }
+    initialize(instanceId, options, online = false, promise)
+  }
+
+  fun initializeStreamingEnhancement(
+    instanceId: String,
+    options: ReadableMap,
+    promise: Promise,
+  ) {
+    initialize(instanceId, options, online = true, promise)
+  }
+
+  private fun initialize(instanceId: String, options: ReadableMap, online: Boolean, promise: Promise) {
+    val optionMap = typedOptionMap(options)
+    val modelPaths = options
+      .takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
+      ?.getMap("modelPaths")
+      ?.let { typedOptionMap(it) }
     try {
-      if (parsed.initMode == "custom") {
-        initializeEnhancementCustom(instanceId, parsed, promise)
+      @Suppress("UNCHECKED_CAST")
+      val result = if (online) {
+        nativeInitializeOnline(instanceId, optionMap, modelPaths, Runnable { onlinePipelines.stopActive(instanceId) })
       } else {
-        initializeEnhancementAuto(instanceId, parsed, promise)
+        nativeInitializeOffline(instanceId, optionMap, modelPaths, Runnable { livePipelines.stopActive(instanceId) })
+      } as? HashMap<String, Any>
+      if (result == null) {
+        promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, "Enhancement initialize returned null")
+        return
       }
+      if (result["success"] as? Boolean != true) {
+        ProviderErrors.rejectInitFailure(
+          promise,
+          result["code"] as? String ?: EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
+          result["error"] as? String ?: "Failed to initialize enhancement",
+          ProviderErrors.reportOf(result),
+        )
+        return
+      }
+      val out = Arguments.createMap()
+      out.putBoolean("success", true)
+      ProviderErrors.putExecutionProvider(out, result)
+      out.putString("modelType", (result["modelType"] as? String) ?: "unknown")
+      out.putInt("sampleRate", (result["sampleRate"] as? Number)?.toInt() ?: 0)
+      if (online) {
+        out.putInt("frameShiftInSamples", (result["frameShiftInSamples"] as? Number)?.toInt() ?: 0)
+      } else {
+        out.putArray(
+          "detectedModels",
+          EnhancementResultMapper.detectedModelsToWritableArray(
+            result["detectedModels"] as? ArrayList<*>
+          ),
+        )
+      }
+      promise.resolve(out)
     } catch (e: Exception) {
       Log.e(EnhancementErrorCodes.TAG, "Failed to initialize enhancement", e)
       promise.reject(
@@ -162,151 +163,26 @@ internal class SherpaOnnxEnhancementHelper(
     }
   }
 
-  private fun initializeEnhancementCustom(
-    instanceId: String,
-    parsed: EnhancementInitOptionsParser.Parsed,
-    promise: Promise,
-  ) {
-    val modelTypeStr = parsed.modelType.trim()
-    if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
-        "custom init requires a concrete modelType",
-      )
-      return
-    }
-    if (modelTypeStr != "gtcrn" && modelTypeStr != "dpdfnet" && modelTypeStr != "voxlock") {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
-        "Unsupported enhancement model type: $modelTypeStr",
-      )
-      return
-    }
-
-    val pathStrings = parsed.modelPaths.orEmpty()
-    ModelPathValidationNative.validate("enhancement", modelTypeStr, pathStrings)?.let { errorMsg ->
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, errorMsg)
-      return
-    }
-
-    val result = nativeInitializeOfflineCustom(
-      instanceId,
-      modelTypeStr,
-      HashMap(pathStrings),
-      parsed.numThreads.toInt().coerceAtLeast(1),
-      parsed.provider,
-      parsed.debug,
-    )
-    resolveOfflineInit(instanceId, result, promise)
-  }
-
-  private fun initializeEnhancementAuto(
-    instanceId: String,
-    parsed: EnhancementInitOptionsParser.Parsed,
-    promise: Promise,
-  ) {
-    val modelDir = parsed.modelDir.orEmpty()
-    if (modelDir.isBlank()) {
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, "modelDir is required for initMode auto")
-      return
-    }
-    val result = nativeInitializeOfflineAuto(
-      instanceId,
-      modelDir,
-      parsed.modelType,
-      parsed.numThreads.toInt().coerceAtLeast(1),
-      parsed.provider,
-      parsed.debug,
-    )
-    resolveOfflineInit(instanceId, result, promise)
-  }
-
-  private fun resolveOfflineInit(
-    instanceId: String,
-    result: HashMap<String, Any>?,
-    promise: Promise,
-  ) {
-    if (result == null) {
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, "Enhancement initialize returned null")
-      return
-    }
-    if (result["success"] as? Boolean != true) {
-      val error = (result["error"] as? String)?.takeIf { it.isNotBlank() }
-        ?: "Failed to initialize enhancement"
-      if (NativeFailures.isOutOfMemory(result)) {
-        ProviderErrors.rejectOutOfMemory(
-          promise,
-          result,
-          EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
-          OfflineOomError.initMessage("enhancement", error),
-        )
-        return
-      }
-      ProviderErrors.rejectInit(promise, result, EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, error)
-      return
-    }
-    instances[instanceId] = EnhancementInstance(instanceId)
-    val out = Arguments.createMap()
-    out.putBoolean("success", true)
-    ProviderErrors.putExecutionProvider(out, result)
-    out.putArray(
-      "detectedModels",
-      EnhancementResultMapper.detectedModelsToWritableArray(
-        result["detectedModels"] as? ArrayList<*>
-      ),
-    )
-    out.putString("modelType", (result["modelType"] as? String) ?: "unknown")
-    out.putInt("sampleRate", (result["sampleRate"] as? Number)?.toInt() ?: 0)
-    promise.resolve(out)
-  }
-
   fun enhanceOfflineAudioBuffers(
     instanceId: String,
     audioInBufferId: String,
     audioOutBufferId: String,
     promise: Promise,
   ) {
-    val inst = instances[instanceId]
-    if (inst == null) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
-        "Enhancement instance not found: $instanceId",
-      )
+    // The instance first (blank id, no usable engine: coded), then the one shared preflight
+    // (input kind, existence, not empty; then the output: an empty in-memory offline buffer),
+    // the same on both platforms.
+    try {
+      nativeCheckOffline(instanceId)
+      OfflineRun.preflight(OfflineRun.ENHANCEMENT, audioInBufferId, audioOutBufferId = audioOutBufferId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
-
-    if (!audioInBufferId.startsWith("off_")) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*) for audioIn, got: $audioInBufferId",
-      )
-      return
-    }
-    val audioInEntry = PipelineAudioRegistry.getOffline(audioInBufferId)
-    if (audioInEntry == null) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: $audioInBufferId",
-      )
-      return
-    }
-    if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_EMPTY,
-        "Input offline audio buffer is empty: $audioInBufferId",
-      )
-      return
-    }
-
-    if (!audioOutBufferId.startsWith("off_")) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*) for audioOut, got: $audioOutBufferId",
-      )
-      return
-    }
-    val audioOutEntry = PipelineAudioRegistry.getOffline(audioOutBufferId)
+    // Kotlin owns the write into the output entry (the input is read natively under the lease).
+    val audioOutEntry = PipelineAudioRegistry.getOffline(audioOutBufferId) as? OfflineEntry.InMemory
     if (audioOutEntry == null) {
+      // Released between the preflight and here.
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_BUFFER_NOT_FOUND,
         "Offline audio buffer not found: $audioOutBufferId",
@@ -314,35 +190,9 @@ internal class SherpaOnnxEnhancementHelper(
       return
     }
 
-    if (audioOutEntry !is OfflineEntry.InMemory) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_OUTPUT_NOT_EMPTY,
-        "Output buffer must be an in-memory offline buffer: $audioOutBufferId",
-      )
-      return
-    }
-    if (audioOutEntry.numSamples != 0) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_OUTPUT_NOT_EMPTY,
-        "Output offline audio buffer must be empty: $audioOutBufferId",
-      )
-      return
-    }
-
     try {
-      val gateKey = inst.gateKey()
-      if (!NativeInstanceGate.beginUse(gateKey)) {
-        promise.reject(
-          EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
-          "Enhancement instance released: $instanceId",
-        )
-        return
-      }
-      val audio = try {
-        runOfflineFromBuffer(instanceId, audioInBufferId)
-      } finally {
-        NativeInstanceGate.endUse(gateKey)
-      }
+      // The run holds a native lease on the engine from the buffer read to the result.
+      val audio = runOfflineFromBuffer(instanceId, audioInBufferId)
       // The denoiser returns audio at its model rate; label the output buffer with that rate.
       if (!audioOutEntry.tryAdoptSamples(audio.samples, audio.sampleRate)) {
         promise.reject(
@@ -356,7 +206,7 @@ internal class SherpaOnnxEnhancementHelper(
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       // The input buffer itself failed (missing, file changed in place, bad range).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
     } catch (e: OutOfMemoryError) {
       Log.e(EnhancementErrorCodes.TAG, "OOM Enhancement offline failed", e)
       promise.reject(
@@ -386,53 +236,17 @@ internal class SherpaOnnxEnhancementHelper(
     bufferId: String,
     promise: Promise,
   ) {
-    val offlineInst = instances[instanceId]
-    val onlineInst = onlineInstances[instanceId]
-    if (offlineInst == null && onlineInst == null) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
-        "Enhancement instance not found: $instanceId",
-      )
-      return
-    }
-
-    if (!bufferId.startsWith("off_")) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_KIND_MISMATCH,
-        "Expected offline audio buffer (off_*) for voice sample, got: $bufferId",
-      )
-      return
-    }
-    val audioInEntry = PipelineAudioRegistry.getOffline(bufferId)
-    if (audioInEntry == null) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: $bufferId",
-      )
-      return
-    }
-    if (audioInEntry.numSamples <= 0 || audioInEntry.sampleRate <= 0) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_BUFFER_EMPTY,
-        "Input offline audio buffer is empty: $bufferId",
-      )
+    // The instance first (blank id, no usable engine: coded), then the sample buffer.
+    try {
+      nativeGetSampleRate(instanceId)
+      OfflineRun.preflight(OfflineRun.ENHANCEMENT, bufferId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
 
     try {
-      val gateKey = offlineInst?.gateKey() ?: onlineInst!!.gateKey()
-      if (!NativeInstanceGate.beginUse(gateKey)) {
-        promise.reject(
-          EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
-          "Enhancement instance released: $instanceId",
-        )
-        return
-      }
-      val result = try {
-        nativeSetVoiceSampleFromBuffer(instanceId, bufferId)
-      } finally {
-        NativeInstanceGate.endUse(gateKey)
-      }
+      val result = nativeSetVoiceSampleFromBuffer(instanceId, bufferId)
       if (result == null || result["success"] as? Boolean != true) {
         val error = (result?.get("error") as? String)?.takeIf { it.isNotBlank() }
           ?: "Failed to set VoxLock voice sample"
@@ -464,7 +278,7 @@ internal class SherpaOnnxEnhancementHelper(
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       // The sample buffer itself failed (missing, file changed in place, bad range).
-      promise.reject(e.code, e.message, e)
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(
         EnhancementErrorCodes.ENHANCEMENT_FAILED,
@@ -475,171 +289,25 @@ internal class SherpaOnnxEnhancementHelper(
   }
 
   fun getSampleRate(instanceId: String, promise: Promise) {
-    if (instances[instanceId] == null && onlineInstances[instanceId] == null) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
-        "Enhancement instance not found: $instanceId",
-      )
-      return
+    try {
+      // Native answers for an offline or a streaming engine of the id; throws coded when it is neither.
+      promise.resolve(nativeGetSampleRate(instanceId))
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     }
-    val sampleRate = nativeGetSampleRate(instanceId)
-    if (sampleRate <= 0) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT,
-        "Enhancement instance not found: $instanceId",
-      )
-      return
-    }
-    promise.resolve(sampleRate)
   }
 
   fun destroyEnhancement(instanceId: String, promise: Promise) {
-    stopActiveLivePipeline(instanceId)
-    val inst = instances.remove(instanceId)
-    if (inst != null) {
-      NativeInstanceGate.releaseWhenIdle(inst.gateKey()) {
-        try {
-          nativeUnloadOffline(instanceId)
-        } catch (_: Exception) {
-        }
-      }
-    }
-    promise.resolve(null)
-  }
-
-  fun initializeStreamingEnhancement(
-    instanceId: String,
-    options: ReadableMap,
-    promise: Promise,
-  ) {
-    if (instanceId.isBlank()) {
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, "instanceId is required")
-      return
-    }
-    val parsed = EnhancementInitOptionsParser.parse(options)
-    if (parsed == null) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
-        if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
-          "custom init requires initMode, modelType, and modelPaths"
-        } else {
-          "auto init requires modelDir"
-        }
-      )
-      return
-    }
     try {
-      if (parsed.initMode == "custom") {
-        initializeOnlineEnhancementCustom(instanceId, parsed, promise)
-      } else {
-        initializeOnlineEnhancementAuto(instanceId, parsed, promise)
-      }
+      // Deferred-free: native drops the id at once (no new use), runs the pipeline stop and
+      // releases the engine when its last running use ends. Never waits, never busy.
+      nativeUnloadOffline(instanceId, Runnable { livePipelines.stopActive(instanceId) })
+      promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
-        "Failed to initialize online enhancement: ${e.message}",
-        e,
-      )
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_DESTROY_FAILED, "Failed to release resources", e)
     }
-  }
-
-  private fun initializeOnlineEnhancementCustom(
-    instanceId: String,
-    parsed: EnhancementInitOptionsParser.Parsed,
-    promise: Promise,
-  ) {
-    val modelTypeStr = parsed.modelType.trim()
-    if (modelTypeStr.isEmpty() || modelTypeStr == "auto") {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
-        "custom init requires a concrete modelType",
-      )
-      return
-    }
-    if (modelTypeStr != "gtcrn" && modelTypeStr != "dpdfnet" && modelTypeStr != "voxlock") {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
-        "Unsupported enhancement model type: $modelTypeStr",
-      )
-      return
-    }
-
-    val pathStrings = parsed.modelPaths.orEmpty()
-    ModelPathValidationNative.validate("enhancement", modelTypeStr, pathStrings)?.let { errorMsg ->
-      promise.reject(EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, errorMsg)
-      return
-    }
-
-    val result = nativeInitializeOnlineCustom(
-      instanceId,
-      modelTypeStr,
-      HashMap(pathStrings),
-      parsed.numThreads.toInt().coerceAtLeast(1),
-      parsed.provider,
-      parsed.debug,
-    )
-    resolveOnlineInit(instanceId, result, promise)
-  }
-
-  private fun initializeOnlineEnhancementAuto(
-    instanceId: String,
-    parsed: EnhancementInitOptionsParser.Parsed,
-    promise: Promise,
-  ) {
-    val modelDir = parsed.modelDir.orEmpty()
-    if (modelDir.isBlank()) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
-        "modelDir is required for initMode auto",
-      )
-      return
-    }
-    val result = nativeInitializeOnlineAuto(
-      instanceId,
-      modelDir,
-      parsed.modelType,
-      parsed.numThreads.toInt().coerceAtLeast(1),
-      parsed.provider,
-      parsed.debug,
-    )
-    resolveOnlineInit(instanceId, result, promise)
-  }
-
-  private fun resolveOnlineInit(
-    instanceId: String,
-    result: HashMap<String, Any>?,
-    promise: Promise,
-  ) {
-    if (result == null) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED,
-        "Online enhancement initialize returned null",
-      )
-      return
-    }
-    if (result["success"] as? Boolean != true) {
-      val error = (result["error"] as? String)?.takeIf { it.isNotBlank() }
-        ?: "Failed to initialize online enhancement"
-      if (NativeFailures.isOutOfMemory(result)) {
-        ProviderErrors.rejectOutOfMemory(
-          promise,
-          result,
-          EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY,
-          OfflineOomError.initMessage("enhancement", error),
-        )
-        return
-      }
-      ProviderErrors.rejectInit(promise, result, EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED, error)
-      return
-    }
-    onlineInstances[instanceId] = OnlineEnhancementInstance(instanceId)
-    val out = Arguments.createMap()
-    out.putBoolean("success", true)
-    ProviderErrors.putExecutionProvider(out, result)
-    out.putString("modelType", (result["modelType"] as? String) ?: "unknown")
-    out.putInt("sampleRate", (result["sampleRate"] as? Number)?.toInt() ?: 0)
-    out.putInt("frameShiftInSamples", (result["frameShiftInSamples"] as? Number)?.toInt() ?: 0)
-    promise.resolve(out)
   }
 
   fun startEnhancementPipeline(
@@ -648,21 +316,26 @@ internal class SherpaOnnxEnhancementHelper(
     audioOutLiveBufferId: String,
     promise: Promise,
   ) {
-    if (onlineInstances[instanceId] == null) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_FAILED,
-        "Online enhancement instance not found: $instanceId",
-      )
-      return
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    onlinePipelines.reserve(instanceId).use { reservation ->
+      startEnhancementPipeline(reservation, instanceId, audioInLiveBufferId, audioOutLiveBufferId, promise)
     }
+  }
 
-    // A rate of 0 means the native instance is gone; 0 must not turn into "any rate" below.
-    val denoiserSampleRate = nativeGetSampleRate(instanceId).coerceAtLeast(0)
-    if (denoiserSampleRate == 0) {
-      promise.reject(
-        EnhancementErrorCodes.ENHANCEMENT_FAILED,
-        "Online enhancement instance not found: $instanceId",
-      )
+  private fun startEnhancementPipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    audioInLiveBufferId: String,
+    audioOutLiveBufferId: String,
+    promise: Promise,
+  ) {
+    // The instance first (blank id, no usable engine: coded); its rate is the model's, never 0.
+    val denoiserSampleRate = try {
+      nativeCheckOnline(instanceId)
+      nativeGetOnlineSampleRate(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     promise.withLiveStart(
@@ -673,7 +346,7 @@ internal class SherpaOnnxEnhancementHelper(
       try {
         // Busy, after the buffers: the shared replace path (stop -> wait -> drop); an old pipeline
         // that still runs after the wait keeps the engine and the new start is refused.
-        if (!ActivePipelineStop.stopForReplace(instanceId, activeOnlinePipelineByInstance)) {
+        if (!onlinePipelines.replaceActive(instanceId)) {
           promise.reject(
             PIPELINE_ALREADY_RUNNING,
             "Enhancement pipeline already running for instance: $instanceId (the previous one did not stop in time)",
@@ -686,11 +359,19 @@ internal class SherpaOnnxEnhancementHelper(
           lease.liveAudioInput(0, audioInLiveBufferId),
           PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, lease.sampleRate(1)),
         )
-        val pipelineId = StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
-          activeOnlinePipelineByInstance.remove(instanceId, completion.pipelineId)
+        val pipelineId = onlinePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+          onlinePipelines.clear(instanceId, completion.pipelineId)
           StreamingPipelineEvents.emitCompleted(context, completion)
         }
-        activeOnlinePipelineByInstance[instanceId] = pipelineId
+        if (!reservation.commit(pipelineId)) {
+          // A destroy or re-init of the id ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(pipelineId)
+          promise.reject(
+            EnhancementErrorCodes.ENHANCEMENT_INSTANCE_NOT_FOUND,
+            "Enhancement instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
+        }
 
         val out = Arguments.createMap()
         out.putString("pipelineId", pipelineId)
@@ -706,17 +387,15 @@ internal class SherpaOnnxEnhancementHelper(
   }
 
   fun unloadOnline(instanceId: String, promise: Promise) {
-    stopActiveOnlinePipeline(instanceId)
-    val inst = onlineInstances.remove(instanceId)
-    if (inst != null) {
-      NativeInstanceGate.releaseWhenIdle(inst.gateKey()) {
-        try {
-          nativeUnloadOnline(instanceId)
-        } catch (_: Exception) {
-        }
-      }
+    try {
+      // Deferred-free (see destroyEnhancement).
+      nativeUnloadOnline(instanceId, Runnable { onlinePipelines.stopActive(instanceId) })
+      promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+    } catch (e: Exception) {
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_DESTROY_FAILED, "Failed to release resources", e)
     }
-    promise.resolve(null)
   }
 
   fun startEnhancementOfflineLivePipeline(
@@ -726,7 +405,26 @@ internal class SherpaOnnxEnhancementHelper(
     options: ReadableMap,
     promise: Promise,
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startEnhancementOfflineLivePipeline(
+        reservation, instanceId, audioInLiveBufferId, audioOutLiveBufferId, options, promise,
+      )
+    }
+  }
+
+  private fun startEnhancementOfflineLivePipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    audioInLiveBufferId: String,
+    audioOutLiveBufferId: String,
+    options: ReadableMap,
+    promise: Promise,
+  ) {
     try {
+      // The instance first: a blank id or an id without a usable engine is a coded failure.
+      nativeCheckOffline(instanceId)
       val attachedSegmentationEngineId = options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
         promise.reject(
@@ -740,16 +438,12 @@ internal class SherpaOnnxEnhancementHelper(
         promise.reject(SEGMENTATION_REQUIRED, "$SEGMENTATION_REQUIRED: segmentLiveBufferId missing on native bridge")
         return
       }
-      if (instances[instanceId] == null) {
-        promise.reject(EnhancementErrorCodes.ENHANCEMENT_INVALID_ARGUMENT, "Enhancement instance not found: $instanceId")
-        return
-      }
       promise.withLiveStart(
         ENHANCEMENT_OFFLINE_LIVE_START,
         arrayOf(audioInLiveBufferId, segmentLiveBufferId, audioOutLiveBufferId),
       ) { lease ->
         val pipelineId = "live_offline_enh_${UUID.randomUUID()}"
-        if (!stopActiveLivePipeline(instanceId)) {
+        if (!livePipelines.replaceActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
             PIPELINE_ALREADY_RUNNING,
@@ -768,19 +462,23 @@ internal class SherpaOnnxEnhancementHelper(
           instanceId = instanceId,
           audioOutputEntry = PipelineAudioRegistry.liveHandle(audioOutLiveBufferId, lease.sampleRate(2)),
         )
-        activeLivePipelineByInstance[instanceId] = pipelineId
-        try {
-          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
-            activeLivePipelineByInstance.remove(instanceId, pipelineId)
-            StreamingPipelineEvents.emitCompleted(context, completion)
-          }
-        } catch (e: Throwable) {
-          // A worker that did not start leaves no active pipeline behind for the instance.
-          activeLivePipelineByInstance.remove(instanceId, pipelineId)
-          throw e
+        livePipelines.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+          livePipelines.clear(instanceId, pipelineId)
+          StreamingPipelineEvents.emitCompleted(context, completion)
+        }
+        if (!reservation.commit(pipelineId)) {
+          // A destroy or re-init of the id ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(pipelineId)
+          promise.reject(
+            EnhancementErrorCodes.ENHANCEMENT_INSTANCE_NOT_FOUND,
+            "Enhancement instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
         }
         promise.resolve(WritableNativeMap().apply { putString("pipelineId", pipelineId) })
       }
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       promise.reject(EnhancementErrorCodes.PIPELINE_FAILED, e.message ?: "live offline enhancement failed", e)
     }
@@ -848,56 +546,43 @@ internal class SherpaOnnxEnhancementHelper(
       nativeOnlineReset(instanceId)
     }
 
-    fun sampleRate(instanceId: String): Int = nativeGetSampleRate(instanceId)
+    /** The model rate of the streaming engine of the id (its own registry, never the offline one). */
+    fun onlineSampleRate(instanceId: String): Int = nativeGetOnlineSampleRate(instanceId)
 
     fun frameShift(instanceId: String): Int = nativeGetFrameShift(instanceId)
 
+    /**
+     * The whole init in one native call: `options` is the caller's option map as typed values
+     * (initMode, modelDir, modelType, quantization and the option rows; no defaults here),
+     * `modelPaths` the custom path map. The native side resolves everything first (a failure
+     * leaves the old engine untouched), then re-inits the id in the engine registry and runs
+     * `quiesce` (stop the live pipeline of the id) before it waits for the uses of the old engine
+     * to end. Returns success with the model facts, or `code` (the enhancement code row of the
+     * shared C++) and `error`, with the provider fields either way.
+     */
     @JvmStatic
-    private external fun nativeInitializeOfflineAuto(
+    private external fun nativeInitializeOffline(
       instanceId: String,
-      modelDir: String,
-      modelType: String,
-      numThreads: Int,
-      provider: String?,
-      debug: Boolean,
+      options: HashMap<String, Any>,
+      modelPaths: HashMap<String, Any>?,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
 
     @JvmStatic
-    private external fun nativeInitializeOfflineCustom(
+    private external fun nativeInitializeOnline(
       instanceId: String,
-      modelType: String,
-      modelPaths: HashMap<String, String>,
-      numThreads: Int,
-      provider: String?,
-      debug: Boolean,
+      options: HashMap<String, Any>,
+      modelPaths: HashMap<String, Any>?,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
 
+    // Every call below holds a native lease on the engine for its duration and throws a coded
+    // ENHANCEMENT_INVALID_ARGUMENT / ENHANCEMENT_INSTANCE_NOT_FOUND when the id has no usable engine.
     @JvmStatic
-    private external fun nativeInitializeOnlineAuto(
-      instanceId: String,
-      modelDir: String,
-      modelType: String,
-      numThreads: Int,
-      provider: String?,
-      debug: Boolean,
-    ): HashMap<String, Any>?
+    private external fun nativeCheckOffline(instanceId: String)
 
     @JvmStatic
-    private external fun nativeInitializeOnlineCustom(
-      instanceId: String,
-      modelType: String,
-      modelPaths: HashMap<String, String>,
-      numThreads: Int,
-      provider: String?,
-      debug: Boolean,
-    ): HashMap<String, Any>?
-
-    @JvmStatic
-    private external fun nativeSetVoiceSample(
-      instanceId: String,
-      samples: FloatArray,
-      sampleRate: Int,
-    ): HashMap<String, Any>?
+    private external fun nativeCheckOnline(instanceId: String)
 
     @JvmStatic
     private external fun nativeSetVoiceSampleFromBuffer(
@@ -935,13 +620,17 @@ internal class SherpaOnnxEnhancementHelper(
     private external fun nativeGetSampleRate(instanceId: String): Int
 
     @JvmStatic
+    private external fun nativeGetOnlineSampleRate(instanceId: String): Int
+
+    @JvmStatic
     private external fun nativeGetFrameShift(instanceId: String): Int
 
+    /** Destroy (an unknown id is a no-op); runs `quiesce` once no new use can start; throws coded. */
     @JvmStatic
-    private external fun nativeUnloadOffline(instanceId: String)
+    private external fun nativeUnloadOffline(instanceId: String, quiesce: Runnable)
 
     @JvmStatic
-    private external fun nativeUnloadOnline(instanceId: String)
+    private external fun nativeUnloadOnline(instanceId: String, quiesce: Runnable)
 
     @JvmStatic
     private external fun nativeShutdownAll()

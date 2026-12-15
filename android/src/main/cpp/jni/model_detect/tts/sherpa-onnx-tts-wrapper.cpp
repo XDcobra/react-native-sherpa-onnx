@@ -13,19 +13,6 @@ namespace sherpaonnx {
 
 namespace {
 
-const char* TtsModelKindToString(TtsModelKind k) {
-  switch (k) {
-    case TtsModelKind::kVits: return "vits";
-    case TtsModelKind::kMatcha: return "matcha";
-    case TtsModelKind::kKokoro: return "kokoro";
-    case TtsModelKind::kKitten: return "kitten";
-    case TtsModelKind::kPocket: return "pocket";
-    case TtsModelKind::kZipvoice: return "zipvoice";
-    case TtsModelKind::kSupertonic: return "supertonic";
-    default: return "unknown";
-  }
-}
-
 }  // namespace
 
 jobject TtsDetectResultToJava(JNIEnv* env, const TtsDetectResult& result) {

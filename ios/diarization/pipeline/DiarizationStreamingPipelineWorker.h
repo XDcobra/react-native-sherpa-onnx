@@ -3,6 +3,7 @@
 #include "../../livePipeline/SoOutputState.h"
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "PaLiveEntry.h"
+#include "init/SoEngineRegistry.h"
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
 
 #include <atomic>
@@ -24,7 +25,6 @@ public:
     int chunkSize = 4096;
     std::string sourceAudioBufferId;
     std::string segmentOutBufferId;
-    std::shared_ptr<sherpaonnx::StreamingDiarizationWrapper> wrapper;
   };
 
   using EventEmitter = std::function<void(
@@ -33,8 +33,13 @@ public:
       const std::unordered_map<std::string, std::string> &,
       const std::unordered_map<std::string, bool> &)>;
 
-  /** inputCursorId: the input cursor the start opened (StartLease); the worker releases it. */
+  /**
+   * `wrapper`: the engine, leased for the whole run of the pipeline (a re-init or destroy of the id
+   * stops the pipeline through the registry's quiesce step and waits for the lease to end).
+   * inputCursorId: the input cursor the start opened (StartLease); the worker releases it.
+   */
   DiarizationStreamingPipelineWorker(
+      sherpaonnx::SoEngineLease<sherpaonnx::StreamingDiarizationWrapper> wrapper,
       const std::string &instanceId,
       std::shared_ptr<PaLiveEntry> inputEntry,
       int inputCursorId,
@@ -69,6 +74,7 @@ private:
     std::promise<void> done;
   };
 
+  sherpaonnx::SoEngineLease<sherpaonnx::StreamingDiarizationWrapper> wrapper_;
   std::string instanceId_;
   std::shared_ptr<PaLiveEntry> inputEntry_;
   Config config_;

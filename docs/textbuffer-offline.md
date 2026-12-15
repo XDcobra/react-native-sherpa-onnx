@@ -329,6 +329,8 @@ The following codes are the relevant runtime outcomes for offline text-buffer re
 | `TEXT_SPOOL_READ_FAILED` | Reading spool data for snapshot failed |
 | `TEXT_SPOOL_CORRUPTED` | Spool content/format is corrupted or inconsistent |
 | `TEXT_INTERNAL_ERROR` | Generic native text buffer failure |
+| `TEXT_ALREADY_POPULATED` | `textOut` already holds text; use a new empty buffer. |
+| `TEXT_BUFFER_EMPTY` | The text buffer is empty or not populated. |
 
 ---
 

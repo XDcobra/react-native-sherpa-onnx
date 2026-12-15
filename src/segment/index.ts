@@ -71,6 +71,11 @@ import {
 import { toSegmentReason, toSegmentSource } from './utils';
 import { sdkError } from '../sdkError';
 import { encodeProviderRequest } from '../provider';
+import { samplesToUs } from '../pipeline/time';
+import {
+  DEFAULT_SPEECH_SEGMENTATION_POLICY,
+  DEFAULT_TEXT_SEGMENTATION_POLICY,
+} from './defaultPolicies';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
@@ -191,21 +196,6 @@ const pendingOfflineAudioSegmentBufferByParentBufferId = new Map<
   Promise<string>
 >();
 
-const DEFAULT_TEXT_POLICY: SegmentationPolicy = {
-  evaluator: 'text_synthetic_auto',
-  sentenceBoundary: true,
-  maxLengthChars: 2000,
-};
-
-const DEFAULT_SPEECH_POLICY: SegmentationPolicy = {
-  evaluator: 'speech_energy_silence',
-  silenceThresholdMs: 500,
-  energyThresholdDb: -40,
-  minSegmentMs: 1000,
-  maxSegmentMs: 120000,
-  hangoverMs: 300,
-};
-
 export interface SegmentBufferRef {
   segmentBufferId: string;
   domain: 'text' | 'speech';
@@ -289,7 +279,9 @@ function toEngineInfo(raw: {
 }
 
 function resolveDefaultPolicy(domain: 'text' | 'speech'): SegmentationPolicy {
-  return domain === 'text' ? DEFAULT_TEXT_POLICY : DEFAULT_SPEECH_POLICY;
+  return domain === 'text'
+    ? DEFAULT_TEXT_SEGMENTATION_POLICY
+    : DEFAULT_SPEECH_SEGMENTATION_POLICY;
 }
 
 function normalizeReadWindow(
@@ -538,7 +530,7 @@ async function ensureOfflineAudioSegmentBuffer(
   const creating = (async (): Promise<string> => {
     const segmented = await segmentOfflineBuffer(
       offlineAudioBufferId,
-      DEFAULT_SPEECH_POLICY
+      DEFAULT_SPEECH_SEGMENTATION_POLICY
     );
     return segmented.segmentBufferId;
   })();
@@ -986,9 +978,7 @@ export async function commitSegment(
   }
 
   const sampleRate = audioInfo.sampleRate;
-  const durationUs = Math.round(
-    ((endSample - startSample) * 1_000_000) / sampleRate
-  );
+  const durationUs = samplesToUs(endSample - startSample, sampleRate);
   const appendResult = await appendLiveSegment(segRef.segmentBufferId, {
     kind: 'speech',
     sourceAudioBufferId: liveAudioBufferId,
@@ -1420,3 +1410,4 @@ export {
   segmentToJson,
 } from './segment-serialization';
 export { validateSegment, validateSegmentLink } from './segment-validation';
+export { SegmentLinkErrorCode } from './segment-link';

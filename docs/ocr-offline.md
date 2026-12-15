@@ -359,6 +359,26 @@ const ocr = await createOcr({
 
 `provider` is a provider request: a string is one attempt, a list is tried in order, and nothing falls back to cpu on its own. When no attempt creates the engine, `createOcr` rejects with `OCR_PROVIDER_FAILED` (`error.userInfo.phase: 'init'`; the last attempt was not cpu), `OCR_INIT_FAILED` (the last attempt was cpu) or `OCR_OUT_OF_MEMORY`; `error.userInfo.attempts` lists the attempts of the first two. The engine's `executionProvider` and `providerAttempts` say which attempt created it. See [execution-providers.md](execution-providers.md#providerrequest). Init fields: [Types](#types).
 
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `numThreads` | whole number, default 4 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `maxSideLen` | whole number, default 960 (below 1 = default) |
+| `enableOrientationClassifier` | default true |
+| `detBoxThresh` | number, default -1 (negative = the family default) |
+| `detBoxScoreThresh` | number, default -1 (negative = the family default) |
+| `detUnclipRatio` | number, default 1.5 |
+| `maxNewTokens` | whole number >= 0, default 0 (0 = the family default, 8192) |
+| `maxPixels` | whole number >= 0, default 0 (0 = the task default) |
+
+An option value that is not usable rejects with `OCR_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, a negative `maxNewTokens` / `maxPixels`, or a value of the wrong type; so does a custom init with `customConfig` paths missing. The native init detects the model of `modelSource` itself (one call), and `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `OCR_INIT_FAILED`, `OCR_PROVIDER_FAILED` or `OCR_OUT_OF_MEMORY`.
+
+Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `OCR_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `OCR_INSTANCE_BUSY`.
+
+**Re-init and destroy while a recognize is going on (cancel rule).** A recognize has a cancel hook, so the quiesce step of a re-init or a destroy cancels every recognize of the id ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a running one rejects with `OCR_CANCELLED` at its next checkpoint and one that still waits behind it in the queue of the instance rejects at once (it does not wait for the runs ahead of it). The cancelled recognizes are not restored when the re-init then answers `OCR_INSTANCE_BUSY`. A destroy is never busy.
+
 ### `engine.recognize(imageBuffer, textOut, options?)`
 
 Reads a populated image buffer; writes text (+ spatial spans) into an empty text buffer. Resolves `OcrRecognizeResult` (discriminated on `modelType`). Per-family `options`: [Recognize options by family](#recognize-options-by-family).
@@ -390,11 +410,15 @@ if (ocr.modelType === 'paddleocr_vl') {
 }
 ```
 
+A recognize holds the engine for its whole run, and the abort signal is registered natively when the call starts, on both platforms: an abort that arrives while the run is still queued behind another run of the engine cancels it, and a cancel that was sent before the call started belongs to an older operation of that id and is dropped (so a late cancel never stops a later run that reuses an operation id).
+
 ### `engine.destroy()`
 
 ```ts
 await ocr.destroy();
 ```
+
+Frees the engine. The destroy resolves at once and is never `OCR_INSTANCE_BUSY`: a recognize that is still running is cancelled (it rejects with `OCR_CANCELLED`) and the engine is released when it has ended. Concurrent calls share one native call. On both platforms, `destroy()` rejects with `OCR_OUT_OF_MEMORY` if it runs out of memory or `OCR_DESTROY_FAILED` for other unexpected release failures. Calling it again retries the release. Other calls after it reject with `OCR_DESTROYED`.
 
 ### `engine.instanceId`
 
@@ -468,7 +492,7 @@ const page = await ocr.recognize(image, textOut, {
 | `OcrDbDetectorOptions` | Shared `detBoxThresh?` / `detBoxScoreThresh?` / `detUnclipRatio?` for ppocr and doctr (the `doctr` bag) |
 | `OcrPpocrOptions` / `OcrVlmOptions` / `OcrPaddleocrVlOptions` | Family init bags (`paddleocrVl.maxPixels` is a cap; task is recognize-time only) |
 | `OcrRecognizeOptionsOf<F>` | `frames?`, `granularity?`, `crop?`, `onProgress?`, `progressMinIntervalMs?` (default 200), `signal?`, plus `instruction?` and `raw?` (`'accepted'` \| `'full'`) on instruction families |
-| `OcrRecognizeResult` | Discriminated on `modelType`. VLM families share `raw`/`content`/`elements`/`instruction`/`complete`/`stopReason`. `raw` is the decoded model stream even when our parsers fail (`content`/`elements` then empty). No public `markdown` / `doctags`. `complete` is `true` only on a natural stop (not `maxNewTokens`) |
+| `OcrRecognizeResult` | Discriminated on `modelType`. VLM families share `raw`/`content`/`elements`/`instruction`/`complete`/`stopReason`. `raw` is the decoded model stream even when our parsers fail (`content`/`elements` then empty). No public `markdown` / `doctags`. `complete` is `true` only on a natural stop (not `maxNewTokens`). The native payload is shaped once in shared C++ and converted generically on both platforms, so the keys are identical; it carries no spans (they stay in the text buffer) |
 | `OcrContent` | `{ format: 'markdown' \| 'plain' \| 'latex' \| 'code', value }` (`code` also has `language`) |
 | `OcrElement` | `{ kind, frameIndex, quad, utf16Start, utf16End, headingLevel, checked }` |
 | `OCR_CAPABILITIES` | Per-family `tasks`, `granularities`, `supportsCrop`, `producesElements` |
@@ -496,9 +520,9 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | Error code | Explanation |
 | --- | --- |
 | `OCR_DETECT_FAILED` | `detectOcrModel` failed (native validation / layout). |
-| `OCR_MODEL_NOT_FOUND` | Pack / ONNX paths missing at init. |
-| `OCR_NOT_INITIALIZED` | Native engine not ready. |
-| `OCR_INSTANCE_NOT_FOUND` | `instanceId` missing or already **destroyed**. |
+| `OCR_DESTROYED` | A call on an engine after `destroy()`. |
+| `OCR_INSTANCE_NOT_FOUND` | The id has no usable engine: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `OCR_DESTROYED` in JS instead (no native call). |
+| `OCR_INSTANCE_BUSY` | `createOcr` on an id whose init is already running, or whose engine is still used by a recognize that did not end in time. A destroy is never busy. |
 | `OCR_INVALID_ARGUMENT` | Bad options (e.g. invalid frame index, a non-integer / negative `maxNewTokens` or `paddleocrVl.maxPixels`). |
 | `OCR_INSTRUCTION_MODEL_TYPE_MISMATCH` | Recognize spec `modelType` does not match the loaded engine. |
 | `OCR_INSTRUCTION_UNSUPPORTED` | Task / combination not in `capabilities.tasks` (or crop + Granite region). |
@@ -512,14 +536,14 @@ See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md]
 | `OCR_FRAME_READ_FAILED` | Could not read a requested frame. |
 | `OCR_RECOGNIZE_FAILED` | Native recognize / backend failure. |
 | `OCR_ALREADY_POPULATED` | `textOut` was already populated; output must be **empty**. |
-| `OCR_CANCELLED` | `AbortSignal` aborted at a progress hook (phase / decode step / rec box). |
-| `OCR_BUSY` | Concurrent recognize on the same instance. |
+| `OCR_CANCELLED` | `AbortSignal` aborted at a progress hook (phase / decode step / rec box); `name` is `'AbortError'`. |
 | `OCR_INTERNAL_ERROR` | Unexpected native failure, also a malformed native recognize result. |
 | `OCR_INIT_FAILED` | `createOcr`: no attempt created the engine and the last attempt was cpu (a model problem, e.g. missing contrib ops such as `GroupQueryAttention`), or the call failed before the first attempt. `error.userInfo.attempts` lists the attempts made (empty before the first one). |
 | `OCR_PROVIDER_FAILED` | `createOcr`: every attempt failed and the last one was not cpu (`error.userInfo.phase: 'init'`, `provider` is that last attempt, `attempts` lists all; e.g. `paddleocr-vl-1.6-fp16` + `xnnpack`). A run: the engine runs on a provider other than cpu and the run failed (`phase: 'run'`; re-create the engine with `provider: 'cpu'`). See [execution-providers.md](execution-providers.md#errors-module_provider_failed). |
 | `OCR_OUT_OF_MEMORY` | `createOcr`: the process ran out of memory while loading the model. It ends the attempt list. |
 | `PROVIDER_INVALID_REQUEST` | `createOcr`: the `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `FILEIO_*` | File / URI resolution for **`FileSource`** before or during model init. |
+| `OCR_DESTROY_FAILED` | The native release failed unexpectedly. On both platforms, a destroy that runs out of memory rejects with `OCR_OUT_OF_MEMORY`. |
 
 ---
 

@@ -23,21 +23,22 @@ export const KWS_MODEL_TYPES: readonly KwsModelType[] = [
 /** Shared tuning / runtime fields for auto and custom init. */
 export type KwsInitializeOptionsShared = {
   /**
-   * Optional absolute keyword-file path. Tokens must match the pack `tokens.txt`.
+   * Optional keyword file as a {@link FileSource} (a plain path string rejects with
+   * `KWS_INVALID_ARGUMENT`). Tokens must match the pack `tokens.txt`.
    * Applied on each `spot` via `createStream` (not KeywordSpotter construction —
    * that path can abort the process on OOV). Prefer `spot({ keywords })` for
    * per-session overrides. See docs/kws-streaming.md and KNOWN_ISSUES.
    */
-  keywordsPath?: string;
-  /** Keyword boosting score. Defaults to 1.5. */
+  keywordsPath?: FileSource;
+  /** Keyword boosting score; a negative score is valid and passed through. Default: 1.5 */
   keywordsScore?: number;
-  /** Trigger threshold. Defaults to 0.25. */
+  /** Trigger threshold, passed through as given. Default: 0.25 */
   keywordsThreshold?: number;
-  /** Required trailing blanks before finalizing a hit. Defaults to 2. */
+  /** Required trailing blanks before finalizing a hit (whole number, below 0 takes the default). Default: 2 */
   numTrailingBlanks?: number;
-  /** Maximum active decoding paths. Defaults to 4. */
+  /** Maximum active decoding paths (whole number, below 1 takes the default). Default: 4 */
   maxActivePaths?: number;
-  /** Native inference thread count. */
+  /** Native inference thread count (whole number, below 1 takes the default). Default: 1 */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -45,7 +46,7 @@ export type KwsInitializeOptionsShared = {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
-  /** Enable native model debug logging. */
+  /** Enable native model debug logging. Default: false */
   debug?: boolean;
 };
 
@@ -94,7 +95,11 @@ export interface KeywordDetection {
 
 /** Options for a single `spot(...)` streaming session. */
 export interface KwsPipelineOptions {
-  /** Samples per drain from the live audio ring. Native default is 1600 (~100ms @ 16 kHz). */
+  /**
+   * Samples per drain from the live audio ring. Native default is 1600 (~100ms @ 16 kHz); a value
+   * <= 0 also gives 1600. A value that is not a whole number, or above 30 s of audio at the model
+   * rate, rejects the start with `KWS_INVALID_ARGUMENT`.
+   */
   chunkSize?: number;
   /**
    * Optional per-session keywords override (sherpa `createStream(keywords)`).
@@ -136,7 +141,7 @@ export interface KwsEngine {
    * If you only consume `onKeyword` / `onSegment` and do not need spool replay, create
    * the buffer with `spooling: { mode: 'off' }` to avoid disk I/O on each hit — same
    * LiveTextBuffer default as STT/VAD; KWS does not override it.
-   * @throws {Error} `KWS_PIPELINE_INSTANCE_NOT_FOUND` — engine was destroyed.
+   * @throws {Error} `KWS_INSTANCE_NOT_FOUND` — engine was destroyed or its re-init failed.
    * @throws {Error} `KWS_BUFFER_NOT_FOUND` — live audio or text buffer is unknown or released.
    * @throws {Error} `KWS_BUFFER_KIND_MISMATCH` — buffer is not the required live kind.
    * @throws {Error} `KWS_BUFFER_NOT_RECORDING` — live buffer is not recording.

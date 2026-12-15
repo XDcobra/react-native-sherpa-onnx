@@ -4,8 +4,21 @@ import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.LockSupport
 
+/** First poll interval of a completion watcher; it doubles up to [PIPELINE_COMPLETION_POLL_MAX_MS]. */
 private const val PIPELINE_COMPLETION_POLL_MS = 20L
+
+/**
+ * Longest wait between two polls: a pipeline that runs for hours (a recording) is not polled 50
+ * times a second. A stop wakes its watcher at once, so the cap only delays a worker that ended by
+ * itself.
+ */
+private const val PIPELINE_COMPLETION_POLL_MAX_MS = 250L
 
 /** The id is neither live nor finished: it never existed (module code `PIPELINE_NOT_FOUND`). */
 class PipelineNotFoundException(pipelineId: String) :
@@ -49,9 +62,22 @@ internal fun streamingPipelineFailureCode(errorCode: String?, failure: String?):
  * `JNI DETECTED ERROR … jobject is an invalid local reference` in `DeleteGlobalRef`.
  */
 object StreamingPipelineRegistry {
+  // A replacement module can exist before its predecessor shuts down.
+  internal fun invalidate(moduleInvalidated: AtomicBoolean) {
+    if (moduleInvalidated.compareAndSet(false, true)) {
+      watchers.values.forEach {
+        if (it.moduleInvalidated === moduleInvalidated) LockSupport.unpark(it.thread)
+      }
+    }
+  }
+
   private val pipelines = ConcurrentHashMap<String, StreamingPipelineWorker>()
   private val completionCallbacks =
     ConcurrentHashMap<String, (StreamingPipelineCompletion) -> Unit>()
+
+  /** The watcher thread of each running pipeline, woken by [stop] so a stop is seen at once. */
+  private class Watcher(val thread: Thread, val moduleInvalidated: AtomicBoolean)
+  private val watchers = ConcurrentHashMap<String, Watcher>()
   /**
    * Stop requests with the worker error that existed when the stop was requested.
    * An error recorded before the stop wins over "stopped" in the completion.
@@ -108,10 +134,28 @@ object StreamingPipelineRegistry {
     completionPoster = defaultCompletionPoster
   }
 
+  /**
+   * One daemon thread per running pipeline for its completion watcher (it polls until the worker
+   * ended). The common ForkJoinPool is not used: it has few threads (cores - 1), so as many
+   * concurrently running pipelines would keep every thread asleep in a watcher and a further
+   * pipeline's watcher would wait in the queue, so its completion event would not come until
+   * another pipeline ended and a `stop()` of it would wait for nothing.
+   */
+  private val watcherExecutor: Executor = Executors.newCachedThreadPool { runnable ->
+    Thread(runnable, "pipeline-completion-watcher").apply { isDaemon = true }
+  }
+
   fun registerAndStart(
     worker: StreamingPipelineWorker,
     onStarted: (() -> Unit)? = null,
     onCompleted: ((StreamingPipelineCompletion) -> Unit)? = null,
+  ): String = registerAndStart(worker, AtomicBoolean(false), onStarted, onCompleted)
+
+  internal fun registerAndStart(
+    worker: StreamingPipelineWorker,
+    moduleInvalidated: AtomicBoolean,
+    onStarted: (() -> Unit)?,
+    onCompleted: ((StreamingPipelineCompletion) -> Unit)?,
   ): String {
     pipelines[worker.pipelineId] = worker
     if (onCompleted != null) {
@@ -128,7 +172,7 @@ object StreamingPipelineRegistry {
     try {
       // The worker owns its cursors from here: hand them over before anything else can throw.
       onStarted?.invoke()
-      watchCompletion(worker)
+      watchCompletion(worker, moduleInvalidated)
     } catch (e: Throwable) {
       // The worker runs but nothing would watch it: stop it and let its own cleanup free what it
       // owns (cursors, streams). The caller must not free them as well; [onStarted] told it the
@@ -145,14 +189,32 @@ object StreamingPipelineRegistry {
     return worker.pipelineId
   }
 
-  private fun watchCompletion(worker: StreamingPipelineWorker) {
-    CompletableFuture.runAsync {
-      while (worker.isRunning) {
-        try {
-          Thread.sleep(PIPELINE_COMPLETION_POLL_MS)
-        } catch (_: InterruptedException) {
-          break
+  private fun watchCompletion(worker: StreamingPipelineWorker, moduleInvalidated: AtomicBoolean) {
+    CompletableFuture.runAsync({
+      val watcher = Watcher(Thread.currentThread(), moduleInvalidated)
+      watchers[worker.pipelineId] = watcher
+      var waitMs = PIPELINE_COMPLETION_POLL_MS
+      try {
+        var stopping = false
+        while (worker.isRunning) {
+          if (!stopping && moduleInvalidated.get()) {
+            // stop() can join. Only the watcher waits, never the invalidating module.
+            try {
+              // A timed-out control stop may already have removed this entry.
+              // Use the captured worker even if its id is gone or was reassigned.
+              if (pipelines[worker.pipelineId] === worker) stopRegistered(worker) else worker.stop()
+              stopping = true
+            } catch (_: Exception) {
+              // Keep watching and retry if the worker is still running.
+            }
+          }
+          // Parked, never spinning; [stop] unparks it. A spurious wake-up only polls once more.
+          LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(waitMs))
+          if (Thread.interrupted()) break
+          waitMs = (waitMs * 2).coerceAtMost(PIPELINE_COMPLETION_POLL_MAX_MS)
         }
+      } finally {
+        watchers.remove(worker.pipelineId, watcher)
       }
 
       val status = try {
@@ -214,7 +276,7 @@ object StreamingPipelineRegistry {
           stopRequested.remove(worker.pipelineId)
         }
       }
-    }
+    }, watcherExecutor)
   }
 
   fun get(pipelineId: String): StreamingPipelineWorker? = pipelines[pipelineId]
@@ -225,6 +287,11 @@ object StreamingPipelineRegistry {
 
   fun stop(pipelineId: String) {
     val worker = pipelines[pipelineId] ?: return // finished or unknown: stop is a no-op
+    stopRegistered(worker)
+  }
+
+  private fun stopRegistered(worker: StreamingPipelineWorker) {
+    val pipelineId = worker.pipelineId
     // Snapshot the error before stop() so a failure caused by the stop itself is not counted.
     val before = try {
       worker.getStatus()
@@ -239,7 +306,22 @@ object StreamingPipelineRegistry {
       // registry (release, clear) but still runs still reads the request when it ends.
       if (isCompletionHandled(worker)) stopRequested.remove(pipelineId)
     }
-    worker.stop()
+    try {
+      worker.stop()
+    } finally {
+      watchers[pipelineId]?.let { LockSupport.unpark(it.thread) }
+    }
+  }
+
+  /**
+   * A worker whose engine was destroyed or re-initialized under it ends by itself: this records
+   * the end as a stop (completion reason `stopped`, no error), without joining the worker (it is
+   * called from the worker's own thread). A no-op for a pipeline that is not registered.
+   */
+  fun noteStopped(pipelineId: String) {
+    val worker = pipelines[pipelineId] ?: return
+    stopRequested.putIfAbsent(pipelineId, StopRequest(null, null, null))
+    if (isCompletionHandled(worker)) stopRequested.remove(pipelineId)
   }
 
   fun flush(pipelineId: String): CompletableFuture<Unit> {
@@ -322,6 +404,7 @@ object StreamingPipelineRegistry {
     pipelines.values.forEach { it.release() }
     pipelines.clear()
     completionCallbacks.clear()
+    watchers.values.forEach { LockSupport.unpark(it.thread) }
     stopRequested.clear()
     synchronized(finishedPipelines) { finishedPipelines.clear() }
   }

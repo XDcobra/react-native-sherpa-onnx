@@ -1,23 +1,42 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
+#include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
-#include "OfflineAudioViewError.h"
+#include "OfflineRunCodes.h"
 #include "SoReject.h"
 #include "SegmentRegistry.h"
+#include "sherpa-onnx-language-id-init.h"
+#include "sherpa-onnx-slid-wrapper.h"
+#include "init/SoEngineRegistry.h"
+#include "SoOptionMap.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 #include "../core/LanguageIdBridgeState.h"
 
 #include <chrono>
 #include <cmath>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "init/SoGuardedReinit.h"
+#include "SoObjC.h"
 
 namespace {
+
+using LanguageIdLease = sherpaonnx::SoEngineLease<sherpaonnx::SpokenLanguageIdWrapper>;
+
+/** The lease of `iid`, or none after rejecting LANGUAGE_ID_INVALID_ARGUMENT / LANGUAGE_ID_INSTANCE_NOT_FOUND. */
+LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  LanguageIdLease lease = SlidEngines().acquire(iid, &status);
+  if (!lease) SoRejectInitError(reject, sherpaonnx::kLanguageIdCodes, sherpaonnx::SoRegistryError(status, "language identification", iid));
+  return lease;
+}
 
 }  // namespace
 
@@ -29,77 +48,63 @@ namespace {
                       reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"LANGUAGE_ID_INVALID_ARGUMENT", @"instanceId is required", nil);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kLanguageIdCodes, SoLifecycleGuard::Init};
+  try {
+  const std::string iid = InstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kLanguageIdCodes.codeFor(invalid.kind), invalid.message, "");
+    return;
+  }
+  // The codegen options struct only lives for the duration of this call, so it is converted into
+  // owned typed maps here, before the block runs on another queue. A converter only: the keys are
+  // the public option names (the envelope plus the rows of slid/sherpa-onnx-language-id-init.h,
+  // guarded by jest against the codegen spec); an option the caller did not set is not in the map.
+  sherpaonnx::OptionMap optionMap;
+  SoPut(optionMap, "initMode", options.initMode());
+  SoPut(optionMap, "modelDir", options.modelDir());
+  SoPut(optionMap, "modelType", options.modelType());
+  SoPut(optionMap, "quantization", options.quantization());
+  SoPut(optionMap, "tailPaddings", options.tailPaddings());
+  SoPut(optionMap, "numThreads", options.numThreads());
+  SoPut(optionMap, "provider", options.provider());
+  SoPut(optionMap, "debug", options.debug());
+  sherpaonnx::OptionMap pathMap;
+  std::string pathError;
+  if (!SoModelPathsFromObject(options.modelPaths(), &pathMap, &pathError)) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kLanguageIdCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
+                            pathError, "");
     return;
   }
 
-  NSString *encoder = options.encoder();
-  NSString *decoder = options.decoder();
-  if (encoder == nil || [encoder length] == 0 || decoder == nil || [decoder length] == 0) {
-    reject(@"LANGUAGE_ID_INIT_FAILED", @"encoder and decoder paths are required", nil);
+  guard.enqueue(@"languageId", ^{
+  // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
+  // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
+  sherpaonnx::LanguageIdEngineConfig config;
+  sherpaonnx::SoInitError error = sherpaonnx::ResolveLanguageIdInit(optionMap, pathMap, &config);
+  sherpaonnx::SlidInitializeResult load;
+  if (!error.failed()) {
+    error = sherpaonnx::SoReinitGuarded(
+        SlidEngines(), "language identification", iid,
+        [&](sherpaonnx::SpokenLanguageIdWrapper &engine) {
+          load = engine.initialize(config);
+          return load.success;
+        },
+        [&] { SlidLivePipelines().stopActive(iid); }, [&] { return sherpaonnx::LanguageIdLoadError(load); });
+  }
+  if (error.failed()) {
+    RCTLogWarn(@"[SherpaOnnxLanguageId] initializeLanguageId failed: %s", error.message.c_str());
+    SherpaRejectInitFailure(reject, sherpaonnx::kLanguageIdCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-
-  const std::string instanceIdStr = [instanceId UTF8String];
-  const std::string encoderStr = [encoder UTF8String];
-  const std::string decoderStr = [decoder UTF8String];
-
-  const int32_t tailPaddings = options.tailPaddings().has_value()
-      ? static_cast<int32_t>(options.tailPaddings().value())
-      : -1;
-  const int32_t numThreads = options.numThreads().has_value()
-      ? std::max<int32_t>(1, static_cast<int32_t>(options.numThreads().value()))
-      : 1;
-  const bool debug = options.debug().has_value() ? options.debug().value() : false;
-  std::string provider = "cpu";
-  if (options.provider() != nil && [options.provider() length] > 0) {
-    provider = [options.provider() UTF8String];
-  }
-
-  dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
-    @try {
-      auto wrapper = std::make_shared<sherpaonnx::SpokenLanguageIdWrapper>();
-      const auto init = wrapper->initialize(
-          encoderStr, decoderStr, tailPaddings, numThreads, provider, debug);
-      if (!init.success) {
-        NSString *msg = init.error.empty()
-            ? @"Failed to create SpokenLanguageIdWrapper"
-            : [NSString stringWithUTF8String:init.error.c_str()];
-        if (init.outOfMemory) {
-        SherpaRejectOutOfMemory(reject, @"LANGUAGE_ID_OUT_OF_MEMORY", msg, init.providerReport);
-      } else {
-        SherpaRejectInit(reject, @"LANGUAGE_ID_INIT_FAILED", msg, init.providerReport);
-      }
-        return;
-      }
-
-      auto state = std::make_shared<sherpaonnx::language_id::bridge::LanguageIdInstanceState>();
-      state->wrapper = std::move(wrapper);
-      state->numThreads = numThreads;
-      state->provider = provider;
-
-      {
-        std::lock_guard<std::mutex> lock(
-            sherpaonnx::language_id::bridge::g_language_id_mutex);
-        sherpaonnx::language_id::bridge::g_language_id_instances[instanceIdStr] = state;
-      }
-
-      resolve(@{
-        @"success": @YES,
-        @"executionProvider": SherpaExecutionProviderString(init.executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(init.providerReport),
-      });
-    } @catch (NSException *exception) {
-      reject(@"LANGUAGE_ID_INIT_FAILED",
-             [NSString stringWithFormat:@"Language ID init failed: %@", exception.reason],
-             nil);
-    } @catch (...) {
-      reject(@"LANGUAGE_ID_INIT_FAILED",
-             [NSString stringWithFormat:@"Language ID init failed: %@", @"unexpected native error"],
-             nil);
-    }
+  resolve(@{
+    @"success": @YES,
+    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
+    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
   });
+  });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)identifyLanguageOffline:(NSString *)instanceId
@@ -109,10 +114,13 @@ namespace {
                         resolve:(RCTPromiseResolveBlock)resolve
                          reject:(RCTPromiseRejectBlock)reject
 {
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"LANGUAGE_ID_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
+  // The instance first (blank id, no usable engine: coded), then the arguments. Leased here, on
+  // the module queue, in call order: a re-init that follows waits for the run (or answers busy), a
+  // destroy resolves at once and the engine is released when the run ends.
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
+  LanguageIdLease lease = AcquireLanguageIdOrReject(instanceIdStr, reject);
+  if (!lease) return;
+  auto engine = std::make_shared<LanguageIdLease>(std::move(lease));
   if (audioBufferId == nil || [audioBufferId length] == 0) {
     reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND", @"audioBufferId is required", nil);
     return;
@@ -127,89 +135,49 @@ namespace {
     return;
   }
 
-  const std::string instanceIdStr = [instanceId UTF8String];
   const std::string audioInId = [audioBufferId UTF8String];
 
-  if (audioInId.find("off_") != 0) {
-    reject(@"LANGUAGE_ID_INVALID_ARGUMENT",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@", audioBufferId],
-           nil);
+  // One shared preflight (kind, existence, not empty), the same on both platforms.
+  PaOfflineSampleView wholeView;
+  if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kLanguageId, audioInId, -1, -1,
+                                                &wholeView),
+                       reject)) {
     return;
   }
+  wholeView = PaOfflineSampleView{};
 
-  auto state = sherpaonnx::language_id::bridge::LookupLanguageId(instanceIdStr);
-  if (!state || !state->isReady()) {
-    reject(@"LANGUAGE_ID_NOT_INITIALIZED",
-           [NSString stringWithFormat:@"SLID instance not found: %@", instanceId],
-           nil);
-    return;
-  }
-
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInId, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioBufferId],
-           nil);
-    return;
-  }
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"LANGUAGE_ID_AUDIO_BUFFER_EMPTY",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioBufferId],
-           nil);
-    return;
+  // The range as the caller gave it: native clamps it once (so_clamp_sample_range).
+  SoSampleRange range;
+  range.has = hasStart;
+  if (hasStart) {
+    range.start = [startSample doubleValue];
+    range.end = [endSample doubleValue];
   }
 
   dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
     @try {
-      int sampleRate = inSampleRate;
-      int rangeStart = -1;
-      int rangeEnd = -1;
-      if (hasStart) {
-        const int start = std::max(0, static_cast<int>(std::floor([startSample doubleValue])));
-        const int endRaw = std::max(start, static_cast<int>(std::floor([endSample doubleValue])));
-        const int end = std::min(endRaw, inNumSamples);
-        if (end <= start) {
-          resolve(@{
-            @"lang": @"",
-            @"audioDurationUs": @(0.0),
-            @"elapsedMs": @(0.0),
-          });
-          return;
-        }
-        rangeStart = start;
-        rangeEnd = end;
-      }
-
       PaOfflineSampleView pcmView;
-      std::string sliceErrCode;
-      std::string sliceErrMsg;
-      if (!pa_acquire_offline_sample_view(audioInId, rangeStart, rangeEnd, &pcmView, &sliceErrCode,
-                                          &sliceErrMsg) ||
-          pcmView.count == 0 || pcmView.data == nullptr) {
-        // A view that failed is the buffer's coded error (missing: the module's not-found code;
-        // a file changed in place or a bad range keep their audio code); a good view without
-        // samples is an empty buffer.
-        if (!sliceErrCode.empty()) {
-          SoRejectIfFailed(so_offline_audio_view_error("LANGUAGE_ID_BUFFER_NOT_FOUND", audioInId, sliceErrCode,
-                                                       sliceErrMsg),
-                           reject);
-          return;
-        }
-        reject(@"LANGUAGE_ID_AUDIO_BUFFER_EMPTY",
-               [NSString stringWithFormat:@"Offline audio buffer is empty: %@", audioBufferId],
-               nil);
+      bool rangeEmpty = false;
+      if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kLanguageId, audioInId, range,
+                                                    &pcmView, &rangeEmpty),
+                           reject)) {
         return;
       }
-      sampleRate = pcmView.sampleRate;
+      if (rangeEmpty) {
+        resolve(@{
+          @"lang": @"",
+          @"audioDurationUs": @(0.0),
+          @"elapsedMs": @(0.0),
+        });
+        return;
+      }
+      const int sampleRate = pcmView.sampleRate;
 
       const auto t0 = std::chrono::steady_clock::now();
       const int64_t audioDurationUs =
           seg_frames_to_us(static_cast<int64_t>(pcmView.count), sampleRate);
 
-      const auto computed = state->wrapper->compute(
+      const auto computed = (*engine)->compute(
           pcmView.data, static_cast<int32_t>(pcmView.count), sampleRate);
       if (!computed.success) {
         NSString *msg = computed.error.empty()
@@ -217,7 +185,7 @@ namespace {
             : [NSString stringWithUTF8String:computed.error.c_str()];
         SherpaRejectRun(reject,
                         computed.outOfMemory ? @"LANGUAGE_ID_OUT_OF_MEMORY" : @"LANGUAGE_ID_IDENTIFY_FAILED",
-                        computed.errorCode, msg, state->wrapper->executionProvider());
+                        computed.errorCode, msg, (*engine)->executionProvider());
         return;
       }
 
@@ -248,15 +216,27 @@ namespace {
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
-  if (instanceId == nil || [instanceId length] == 0) {
-    resolve(nil);
+  const SoLifecycleGuard guard{reject, sherpaonnx::kLanguageIdCodes, SoLifecycleGuard::Destroy};
+  try {
+  guard.enqueue(@"languageId", ^{
+  // Deferred-free: the id is gone at once (a new use is LANGUAGE_ID_INSTANCE_NOT_FOUND), the live
+  // pipeline stops, and the engine is released when its last running use ends. Never waits, never
+  // busy; an unknown id resolves, a blank id is LANGUAGE_ID_INVALID_ARGUMENT.
+  const std::string iid = InstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, sherpaonnx::kLanguageIdCodes, SlidEngines(), iid,
+                        [&] { SlidLivePipelines().stopActive(iid); }, &status)) {
     return;
   }
-  const std::string instanceIdStr = [instanceId UTF8String];
-  dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
-    sherpaonnx::language_id::bridge::RemoveLanguageId(instanceIdStr);
-    resolve(nil);
+  if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
+    SoRejectInitError(reject, sherpaonnx::kLanguageIdCodes, sherpaonnx::SoRegistryError(status, "language identification", iid));
+    return;
+  }
+  resolve(nil);
   });
+  } catch (...) {
+    guard.rejectException();
+  }
 }
 
 - (void)labelLanguageIdOfflineSegments:(NSString *)instanceId
@@ -266,10 +246,12 @@ namespace {
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject
 {
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"LANGUAGE_ID_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
+  // The instance first (blank id, no usable engine: coded), then the arguments (leased here, on the
+  // module queue, in call order; see identifyLanguageOffline).
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
+  LanguageIdLease lease = AcquireLanguageIdOrReject(instanceIdStr, reject);
+  if (!lease) return;
+  auto engine = std::make_shared<LanguageIdLease>(std::move(lease));
   if (audioInId == nil || [audioInId length] == 0) {
     reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND", @"audioInId is required", nil);
     return;
@@ -283,17 +265,10 @@ namespace {
     return;
   }
 
-  const std::string instanceIdStr = [instanceId UTF8String];
   const std::string audioInIdStr = [audioInId UTF8String];
   const std::string segmentsInIdStr = [segmentsInId UTF8String];
   const std::string segmentsOutIdStr = [segmentsOutId UTF8String];
 
-  if (audioInIdStr.find("off_") != 0) {
-    reject(@"LANGUAGE_ID_INVALID_ARGUMENT",
-           [NSString stringWithFormat:@"Expected offline audio buffer (off_*), got: %@", audioInId],
-           nil);
-    return;
-  }
   if (segmentsInIdStr.find("seg_off_") != 0) {
     reject(@"LANGUAGE_ID_INVALID_ARGUMENT",
            [NSString stringWithFormat:@"Expected offline segment buffer (seg_off_*) for segmentsIn, got: %@", segmentsInId],
@@ -307,30 +282,16 @@ namespace {
     return;
   }
 
-  auto state = sherpaonnx::language_id::bridge::LookupLanguageId(instanceIdStr);
-  if (!state || !state->isReady()) {
-    reject(@"LANGUAGE_ID_NOT_INITIALIZED",
-           [NSString stringWithFormat:@"SLID instance not found: %@", instanceId],
-           nil);
+  // One shared preflight (kind, existence, not empty), the same on both platforms.
+  PaOfflineSampleView wholeView;
+  if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kLanguageId, audioInIdStr, -1, -1,
+                                                &wholeView),
+                       reject)) {
     return;
   }
-
-  int inSampleRate = 0;
-  int inNumSamples = 0;
-  std::string errCode;
-  std::string errMsg;
-  if (!pa_get_offline_metadata(audioInIdStr, &inSampleRate, &inNumSamples, &errCode, &errMsg)) {
-    reject(@"LANGUAGE_ID_BUFFER_NOT_FOUND",
-           [NSString stringWithFormat:@"Offline audio buffer not found: %@", audioInId],
-           nil);
-    return;
-  }
-  if (inSampleRate <= 0 || inNumSamples <= 0) {
-    reject(@"LANGUAGE_ID_AUDIO_BUFFER_EMPTY",
-           [NSString stringWithFormat:@"Input offline audio buffer is empty: %@", audioInId],
-           nil);
-    return;
-  }
+  const int inSampleRate = wholeView.sampleRate;
+  const int inNumSamples = static_cast<int>(wholeView.count);
+  wholeView = PaOfflineSampleView{};
 
   std::vector<SegRecord> inputSegments;
   {
@@ -351,12 +312,11 @@ namespace {
              nil);
       return;
     }
-    if (!itOut->second->segments.empty()) {
-      reject(@"LANGUAGE_ID_INVALID_ARGUMENT",
-             [NSString stringWithFormat:@"segmentsOut must be an empty offline segment buffer: %@", segmentsOutId],
-             nil);
-      return;
-    }
+  }
+  // The segment output is still empty (shared preflight, SEGMENT_INVALID_STATE otherwise), taken
+  // outside the registry lock.
+  if (SoRejectIfFailed(so_check_offline_segment_out(so_offline_run::kLanguageId, segmentsOutIdStr), reject)) {
+    return;
   }
 
   dispatch_async(SherpaOnnxInstanceQueue(@"languageId", instanceId), ^{
@@ -397,15 +357,20 @@ namespace {
 
       for (size_t i = 0; i < speechSpans.size(); ++i) {
         const auto &span = speechSpans[i];
-        const int start = std::max(0, span.startSample);
-        const int end = std::min(span.endSample, inNumSamples);
-        const int frameCount = std::max(0, end - start);
+        // The shared clamp (so_clamp_sample_range), the same as Android.
+        SoSampleRange spanRange;
+        spanRange.has = true;
+        spanRange.start = span.startSample;
+        spanRange.end = span.endSample;
+        int start = 0;
+        int end = 0;
+        const bool hasFrames = so_clamp_sample_range(spanRange, inNumSamples, &start, &end);
 
         PaOfflineSampleView pcmView;
         std::string sliceErrCode;
         std::string sliceErrMsg;
         bool havePcm = false;
-        if (frameCount > 0) {
+        if (hasFrames) {
           if (!pa_acquire_offline_sample_view(audioInIdStr, start, end, &pcmView, &sliceErrCode,
                                               &sliceErrMsg)) {
             SoRejectIfFailed(so_offline_audio_view_error("LANGUAGE_ID_BUFFER_NOT_FOUND",
@@ -418,7 +383,7 @@ namespace {
 
         NSString *langStr = @"";
         if (havePcm) {
-          const auto computed = state->wrapper->compute(
+          const auto computed = (*engine)->compute(
               pcmView.data, static_cast<int32_t>(pcmView.count), inSampleRate);
           if (!computed.success && computed.outOfMemory) {
             // A failed allocation is not an unlabeled segment: reject the whole run.

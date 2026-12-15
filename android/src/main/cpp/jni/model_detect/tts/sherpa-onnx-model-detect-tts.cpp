@@ -42,6 +42,7 @@
 #include <cstdio>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -70,17 +71,6 @@ namespace sherpaonnx {
 namespace {
 
 using model_detect::ToLower;
-
-TtsModelKind ParseTtsModelType(const std::string& modelType) {
-    if (modelType == "vits") return TtsModelKind::kVits;
-    if (modelType == "matcha") return TtsModelKind::kMatcha;
-    if (modelType == "kokoro") return TtsModelKind::kKokoro;
-    if (modelType == "kitten") return TtsModelKind::kKitten;
-    if (modelType == "pocket") return TtsModelKind::kPocket;
-    if (modelType == "zipvoice") return TtsModelKind::kZipvoice;
-    if (modelType == "supertonic") return TtsModelKind::kSupertonic;
-    return TtsModelKind::kUnknown;
-}
 
 /** Returns true if the given kind is supported by the current paths and hints (required files present).
  *  espeak-ng-data / dataDir is ignored (sherpa-onnx 2.0.1). Lexicon is optional at detect time. */
@@ -119,9 +109,7 @@ static bool CapabilitySupportsTtsKind(
  */
 static std::vector<TtsModelKind> GetKindsFromDirNameTts(const std::string& modelDir) {
     using namespace model_detect;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(DirLeafName(modelDir));
 
     std::vector<TtsModelKind> out;
     auto add = [&out](TtsModelKind k) {
@@ -146,25 +134,24 @@ static void AppendUniqueDetectionSource(std::vector<DetectionSource>& out, Detec
     }
 }
 
-static const char* TtsModelKindTag(TtsModelKind k) {
-    switch (k) {
-        case TtsModelKind::kVits: return "vits";
-        case TtsModelKind::kMatcha: return "matcha";
-        case TtsModelKind::kKokoro: return "kokoro";
-        case TtsModelKind::kKitten: return "kitten";
-        case TtsModelKind::kPocket: return "pocket";
-        case TtsModelKind::kZipvoice: return "zipvoice";
-        case TtsModelKind::kSupertonic: return "supertonic";
-        default: return "unknown";
-    }
+/** The trimmed, lower-cased ONNX `model_type` metadata value; empty when absent or blank. */
+static std::string MetadataModelType(const std::unordered_map<std::string, std::string>& props) {
+    auto it = props.find("model_type");
+    if (it == props.end()) return "";
+    std::string v = ToLower(it->second);
+    const size_t b = v.find_first_not_of(" \t\r\n");
+    if (b == std::string::npos) return "";
+    return v.substr(b, v.find_last_not_of(" \t\r\n") - b + 1);
 }
 
-/** Shared detection logic: runs on a pre-built file list. No filesystem listing; logging when called from DetectTtsModel. */
+/** Shared detection logic: runs on a pre-built file list. No filesystem listing; logging when called from DetectTtsModel.
+ *  `metadata` caches the ONNX metadata of the files read during this call. */
 static TtsDetectResult DetectTtsModelFromFiles(
     const std::vector<model_detect::FileEntry>& files,
     const std::string& modelDir,
     const std::string& modelType,
-    const std::string& quantization = ""
+    const std::string& quantization,
+    model_detect::OnnxMetadataCache& metadata
 ) {
     using namespace model_detect;
 
@@ -174,7 +161,7 @@ static TtsDetectResult DetectTtsModelFromFiles(
         AppendUniqueDetectionSource(result.detectionSources, DetectionSource::kNameOnly);
         std::vector<TtsModelKind> nameKinds = GetKindsFromDirNameTts(modelDir);
         for (TtsModelKind k : nameKinds) {
-            result.detectedModels.push_back({TtsModelKindTag(k), modelDir});
+            result.detectedModels.push_back({TtsModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "TTS: Name-only detection cannot validate files; run a full directory scan before createTts.";
@@ -187,7 +174,7 @@ static TtsDetectResult DetectTtsModelFromFiles(
             AppendUniqueDetectionSource(result.detectionSources, DetectionSource::kExplicitModelType);
             result.selectedKind = sel;
             result.detectedModels.clear();
-            result.detectedModels.push_back({TtsModelKindTag(sel), modelDir});
+            result.detectedModels.push_back({TtsModelKindToString(sel), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             return result;
@@ -237,9 +224,27 @@ static TtsDetectResult DetectTtsModelFromFiles(
         ttsModel = ChooseBestModelFile(files, modelExcludes, quantization);
     }
 
-    // VITS requires both model.onnx-like file and tokens.txt
+    // Name hints come from the folder name only; a parent folder must not decide the model family.
+    std::string modelDirLower = ToLower(DirLeafName(modelDir));
+    // VITS needs a model.onnx-like file and tokens.txt, and a TTS signal: single-file ASR packs
+    // (SenseVoice, NeMo CTC, Paraformer, ...) have the same two files. Cheap signals first: an
+    // espeak-ng-data folder or "vits" in the folder name. Then the ONNX model_type: vits /
+    // melo-vits claims, any other value rules VITS out. Without a model_type, an ASR-shaped
+    // vocabulary is not a VITS model, also when a lexicon is present (streaming ASR packs ship an
+    // HLG lexicon); anything else keeps the VITS claim.
     bool hasVits = !ttsModel.empty() && !tokensFile.empty();
-    std::string modelDirLower = ToLower(modelDir);
+    if (hasVits) {
+        const bool cheapSignal = !FindDirectoryUnderRoot(files, modelDir, "espeak-ng-data").empty() ||
+                                 modelDirLower.find("vits") != std::string::npos;
+        if (!cheapSignal) {
+            const std::string metaType = MetadataModelType(metadata.Props(ttsModel));
+            if (!metaType.empty()) {
+                hasVits = metaType == "vits" || metaType == "melo-vits";
+            } else if (TokensLookLikeAsrVocabulary(tokensFile)) {
+                hasVits = false;
+            }
+        }
+    }
     bool isLikelyMatcha = modelDirLower.find("matcha") != std::string::npos;
     bool hasMatcha = (!acousticModel.empty() && !vocoder.empty())
         || (isLikelyMatcha && !ttsModel.empty() && !tokensFile.empty());
@@ -261,25 +266,25 @@ static TtsDetectResult DetectTtsModelFromFiles(
     bool isLikelyKitten = modelDirLower.find("kitten") != std::string::npos;
     bool isLikelyKokoro = modelDirLower.find("kokoro") != std::string::npos;
 
-    if (hasMatcha) result.detectedModels.push_back({"matcha", modelDir});
-    if (hasPocket) result.detectedModels.push_back({"pocket", modelDir});
-    if (hasZipvoice && !hasMatcha) result.detectedModels.push_back({"zipvoice", modelDir});
-    if (hasSupertonic) result.detectedModels.push_back({"supertonic", modelDir});
+    if (hasMatcha) result.detectedModels.push_back({sherpaonnx::TtsModelKindToString(sherpaonnx::TtsModelKind::kMatcha), modelDir});
+    if (hasPocket) result.detectedModels.push_back({sherpaonnx::TtsModelKindToString(sherpaonnx::TtsModelKind::kPocket), modelDir});
+    if (hasZipvoice && !hasMatcha) result.detectedModels.push_back({sherpaonnx::TtsModelKindToString(sherpaonnx::TtsModelKind::kZipvoice), modelDir});
+    if (hasSupertonic) result.detectedModels.push_back({sherpaonnx::TtsModelKindToString(sherpaonnx::TtsModelKind::kSupertonic), modelDir});
     if (hasVoicesFile) {
         if (isLikelyKitten && !isLikelyKokoro) {
-            result.detectedModels.push_back({"kitten", modelDir});
+            result.detectedModels.push_back({sherpaonnx::TtsModelKindToString(sherpaonnx::TtsModelKind::kKitten), modelDir});
         } else if (isLikelyKokoro && !isLikelyKitten) {
-            result.detectedModels.push_back({"kokoro", modelDir});
+            result.detectedModels.push_back({sherpaonnx::TtsModelKindToString(sherpaonnx::TtsModelKind::kKokoro), modelDir});
         } else {
-            result.detectedModels.push_back({"kokoro", modelDir});
-            result.detectedModels.push_back({"kitten", modelDir});
+            result.detectedModels.push_back({sherpaonnx::TtsModelKindToString(sherpaonnx::TtsModelKind::kKokoro), modelDir});
+            result.detectedModels.push_back({sherpaonnx::TtsModelKindToString(sherpaonnx::TtsModelKind::kKitten), modelDir});
         }
     }
     if (hasVits) {
         bool isLikelyVits = modelDirLower.find("vits") != std::string::npos;
         bool voicesAmbiguous = !isLikelyKitten && !isLikelyKokoro;
         bool addVits = !hasVoicesFile || isLikelyVits || voicesAmbiguous;
-        if (addVits) result.detectedModels.push_back({"vits", modelDir});
+        if (addVits) result.detectedModels.push_back({sherpaonnx::TtsModelKindToString(sherpaonnx::TtsModelKind::kVits), modelDir});
     }
 
     TtsModelKind selected = TtsModelKind::kUnknown;
@@ -366,18 +371,18 @@ static TtsDetectResult DetectTtsModelFromFiles(
 }
 
 /** Speaker count from model files (no engine load); -1 when unknown or not applicable. */
-int32_t ReadTtsSpeakerCount(const TtsDetectResult& result) {
+int32_t ReadTtsSpeakerCount(const TtsDetectResult& result, model_detect::OnnxMetadataCache& metadata) {
     switch (result.selectedKind) {
         case TtsModelKind::kVits:
         case TtsModelKind::kKokoro:
         case TtsModelKind::kKitten:
             return result.paths.ttsModel.empty()
                 ? -1
-                : model_detect::ReadOnnxMetadataInt(result.paths.ttsModel, "n_speakers", -1);
+                : metadata.Int(result.paths.ttsModel, "n_speakers", -1);
         case TtsModelKind::kMatcha:
             return result.paths.acousticModel.empty()
                 ? -1
-                : model_detect::ReadOnnxMetadataInt(result.paths.acousticModel, "n_speakers", -1);
+                : metadata.Int(result.paths.acousticModel, "n_speakers", -1);
         case TtsModelKind::kSupertonic:
             return result.paths.voiceStyle.empty()
                 ? -1
@@ -415,7 +420,7 @@ TtsDetectResult DetectTtsModel(
     if (!has_dir && has_asset) {
         const std::string& assetName = *asset_name_opt;
         const std::string syntheticDir = std::string("m/") + assetName;
-        result = DetectTtsModelFromFileList({}, syntheticDir, modelType, quantization);
+        result = DetectTtsModelFromFileList({}, syntheticDir, model_kinds::AutoOrModelType(modelType), quantization);
         FillTtsDerivedCatalogMetadata(result, assetName);
         AppendCuratedTtsLanguageRowsIfEmpty(result, assetName);
         LOGI("DetectTtsModel: assetName-only path for %s", assetName.c_str());
@@ -437,16 +442,15 @@ TtsDetectResult DetectTtsModel(
         LOGI("  file: %s (size=%llu)", f.path.c_str(), (unsigned long long)f.size);
     }
 
-    result = DetectTtsModelFromFiles(files, modelDir, modelType, quantization);
+    model_detect::OnnxMetadataCache metadata;
+    result = DetectTtsModelFromFiles(files, modelDir, model_kinds::AutoOrModelType(modelType), quantization, metadata);
 
     if (has_asset) {
         FillTtsDerivedCatalogMetadata(result, *asset_name_opt);
         AppendCuratedTtsLanguageRowsIfEmpty(result, *asset_name_opt);
     } else {
         FillTtsDerivedCatalogMetadataUsingModelDirBasename(result, modelDir);
-        const auto pos = modelDir.find_last_of("/\\");
-        const std::string basename =
-            (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
+        const std::string basename = model_detect::DirLeafName(modelDir);
         AppendCuratedTtsLanguageRowsIfEmpty(result, basename);
     }
 
@@ -466,7 +470,7 @@ TtsDetectResult DetectTtsModel(
         if (!result.error.empty()) LOGE("%s", result.error.c_str());
         return result;
     }
-    result.numSpeakers = ReadTtsSpeakerCount(result);
+    result.numSpeakers = ReadTtsSpeakerCount(result, metadata);
     LOGI("DetectTtsModel: tokens=%s, lexicon=%s, voices=%s",
          result.paths.tokens.c_str(), result.paths.lexicon.c_str(),
          result.paths.voices.c_str());
@@ -488,7 +492,8 @@ TtsDetectResult DetectTtsModelFromFileList(
         result.error = "TTS: Model directory is empty";
         return result;
     }
-    return DetectTtsModelFromFiles(files, modelDir, modelType, quantization);
+    model_detect::OnnxMetadataCache metadata;
+    return DetectTtsModelFromFiles(files, modelDir, model_kinds::AutoOrModelType(modelType), quantization, metadata);
 }
 
 } // namespace sherpaonnx

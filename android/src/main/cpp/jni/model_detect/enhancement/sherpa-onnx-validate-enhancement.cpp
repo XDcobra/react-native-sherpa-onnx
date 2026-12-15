@@ -1,5 +1,7 @@
 #include "sherpa-onnx-validate-enhancement.h"
 
+#include "init/SoRequiredPaths.h"
+
 #include <cstddef>
 
 namespace sherpaonnx {
@@ -32,19 +34,6 @@ static const EnhancementFieldRequirement* GetRequirements(
     }
 }
 
-static const char* EnhancementKindToName(EnhancementModelKind kind) {
-    switch (kind) {
-        case EnhancementModelKind::kGtcrn:
-            return "GTCRN";
-        case EnhancementModelKind::kDpdfNet:
-            return "DPDFNet";
-        case EnhancementModelKind::kVoxLock:
-            return "VoxLock";
-        default:
-            return "Unknown";
-    }
-}
-
 } // namespace
 
 EnhancementValidationResult ValidateEnhancementPaths(
@@ -65,12 +54,7 @@ EnhancementValidationResult ValidateEnhancementPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("Enhancement ") + EnhancementKindToName(kind) +
-                       ": missing required files in " + modelDir + ": ";
-        for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-            if (i > 0) result.error += ", ";
-            result.error += result.missingRequired[i];
-        }
+        result.error = FormatMissingRequiredKeys(EnhancementModelKindDisplayName(kind), modelDir, result.missingRequired);
     }
     return result;
 }

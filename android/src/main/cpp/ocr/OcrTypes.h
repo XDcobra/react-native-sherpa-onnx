@@ -4,6 +4,7 @@
 #pragma once
 
 #include "markup/OcrElementKind.h"
+#include "sherpa-onnx-ocr-init-defaults.h"
 #include "sherpa-onnx-model-detect.h"
 
 #include <cstddef>
@@ -158,14 +159,14 @@ inline float ResolveOcrDetThresh(float value, float family_default) {
 }
 
 struct OcrLoadOptions {
-  int num_threads = 4;
+  int num_threads = sherpaonnx::OcrInitDefaults::kNumThreads;
   /** Longest side for det resize (PP-OCR style). */
-  int max_side_len = 960;
-  bool use_orientation_cls = true;
+  int max_side_len = sherpaonnx::OcrInitDefaults::kMaxSideLen;
+  bool use_orientation_cls = sherpaonnx::OcrInitDefaults::kEnableOrientationClassifier;
   float det_box_thresh = kOcrDetThreshUnspecified;
   float det_box_score_thresh = kOcrDetThreshUnspecified;
-  float det_unclip_ratio = 1.5f;
-  std::string provider;
+  float det_unclip_ratio = sherpaonnx::OcrInitDefaults::kDetUnclipRatio;
+  std::string provider = sherpaonnx::OcrInitDefaults::kProvider;
   /**
    * VLM generation cap (`doc_vlm` / `nemotron_parse` / `paddleocr_vl`). 0 → 8192.
    * Ignored by ppocr/doctr.

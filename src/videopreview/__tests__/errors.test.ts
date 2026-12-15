@@ -54,7 +54,7 @@ describe('nativeErrorToPreview', () => {
     const native = nativeError('SOMETHING_ELSE', 'odd');
     const err = nativeErrorToPreview(native);
     expect(err.code).toBe(VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE);
-    expect(err.message).toBe('odd');
+    expect(err.message).toBe('VIDEO_PREVIEW_INVALID_STATE: odd');
     expect((err.cause as { code: string }).code).toBe('SOMETHING_ELSE');
   });
 

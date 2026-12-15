@@ -5,10 +5,16 @@ jest.mock('../../NativeSherpaOnnx', () => ({
       success: true,
       paths: { model: '/resolved/alignment/model.onnx' },
     }),
-    initializeAlignment: jest.fn().mockResolvedValue({
-      instanceId: 'alignment_x',
-      hasModel: false,
-    }),
+    // The native init answers hasModel from what it was given (a model folder or paths).
+    initializeAlignment: jest.fn(
+      async (
+        instanceId: string,
+        options: { modelDir?: string; modelPaths?: object }
+      ) => ({
+        instanceId,
+        hasModel: Boolean(options?.modelDir || options?.modelPaths),
+      })
+    ),
     destroyAlignment: jest.fn().mockResolvedValue(undefined),
     alignOfflineTextToAudio: jest.fn().mockResolvedValue({
       outputSegmentBufferId: 'seg_out',
@@ -19,6 +25,13 @@ jest.mock('../../NativeSherpaOnnx', () => ({
 
 jest.mock('../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: (source: unknown) =>
+    typeof source === 'string'
+      ? source
+      : (source as { bufferId?: string })?.bufferId ?? 'off_audio',
+}));
+
+jest.mock('../../audiobuffer/offlineRunId', () => ({
+  resolveOfflineRunAudioBufferId: (source: unknown) =>
     typeof source === 'string'
       ? source
       : (source as { bufferId?: string })?.bufferId ?? 'off_audio',
@@ -43,11 +56,13 @@ jest.mock('../../utils', () => ({
   resolveBundledAssetPath: jest.fn().mockResolvedValue('/resolved/alignment'),
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForModelInit: jest
-    .fn()
-    .mockResolvedValue('/resolved/alignment'),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn().mockResolvedValue('/resolved/alignment'),
+    }
+  )
+);
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { createAlignment } from '../engine';
@@ -212,7 +227,8 @@ describe('AlignmentEngine rows 1/2/3/5 parity', () => {
     });
 
     expect(native.initializeAlignment).toHaveBeenCalledWith(engine.instanceId, {
-      modelPath: '/resolved/alignment/model.onnx',
+      initMode: 'auto',
+      modelDir: '/models/alignment',
       provider: 'nnapi',
       numThreads: 2,
     });

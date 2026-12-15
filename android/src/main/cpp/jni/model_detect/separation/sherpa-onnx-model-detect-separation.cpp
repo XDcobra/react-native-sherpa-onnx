@@ -12,23 +12,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-sherpaonnx::SeparationModelKind ParseSeparationModelType(const std::string& modelType) {
-    if (modelType == "spleeter") return sherpaonnx::SeparationModelKind::kSpleeter;
-    if (modelType == "uvr") return sherpaonnx::SeparationModelKind::kUvr;
-    return sherpaonnx::SeparationModelKind::kUnknown;
-}
-
-const char* SeparationKindToTag(sherpaonnx::SeparationModelKind kind) {
-    switch (kind) {
-        case sherpaonnx::SeparationModelKind::kSpleeter:
-            return "spleeter";
-        case sherpaonnx::SeparationModelKind::kUvr:
-            return "uvr";
-        default:
-            return "unknown";
-    }
-}
-
 void AppendUniqueDetectionSource(
     std::vector<sherpaonnx::DetectionSource>& out,
     sherpaonnx::DetectionSource s
@@ -42,9 +25,7 @@ std::vector<sherpaonnx::SeparationModelKind> GetKindsFromDirNameSeparation(
     const std::string& modelDir
 ) {
     std::vector<sherpaonnx::SeparationModelKind> out;
-    size_t pos = modelDir.find_last_of("/\\");
-    std::string base = (pos == std::string::npos) ? modelDir : modelDir.substr(pos + 1);
-    std::string lower = ToLower(base);
+    std::string lower = ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 
     auto add = [&out](sherpaonnx::SeparationModelKind k) {
         if (std::find(out.begin(), out.end(), k) == out.end()) {
@@ -73,19 +54,19 @@ sherpaonnx::SeparationDetectResult DetectSeparationModelFromFiles(
 ) {
     sherpaonnx::SeparationDetectResult result;
 
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
         AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
         std::vector<sherpaonnx::SeparationModelKind> nameKinds =
             GetKindsFromDirNameSeparation(modelDir);
         for (sherpaonnx::SeparationModelKind k : nameKinds) {
-            result.detectedModels.push_back({SeparationKindToTag(k), modelDir});
+            result.detectedModels.push_back({sherpaonnx::SeparationModelKindToString(k), modelDir});
         }
         static constexpr const char* kNameOnlyErr =
             "Separation: heuristic name-only detection cannot validate model files; run filesystem-backed detection for full validation.";
         if (requestedModelType != "auto") {
-            sherpaonnx::SeparationModelKind selected = ParseSeparationModelType(requestedModelType);
+            sherpaonnx::SeparationModelKind selected = sherpaonnx::ParseSeparationModelType(requestedModelType);
             if (selected == sherpaonnx::SeparationModelKind::kUnknown) {
                 result.error = "Separation: unknown model type: " + requestedModelType;
                 return result;
@@ -94,7 +75,7 @@ sherpaonnx::SeparationDetectResult DetectSeparationModelFromFiles(
                 result.detectionSources, sherpaonnx::DetectionSource::kExplicitModelType);
             result.selectedKind = selected;
             result.detectedModels.clear();
-            result.detectedModels.push_back({SeparationKindToTag(selected), modelDir});
+            result.detectedModels.push_back({sherpaonnx::SeparationModelKindToString(selected), modelDir});
             result.ok = false;
             result.error = kNameOnlyErr;
             return result;
@@ -119,10 +100,10 @@ sherpaonnx::SeparationDetectResult DetectSeparationModelFromFiles(
     const std::string uvrOnnx = FindOnnxByToken(files, "uvr", quantization);
 
     if (HasSpleeterLayout(vocalsOnnx, accompanimentOnnx)) {
-        result.detectedModels.push_back({"spleeter", modelDir});
+        result.detectedModels.push_back({sherpaonnx::SeparationModelKindToString(sherpaonnx::SeparationModelKind::kSpleeter), modelDir});
     }
     if (!uvrOnnx.empty()) {
-        result.detectedModels.push_back({"uvr", modelDir});
+        result.detectedModels.push_back({sherpaonnx::SeparationModelKindToString(sherpaonnx::SeparationModelKind::kUvr), modelDir});
     }
 
     sherpaonnx::SeparationModelKind selected = sherpaonnx::SeparationModelKind::kUnknown;
@@ -145,7 +126,7 @@ sherpaonnx::SeparationDetectResult DetectSeparationModelFromFiles(
             }
         }
     } else {
-        selected = ParseSeparationModelType(requestedModelType);
+        selected = sherpaonnx::ParseSeparationModelType(requestedModelType);
         if (selected == sherpaonnx::SeparationModelKind::kUnknown) {
             result.error = "Separation: unknown model type: " + requestedModelType;
             return result;
@@ -209,7 +190,7 @@ SeparationDetectResult DetectSeparationModel(
 
     const bool has_dir = model_dir_opt && !model_dir_opt->empty();
     const bool has_asset = asset_name_opt && !asset_name_opt->empty();
-    const std::string requestedModelType = modelType.empty() ? "auto" : modelType;
+    const std::string requestedModelType = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (!has_dir && !has_asset) {
         result.error = "Separation: modelDir and assetName are both empty";

@@ -1,5 +1,6 @@
-#include "../ort/NativeRunGuard.h"
 #include "speaker-embedding-manager.h"
+#include "../common/SoReleaseNoThrow.h"
+#include "../ort/NativeRunGuard.h"
 
 #include "sherpa-onnx/c-api/c-api.h"
 
@@ -26,7 +27,7 @@ class SpeakerEmbeddingManagerCore::Impl {
 SpeakerEmbeddingManagerCore::SpeakerEmbeddingManagerCore()
     : impl_(std::make_unique<Impl>()) {}
 
-SpeakerEmbeddingManagerCore::~SpeakerEmbeddingManagerCore() { Release(); }
+SpeakerEmbeddingManagerCore::~SpeakerEmbeddingManagerCore() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 void SpeakerEmbeddingManagerCore::Release() {
   if (impl_) {
@@ -67,7 +68,7 @@ Status SpeakerEmbeddingManagerCore::Add(const std::string& name,
                                         const std::vector<float>& flattened,
                                         int32_t count) {
   if (!isReady()) {
-    return Status::Fail(kErrNotInitialized, "manager not created");
+    return Status::Fail(kErrInstanceNotFound, "manager not created");
   }
   if (name.empty() || count <= 0) {
     return Status::Fail(kErrInvalidArgument, "invalid add args");
@@ -99,7 +100,7 @@ Status SpeakerEmbeddingManagerCore::Add(const std::string& name,
 
 Status SpeakerEmbeddingManagerCore::Remove(const std::string& name) {
   if (!isReady()) {
-    return Status::Fail(kErrNotInitialized, "manager not created");
+    return Status::Fail(kErrInstanceNotFound, "manager not created");
   }
   if (name.empty()) {
     return Status::Fail(kErrInvalidArgument, "name is empty");
@@ -179,7 +180,7 @@ Status SpeakerEmbeddingManagerCore::GetEmbedding(
     out->reset();
   }
   if (!isReady()) {
-    return Status::Fail(kErrNotInitialized, "manager not created");
+    return Status::Fail(kErrInstanceNotFound, "manager not created");
   }
   if (name.empty()) {
     return Status::Fail(kErrInvalidArgument, "name is empty");

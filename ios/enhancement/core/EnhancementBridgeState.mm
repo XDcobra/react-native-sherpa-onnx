@@ -1,13 +1,22 @@
 #include "EnhancementBridgeState.h"
-#include "sherpa-onnx-enhancement-wrapper.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 
 namespace sherpaonnx {
 namespace enhancement {
 namespace bridge {
 
-std::unordered_map<std::string, std::unique_ptr<EnhancementInstanceState>> g_enhancement_instances;
-std::unordered_map<std::string, std::unique_ptr<OnlineEnhancementInstanceState>> g_online_enhancement_instances;
-std::mutex g_enhancement_mutex;
+SoEngineRegistry<EnhancementWrapper> g_enhancement_engines;
+SoEngineRegistry<OnlineEnhancementWrapper> g_online_enhancement_engines;
+
+SoInstancePipelines &EnhancementOfflinePipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
+
+SoInstancePipelines &EnhancementOnlinePipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
 
 }  // namespace bridge
 }  // namespace enhancement

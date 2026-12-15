@@ -2,7 +2,7 @@ import { exists, readDir } from '@dr.pogodin/react-native-fs';
 import {
   getCustomModelPathRequirements,
   requiredCustomModelPathFieldKeys,
-  resolveFileSourceForModelInit,
+  resolveFileSource,
 } from 'react-native-sherpa-onnx/detect';
 import {
   detectPunctuationModel,
@@ -86,7 +86,7 @@ export async function fillPunctuationCustomConfigFromModelFolder(
     );
   }
 
-  const modelDir = await resolveFileSourceForModelInit(modelSource);
+  const modelDir = await resolveFileSource(modelSource, 'dir');
   const files = await listFilesRecursive(modelDir);
   const ctPath =
     detectResult.paths?.ct_transformer?.trim() ||
@@ -132,7 +132,7 @@ export async function fillStreamingPunctuationCustomConfigFromModelFolder(
     );
   }
 
-  const modelDir = await resolveFileSourceForModelInit(modelSource);
+  const modelDir = await resolveFileSource(modelSource, 'dir');
   const files = await listFilesRecursive(modelDir);
   const cnnPath =
     detectResult.paths?.cnn_bilstm?.trim() ||

@@ -8,12 +8,17 @@
  * - every other module stops the old pipeline first (stopActive: stop, record, drop through the
  *   streaming pipeline registry), so a start replaces the running one.
  *
+ * A migrated start also reserves the instance before it leases anything and commits once its
+ * worker is registered (common/SoStartReservations.h): a quiesce (stopActive, the destroy / re-init
+ * step) revokes the reservations first, so a start that was on its way stops its own worker.
+ *
  * Holds no lock while it stops a worker or a caller rejects.
  */
 
 #pragma once
 
 #include "../pipeline/core/SherpaOnnx+StreamingPipeline.h"
+#include "SoStartReservations.h"
 
 #include <algorithm>
 #include <chrono>
@@ -57,15 +62,27 @@ inline bool so_stop_pipeline_for_replace(const std::string &pipelineId,
 
 class SoInstancePipelines {
  public:
-  /** Remembers `pipelineId` as the live pipeline of `instanceId` (after it started). */
+  using Reservation = sherpaonnx::SoPipelineTracker::Reservation;
+
+  /** A start announces itself (first step of a migrated start, before any lease). */
+  Reservation reserve(const std::string &instanceId) { return tracker_.reserve(instanceId); }
+
+  /**
+   * Remembers `pipelineId` as the live pipeline of `instanceId`. Not for a start: a start records
+   * its pipeline through `reservation.commit(pipelineId)`, which tracks it only when no quiesce
+   * ran since the reservation (a bare track after the worker started is invisible to a concurrent
+   * destroy / re-init).
+   */
   void track(const std::string &instanceId, const std::string &pipelineId) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    active_[instanceId] = pipelineId;
+    tracker_.track(instanceId, pipelineId);
   }
+
+  /** The id of the pipeline tracked for `instanceId` (a stale id of an ended one is possible), or "". */
+  std::string activeId(const std::string &instanceId) { return tracker_.activeId(instanceId); }
 
   /** True while the pipeline of `instanceId` is registered and running. */
   bool isRunning(const std::string &instanceId) {
-    const std::string pipelineId = activeId(instanceId);
+    const std::string pipelineId = tracker_.activeId(instanceId);
     if (pipelineId.empty()) return false;
     std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
     auto it = g_streaming_pipelines.find(pipelineId);
@@ -73,20 +90,30 @@ class SoInstancePipelines {
   }
 
   /**
-   * Stops the pipeline of `instanceId` (if one is registered), records its final state and drops
-   * it from the registry: the same stop -> record -> drop as a replaced pipeline elsewhere.
-   * False when it still runs after `timeout` (it stays tracked and registered): the start that
-   * replaces it is rejected with `<MODULE>_PIPELINE_ALREADY_RUNNING`, never run next to it.
+   * The quiesce step of a destroy or re-init: revokes the starts that are on their way, then stops
+   * the pipeline of `instanceId` like replaceActive does.
    */
   bool stopActive(const std::string &instanceId,
                   std::chrono::milliseconds timeout = std::chrono::seconds(120)) {
-    std::string pipelineId;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      auto it = active_.find(instanceId);
-      if (it == active_.end()) return true;
-      pipelineId = it->second;
-    }
+    return stopTracked(tracker_.quiesceTarget(instanceId), instanceId, timeout);
+  }
+
+  /**
+   * Stops the pipeline of `instanceId` (if one is registered), records its final state and drops
+   * it from the registry: the same stop -> record -> drop as a replaced pipeline elsewhere.
+   * False when it still runs after `timeout` (it stays tracked and registered): the start that
+   * replaces it is rejected with `<MODULE>_PIPELINE_ALREADY_RUNNING`, never run next to it. A
+   * start that replaces the old pipeline calls this one (it must not revoke its own reservation).
+   */
+  bool replaceActive(const std::string &instanceId,
+                     std::chrono::milliseconds timeout = std::chrono::seconds(120)) {
+    return stopTracked(tracker_.activeId(instanceId), instanceId, timeout);
+  }
+
+ private:
+  bool stopTracked(const std::string &pipelineId, const std::string &instanceId,
+                   std::chrono::milliseconds timeout) {
+    if (pipelineId.empty()) return true;
     std::shared_ptr<StreamingPipelineWorker> worker;
     {
       std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
@@ -96,19 +123,9 @@ class SoInstancePipelines {
     if (worker && !so_stop_pipeline_for_replace(pipelineId, worker, timeout)) {
       return false;  // still running: stays tracked
     }
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = active_.find(instanceId);
-    if (it != active_.end() && it->second == pipelineId) active_.erase(it);
+    tracker_.untrack(instanceId, pipelineId);
     return true;
   }
 
- private:
-  std::string activeId(const std::string &instanceId) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = active_.find(instanceId);
-    return it == active_.end() ? std::string() : it->second;
-  }
-
-  std::mutex mutex_;
-  std::unordered_map<std::string, std::string> active_;
+  sherpaonnx::SoPipelineTracker tracker_;
 };

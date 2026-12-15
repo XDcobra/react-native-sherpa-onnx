@@ -1,5 +1,7 @@
 import { DocumentDirectoryPath } from '@dr.pogodin/react-native-fs';
 import { ModelCategory } from './types';
+import { sdkError } from '../sdkError';
+import { DownloadTaskErrorCode } from './sources/errors';
 import type { SourceAssetEntry, SourceAssetLayout } from './sources/types';
 
 type CategoryConfig = {
@@ -156,16 +158,63 @@ export function getSourceModelsBaseDir(
   return `${getModelsBaseDir(category)}/sources/${sourceSegment}`;
 }
 
+/**
+ * A model id is one folder name: it must not be empty, `.` or `..`, and must not contain a path
+ * separator (`/`, `\`) or a NUL character, so no id can address anything but its own folder.
+ *
+ * @throws {Error} `DOWNLOAD_INVALID_ARGUMENT` — the id is not a single safe folder name.
+ */
+export function assertSafeModelId(modelId: string): void {
+  if (
+    typeof modelId !== 'string' ||
+    modelId.length === 0 ||
+    modelId === '.' ||
+    modelId === '..' ||
+    /[/\\\0]/.test(modelId)
+  ) {
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      `Invalid model id: ${JSON.stringify(
+        modelId
+      )} (a model id is one folder name: not empty, not '.' or '..', no '/', '\\' or NUL)`
+    );
+  }
+}
+
+/**
+ * Folder of one model.
+ *
+ * @throws {Error} `DOWNLOAD_INVALID_ARGUMENT` — `modelId` is not a single safe folder name.
+ */
 export function getModelDir(
   category: ModelCategory,
   modelId: string,
   sourceId: string
 ): string {
+  assertSafeModelId(modelId);
   return `${getSourceModelsBaseDir(category, sourceId)}/${modelId}`;
 }
 
 function normalizeRelativePath(relativePath: string): string {
   return relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
+}
+
+function assertSafeAssetRelativePath(relativePath: string): void {
+  const unsafe =
+    typeof relativePath !== 'string' ||
+    relativePath.length === 0 ||
+    relativePath.includes('\0') ||
+    /^[/\\]/.test(relativePath) ||
+    /^[A-Za-z]:/.test(relativePath) ||
+    relativePath.split(/[/\\]/).includes('..');
+  if (unsafe) {
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      `Invalid asset path: ${JSON.stringify(
+        relativePath
+      )} (it must stay inside the model folder: relative, no '..' segment, no NUL)`
+    );
+  }
 }
 
 export function getPrimaryAssetFilename(
@@ -189,12 +238,20 @@ export function getPrimaryAssetFilename(
   return `${modelId}.onnx`;
 }
 
+/**
+ * Destination of one asset inside its model folder.
+ *
+ * @throws {Error} `DOWNLOAD_INVALID_ARGUMENT` — `modelId` is not a safe folder name, or
+ *   `relativePath` is absolute (leading `/` or `\`, or a drive letter), has a `..` segment or
+ *   contains a NUL character: it could not stay inside the model folder.
+ */
 export function getAssetDestPath(
   category: ModelCategory,
   modelId: string,
   relativePath: string,
   sourceId: string
 ): string {
+  assertSafeAssetRelativePath(relativePath);
   const normalized = normalizeRelativePath(relativePath);
   return `${getModelDir(category, modelId, sourceId)}/${normalized}`;
 }

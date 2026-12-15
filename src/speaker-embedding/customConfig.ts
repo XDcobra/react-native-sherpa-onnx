@@ -9,7 +9,21 @@ import type { SpeakerEmbeddingConcreteModelType } from './types';
 export const SpeakerEmbeddingErrorCode = {
   /** A method was called after `destroy()`. */
   DESTROYED: 'SPEAKER_EMBEDDING_DESTROYED',
+  /** A blank instance id, an init option that is not usable, or a malformed input. */
   INVALID_ARGUMENT: 'SPEAKER_EMBEDDING_INVALID_ARGUMENT',
+  /**
+   * No usable extractor or manager for the id: never initialized, destroyed, or (an extractor)
+   * its re-init failed (the id stays registered without an engine until an init succeeds or it is
+   * destroyed).
+   */
+  INSTANCE_NOT_FOUND: 'SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND',
+  /**
+   * An init of the same extractor id (or a create of the same manager id) already runs, or a
+   * running use of its engine (or the release of a destroyed instance's engine) did not end within
+   * 10 s. Any init or create waits like this, a first one too. Nothing was released or loaded, the
+   * engine is still usable. A destroy never waits and is never busy.
+   */
+  INSTANCE_BUSY: 'SPEAKER_EMBEDDING_INSTANCE_BUSY',
   /** `extractFromOfflineAudio` was stopped through `signal`; `name` is `'AbortError'`. */
   CANCELLED: 'SPEAKER_EMBEDDING_CANCELLED',
   /**
@@ -31,6 +45,15 @@ export const SpeakerEmbeddingErrorCode = {
    * attempt list; `error.userInfo.attempts` lists what was tried.
    */
   OUT_OF_MEMORY: 'SPEAKER_EMBEDDING_OUT_OF_MEMORY',
+  BUFFER_EMPTY: 'SPEAKER_EMBEDDING_BUFFER_EMPTY',
+  BUFFER_KIND_MISMATCH: 'SPEAKER_EMBEDDING_BUFFER_KIND_MISMATCH',
+  BUFFER_NOT_FOUND: 'SPEAKER_EMBEDDING_BUFFER_NOT_FOUND',
+  COMPUTE_FAILED: 'SPEAKER_EMBEDDING_COMPUTE_FAILED',
+  /** The native release failed unexpectedly (a destroy never waits and is never busy). */
+  DESTROY_FAILED: 'SPEAKER_EMBEDDING_DESTROY_FAILED',
+  DETECT_FAILED: 'SPEAKER_EMBEDDING_DETECT_FAILED',
+  INTERNAL_ERROR: 'SPEAKER_EMBEDDING_INTERNAL_ERROR',
+  MANAGER_FAILED: 'SPEAKER_EMBEDDING_MANAGER_FAILED',
 } as const;
 
 export type SpeakerEmbeddingCustomPathKey = 'model';

@@ -1,4 +1,5 @@
-import { sdkError } from '../../sdkError';
+import { sdkError, type SdkError } from '../../sdkError';
+import { mapNativeError } from '../../nativeBridge/nativeErrors';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { providerUserInfoOf, withoutCodePrefix } from '../providerFailure';
 import {
@@ -46,7 +47,6 @@ import {
 } from '../../segment';
 import type { SegmentLinkMapRef } from '../../segment/segment-link';
 import type {
-  AlignmentErrorCode,
   AlignmentWarning,
   AlignmentWarningCode,
   AlignTextToAudioWriteResult,
@@ -67,21 +67,7 @@ import type {
   ChunkedForcedCtcNativeResult,
   ChunkedForcedCtcNativeToken,
 } from './types';
-
-type ChunkedForcedCtcRuntimeError = Error & { code: AlignmentErrorCode };
-
-function createChunkedForcedCtcError(
-  code: AlignmentErrorCode,
-  message: string,
-  cause?: unknown
-): ChunkedForcedCtcRuntimeError {
-  // `message` is often the native text, which already starts with the code.
-  const error = sdkError(code, message) as ChunkedForcedCtcRuntimeError;
-  if (cause instanceof Error) {
-    (error as Error & { cause?: unknown }).cause = cause;
-  }
-  return error;
-}
+import { samplesToUs } from '../../pipeline/time';
 
 function asOfflineTextBufferInfo(
   info: unknown,
@@ -95,8 +81,8 @@ function asOfflineTextBufferInfo(
     return info as OfflineTextBufferInfo;
   }
 
-  throw createChunkedForcedCtcError(
-    'ALIGNMENT_OPTIONS_INVALID',
+  throw sdkError(
+    'ALIGNMENT_INVALID_ARGUMENT',
     `${fieldName} must resolve to an offline text buffer.`
   );
 }
@@ -110,8 +96,8 @@ function asOfflineAudioBufferInfo(info: unknown): OfflineAudioBufferInfo {
     return info as OfflineAudioBufferInfo;
   }
 
-  throw createChunkedForcedCtcError(
-    'ALIGNMENT_OPTIONS_INVALID',
+  throw sdkError(
+    'ALIGNMENT_INVALID_ARGUMENT',
     'audioIn must resolve to an offline audio buffer.'
   );
 }
@@ -128,8 +114,8 @@ function asOfflineSegmentBufferInfo(
     return info as OfflineSegmentBufferInfo;
   }
 
-  throw createChunkedForcedCtcError(
-    'ALIGNMENT_OPTIONS_INVALID',
+  throw sdkError(
+    'ALIGNMENT_INVALID_ARGUMENT',
     `${fieldName} must resolve to an offline segment buffer.`
   );
 }
@@ -166,7 +152,7 @@ function assertAnchorRangeWithinAudio(
     anchor.endSample <= anchor.startSample ||
     anchor.endSample > audioInfo.numSamples
   ) {
-    throw createChunkedForcedCtcError(
+    throw sdkError(
       'ALIGNMENT_ANCHOR_OUT_OF_RANGE',
       `Anchor ${anchor.id} exceeds audio bounds (${anchor.startSample}-${anchor.endSample} over 0-${audioInfo.numSamples}).`
     );
@@ -350,69 +336,43 @@ function deriveLinkConfidence(
   return Math.max(0, Math.min(1, confidence));
 }
 
-function mapNativeChunkedForcedCtcError(
-  error: unknown
-): ChunkedForcedCtcRuntimeError {
-  const errorObj =
-    typeof error === 'object' && error != null
-      ? (error as { code?: unknown; message?: unknown })
-      : undefined;
+const NATIVE_ALIGNMENT_CODES: ReadonlySet<string> = new Set([
+  'ALIGNMENT_OUT_OF_MEMORY',
+  'ALIGNMENT_MODEL_MISSING',
+  'ALIGNMENT_INSTANCE_NOT_FOUND',
+  'ALIGNMENT_ANCHOR_OUT_OF_RANGE',
+  'ALIGNMENT_FORCED_CTC_FAILED',
+  'ALIGNMENT_PROVIDER_FAILED',
+]);
 
-  const codeFromObject =
-    typeof errorObj?.code === 'string' ? errorObj.code.trim() : '';
-  const messageFromObject =
-    typeof errorObj?.message === 'string' ? errorObj.message.trim() : '';
-  const messageFromError =
-    error instanceof Error && typeof error.message === 'string'
-      ? error.message.trim()
-      : messageFromObject;
-
+function mapNativeChunkedForcedCtcError(error: unknown): SdkError {
   // Native rejections carry their code apart (`error.code`); the message is never parsed.
-  const normalizedCode = codeFromObject;
-
-  if (normalizedCode === 'ALIGNMENT_OUT_OF_MEMORY') {
-    return createChunkedForcedCtcError(
-      'ALIGNMENT_OUT_OF_MEMORY',
-      messageFromError ||
-        'ALIGNMENT_OUT_OF_MEMORY: Native alignment ran out of memory.',
-      error
-    );
-  }
-
-  if (
-    normalizedCode === 'ALIGNMENT_MODEL_MISSING' ||
-    normalizedCode === 'ALIGNMENT_DESTROYED' ||
-    normalizedCode === 'ALIGNMENT_ANCHOR_OUT_OF_RANGE' ||
-    normalizedCode === 'ALIGNMENT_FORCED_CTC_FAILED'
-  ) {
-    return createChunkedForcedCtcError(
-      normalizedCode,
-      messageFromError ||
-        `${normalizedCode}: Native forced CTC alignment failed.`,
-      error
-    );
-  }
-
-  if (normalizedCode === 'ALIGNMENT_PROVIDER_FAILED') {
+  const mapped = mapNativeError(error, {
+    knownCodes: NATIVE_ALIGNMENT_CODES,
+    fallbackCode: 'ALIGNMENT_NATIVE_UNKNOWN',
+    rewriteMessage: (code, message) => {
+      const text = message.trim();
+      if (code === 'ALIGNMENT_PROVIDER_FAILED') {
+        return (
+          withoutCodePrefix(text, code) ||
+          'Native alignment failed under an execution provider other than cpu.'
+        );
+      }
+      if (text) return text;
+      if (code === 'ALIGNMENT_OUT_OF_MEMORY') {
+        return 'ALIGNMENT_OUT_OF_MEMORY: Native alignment ran out of memory.';
+      }
+      if (code === 'ALIGNMENT_NATIVE_UNKNOWN') {
+        return 'ALIGNMENT_NATIVE_UNKNOWN: Native forced CTC alignment failed with an unknown error.';
+      }
+      return `${code}: Native forced CTC alignment failed.`;
+    },
+  });
+  if (mapped.code === 'ALIGNMENT_PROVIDER_FAILED') {
     // A run that failed off cpu keeps its code and userInfo.provider.
-    const failed = createChunkedForcedCtcError(
-      'ALIGNMENT_PROVIDER_FAILED',
-      withoutCodePrefix(messageFromError, normalizedCode) ||
-        'Native alignment failed under an execution provider other than cpu.',
-      error
-    ) as ReturnType<typeof createChunkedForcedCtcError> & {
-      userInfo?: { provider: string };
-    };
-    failed.userInfo = providerUserInfoOf(error);
-    return failed;
+    mapped.userInfo = providerUserInfoOf(error);
   }
-
-  return createChunkedForcedCtcError(
-    'ALIGNMENT_NATIVE_UNKNOWN',
-    messageFromError ||
-      'ALIGNMENT_NATIVE_UNKNOWN: Native forced CTC alignment failed with an unknown error.',
-    error
-  );
+  return mapped;
 }
 
 interface RunAccurateChunkedForcedCtcInput {
@@ -474,8 +434,8 @@ export async function runAccurateChunkedForcedCtc(
   );
 
   if ((segmentOutInfo.segmentCount ?? 0) > 0) {
-    throw createChunkedForcedCtcError(
-      'ALIGNMENT_OPTIONS_INVALID',
+    throw sdkError(
+      'ALIGNMENT_INVALID_ARGUMENT',
       'segmentOut must be an empty offline segment buffer for chunkedForcedCtc output materialization.'
     );
   }
@@ -519,7 +479,7 @@ export async function runAccurateChunkedForcedCtc(
       textBufferId: textInBufferId,
       audioBufferId: audioInBufferId,
     }).catch((error) => {
-      throw createChunkedForcedCtcError(
+      throw sdkError(
         'ALIGNMENT_LINKER_FAILED',
         'chunkedForcedCtc failed to create alignment SegmentLinkMap.',
         error
@@ -544,7 +504,7 @@ export async function runAccurateChunkedForcedCtc(
           : 0;
       const anchorDurationUs =
         anchor.sampleRate > 0
-          ? Math.round((anchorFrameCount * 1_000_000) / anchor.sampleRate)
+          ? samplesToUs(anchorFrameCount, anchor.sampleRate)
           : 0;
 
       // Retry the same VAD anchor after skipping tag/digit-only text windows so
@@ -677,7 +637,7 @@ export async function runAccurateChunkedForcedCtc(
           );
 
           if (consecutiveNoProgress >= 3) {
-            throw createChunkedForcedCtcError(
+            throw sdkError(
               'ALIGNMENT_FORCED_CTC_STUCK',
               'chunkedForcedCtc made no cursor progress for three consecutive anchors.'
             );
@@ -718,9 +678,7 @@ export async function runAccurateChunkedForcedCtc(
             );
             const durationUs =
               anchor.sampleRate > 0
-                ? Math.round(
-                    ((endSample - startSample) * 1_000_000) / anchor.sampleRate
-                  )
+                ? samplesToUs(endSample - startSample, anchor.sampleRate)
                 : 0;
 
             const appended = await appendLiveSegment(
@@ -755,7 +713,7 @@ export async function runAccurateChunkedForcedCtc(
                 },
               },
             }).catch((error) => {
-              throw createChunkedForcedCtcError(
+              throw sdkError(
                 'ALIGNMENT_LINKER_FAILED',
                 'chunkedForcedCtc failed to materialize alignment links.',
                 error
@@ -768,10 +726,7 @@ export async function runAccurateChunkedForcedCtc(
           const fallbackEnd = anchor.endSample;
           const fallbackDurationUs =
             anchor.sampleRate > 0
-              ? Math.round(
-                  ((fallbackEnd - fallbackStart) * 1_000_000) /
-                    anchor.sampleRate
-                )
+              ? samplesToUs(fallbackEnd - fallbackStart, anchor.sampleRate)
               : 0;
 
           const appended = await appendLiveSegment(
@@ -807,7 +762,7 @@ export async function runAccurateChunkedForcedCtc(
               },
             },
           }).catch((error) => {
-            throw createChunkedForcedCtcError(
+            throw sdkError(
               'ALIGNMENT_LINKER_FAILED',
               'chunkedForcedCtc failed to materialize fallback alignment links.',
               error

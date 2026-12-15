@@ -25,27 +25,12 @@ import {
   tokenizeReferenceText,
   type TokenSpan,
 } from './normalize';
-import type {
-  LinkerErrorCode,
-  LinkerInput,
-  LinkerResultV0,
-  LinkerWarning,
-} from './types';
-
-type LinkerRuntimeError = Error & { code: LinkerErrorCode };
-
-function createLinkerError(
-  code: LinkerErrorCode,
-  message: string
-): LinkerRuntimeError {
-  const error = new Error(`${code}: ${message}`) as LinkerRuntimeError;
-  error.code = code;
-  return error;
-}
+import { sdkError } from '../../sdkError';
+import type { LinkerInput, LinkerResultV0, LinkerWarning } from './types';
 
 function assertNonEmptyString(value: string, field: string): void {
   if (typeof value !== 'string' || value.trim().length === 0) {
-    throw createLinkerError(
+    throw sdkError(
       'ALIGNMENT_LINKER_INPUT_INVALID',
       `${field} must be a non-empty string.`
     );
@@ -92,7 +77,7 @@ function asOfflineTextBufferInfo(value: unknown): OfflineTextBufferInfoLike {
   ) {
     return value as OfflineTextBufferInfoLike;
   }
-  throw createLinkerError(
+  throw sdkError(
     'ALIGNMENT_LINKER_INPUT_INVALID',
     'Linker requires offline text buffers for both reference and hypothesis inputs.'
   );
@@ -163,20 +148,20 @@ export async function runLinker(input: LinkerInput): Promise<LinkerResultV0> {
     hypothesisOfflineInfo.timestampCount == null ||
     hypothesisOfflineInfo.timestampCount <= 0
   ) {
-    throw createLinkerError(
+    throw sdkError(
       'ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS',
       'The ASR hypothesis buffer does not contain token timestamps.'
     );
   }
 
   if ((referenceOfflineInfo.utf16Length ?? 0) <= 0) {
-    throw createLinkerError(
+    throw sdkError(
       'ALIGNMENT_LINKER_INPUT_INVALID',
       'Reference text buffer is empty.'
     );
   }
   if ((hypothesisOfflineInfo.tokenCount ?? 0) <= 0) {
-    throw createLinkerError(
+    throw sdkError(
       'ALIGNMENT_LINKER_INPUT_INVALID',
       'Hypothesis token buffer is empty.'
     );
@@ -211,7 +196,7 @@ export async function runLinker(input: LinkerInput): Promise<LinkerResultV0> {
   ]);
 
   if (hypothesisTimestamps.length < hypothesisTokens.length) {
-    throw createLinkerError(
+    throw sdkError(
       'ALIGNMENT_LINKER_FAILED',
       `Hypothesis token/timestamp mismatch (${hypothesisTokens.length} tokens, ${hypothesisTimestamps.length} timestamps).`
     );
@@ -223,7 +208,7 @@ export async function runLinker(input: LinkerInput): Promise<LinkerResultV0> {
     input.language
   );
   if (refTokens.length === 0) {
-    throw createLinkerError(
+    throw sdkError(
       'ALIGNMENT_LINKER_INPUT_INVALID',
       'Reference text has no comparable tokens after normalization.'
     );
@@ -235,7 +220,7 @@ export async function runLinker(input: LinkerInput): Promise<LinkerResultV0> {
     input.language
   );
   if (hypTokens.length === 0) {
-    throw createLinkerError(
+    throw sdkError(
       'ALIGNMENT_LINKER_INPUT_INVALID',
       'Hypothesis has no comparable tokens after normalization.'
     );
@@ -243,7 +228,7 @@ export async function runLinker(input: LinkerInput): Promise<LinkerResultV0> {
 
   const anchors = toSpeechAnchors(anchorSegmentsRaw);
   if (anchors.length === 0) {
-    throw createLinkerError(
+    throw sdkError(
       'ALIGNMENT_LINKER_INPUT_INVALID',
       'Anchor segment buffer must contain at least one speech segment.'
     );
@@ -295,7 +280,7 @@ export async function runLinker(input: LinkerInput): Promise<LinkerResultV0> {
   );
 
   if (mappingUnits.length === 0) {
-    throw createLinkerError(
+    throw sdkError(
       'ALIGNMENT_LINKER_FAILED',
       'No mapping units were produced by linker alignment.'
     );
@@ -345,7 +330,7 @@ export async function runLinker(input: LinkerInput): Promise<LinkerResultV0> {
   try {
     linkMapId = await materializeLinkMap(input, mappingUnits);
   } catch (error) {
-    throw createLinkerError(
+    throw sdkError(
       'ALIGNMENT_LINKER_FAILED',
       `Failed to materialize segment link map: ${(error as Error).message}`
     );

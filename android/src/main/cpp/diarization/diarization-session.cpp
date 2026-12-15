@@ -1,4 +1,5 @@
 #include "diarization-session.h"
+#include "../common/SoReleaseNoThrow.h"
 
 #include "clean-speech-clustering.h"
 
@@ -9,15 +10,16 @@
 namespace sherpaonnx::diarization {
 namespace {
 
-bool CheckCancel(const std::atomic<bool>& flag) { return flag.load(); }
+bool CheckCancel(const ProcessOptions& options) {
+  return options.is_cancelled && options.is_cancelled();
+}
 
 }  // namespace
 
 DiarizationSession::DiarizationSession() = default;
-DiarizationSession::~DiarizationSession() { Release(); }
+DiarizationSession::~DiarizationSession() { sherpaonnx::SoReleaseNoThrow([this] { Release(); }); }
 
 void DiarizationSession::Release() {
-  requestCancel();
   segmentation_.Release();
   embedding_.Release();
   chunk_labels_.clear();
@@ -32,7 +34,6 @@ void DiarizationSession::Release() {
   last_num_samples_ = 0;
   working_sample_rate_ = 0;
   initialized_ = false;
-  clearCancel();
 }
 
 bool DiarizationSession::isInitialized() const { return initialized_; }
@@ -50,12 +51,8 @@ void DiarizationSession::setClustering(int32_t num_clusters, float threshold,
   clusterer_.setConfig(cfg);
 }
 
-void DiarizationSession::requestCancel() { cancel_.store(true); }
-void DiarizationSession::clearCancel() { cancel_.store(false); }
-
 Status DiarizationSession::Initialize(const DiarizationInitConfig& config) {
   Release();
-  clearCancel();
   provider_report_.clear();
 
   if (!(config.min_active_ratio >= 0.f && config.min_active_ratio <= 1.f)) {
@@ -147,10 +144,9 @@ ProcessResult DiarizationSession::Process(const float* mono_samples, int32_t num
   ProcessResult result;
   if (!initialized_) {
     result.status =
-        Status::Fail(kErrNotInitialized, "diarization session not initialized");
+        Status::Fail(kErrInstanceNotFound, "diarization session not initialized");
     return result;
   }
-  clearCancel();
 
   if (mono_samples == nullptr || num_samples <= 0 || sample_rate <= 0) {
     result.status =
@@ -235,7 +231,7 @@ ProcessResult DiarizationSession::Process(const float* mono_samples, int32_t num
   } else {
     const float* p = audio_data;
     for (int32_t i = 0; i < num_chunks; ++i, p += meta.window_shift) {
-      if (CheckCancel(cancel_)) {
+      if (CheckCancel(options)) {
         result.status = Status::Fail(kErrCancelled, "cancelled during segmentation");
         return result;
       }
@@ -247,7 +243,7 @@ ProcessResult DiarizationSession::Process(const float* mono_samples, int32_t num
       report("segmentation", i + 1, total_windows, 0.f, 0.45f);
     }
     if (has_last) {
-      if (CheckCancel(cancel_)) {
+      if (CheckCancel(options)) {
         result.status = Status::Fail(kErrCancelled, "cancelled during segmentation");
         return result;
       }
@@ -319,7 +315,7 @@ ProcessResult DiarizationSession::Process(const float* mono_samples, int32_t num
   int32_t valid_rows = 0;
   const int32_t total_emb = static_cast<int32_t>(sample_indexes.size());
   for (int32_t i = 0; i < total_emb; ++i) {
-    if (CheckCancel(cancel_)) {
+    if (CheckCancel(options)) {
       result.status = Status::Fail(kErrCancelled, "cancelled during embedding");
       return result;
     }
@@ -438,7 +434,7 @@ ProcessResult DiarizationSession::Recluster(int32_t num_clusters,
   ProcessResult result;
   if (!initialized_) {
     result.status =
-        Status::Fail(kErrNotInitialized, "diarization session not initialized");
+        Status::Fail(kErrInstanceNotFound, "diarization session not initialized");
     return result;
   }
   if (embedding_matrix_.rows <= 0) {

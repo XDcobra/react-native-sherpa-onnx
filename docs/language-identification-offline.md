@@ -149,6 +149,21 @@ const slid = await createLanguageId({
 });
 ```
 
+All defaults and range rules are applied once in native code, identically on Android and iOS; an option you leave out takes its default:
+
+| Option | Rule |
+| --- | --- |
+| `tailPaddings` | whole number, default -1 (the engine's own default; below -1 = default) |
+| `numThreads` | whole number, default 1 (below 1 = default) |
+| `provider` | default `'cpu'` (blank = default) |
+| `debug` | default false |
+
+An option value that is not usable rejects with `LANGUAGE_ID_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, or a value of the wrong type; so does a custom init with `customConfig` paths missing. The native init detects the model of `modelSource` itself (one call), and `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `LANGUAGE_ID_INIT_FAILED`, `LANGUAGE_ID_PROVIDER_FAILED` or `LANGUAGE_ID_OUT_OF_MEMORY`.
+
+Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: an id without a usable engine (a failed re-init included) rejects with `LANGUAGE_ID_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `LANGUAGE_ID_INSTANCE_BUSY`. Offline and live use of one engine are one registry.
+
+**Re-init and destroy while a run is going on.** An identify or label run has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A re-init waits for it, a destroy does not ([engine lifecycle](engine-lifecycle.md#destroy)).
+
 ### `slid.identify(audio, options?)` — oneshot
 
 Whole-clip offline Whisper SLID (≤ ~30 s; longer clips are truncated). Omit `segmentation` or set `mode: 'off'`. Does **not** emit `onProgress` / `onSegment`.
@@ -223,7 +238,7 @@ console.log(labeled.labeledCount, labeled.dominantLanguage);
 
 ### `slid.destroy()`
 
-Releases the native instance (joins any live workers first).
+Releases the native instance. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `LANGUAGE_ID_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `LANGUAGE_ID_DESTROYED` in JS), the live pipeline of the engine ends as `stopped`, an identify that is already running finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -333,19 +348,24 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 
 | Error code | Explanation |
 | --- | --- |
-| `LANGUAGE_ID_NOT_INITIALIZED` | Engine not created / native instance missing. |
-| `LANGUAGE_ID_ALREADY_INITIALIZED` | Duplicate init for the same instance path. |
-| `LANGUAGE_ID_INVALID_ARGUMENT` | Bad options / buffer kind / missing required fields. |
+| `LANGUAGE_ID_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, required custom paths missing), bad buffer kind / missing required fields. |
+| `LANGUAGE_ID_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `LANGUAGE_ID_DESTROYED` in JS instead (no native call). |
+| `LANGUAGE_ID_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (an identify) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `LANGUAGE_ID_BUFFER_NOT_FOUND` | Audio buffer id missing from the registry. |
+| `LANGUAGE_ID_BUFFER_KIND_MISMATCH` | The id names a buffer that is not an offline audio buffer (a live, text or segment buffer). `error.userInfo` names it: `bufferId`, `bufferRole`, `bufferKind` (the kind it is). |
 | `LANGUAGE_ID_AUDIO_BUFFER_EMPTY` | Offline audio has no samples. |
-| `LANGUAGE_ID_INIT_FAILED` | Model load / native construct failed. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `LANGUAGE_ID_INIT_FAILED` | The model could not be found, detected or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `LANGUAGE_ID_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `LANGUAGE_ID_OUT_OF_MEMORY` | A native allocation failed (`std::bad_alloc`) while loading the model or identifying. The message keeps the native text. |
 | `LANGUAGE_ID_IDENTIFY_FAILED` | Identify / label path failed. |
 | `LANGUAGE_ID_DESTROYED` | Call after `destroy()`. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'`. |
+| `SEGMENT_INVALID_STATE` | `segmentsOut` already holds segments; checked before the run, the same on both platforms. |
 | `SEGMENT_*` / `FILEIO_*` | Segment buffers / `FileSource` resolution (same as other offline features). |
+| `LANGUAGE_ID_DESTROY_FAILED` | The native release failed unexpectedly. On both platforms, a destroy that runs out of memory rejects with `LANGUAGE_ID_OUT_OF_MEMORY`. |
+| `LANGUAGE_ID_DETECT_FAILED` | `detectLanguageIdModel`: native model detection failed. |
+| `LANGUAGE_ID_FAILED` | Native identification failed in a way no more specific code covers. |
 
 ## Use case examples
 

@@ -182,3 +182,4 @@ export {
 } from './sources';
 
 export * from './lexicons';
+export { DownloadTaskErrorCode } from './sources/errors';

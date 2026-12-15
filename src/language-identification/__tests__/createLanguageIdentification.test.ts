@@ -25,23 +25,27 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/whisper-tiny',
-    assetName: 'sherpa-onnx-whisper-tiny',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async (source: any) => {
-    if (typeof source === 'string') return source;
-    return source.path ?? '/resolved/path';
-  }),
-  resolveModelFileSources: jest.fn(async (map: Record<string, any>) => {
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(map)) {
-      out[k] = v.path ?? `/resolved/${k}`;
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/whisper-tiny',
+        assetName: 'sherpa-onnx-whisper-tiny',
+      })),
+      dir: jest.fn(async (source: any) => {
+        if (typeof source === 'string') return source;
+        return source.path ?? '/resolved/path';
+      }),
+      files: jest.fn(async (map: Record<string, any>) => {
+        const out: Record<string, string> = {};
+        for (const [k, v] of Object.entries(map)) {
+          out[k] = v.path ?? `/resolved/${k}`;
+        }
+        return out;
+      }),
     }
-    return out;
-  }),
-}));
+  )
+);
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { createLanguageId, LanguageIdErrorCode } from '../index';
@@ -76,12 +80,14 @@ describe('createLanguageId', () => {
       debug: false,
     });
 
-    expect(engine.instanceId).toMatch(/^lang_id_\d+_\d+$/);
+    expect(engine.instanceId).toMatch(/^lang_id_[a-z0-9]+_\d+$/);
     expect(SherpaOnnx.initializeLanguageId).toHaveBeenCalledWith(
       engine.instanceId,
       {
-        encoder: '/models/whisper-tiny/tiny-encoder.int8.onnx',
-        decoder: '/models/whisper-tiny/tiny-decoder.int8.onnx',
+        initMode: 'auto',
+        modelDir: '/models/whisper-tiny',
+        modelType: 'auto',
+        quantization: 'int8',
         numThreads: 2,
         provider: 'cpu',
         tailPaddings: 500,
@@ -107,8 +113,12 @@ describe('createLanguageId', () => {
     expect(SherpaOnnx.initializeLanguageId).toHaveBeenCalledWith(
       engine.instanceId,
       {
-        encoder: '/custom/encoder.onnx',
-        decoder: '/custom/decoder.onnx',
+        initMode: 'custom',
+        modelType: 'whisper',
+        modelPaths: {
+          encoder: '/custom/encoder.onnx',
+          decoder: '/custom/decoder.onnx',
+        },
         numThreads: 4,
       }
     );
@@ -132,17 +142,14 @@ describe('createLanguageId', () => {
     ).rejects.toThrow(LanguageIdErrorCode.INVALID_ARGUMENT);
   });
 
-  it('rejects if model detection fails', async () => {
-    (SherpaOnnx.detectLanguageIdModel as jest.Mock).mockResolvedValue({
-      success: false,
-      error: 'No valid Whisper model found',
+  it('does not detect in JS: the native init detects the model in one call', async () => {
+    (SherpaOnnx.initializeLanguageId as jest.Mock).mockResolvedValue({
+      success: true,
     });
-
-    await expect(
-      createLanguageId({
-        modelSource: { kind: 'fs', path: '/invalid' },
-      })
-    ).rejects.toThrow(LanguageIdErrorCode.INIT_FAILED);
+    await createLanguageId({
+      modelSource: { kind: 'fs', path: '/models/whisper-tiny' },
+    });
+    expect(SherpaOnnx.detectLanguageIdModel).not.toHaveBeenCalled();
   });
 
   it('rejects if native initialization fails', async () => {
@@ -240,8 +247,20 @@ describe('createLanguageId', () => {
       await expect(
         engine.identify('live_33333333-3333-3333-3333-333333333333' as any)
       ).rejects.toThrow(LanguageIdErrorCode.INVALID_ARGUMENT);
-      await expect(engine.identify('not_even_an_id' as any)).rejects.toThrow(
+      await expect(engine.identify('' as any)).rejects.toThrow(
         LanguageIdErrorCode.INVALID_ARGUMENT
+      );
+    });
+
+    it('passes an id of any form to the native preflight, which names its kind and existence', async () => {
+      await engine.identify(
+        'txt_off_44444444-4444-4444-4444-444444444444' as any
+      );
+      expect(SherpaOnnx.identifyLanguageOffline).toHaveBeenCalledWith(
+        engine.instanceId,
+        'txt_off_44444444-4444-4444-4444-444444444444',
+        null,
+        null
       );
     });
 

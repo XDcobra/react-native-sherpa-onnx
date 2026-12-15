@@ -69,12 +69,8 @@ inline bool JniCodedInit(JNIEnv *env) {
 }
 
 namespace jni_coded_detail {
-/** Builds and throws `new <cls>(code, message)`; cleans up and leaves the error pending on failure. */
-inline void NewAndThrow(JNIEnv *env, jclass cls, jmethodID ctor, const char *code,
-                        const std::string &message) {
-  jstring jcode = NewJStringUtf8(env, code != nullptr ? code : "");
-  if (jcode == nullptr) return;  // OutOfMemoryError is pending
-  jstring jmsg = NewJStringUtf8(env, message);
+/** Consumes the two local refs, including when message allocation failed. */
+inline void ThrowWithStrings(JNIEnv *env, jclass cls, jmethodID ctor, jstring jcode, jstring jmsg) {
   if (jmsg == nullptr) {
     env->DeleteLocalRef(jcode);
     return;
@@ -86,6 +82,15 @@ inline void NewAndThrow(JNIEnv *env, jclass cls, jmethodID ctor, const char *cod
   }
   env->DeleteLocalRef(jcode);
   env->DeleteLocalRef(jmsg);
+}
+
+/** Builds and throws `new <cls>(code, message)`; cleans up and leaves the error pending on failure. */
+inline void NewAndThrow(JNIEnv *env, jclass cls, jmethodID ctor, const char *code,
+                        const std::string &message) {
+  jstring jcode = NewJStringUtf8(env, code != nullptr ? code : "");
+  if (jcode == nullptr) return;  // OutOfMemoryError is pending
+  jstring jmsg = NewJStringUtf8(env, message);
+  ThrowWithStrings(env, cls, ctor, jcode, jmsg);
 }
 
 /** Throws `new NativeCodedException(code, message, bufferId, bufferRole, bufferKind)`. */
@@ -123,6 +128,22 @@ inline void JniThrowCoded(JNIEnv *env, const char *code, const std::string &mess
   if (!JniCodedInit(env)) return;
   jni_coded_detail::NewAndThrow(env, jni_coded_detail::g_class, jni_coded_detail::g_ctor, code,
                                 message);
+}
+
+/** Last resort after a native allocation failure. Only for fixed ASCII codes and messages. */
+inline void JniThrowCodedAscii(JNIEnv *env, const char *code, const char *message) noexcept {
+  if (env == nullptr || env->ExceptionCheck()) return;
+  using namespace jni_coded_detail;
+  if (!g_ready.load(std::memory_order_acquire)) {
+    // No cached constructor from JNI_OnLoad. Leave a Java exception pending even then.
+    if (jclass cls = env->FindClass("java/lang/RuntimeException")) {
+      env->ThrowNew(cls, message);
+      env->DeleteLocalRef(cls);
+    }
+    return;
+  }
+  jstring jcode = env->NewStringUTF(code);
+  if (jcode != nullptr) ThrowWithStrings(env, g_class, g_ctor, jcode, env->NewStringUTF(message));
 }
 
 /**

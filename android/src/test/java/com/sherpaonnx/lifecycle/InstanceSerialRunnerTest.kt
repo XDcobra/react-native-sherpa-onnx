@@ -3,6 +3,7 @@ package com.sherpaonnx.lifecycle
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -111,5 +112,37 @@ class InstanceSerialRunnerTest {
     assertTrue(otherRan.await(5, TimeUnit.SECONDS))
     releaseLong.countDown()
     runner.shutdown()
+  }
+
+  @Test
+  fun aBlockQueuedBehindARunningOneIsDroppedNotLostWhenTheRunnerShutsDown() {
+    val runner = InstanceSerialRunner("test-runner")
+    val firstStarted = CountDownLatch(1)
+    val releaseFirst = CountDownLatch(1)
+    val secondRan = AtomicBoolean(false)
+    val secondDropped = CountDownLatch(1)
+    runner.run("a") {
+      firstStarted.countDown()
+      releaseFirst.await(10, TimeUnit.SECONDS)
+    }
+    assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
+    // Queued behind the running block: not handed to the pool yet.
+    assertTrue(runner.run("a", onDropped = { secondDropped.countDown() }) { secondRan.set(true) })
+    runner.shutdown()
+    releaseFirst.countDown()
+    // The block never runs, but what it held is freed: its drop handler runs.
+    assertTrue(secondDropped.await(5, TimeUnit.SECONDS))
+    assertFalse(secondRan.get())
+  }
+
+  @Test
+  fun aBlockQueuedBeforeShutdownStillRunsWhenThePoolTookIt() {
+    val runner = InstanceSerialRunner("test-runner")
+    val ran = CountDownLatch(1)
+    val dropped = AtomicBoolean(false)
+    runner.run("a", onDropped = { dropped.set(true) }) { ran.countDown() }
+    assertTrue(ran.await(5, TimeUnit.SECONDS))
+    runner.shutdown()
+    assertFalse(dropped.get())
   }
 }

@@ -1,6 +1,6 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import type { QuantizationPreference } from '../download/types';
 import type { AlignmentModelType } from './types';
 import {
@@ -15,6 +15,10 @@ import {
   readPublicLanguageRows,
 } from '../model-languages';
 import { ModelCategory } from '../download/types';
+import {
+  pickDetectPaths,
+  ALIGNMENT_DETECT_PATH_KEYS,
+} from '../detect/detectPathKeys';
 
 export { createAlignment } from './engine';
 export { ALIGNMENT_MODEL_TYPES } from './types';
@@ -102,7 +106,7 @@ export async function detectAlignmentModel(
     quantization?: QuantizationPreference;
   }
 ): Promise<AlignmentDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const raw = await SherpaOnnx.detectAlignmentModel(
     resolved.modelDir,
     options?.modelType,
@@ -134,17 +138,7 @@ export async function detectAlignmentModel(
     rawRows: readPublicLanguageRows(raw.languages),
   });
   const quantization = normalizeQuantization(raw.quantization);
-  const modelFilePath =
-    typeof raw.paths?.model === 'string' ? raw.paths.model.trim() : '';
-  const vocabFilePath =
-    typeof raw.paths?.vocab === 'string' ? raw.paths.vocab.trim() : '';
-  const paths =
-    modelFilePath.length > 0 || vocabFilePath.length > 0
-      ? {
-          ...(modelFilePath.length > 0 ? { model: modelFilePath } : {}),
-          ...(vocabFilePath.length > 0 ? { vocab: vocabFilePath } : {}),
-        }
-      : undefined;
+  const paths = pickDetectPaths(raw.paths, ALIGNMENT_DETECT_PATH_KEYS);
   return {
     success: raw.success,
     isStreaming: false,

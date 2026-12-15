@@ -22,6 +22,10 @@ class StreamingPipelineRegistryCompletionTest {
 
   @After
   fun tearDown() {
+    // A watcher polls until its worker ended: end every worker a test left running, so no watcher
+    // thread (nor anything else) outlives the test.
+    startedRunningWorkers.forEach { it.stop() }
+    startedRunningWorkers.clear()
     StreamingPipelineRegistry.clear()
     StreamingPipelineRegistry.resetCompletionPosterForTests()
   }
@@ -52,6 +56,74 @@ class StreamingPipelineRegistryCompletionTest {
     assertEquals(listOf(posterThreadName), callbackThread.toList())
     // release happens on poster thread after callback
     awaitRemoved("pipe_immediate")
+  }
+
+  private val startedRunningWorkers = CopyOnWriteArrayList<StreamingPipelineWorker>()
+
+  private fun watcherThreads(): List<Thread> =
+    Thread.getAllStackTraces().keys.filter { it.name == "pipeline-completion-watcher" && it.isAlive }
+
+  @Test
+  fun aWatcherOfALongRunningPipelineParksBetweenPollsInsteadOfSpinning() {
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val worker = RunningWorker("pipe_long_running")
+    startedRunningWorkers += worker
+    StreamingPipelineRegistry.registerAndStart(worker)
+    Thread.sleep(300) // past the short first polls
+    val watchers = watcherThreads()
+    assertTrue("the running pipeline has a watcher", watchers.isNotEmpty())
+    // A watcher that spins is runnable in (nearly) every sample; one that parks between polls is
+    // waiting in all but the instants it wakes to look at its worker.
+    var runnable = 0
+    val samples = 300
+    repeat(samples) {
+      if (watchers.any { it.state == Thread.State.RUNNABLE }) runnable++
+      Thread.sleep(5)
+    }
+    assertTrue("a watcher was runnable in $runnable of $samples samples", runnable < samples / 10)
+    StreamingPipelineRegistry.stop(worker.pipelineId)
+    awaitRemoved(worker.pipelineId)
+  }
+
+  @Test
+  fun aStopWakesTheParkedWatcherAtOnceAndTheWatcherThreadEnds() {
+    val done = CountDownLatch(1)
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val worker = RunningWorker("pipe_wake_on_stop")
+    startedRunningWorkers += worker
+    StreamingPipelineRegistry.registerAndStart(worker) { completion ->
+      assertEquals("stopped", completion.reason)
+      done.countDown()
+    }
+    Thread.sleep(1200) // the poll interval has grown to its cap
+    val startedAt = System.nanoTime()
+    StreamingPipelineRegistry.stop(worker.pipelineId)
+    assertTrue("the completion waited for the next poll", done.await(2, TimeUnit.SECONDS))
+    val tookMs = (System.nanoTime() - startedAt) / 1_000_000
+    assertTrue("a stop took ${tookMs}ms to be seen", tookMs < 150)
+    awaitRemoved(worker.pipelineId)
+    // No watcher keeps running work: every one is idle in the pool or gone.
+    assertTrue(watcherThreads().none { it.state == Thread.State.RUNNABLE })
+  }
+
+  @Test
+  fun aPipelineCompletesWhileManyOthersRun_noWatcherWaitsForAFreeThread() {
+    // More running pipelines than the common ForkJoinPool has threads: each watcher polls until its
+    // worker ends, so a shared pool would leave the last watcher queued and its completion unsent.
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val running = (1..(Runtime.getRuntime().availableProcessors() * 4 + 8)).map {
+      RunningWorker("pipe_running_$it")
+    }
+    startedRunningWorkers += running
+    running.forEach { StreamingPipelineRegistry.registerAndStart(it) }
+    val done = CountDownLatch(1)
+    StreamingPipelineRegistry.registerAndStart(RunningWorker("pipe_last")) { completion ->
+      assertEquals("stopped", completion.reason)
+      done.countDown()
+    }
+    StreamingPipelineRegistry.stop("pipe_last")
+    assertTrue("a completion waited behind the running pipelines", done.await(3, TimeUnit.SECONDS))
+    running.forEach { StreamingPipelineRegistry.stop(it.pipelineId) }
   }
 
   @Test
@@ -385,6 +457,32 @@ class StreamingPipelineRegistryCompletionTest {
 
     assertTrue(done.await(3, TimeUnit.SECONDS))
     assertEquals(listOf("stopped"), reason.toList())
+  }
+
+  @Test
+  fun aWorkerWhoseEngineWentAwayEndsAsStoppedWithoutAnError() {
+    val done = CountDownLatch(1)
+    val completions = CopyOnWriteArrayList<StreamingPipelineCompletion>()
+    StreamingPipelineRegistry.completionPoster = { block -> block() }
+    val worker = LatchRunningWorker("pipe_engine_gone")
+    StreamingPipelineRegistry.registerAndStart(worker) { c ->
+      completions.add(c)
+      done.countDown()
+    }
+    // The worker's own thread notes the end (no join) and finishes with no error recorded.
+    StreamingPipelineRegistry.noteStopped("pipe_engine_gone")
+    worker.allowFinish()
+    assertTrue(done.await(3, TimeUnit.SECONDS))
+    assertEquals(1, completions.size)
+    assertEquals("stopped", completions[0].reason)
+    assertNull(completions[0].error)
+    assertNull(completions[0].errorCode)
+  }
+
+  @Test
+  fun noteStoppedOfAnUnknownPipelineIsANoOp() {
+    StreamingPipelineRegistry.noteStopped("pipe_never_registered")
+    assertNull(StreamingPipelineRegistry.get("pipe_never_registered"))
   }
 
   @Test
