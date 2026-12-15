@@ -851,7 +851,7 @@ Sets parallel download limit for multi-asset folder layouts.
 function checkDiskSpace(requiredBytes: number): Promise<ValidationResult>;
 ```
 
-Checks available storage with safety buffer.
+Checks free space on the app documents volume, where the SDK stores downloads, with a 20% buffer. If the filesystem query fails, the check assumes zero available bytes. Insufficient space returns `DOWNLOAD_DISK_SPACE_INSUFFICIENT`.
 
 ### `getStorageBasePath()`
 

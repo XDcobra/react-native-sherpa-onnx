@@ -1,12 +1,7 @@
 import { reportProgress } from '../pipeline/operationProgress';
 import { DownloadTaskErrorCode } from './sources/errors';
 import { sdkError } from '../sdkError';
-import {
-  DocumentDirectoryPath,
-  exists,
-  readDir,
-  stat,
-} from '@dr.pogodin/react-native-fs';
+import { exists, getFSInfo, readDir, stat } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { removeFileTree } from './removeFileTree';
 import { ACTIVE_TEMP_DIR_TOKEN, getSourceModelsBaseDir } from './paths';
@@ -306,15 +301,14 @@ export async function resolveActualModelDir(
 
 export async function getAvailableDiskSpace(): Promise<number> {
   try {
-    const dirExists = await exists(DocumentDirectoryPath);
-    if (dirExists) {
-      return 10 * 1024 * 1024 * 1024;
-    }
+    // Model and lexicon downloads both live under DocumentDirectoryPath.
+    const { freeSpace } = await getFSInfo();
+    return freeSpace;
   } catch (error) {
     console.warn('Failed to check disk space:', error);
+    // No capacity can be assumed if the filesystem query fails.
+    return 0;
   }
-
-  return 10 * 1024 * 1024 * 1024;
 }
 
 export async function checkDiskSpace(
@@ -322,6 +316,13 @@ export async function checkDiskSpace(
 ): Promise<ValidationResult> {
   try {
     const available = await getAvailableDiskSpace();
+    if (!Number.isFinite(available) || available < 0) {
+      return new ValidationResult(
+        false,
+        'DOWNLOAD_DISK_SPACE_INSUFFICIENT',
+        'Filesystem reported invalid free space'
+      );
+    }
     const buffer = requiredBytes * 0.2;
     const totalRequired = requiredBytes + buffer;
 
