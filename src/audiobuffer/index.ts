@@ -1592,8 +1592,10 @@ export async function ingestFileToLiveAudioBuffer(
       progressSubscription?.remove();
       throw sdkAbortError('DECODE_CANCELLED');
     }
+    // Attached after the native start resolved (below): an abort during the start would be an
+    // early cancel, which the native operation lease of the ingest ignores, so the ingest would
+    // run to its end although the caller aborted.
     abortHandler = requestCancel;
-    options.signal.addEventListener('abort', abortHandler);
   }
 
   let ingestId: string;
@@ -1611,9 +1613,6 @@ export async function ingestFileToLiveAudioBuffer(
   } catch (err) {
     // The ingest never started: nothing will complete it, so release the wiring here.
     progressSubscription?.remove();
-    if (abortHandler && options?.signal) {
-      options.signal.removeEventListener('abort', abortHandler);
-    }
     throw err;
   }
 
@@ -1673,6 +1672,13 @@ export async function ingestFileToLiveAudioBuffer(
       if (cancelRequested) onCancelRequested();
     }
   );
+
+  // The native operation exists now, so a cancel reaches it. An abort that came during the start
+  // is applied at once (after `done` is wired, so its bounded settle fallback is armed).
+  if (abortHandler && options?.signal) {
+    options.signal.addEventListener('abort', abortHandler);
+    if (options.signal.aborted) requestCancel();
+  }
 
   return {
     ingestId,

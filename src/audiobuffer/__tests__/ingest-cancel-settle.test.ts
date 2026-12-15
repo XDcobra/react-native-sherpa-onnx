@@ -146,4 +146,49 @@ describe('ingestFileToLiveAudioBuffer cancel settles on the native event', () =>
       totalFramesIngested: 5,
     });
   });
+
+  it('an abort during the native start is not lost: cancelDecode is called once the start resolved', async () => {
+    const ac = new AbortController();
+    let resolveStart: (v: { ingestId: string }) => void = () => {};
+    mockNative.startFileIngestToLiveBuffer.mockReturnValue(
+      new Promise((resolve) => {
+        resolveStart = resolve;
+      })
+    );
+    const pending = ingestFileToLiveAudioBuffer(liveBufferId as any, source, {
+      signal: ac.signal,
+    });
+    ac.abort();
+    // An early cancel would be dropped by the native operation lease: nothing is sent yet.
+    expect(mockNative.cancelDecode).not.toHaveBeenCalled();
+    resolveStart({ ingestId: 'i1' });
+    const handle = await pending;
+    expect(mockNative.cancelDecode).toHaveBeenCalledTimes(1);
+    expect(mockNative.cancelDecode).toHaveBeenCalledWith(opIdOf());
+    const result = handle.done.catch((e) => e);
+    emit('decodeComplete', { operationId: opIdOf(), success: true });
+    await expect(result).resolves.toMatchObject({
+      code: 'DECODE_CANCELLED',
+      name: 'AbortError',
+    });
+  });
+
+  it('an abort during the start that never gets a native event still settles done after the bounded wait', async () => {
+    const ac = new AbortController();
+    let resolveStart: (v: { ingestId: string }) => void = () => {};
+    mockNative.startFileIngestToLiveBuffer.mockReturnValue(
+      new Promise((resolve) => {
+        resolveStart = resolve;
+      })
+    );
+    const pending = ingestFileToLiveAudioBuffer(liveBufferId as any, source, {
+      signal: ac.signal,
+    });
+    ac.abort();
+    resolveStart({ ingestId: 'i1' });
+    const handle = await pending;
+    const result = handle.done.catch((e) => e);
+    jest.advanceTimersByTime(6000);
+    await expect(result).resolves.toMatchObject({ code: 'DECODE_CANCELLED' });
+  });
 });
