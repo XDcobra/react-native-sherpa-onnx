@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -152,7 +153,9 @@ describe('offline STT init: the bridges only convert', () => {
       'android/src/main/java/com/sherpaonnx/stt/pipeline/SttOfflineLivePipelineWorker.kt'
     );
     expect(`${kotlin}\n${worker}`).not.toMatch(
-      /NativeInstanceGate|gateKey|releaseWhenIdle|ConcurrentHashMap<String, SttEngineInstance>|\bready\b/
+      bannedInstanceState(
+        /ConcurrentHashMap<String, SttEngineInstance>|\bready\b/
+      )
     );
     expect(`${ios}\n${jni}`).not.toMatch(
       /g_stt_instances|g_stt_mutex|SttInstanceState/

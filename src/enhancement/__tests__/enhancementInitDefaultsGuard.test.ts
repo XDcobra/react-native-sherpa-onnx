@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -189,7 +190,7 @@ describe('enhancement init: the bridges only convert', () => {
       /g_(online_)?enhancement_engines\.get\(|g_(offline|online)\.get\(/
     );
     expect(`${kotlin}\n${offlineWorker}\n${onlineWorker}`).not.toMatch(
-      /NativeInstanceGate|gateKey|releaseWhenIdle|instances\[|onlineInstances|ConcurrentHashMap/
+      bannedInstanceState(/instances\[|onlineInstances|ConcurrentHashMap/)
     );
   });
 

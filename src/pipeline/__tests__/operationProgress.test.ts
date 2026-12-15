@@ -20,6 +20,7 @@ import {
   cancelNativeOperation,
   nextOperationId,
   sdkAbortError,
+  shapeNativeCancel,
   withNativeOperation,
 } from '../operationProgress';
 
@@ -278,10 +279,6 @@ describe('withNativeOperation', () => {
 });
 
 describe('shapeNativeCancel', () => {
-  const { shapeNativeCancel, sdkAbortError } = jest.requireActual(
-    '../operationProgress'
-  );
-
   it('turns a native cancelled rejection into an AbortError that keeps message and cause', () => {
     const native = Object.assign(new Error('TTS_CANCELLED: stopped'), {
       code: 'TTS_CANCELLED',

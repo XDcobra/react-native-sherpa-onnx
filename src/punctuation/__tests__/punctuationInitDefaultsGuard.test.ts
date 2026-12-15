@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -237,7 +238,7 @@ describe('punctuation init: the bridges only convert', () => {
     );
     expect(
       `${offlineKt}\n${onlineKt}\n${offlineWorker}\n${onlineWorker}`
-    ).not.toMatch(/NativeInstanceGate|gateKey|releaseWhenIdle|InstanceIds/);
+    ).not.toMatch(bannedInstanceState(/InstanceIds/));
   });
 
   it('a worker ends quietly as stopped when its engine is destroyed or re-initialized', () => {

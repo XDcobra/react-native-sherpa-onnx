@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -191,7 +192,9 @@ describe('diarization init: the bridges only convert', () => {
       /LookupDiarization|LookupStreamingDiarization|g_diarization_instances|g_streaming_diarization_instances|g_diarization_mutex/
     );
     expect(`${kotlin}\n${worker}`).not.toMatch(
-      /NativeInstanceGate|ConcurrentHashMap|InstanceSerialRunner|streamingSampleRates|optDouble|nativeHasStreamingDiarization/
+      bannedInstanceState(
+        /ConcurrentHashMap|InstanceSerialRunner|streamingSampleRates|optDouble|nativeHasStreamingDiarization/
+      )
     );
     expect(jni).not.toMatch(
       /g_diarization_instances|g_streaming_diarization_instances|LookupDiarization|LookupStreamingDiarization/

@@ -21,6 +21,18 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 /** One default of a model kind ("512 for silero_vad"). */
 export type KindDefault = { constant: string; kind: string };
 
+/**
+ * The Kotlin instance gates the shared native lease registry replaced; no bridge of a migrated
+ * feature names them again. `extra` adds the feature's own banned names.
+ */
+export function bannedInstanceState(extra?: RegExp): RegExp {
+  return new RegExp(
+    `NativeInstanceGate|gateKey|releaseWhenIdle${
+      extra ? `|${extra.source}` : ''
+    }`
+  );
+}
+
 export type InitDefaultsSpec = {
   /** Repo path of the C++ defaults header (`static constexpr <type> kName = value;`). */
   header: string;

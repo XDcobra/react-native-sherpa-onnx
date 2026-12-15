@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -149,7 +150,7 @@ describe('kws init: the bridges only convert', () => {
     expect(jni).toContain('JniInitializeEngine<');
     expect(jni).toContain('JniUnloadEngine(env, g_kws');
     expect(`${kotlin}\n${worker}`).not.toMatch(
-      /NativeInstanceGate|gateKey|releaseWhenIdle|ConcurrentHashMap|InstanceSerialRunner/
+      bannedInstanceState(/ConcurrentHashMap|InstanceSerialRunner/)
     );
   });
 

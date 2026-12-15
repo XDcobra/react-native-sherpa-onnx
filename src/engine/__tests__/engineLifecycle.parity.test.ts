@@ -68,16 +68,6 @@ describe('engine lifecycle parity', () => {
     }
   });
 
-  it('keeps no hand-written destroyed flag outside the listed exceptions', () => {
-    const offenders = sources().filter(
-      (rel) =>
-        rel !== 'engine/engineLifecycle.ts' &&
-        !(rel in OWN_DESTROY_FLAG) &&
-        /\blet\s+(?:destroyed|isDestroyed|released)\b/.test(read(rel))
-    );
-    expect(offenders).toEqual([]);
-  });
-
   it('lists only exceptions that still keep their own flag', () => {
     for (const file of Object.keys(OWN_DESTROY_FLAG)) {
       expect({
@@ -149,7 +139,7 @@ describe('engine lifecycle parity', () => {
     }
   });
 
-  it('bans a hand-written destroyed flag under any name', () => {
+  it('keeps no hand-written destroyed flag under any name outside the listed exceptions', () => {
     const offenders = sources().filter(
       (rel) =>
         rel !== 'engine/engineLifecycle.ts' &&

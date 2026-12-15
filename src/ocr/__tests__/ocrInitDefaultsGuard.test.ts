@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -123,7 +124,7 @@ describe('ocr init: the bridges only convert', () => {
       /OcrEngineRegistry|nativeLoad|ApplyPathOverrides/
     );
     expect(kotlin).not.toMatch(
-      /NativeInstanceGate|gateKey|releaseWhenIdle|ConcurrentHashMap|sentinel|InitModeModelPathsParser/
+      bannedInstanceState(/ConcurrentHashMap|sentinel|InitModeModelPathsParser/)
     );
   });
 

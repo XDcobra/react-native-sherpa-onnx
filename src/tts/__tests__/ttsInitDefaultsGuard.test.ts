@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  bannedInstanceState,
   expectInitBridgeKeysMatch,
   expectInitDefaultsMatch,
 } from '../../../test/jest/initDefaultsGuard';
@@ -168,7 +169,9 @@ describe('TTS init and generation: the bridges only convert', () => {
     expect(jni).toContain('g_tts.remove(');
     expect(`${ios}\n${jni}`).not.toMatch(/g_tts(_engines)?\.get\(/);
     expect(kotlin).not.toMatch(
-      /NativeInstanceGate|gateKey|releaseWhenIdle|ConcurrentHashMap<String, TtsEngineInstance>|\bready\b/
+      bannedInstanceState(
+        /ConcurrentHashMap<String, TtsEngineInstance>|\bready\b/
+      )
     );
     expect(`${ios}\n${jni}`).not.toMatch(
       /g_tts_instances|g_tts_mutex|TtsInstanceState|engineMutex/
