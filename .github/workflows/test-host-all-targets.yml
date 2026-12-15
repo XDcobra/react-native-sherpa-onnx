@@ -31,9 +31,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # test/cpp/CMakeLists.txt always declares document_host_test, which needs pugixml.
-      - name: Init pugixml
-        run: git submodule update --init third_party/pugixml
+      # test/cpp/CMakeLists.txt always declares document_host_test (needs pugixml) and
+      # native_run_exception_test (its wrappers include sherpa-onnx/c-api/c-api.h from the
+      # sherpa-onnx submodule; its fake engine replaces the library, so no host library is needed).
+      # The ORT headers come from CMake (file(DOWNLOAD), version from the tracked
+      # third_party/onnxruntime_prebuilt/VERSIONS), so that directory needs no submodule.
+      - name: Init the submodules the always-built targets include
+        run: git submodule update --init --depth 1 third_party/pugixml third_party/sherpa-onnx
 
       - name: Install build deps
         run: |
