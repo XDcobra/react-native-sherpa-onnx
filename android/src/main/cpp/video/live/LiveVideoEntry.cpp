@@ -99,7 +99,12 @@ Status LiveVideoEntry::SetCodecConfig(VideoCodec codec,
     }
     auto st = spool_.Open(cacheDir_, id_, track_, opts_.spool,
                          audio_ ? &*audio_ : nullptr);
-    (void)st;
+    if (!st.ok) {
+      EmitLocked("spoolError", CountsJsonLocked(true));
+    } else {
+      // A low-space fallback may already have queued an error during Open.
+      EmitSpoolEventsLocked();
+    }
   }
   return Status::Ok();
 }

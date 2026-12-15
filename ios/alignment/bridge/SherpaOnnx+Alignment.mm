@@ -1,4 +1,6 @@
 #include "alignment/AlignmentJsValue.h"
+#include "alignment/AlignmentOfflineInput.h"
+#include "alignment/alignment-options.h"
 #include "common/DetectResultValue.h"
 #include "SoValueObjC.h"
 #import "../../SherpaOnnx.h"
@@ -21,6 +23,7 @@
 
 #include <atomic>
 #import <React/RCTLog.h>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -161,17 +164,6 @@ static std::vector<std::vector<std::string>> mapUnitsToAnchorsMonotonicWeight(
   return out;
 }
 
-static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
-    NSString *audioBufferId,
-    double startSample,
-    double sampleCount) {
-  sherpaonnx::alignment::bridge::PcmSliceDescriptor descriptor;
-  descriptor.audioBufferId =
-      (audioBufferId != nil) ? std::string([audioBufferId UTF8String]) : std::string();
-  descriptor.startSample = static_cast<int32_t>(startSample);
-  descriptor.sampleCount = static_cast<int32_t>(sampleCount);
-  return descriptor;
-}
 
 }  // namespace
 
@@ -441,6 +433,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
         reject(kSegmentErrInvalidArgument, @"mode=vad supports only sentence or word granularity", nil);
         return;
       }
+
       sherpa_onnx::alignment::AlignmentResult result;
       std::vector<SegRecord> records;
       if (modeStr == "proportional") {
@@ -607,10 +600,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
 {
   // The codegen struct is only valid for the duration of this call; copy
   // everything needed before the async block.
-  const auto descriptor = pcmSliceFromCodegen(
-      pcm.audioBufferId(),
-      pcm.startSample(),
-      pcm.sampleCount());
+  NSString *pcmBufferId = [pcm.audioBufferId() copy];
+  const double pcmStart = pcm.startSample();
+  const double pcmCount = pcm.sampleCount();
   SherpaOnnxRunInference(@"alignment", instanceId, ^{
     // The instance first, under a lease for the whole run.
     AlignmentLease engine = AcquireAlignmentOrReject(instanceId, reject);
@@ -634,73 +626,27 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                nil);
         return;
       }
-      if (!std::isfinite(sampleRate) || sampleRate <= 0.0) {
+      if (!std::isfinite(sampleRate) || sampleRate < 1 ||
+          sampleRate > std::numeric_limits<int32_t>::max()) {
         reject(kAlignmentErrNativeAccurateFailed,
                @"sampleRate must be positive.",
                nil);
         return;
       }
 
-      if (descriptor.audioBufferId.rfind("off_", 0) != 0) {
-        reject(kAlignmentErrAnchorOutOfRange,
-               @"pcm.audioBufferId must reference an offline audio buffer.",
-               nil);
-        return;
-      }
-
-      int bufferSampleRate = 0;
-      int bufferNumSamples = 0;
-      std::string metaErrCode;
-      std::string metaErrMsg;
-      if (!pa_get_offline_metadata(
-              descriptor.audioBufferId,
-              &bufferSampleRate,
-              &bufferNumSamples,
-              &metaErrCode,
-              &metaErrMsg)) {
-        reject(kAlignmentErrAnchorOutOfRange,
-               @"pcm.audioBufferId was not found.",
-               nil);
-        return;
-      }
-
-      const int requestedSampleRate = static_cast<int>(sampleRate);
-      if (bufferSampleRate != requestedSampleRate) {
-        reject(kAlignmentErrAnchorOutOfRange,
-               @"sampleRate mismatch for pcm slice.",
-               nil);
-        return;
-      }
-
-      const int64_t endExclusive =
-          static_cast<int64_t>(descriptor.startSample) +
-          static_cast<int64_t>(descriptor.sampleCount);
-      if (descriptor.startSample < 0 || descriptor.sampleCount <= 0 ||
-          endExclusive > static_cast<int64_t>(bufferNumSamples)) {
-        reject(kAlignmentErrAnchorOutOfRange,
-               @"pcm slice must be within offline buffer bounds.",
-               nil);
-        return;
-      }
-
+      using namespace sherpaonnx::alignment;
+      const auto bufferId = Utf8FromNSString([pcmBufferId
+          stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]);
+      const int sliceEnd = ValidatePcmSlice(bufferId, pcmStart, pcmCount);
       PaOfflineSampleView pcmView;
-      std::string sliceErrCode;
-      std::string sliceErrMsg;
-      const int sliceEnd = descriptor.startSample + descriptor.sampleCount;
-      if (!pa_acquire_offline_sample_view(
-              descriptor.audioBufferId, descriptor.startSample, sliceEnd, &pcmView, &sliceErrCode,
-              &sliceErrMsg)) {
-        // Missing: ALIGNMENT_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
-        SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_BUFFER_NOT_FOUND",
-                                                     descriptor.audioBufferId, sliceErrCode,
-                                                     sliceErrMsg),
-                         reject);
+      if (SoRejectIfFailed(AcquireAlignmentAudio(bufferId,
+                                                static_cast<int>(pcmStart), sliceEnd, &pcmView),
+                           reject)) {
         return;
       }
-      if (pcmView.count == 0 || pcmView.data == nullptr) {
-        reject(kAlignmentErrAnchorOutOfRange,
-               @"failed to resolve pcm slice from offline buffer.",
-               nil);
+
+      if (pcmView.sampleRate != static_cast<int>(sampleRate)) {
+        reject(kAlignmentErrAnchorOutOfRange, @"sampleRate mismatch for pcm slice.", nil);
         return;
       }
 
@@ -711,7 +657,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             textStr,
             pcmView.data,
             pcmView.count,
-            requestedSampleRate,
+            pcmView.sampleRate,
             granularityStr);
       } catch (const std::bad_alloc &) {
         throw;  // keep the out-of-memory mapping of the outer catch
@@ -754,10 +700,9 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
 {
   // The codegen struct is only valid for the duration of this call; copy
   // everything needed before the async block.
-  const auto descriptor = pcmSliceFromCodegen(
-      pcm.audioBufferId(),
-      pcm.startSample(),
-      pcm.sampleCount());
+  NSString *pcmBufferId = [pcm.audioBufferId() copy];
+  const double pcmStart = pcm.startSample();
+  const double pcmCount = pcm.sampleCount();
   SherpaOnnxRunInference(@"alignment", instanceId, ^{
     // The instance first, under a lease for the whole run.
     AlignmentLease engine = AcquireAlignmentOrReject(instanceId, reject);
@@ -780,76 +725,29 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
                nil);
         return;
       }
-      if (!std::isfinite(sampleRate) || sampleRate <= 0.0) {
+      if (!std::isfinite(sampleRate) || sampleRate < 1 ||
+          sampleRate > std::numeric_limits<int32_t>::max()) {
         reject(kAlignmentErrForcedCtcFailed,
                @"sampleRate must be positive.",
                nil);
         return;
       }
 
-      if (descriptor.audioBufferId.rfind("off_", 0) != 0) {
-        reject(kAlignmentErrAnchorOutOfRange,
-               @"pcm.audioBufferId must reference an offline audio buffer.",
-               nil);
-        return;
-      }
-
-      int bufferSampleRate = 0;
-      int bufferNumSamples = 0;
-      std::string metaErrCode;
-      std::string metaErrMsg;
-      if (!pa_get_offline_metadata(
-              descriptor.audioBufferId,
-              &bufferSampleRate,
-              &bufferNumSamples,
-              &metaErrCode,
-              &metaErrMsg)) {
-        reject(kAlignmentErrAnchorOutOfRange,
-               @"pcm.audioBufferId was not found.",
-               nil);
-        return;
-      }
-
-      const int requestedSampleRate = static_cast<int>(sampleRate);
-      if (bufferSampleRate != requestedSampleRate) {
-        reject(kAlignmentErrAnchorOutOfRange,
-               @"sampleRate mismatch for pcm slice.",
-               nil);
-        return;
-      }
-
-      const int64_t endExclusive =
-          static_cast<int64_t>(descriptor.startSample) +
-          static_cast<int64_t>(descriptor.sampleCount);
-      if (descriptor.startSample < 0 || descriptor.sampleCount <= 0 ||
-          endExclusive > static_cast<int64_t>(bufferNumSamples)) {
-        reject(kAlignmentErrAnchorOutOfRange,
-               @"pcm slice must be within offline buffer bounds.",
-               nil);
-        return;
-      }
-
+      using namespace sherpaonnx::alignment;
+      const auto bufferId = Utf8FromNSString([pcmBufferId
+          stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]);
+      const int sliceEnd = ValidatePcmSlice(bufferId, pcmStart, pcmCount);
       PaOfflineSampleView pcmView;
-      std::string sliceErrCode;
-      std::string sliceErrMsg;
-      const int sliceEnd = descriptor.startSample + descriptor.sampleCount;
-      if (!pa_acquire_offline_sample_view(
-              descriptor.audioBufferId, descriptor.startSample, sliceEnd, &pcmView, &sliceErrCode,
-              &sliceErrMsg)) {
-        // Missing: ALIGNMENT_BUFFER_NOT_FOUND; a file changed in place keeps its audio code.
-        SoRejectIfFailed(so_offline_audio_view_error("ALIGNMENT_BUFFER_NOT_FOUND",
-                                                     descriptor.audioBufferId, sliceErrCode,
-                                                     sliceErrMsg),
-                         reject);
-        return;
-      }
-      if (pcmView.count == 0 || pcmView.data == nullptr) {
-        reject(kAlignmentErrAnchorOutOfRange,
-               @"failed to resolve pcm slice from offline buffer.",
-               nil);
+      if (SoRejectIfFailed(AcquireAlignmentAudio(bufferId,
+                                                static_cast<int>(pcmStart), sliceEnd, &pcmView),
+                           reject)) {
         return;
       }
 
+      if (pcmView.sampleRate != static_cast<int>(sampleRate)) {
+        reject(kAlignmentErrAnchorOutOfRange, @"sampleRate mismatch for pcm slice.", nil);
+        return;
+      }
       const std::string effectiveGranularity =
           (granularityStr == "character") ? "word" : granularityStr;
 
@@ -860,7 +758,7 @@ static sherpaonnx::alignment::bridge::PcmSliceDescriptor pcmSliceFromCodegen(
             windowTextStr,
             pcmView.data,
             pcmView.count,
-            requestedSampleRate,
+            pcmView.sampleRate,
             effectiveGranularity,
             languageStr);
       } catch (const std::bad_alloc &) {

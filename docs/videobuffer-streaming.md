@@ -165,7 +165,7 @@ Fresh metadata of a live (or offline) buffer: use it for a snapshot later than t
 | `frameCount` | Frames currently in the **window** (ring + spool). |
 | `totalFramesWritten` | Session total, including the evicted prefix. |
 | `ringEvictedFrames` | Frames that left the RAM ring. |
-| `hasActiveSpool` | `true` when retention is not `'none'`. |
+| `hasActiveSpool` | `true` once the requested spool opens and while it remains usable. |
 | `liveEdgeUs` | Where the latest video frame ends: its PTS plus one frame interval (the shortest step among the latest frames, at most the nominal one). A gap in the picture or the B-frame order does not move it past the latest frame. `seekableEndUs` is the same while the ring holds the latest frame. After finalize it is the buffer's one end: the preview's duration, `seekableEndUs`, an export's end and frame sampling to the end all use it. |
 | `seekableStartUs` / `seekableEndUs` | Currently seekable window (µs). |
 | `decoder` | The codec decision for the buffer's frames (`CodecDecision`, see [codecs.md](codecs.md)), when one was made. |
@@ -341,8 +341,8 @@ Live video does **not** push pixels to JS. Subscribe with `subscribeLiveVideoBuf
 | --- | --- | --- | --- |
 | `packetsAppended` | `liveEdgeUs`, `frameCount`, `totalFramesWritten` | A frame entered the buffer | Not for the frames before the first keyframe. |
 | `gopCommitted` | `liveEdgeUs`, `frameCount` | A GOP is complete: the next keyframe arrived, or the buffer was finalized | |
-| `spoolOverflow` | `totalFramesWritten` | A `maxDuration` spool deleted its oldest data, or the spool writer fell behind and dropped packets up to the next keyframe | `seekableStartUs` moves forward. |
-| `spoolError` | — | Spool I/O failed | A later call may reject with `VIDEO_SPOOL_IO`. |
+| `spoolOverflow` | `totalFramesWritten` | A `maxDuration` spool deleted its oldest data | `seekableStartUs` moves forward. |
+| `spoolError` | `totalFramesWritten` | The spool failed to open or write packets | Recording continues in the ring. A later spool read may reject with `VIDEO_SPOOL_IO`. |
 | `finished` | `frameCount` | After a successful finalize (after the last `gopCommitted`) | |
 | `audioTapGap` | `sampleIndex`, `mediaTimeUs`, `skippedUs` | The [audio tap](#live-audio-tap) skipped audio the buffer had dropped | |
 

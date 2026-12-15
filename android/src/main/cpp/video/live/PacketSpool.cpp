@@ -19,7 +19,6 @@ namespace {
 constexpr uint32_t kFileMagic = 0x56425350;  // VBSP
 constexpr uint32_t kRecMagic = 0x56425243;   // VBRC
 constexpr uint32_t kVersion = 2;
-constexpr size_t kMaxQueue = 64;
 
 bool WriteU32(FileIo& io, int fd, int64_t* off, uint32_t v) {
   uint8_t b[4] = {static_cast<uint8_t>(v), static_cast<uint8_t>(v >> 8),
@@ -286,49 +285,6 @@ Status PacketSpool::Enqueue(const EncodedPacket& pkt) {
   if (!active_) {
     return Status::Ok();
   }
-  if (overflow_) {
-    if ((pkt.flags & kSampleKey) == 0) {
-      return Status::Ok();
-    }
-    overflow_ = false;
-    EncodedPacket d = pkt;
-    d.flags |= kSampleDiscontinuity;
-    // fall through and write
-    EncodedPacket toWrite = d;
-    if (segments_.empty()) {
-      return Status::Fail(kErrSpoolIo, "no segment");
-    }
-    auto& seg = segments_.back();
-    int64_t off = seg.bytes;
-    auto st = WriteRecord(seg.fd, toWrite, &off);
-    if (!st.ok) {
-      events_.push_back({"spoolError", st.errorMessage});
-      active_ = false;
-      return Status::Ok();
-    }
-    if (seg.count == 0) {
-      seg.startUs = toWrite.ptsUs;
-    }
-    offsets_.push_back(seg.bytes);
-    segmentOf_.push_back(firstSegmentNo_ +
-                         static_cast<int>(segments_.size() - 1));
-    seg.bytes = off;
-    seg.count++;
-    ++nextPres_;
-    if (range_.endUs == 0 && range_.startUs == 0) {
-      range_.startUs = toWrite.ptsUs;
-      range_.endUs = toWrite.ptsUs;
-    }
-    range_.endUs = std::max(range_.endUs, toWrite.ptsUs);
-    EvictLocked();
-    return Status::Ok();
-  }
-  if (queue_.size() >= kMaxQueue) {
-    overflow_ = true;
-    events_.push_back({"spoolOverflow", "queue"});
-    VIDEO_LOGW("video.spool overflow");
-    return Status::Ok();
-  }
   if (segments_.empty()) {
     return Status::Fail(kErrSpoolIo, "no segment");
   }
@@ -500,72 +456,6 @@ void PacketSpool::CloseAndDelete() {
   audioSegmentOf_.clear();
   firstSegmentNo_ = nextSegmentNo_;
   active_ = false;
-}
-
-bool PacketSpool::Recover() {
-  std::lock_guard<std::mutex> lock(mu_);
-  if (segments_.empty()) {
-    return false;
-  }
-  auto& io = DefaultFileIo();
-  auto& seg = segments_.back();
-  int64_t off = 0;
-  uint32_t magic = 0, ver = 0;
-  if (!ReadU32(io, seg.fd, &off, &magic) || magic != kFileMagic ||
-      !ReadU32(io, seg.fd, &off, &ver)) {
-    return false;
-  }
-  uint32_t codec = 0, w = 0, h = 0, clen = 0;
-  ReadU32(io, seg.fd, &off, &codec);
-  ReadU32(io, seg.fd, &off, &w);
-  ReadU32(io, seg.fd, &off, &h);
-  ReadU32(io, seg.fd, &off, &clen);
-  off += clen;
-  if (ver >= 2) {
-    uint32_t hasAudio = 0;
-    ReadU32(io, seg.fd, &off, &hasAudio);
-    if (hasAudio) {
-      uint32_t ac = 0, sr = 0, ch = 0, elen = 0;
-      ReadU32(io, seg.fd, &off, &ac);
-      ReadU32(io, seg.fd, &off, &sr);
-      ReadU32(io, seg.fd, &off, &ch);
-      ReadU32(io, seg.fd, &off, &elen);
-      off += elen;
-    }
-  }
-  int64_t lastGood = off;
-  int64_t lastGop = off;
-  while (true) {
-    int64_t rec = off;
-    uint32_t rm = 0, len = 0, flags = 0, crc = 0;
-    int64_t pts = 0, dts = 0;
-    if (!ReadU32(io, seg.fd, &off, &rm) || rm != kRecMagic ||
-        !ReadU32(io, seg.fd, &off, &len) || !ReadI64(io, seg.fd, &off, &pts) ||
-        !ReadI64(io, seg.fd, &off, &dts) || !ReadU32(io, seg.fd, &off, &flags) ||
-        !ReadU32(io, seg.fd, &off, &crc)) {
-      break;
-    }
-    std::vector<uint8_t> payload(len);
-    if (len > 0) {
-      if (io.Pread(seg.fd, payload.data(), len, off) != static_cast<int64_t>(len)) {
-        break;
-      }
-      if (Crc32(payload.data(), payload.size()) != crc) {
-        break;
-      }
-      off += len;
-    }
-    lastGood = off;
-    if (flags & kSampleKey) {
-      lastGop = rec;
-    }
-    (void)lastGop;
-  }
-  DefaultFileIo().Ftruncate(seg.fd, lastGood);
-  seg.bytes = lastGood;
-  VIDEO_LOGI("video.spool recover truncated to %lld",
-             static_cast<long long>(lastGood));
-  return true;
 }
 
 }  // namespace video

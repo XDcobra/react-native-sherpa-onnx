@@ -16,6 +16,8 @@ The native init (the first one of an id and every later one) does these steps, i
 4. **Drain.** The init waits for the uses of the old engine, and for every pending release of the module's registry (the engine of a destroyed id, also while it is still in use; the old engine of another re-init; an engine that a destroy discarded while its init ran), to end, at most 10 s together. Once the init reaches the front of the load queue, it checks for pending releases again under the same deadline, before releasing the old engine. A wait that times out rejects with `<MOD>_INSTANCE_BUSY`; nothing is released or loaded, the engine is as it was. This drain timeout is the only way an init from JS ends as busy.
 5. **Release, then load.** The old engine is released and only then the new one is loaded, so two copies of a model never coexist (a large model next to the old one could exhaust the memory of a low-RAM phone). Loads of one registry run one after the other.
 
+Model selection errors use consistent wording for missing custom paths, missing auto model folders, and invalid model types. Detection errors include details from the model detector when available.
+
 When the load of a re-init fails the id stays registered without an engine: every call on it rejects with `<MOD>_INSTANCE_NOT_FOUND` until an init succeeds or the id is destroyed. A failed first init leaves no id behind.
 
 ## Destroy

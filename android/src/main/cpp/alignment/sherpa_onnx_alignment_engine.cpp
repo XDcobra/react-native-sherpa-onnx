@@ -1,3 +1,4 @@
+#include "alignment-options.h"
 #include "sherpa_onnx_alignment_engine.hpp"
 #include "../common/SoError.h"
 #include "ort/OomInjection.h"
@@ -751,8 +752,8 @@ static void AssertGranularity(
     const std::string& mode,
     const std::string& granularity) {
   if (mode == "aligned") {
-    if (!IsSentenceGranularity(granularity) && !IsWordGranularity(granularity) &&
-        !IsCharacterGranularity(granularity)) {
+    if (!granularity.empty() &&
+        !sherpaonnx::alignment::IsNormalizedAlignmentGranularity(granularity)) {
       throw std::runtime_error(
           "Alignment granularity must be sentence, word, or character");
     }

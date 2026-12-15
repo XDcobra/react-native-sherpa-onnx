@@ -343,6 +343,8 @@ An option value that is not usable rejects with `TTS_INVALID_ARGUMENT` naming th
 
 **ZipVoice without a vocoder.** A distill pack (encoder and decoder, no vocoder) is not supported; the message says so and names the fix. With `initMode: 'auto'` it rejects with `TTS_INIT_FAILED`; a custom init with encoder and decoder but no vocoder rejects with `TTS_INVALID_ARGUMENT`.
 
+Zipvoice initialization checks for 800 MiB of available memory when the platform reports a budget. On iOS this uses the current app process limit. A lower budget rejects with `TTS_OUT_OF_MEMORY`.
+
 **Lexicons.** The native code only offers mechanisms: the lexicon files found in the model folder (`lexiconLanguageId` picks one; Zipvoice loads every file it finds), or the explicit `lexicon` you pass. Which language maps to which lexicon file, and where it comes from, is the app's decision. `tts.acceptsText` follows one native rule: a lexicon is loaded, or the model is Pocket / Supertonic, or a VITS model declares a character frontend.
 
 **Re-creating an instance.** Creating an engine again under an instance id that exists follows the shared [engine lifecycle](engine-lifecycle.md). Module codes: every use of an id without a usable engine (`synthesize`, `updateParams`, `getSampleRate`, `getNumSpeakers`, the live overload) rejects with `TTS_INSTANCE_NOT_FOUND`; a drain that does not end within 10 s rejects with `TTS_INSTANCE_BUSY`. What happens to a synthesis that is running depends on its `operationId` (next paragraph).
@@ -669,7 +671,7 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `TTS_DESTROY_FAILED` | `destroy` | The native release failed unexpectedly. An unknown id resolves and a destroy is never busy. On both platforms, a destroy that runs out of memory rejects with `TTS_OUT_OF_MEMORY`. |
 | `TTS_DESTROYED` | any engine method | The engine was used after `destroy()` |
 | `TTS_CANCELLED` | `synthesize`, native `synthesizeTts` | The call was stopped: `signal` aborted, `cancelTtsSynthesis(operationId)`, or a destroy or re-create of the instance during the run. `synthesize` always rejects with `name: 'AbortError'` |
-| `TTS_OUT_OF_MEMORY` | `synthesize`, `createTts` (Android) | Not enough memory for offline synthesis (also when the model fails to allocate memory during generation), or to load the model. Prefer streaming TTS for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
+| `TTS_OUT_OF_MEMORY` | `synthesize`, `createTts` | Not enough memory for offline synthesis (also when the model fails to allocate memory during generation), or to load the model. Prefer streaming TTS for large inputs, or chunk offline work with the segmentation engine ([segmentation-engine.md](./segmentation-engine.md)). Native reject text references the same doc path. |
 
 ## Troubleshooting
 

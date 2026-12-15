@@ -799,6 +799,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
   set(ALIGNMENT_CPP "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/sherpa_onnx_ctc_alignment.cpp")
   add_executable(ctc_alignment_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/alignment/ctc_alignment_host_test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/alignment-options.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/apply_ort_provider_host_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/provider_ladder_host_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/provider_probe_host_test.cpp"
@@ -1521,6 +1522,7 @@ add_executable(bufaccess_host_test
   "${SEGMENTBUFFER_CPP_ROOT}/SegmentRegistry.cpp"
 )
 target_include_directories(bufaccess_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   "${COMMON_CPP_ROOT}"
   "${SEGMENTBUFFER_CPP_ROOT}"
   "${AUDIOBUFFER_CPP_ROOT_SEG}"

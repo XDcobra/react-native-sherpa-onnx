@@ -86,7 +86,7 @@ extern NSString * const kFIOErrPathTraversalBlocked;
  * Path FFmpeg / libavformat can open. File-path handles are returned as-is
  * (iOS `appBundle` is a real file). Stream handles are copied into
  * `Caches/fileio_nofd/<sha256>` with a cache hit on reuse.
- * Does not cleanup [handle]; caller still owns it.
+ * The caller owns the read handle and the pin on any returned nofd cache path.
  */
 + (nullable NSString *)demuxableFilePathFromHandle:(nullable FileIOReadHandle *)handle
                                             source:(nullable NSDictionary *)source
@@ -95,6 +95,7 @@ extern NSString * const kFIOErrPathTraversalBlocked;
 
 + (BOOL)isNofdCachePath:(NSString *)path;
 + (void)unpinNofdPath:(NSString *)path;
++ (void)unpinNofdPaths:(NSArray<NSString *> *)paths;
 + (void)retainNofdPinForBuffer:(NSString *)bufferId path:(NSString *)path;
 + (void)releaseNofdPinForBuffer:(NSString *)bufferId;
 + (void)configureNoFdCacheMaxBytes:(nullable NSNumber *)maxBytes

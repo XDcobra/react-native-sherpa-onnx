@@ -394,7 +394,69 @@ TEST_F(SegmentRegistryFixture, Spool_WriteFinalizeFullIfSpooled) {
   ASSERT_TRUE(seg_create_offline_from_live(id, "fullIfSpooled", &offlineId, &err)) << err;
   auto off = seg_get_offline_entry(offlineId);
   ASSERT_NE(off, nullptr);
-  EXPECT_FALSE(off->segments.empty());
+  ASSERT_EQ(off->segments.size(), 1u);
+  EXPECT_EQ(off->segments.front().id, segId);
+}
+
+TEST_F(SegmentRegistryFixture, AutoSpoolOpenFailureLeavesWindowAndCountsUnchanged) {
+  std::string id;
+  std::string err;
+  const auto spool = cacheDir_ / "spool";
+  fs::create_directory(spool.string() + ".segj");
+  ASSERT_TRUE(seg_create_live("", 1, "auto", spool.string(), false, 1024, false, 0, &id, &err))
+      << err;
+  int commits = 0;
+  ASSERT_GE(seg_live_add_commit_listener(
+                id, [&](const std::string &, int, const SegRecord &) { ++commits; }, &err),
+            0) << err;
+
+  std::string firstId;
+  ASSERT_TRUE(seg_live_append_segment(id, "speech", "", 0, 800, 16000, 50, false, 0.0,
+                                      "{\"source\":\"manual\"}", &firstId, nullptr, &err))
+      << err;
+  const std::string largePayload =
+      "{\"text\":\"" + std::string(1024, 'a') + "\"}";
+  for (const auto &payload : {largePayload, std::string("{\"source\":\"manual\"}")}) {
+    std::string rejectedId;
+    int rejectedIndex = -1;
+    EXPECT_FALSE(seg_live_append_segment(id, "alignment", "", 800, 1600, 16000, 50, false, 0.0,
+                                         payload, &rejectedId, &rejectedIndex, &err));
+    EXPECT_EQ(err.find("SEGMENT_SPOOL_WRITE_FAILED:"), 0u) << err;
+    EXPECT_TRUE(rejectedId.empty());
+    EXPECT_EQ(rejectedIndex, -1);
+  }
+  const auto entry = seg_get_live_entry(id);
+  ASSERT_NE(entry, nullptr);
+  const auto window = entry->snapshotWindow();
+  ASSERT_EQ(window.size(), 1u);
+  EXPECT_EQ(window.front().id, firstId);
+  EXPECT_EQ(entry->totalSegmentsWritten, 1);
+  EXPECT_EQ(entry->evictedCount, 0);
+  EXPECT_EQ(commits, 1);
+}
+
+TEST_F(SegmentRegistryFixture, AutoSpoolActivationRecordsTriggeringSegmentOnce) {
+  std::string id;
+  std::string err;
+  const auto spool = (cacheDir_ / "spool").string();
+  ASSERT_TRUE(seg_create_live("", 1, "auto", spool, true, 1024, false, 0, &id, &err))
+      << err;
+  std::string firstId;
+  std::string secondId;
+  ASSERT_TRUE(seg_live_append_segment(id, "speech", "", 0, 800, 16000, 50, false, 0.0,
+                                      "{\"source\":\"manual\"}", &firstId, nullptr, &err))
+      << err;
+  const std::string largePayload =
+      "{\"text\":\"" + std::string(1024, 'a') + "\"}";
+  ASSERT_TRUE(seg_live_append_segment(id, "alignment", "", 800, 1600, 16000, 50, false, 0.0,
+                                      largePayload, &secondId, nullptr, &err)) << err;
+  ASSERT_TRUE(seg_finalize_live(id, &err)) << err;
+  const auto entry = seg_get_live_entry(id);
+  ASSERT_NE(entry, nullptr);
+  const auto records = entry->snapshotFullIfSpooled();
+  ASSERT_EQ(records.size(), 2u);
+  EXPECT_EQ(records[0].id, firstId);
+  EXPECT_EQ(records[1].id, secondId);
 }
 
 namespace {

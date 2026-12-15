@@ -236,7 +236,6 @@ bool seg_live_append_segment(const std::string &liveBufferId, const std::string 
     seg.payloadJson = payloadJson;
 
     int idx = 0;
-    std::string checkpointSnapshot;
     {
       std::lock_guard<std::mutex> lock(entry->lock);
       if (entry->unregistered_) {
@@ -257,15 +256,20 @@ bool seg_live_append_segment(const std::string &liveBufferId, const std::string 
         }
       }
       idx = static_cast<int>(entry->evictedCount + static_cast<int64_t>(entry->segments.size()));
-      entry->segments.push_back(seg);
+      // Prepare all window allocations before writing the spool. Once the write
+      // succeeds, publishing the record and advancing the counters cannot allocate.
+      SegRecord pending = seg;
+      if (entry->segments.size() == entry->segments.capacity()) {
+        entry->segments.reserve(std::max<size_t>(1, entry->segments.size() * 2));
+      }
+      entry->appendSegmentToSpoolLocked(pending);
+      entry->segments.push_back(std::move(pending));
       if (static_cast<int>(entry->segments.size()) > entry->maxSegments) {
         entry->segments.erase(entry->segments.begin());
         entry->evictedCount++;
       }
       entry->totalSegmentsWritten++;
-      checkpointSnapshot = entry->snapshotForSpoolLocked();
     }
-    entry->maybeAppendSegmentToSpool(seg, true, checkpointSnapshot);
     if (emitAppended) notifyAppended(entry, seg, idx);
     entry->notifyCommitListeners(seg.id, idx, seg);
 

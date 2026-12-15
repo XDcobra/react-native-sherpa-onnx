@@ -10,6 +10,8 @@ For live/real-time recognition, see [Streaming STT](stt-streaming.md).
 
 ## Quick start
 
+Offline STT requires mono PCM. A buffer with more than one channel rejects with `AUDIO_INVALID_ARGUMENT`.
+
 ### `createStt`, `modelOptions`, and `setConfig`
 
 This example skips most buffer ceremony; it shows **how to initialize** the offline engine and **where model-specific knobs live**. Only the `modelOptions.*` block that matches **`modelType`** is applied (e.g. `modelOptions.whisper` is ignored for a paraformer pack).

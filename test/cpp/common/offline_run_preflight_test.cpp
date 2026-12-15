@@ -7,6 +7,7 @@
 #include <limits>
 #include "AudioRegistry.h"
 #include "OfflineRunCodes.h"
+#include "alignment/AlignmentOfflineInput.h"
 #include "PaResample.h"
 #include "SegmentRegistry.h"
 #include "TextRegistry.h"
@@ -38,14 +39,14 @@ class OfflineRunFixture : public ::testing::Test {
     fs::remove_all(dir_, ec);
   }
 
-  std::string Offline(size_t samples, int rate = 16000) {
+  std::string Offline(size_t samples, int rate = 16000, int channels = 1) {
     std::string id, code, msg;
     if (samples == 0) {
       EXPECT_TRUE(pa_create_empty_offline(rate, 1, &id, &code, &msg)) << msg;
     } else {
       const std::vector<float> pcm(samples, 0.25f);
       std::string json;
-      EXPECT_TRUE(pa_create_offline_from_samples(pcm.data(), pcm.size(), rate, 1, &json, &code, &msg))
+      EXPECT_TRUE(pa_create_offline_from_samples(pcm.data(), pcm.size(), rate, channels, &json, &code, &msg))
           << msg;
       const auto at = json.find("off_");
       id = json.substr(at, json.find('"', at) - at);
@@ -110,6 +111,50 @@ TEST_F(OfflineRunFixture, AnEmptyRangeIsEmptyToo) {
   const SoError err = so_acquire_offline_input(Codes(), id, 40, 40, &view);
   ASSERT_TRUE(err);
   EXPECT_STREQ(err.code, "ENHANCEMENT_BUFFER_EMPTY");
+}
+
+TEST_F(OfflineRunFixture, AlignmentPcmSliceUsesSharedCodesAndExactBounds) {
+  const std::string id = Offline(160);
+  const std::string empty = Offline(0);
+  const std::string live = Live();
+  const struct {
+    std::string buffer;
+    int start;
+    int end;
+    const char *code;
+  } cases[] = {
+      {"off_missing", 0, 1, "ALIGNMENT_BUFFER_NOT_FOUND"},
+      {live, 0, 1, "ALIGNMENT_BUFFER_KIND_MISMATCH"},
+      {empty, -1, -1, "ALIGNMENT_BUFFER_EMPTY"},
+      {empty, 0, 1, "ALIGNMENT_ANCHOR_OUT_OF_RANGE"},
+      {id, 160, 161, "ALIGNMENT_ANCHOR_OUT_OF_RANGE"},
+      {id, 159, 161, "ALIGNMENT_ANCHOR_OUT_OF_RANGE"},
+      {id, 159, 160, nullptr},
+  };
+  for (const auto &sample : cases) {
+    PaOfflineSampleView view;
+    EXPECT_STREQ(sherpaonnx::alignment::AcquireAlignmentAudio(
+                     sample.buffer, sample.start, sample.end, &view).code,
+                 sample.code);
+  }
+}
+
+TEST_F(OfflineRunFixture, SttAndAlignmentRejectInterleavedPcm) {
+  const auto stereo = Offline(160, 16000, 2);
+  for (const auto* codes : {&so_offline_run::kStt, &so_offline_run::kAlignment}) {
+    PaOfflineSampleView view;
+    auto err = so_acquire_offline_input(*codes, stereo, -1, -1, &view);
+    EXPECT_STREQ(err.code, "AUDIO_INVALID_ARGUMENT");
+    EXPECT_EQ(err.fail, BufFail::ChannelCountMismatch);
+    EXPECT_EQ(view.data, nullptr);
+    bool rangeEmpty = false;
+    err = so_acquire_offline_input(*codes, stereo, SoSampleRange{true, 160, 160}, &view, &rangeEmpty);
+    EXPECT_STREQ(err.code, "AUDIO_INVALID_ARGUMENT");
+    EXPECT_FALSE(rangeEmpty);
+  }
+  PaOfflineSampleView view;
+  EXPECT_STREQ(sherpaonnx::alignment::AcquireAlignmentAudio(stereo, 0, 80, &view).code,
+               "AUDIO_INVALID_ARGUMENT");
 }
 
 TEST_F(OfflineRunFixture, ABadRangeKeepsTheAudioCode) {

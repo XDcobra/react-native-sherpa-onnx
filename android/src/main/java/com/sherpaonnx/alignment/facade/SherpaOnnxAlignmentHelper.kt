@@ -169,7 +169,7 @@ internal class SherpaOnnxAlignmentHelper {
   ) {
     try {
       // The instance first (blank id, no usable engine: coded), as the audio and text checks follow.
-      nativeCheckInstance(instanceId)
+      val runOptions = nativeCheckInstance(instanceId, mode.trim(), granularity.trim())
       // The audio input first (shared preflight: kind, existence, not empty), then the text.
       val audioId = audioInBufferId.trim()
       if (audioId.isEmpty()) {
@@ -251,8 +251,8 @@ internal class SherpaOnnxAlignmentHelper {
       // The segment output is still empty (shared preflight, SEGMENT_INVALID_STATE otherwise).
       OfflineRun.preflight(OfflineRun.ALIGNMENT, "", segmentOutBufferId = segmentOutId)
 
-      val normalizedMode = AlignmentOptionParsers.normalizeMode(mode)
-      val normalizedGranularity = AlignmentOptionParsers.normalizeGranularity(granularity)
+      val (normalizedMode, normalizedGranularity, optionError) = checkNotNull(runOptions)
+      require(optionError.isEmpty()) { optionError }
       if (normalizedMode == "vad" && normalizedGranularity == "character") {
         promise.reject(
           SegmentErrorCodes.INVALID_ARGUMENT,
@@ -273,8 +273,8 @@ internal class SherpaOnnxAlignmentHelper {
         )
 
         "estimated" -> {
-          val estimatedRate = AlignmentOptionParsers.parseEstimatedSampleRate(options, audioEntry.sampleRate)
-          val counts = AlignmentOptionParsers.parseSegmentSampleCounts(options)
+          val estimatedRate = AlignmentOptionParsers.estimatedSampleRate(options, audioEntry.sampleRate)
+          val counts = AlignmentOptionParsers.segmentSampleCounts(options)
           nativeAlignEstimated(
             instanceId,
             "",
@@ -290,9 +290,10 @@ internal class SherpaOnnxAlignmentHelper {
           nativeAlignAccurateFromBuffer(
             instanceId,
             "",
-            audioInBufferId,
-            -1,
-            -1,
+            audioId,
+            true,
+            0.0,
+            0.0,
             audioEntry.sampleRate,
             normalizedGranularity,
             textId,
@@ -379,41 +380,6 @@ internal class SherpaOnnxAlignmentHelper {
     }
   }
 
-  private data class OfflinePcmSpan(
-    val bufferId: String,
-    val startSample: Int,
-    val endSampleExclusive: Int,
-  )
-
-  private fun resolveOfflinePcmSpan(
-    pcm: ReadableMap,
-    sampleRate: Int,
-  ): OfflinePcmSpan {
-    val descriptor = AlignmentOptionParsers.parsePcmSliceDescriptor(pcm)
-    // Kotlin reads the rate and length to validate the slice before the native run.
-    val entry = PipelineAudioRegistry.getOffline(descriptor.audioBufferId)
-      ?: throw NativeCodedException(
-        AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
-        "offline audio buffer not found: ${descriptor.audioBufferId}",
-      )
-
-    if (entry.sampleRate != sampleRate) {
-      throw NativeCodedException(
-        AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
-        "sampleRate mismatch for pcm slice.",
-      )
-    }
-
-    val endExclusive = descriptor.startSample + descriptor.sampleCount
-    if (descriptor.startSample < 0 || descriptor.sampleCount <= 0 || endExclusive > entry.numSamples) {
-      throw NativeCodedException(
-        AlignmentErrorCodes.ERR_ANCHOR_OUT_OF_RANGE,
-        "pcm slice must be within offline buffer bounds.",
-      )
-    }
-    return OfflinePcmSpan(descriptor.audioBufferId, descriptor.startSample, endExclusive)
-  }
-
   fun alignAccurateFromPcm(
     instanceId: String,
     text: String,
@@ -425,7 +391,7 @@ internal class SherpaOnnxAlignmentHelper {
   ) {
     try {
       // The instance first (blank id, no usable engine: coded), then the argument checks.
-      nativeCheckInstance(instanceId)
+      nativeCheckInstance(instanceId, null, null)
       val normalizedText = text.trim()
       if (normalizedText.isEmpty()) {
         promise.reject(
@@ -436,7 +402,7 @@ internal class SherpaOnnxAlignmentHelper {
       }
 
       val normalizedSampleRate = sampleRate.toInt()
-      if (!sampleRate.isFinite() || normalizedSampleRate <= 0) {
+      if (!sampleRate.isFinite() || normalizedSampleRate <= 0 || sampleRate > Int.MAX_VALUE) {
         promise.reject(
           AlignmentErrorCodes.ERR_NATIVE_ACCURATE_FAILED,
           "sampleRate must be positive.",
@@ -444,16 +410,16 @@ internal class SherpaOnnxAlignmentHelper {
         return
       }
 
-      val normalizedGranularity = AlignmentOptionParsers.normalizeGranularity(granularity)
-      val span = resolveOfflinePcmSpan(pcm, normalizedSampleRate)
+      val slice = AlignmentOptionParsers.pcmSliceDescriptor(pcm)
       val raw = nativeAlignAccurateFromBuffer(
         instanceId,
         normalizedText,
-        span.bufferId,
-        span.startSample,
-        span.endSampleExclusive,
+        slice.audioBufferId,
+        false,
+        slice.startSample,
+        slice.sampleCount,
         normalizedSampleRate,
-        normalizedGranularity,
+        granularity.trim(),
         null,
         null,
       )
@@ -492,7 +458,7 @@ internal class SherpaOnnxAlignmentHelper {
     promise: Promise,
   ) {
     try {
-      nativeCheckInstance(instanceId)
+      nativeCheckInstance(instanceId, null, null)
       val normalizedWindowText = windowText.trim()
       if (normalizedWindowText.isEmpty()) {
         promise.reject(
@@ -503,7 +469,7 @@ internal class SherpaOnnxAlignmentHelper {
       }
 
       val normalizedSampleRate = sampleRate.toInt()
-      if (!sampleRate.isFinite() || normalizedSampleRate <= 0) {
+      if (!sampleRate.isFinite() || normalizedSampleRate <= 0 || sampleRate > Int.MAX_VALUE) {
         promise.reject(
           AlignmentErrorCodes.ERR_FORCED_CTC_FAILED,
           "sampleRate must be positive.",
@@ -511,19 +477,15 @@ internal class SherpaOnnxAlignmentHelper {
         return
       }
 
-      val normalizedGranularity = AlignmentOptionParsers
-        .normalizeGranularity(granularity)
-        .let { if (it == "character") "word" else it }
-
-      val span = resolveOfflinePcmSpan(pcm, normalizedSampleRate)
+      val slice = AlignmentOptionParsers.pcmSliceDescriptor(pcm)
       val raw = nativeAlignAccurateForcedCtcFromBuffer(
         instanceId,
         normalizedWindowText,
-        span.bufferId,
-        span.startSample,
-        span.endSampleExclusive,
+        slice.audioBufferId,
+        slice.startSample,
+        slice.sampleCount,
         normalizedSampleRate,
-        normalizedGranularity,
+        granularity.trim(),
         language?.trim().orEmpty(),
       )
       promise.resolve(JniWritables.soValueMap(raw, AlignmentErrorCodes.ERR_FORCED_CTC_FAILED))
@@ -565,9 +527,13 @@ internal class SherpaOnnxAlignmentHelper {
       quiesce: Runnable,
     ): HashMap<String, Any>?
 
-    /** Throws coded `ALIGNMENT_INVALID_ARGUMENT` / `ALIGNMENT_INSTANCE_NOT_FOUND` without a usable engine. */
+    /** Checks the engine lease and, for offline dispatch, returns mode, granularity and any option error. */
     @JvmStatic
-    private external fun nativeCheckInstance(instanceId: String)
+    private external fun nativeCheckInstance(
+      instanceId: String,
+      mode: String?,
+      granularity: String?,
+    ): Array<String>?
 
     /** Destroy, deferred-free: never waits, never busy. */
     @JvmStatic
@@ -599,8 +565,8 @@ internal class SherpaOnnxAlignmentHelper {
     private external fun nativeAlignEstimated(
       instanceId: String,
       text: String,
-      segmentSampleCounts: IntArray,
-      sampleRate: Int,
+      segmentSampleCounts: DoubleArray?,
+      sampleRate: Double,
       granularity: String,
       textBufferId: String?,
       outputId: String?,
@@ -611,8 +577,9 @@ internal class SherpaOnnxAlignmentHelper {
       instanceId: String,
       text: String,
       bufferId: String,
-      startSample: Int,
-      endSampleExclusive: Int,
+      wholeBuffer: Boolean,
+      startSample: Double,
+      sampleCount: Double,
       sampleRate: Int,
       granularity: String,
       textBufferId: String?,
@@ -624,8 +591,8 @@ internal class SherpaOnnxAlignmentHelper {
       instanceId: String,
       windowText: String,
       bufferId: String,
-      startSample: Int,
-      endSampleExclusive: Int,
+      startSample: Double,
+      sampleCount: Double,
       sampleRate: Int,
       granularity: String,
       language: String,

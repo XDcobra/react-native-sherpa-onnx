@@ -4,13 +4,18 @@
 
 #ifdef __cplusplus
 void BindVideoModule(SherpaOnnx *mod);
+void UnbindVideoModule(SherpaOnnx *mod);
 
-@class FileIOReadHandle;
+/** Keeps resolved handles and nofd cache pins alive for native path readers. */
+@interface SherpaVideoFileScope : NSObject
+- (NSString *)resolvePath:(NSDictionary *)source error:(NSString **)code message:(NSString **)message;
+@end
+
 /**
  * E24: a composition (`{ sources, pieces, layers }` from JS) as one JSON string;
- * image FileSources resolved to paths (handles to `handles`). `@""` = none,
- * nil = failed (`*code`, `*message`).
+ * image and LUT FileSources resolve to paths. `@""` = none, nil = failed
+ * (`*code`, `*message`). Preview can keep its LUT files alive for later attachment.
  */
-NSString *SherpaVideoCompositionJson(id composition, NSMutableArray<FileIOReadHandle *> *handles,
-                                     NSString **code, NSString **message);
+NSString *SherpaVideoCompositionJson(id composition, SherpaVideoFileScope *images,
+                                     SherpaVideoFileScope *luts, NSString **code, NSString **message);
 #endif
