@@ -208,7 +208,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeStopRuns(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  SpeakerEmbeddingRuns().StopAll(sherpaonnx::JStringToUtf8(env, instanceId));
+  sherpaonnx::SpeakerEmbeddingRuns().StopAll(sherpaonnx::JStringToUtf8(env, instanceId));
 }
 
 // Destroy, deferred-free: the id is gone at once (a new use is SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND),
@@ -386,7 +386,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  SpeakerEmbeddingRuns().StopEverything();
+  sherpaonnx::SpeakerEmbeddingRuns().StopEverything();
   const size_t extractors = SpeakerEmbeddingExtractors().removeAll();
   const size_t managers = SpeakerEmbeddingManagers().removeAll();
   LOGI("nativeShutdownAll extractors=%zu managers=%zu", extractors, managers);
