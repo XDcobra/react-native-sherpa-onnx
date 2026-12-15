@@ -10,6 +10,7 @@
 #include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
 #include "SegmentRegistry.h"
 #include "../../speaker-embedding/core/SpeakerEmbeddingBridgeState.h"
+#include "speaker-embedding-registry.h"
 #include "../pipeline/SpeakerIdentificationOfflineLivePipelineWorker.h"
 #include "sherpa-onnx-speaker-embedding-wrapper.h"
 
@@ -18,14 +19,6 @@
 #include <memory>
 #include <mutex>
 #include <string>
-
-namespace {
-/** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
-SoInstancePipelines &SidLivePipelines() {
-  static SoInstancePipelines pipelines;
-  return pipelines;
-}
-}  // namespace
 
 @implementation SherpaOnnx (SpeakerIdentificationLive)
 
@@ -75,15 +68,16 @@ SoInstancePipelines &SidLivePipelines() {
   std::string attachedEngineIdStr = [attachedSegmentationEngineId UTF8String];
   std::string segmentBufferIdStr = [segmentLiveBufferId UTF8String];
 
-  auto extractor =
-      sherpaonnx::speaker_embedding::bridge::LookupExtractor(instanceIdStr);
-  if (!extractor || !extractor->isInitialized()) {
+  // Both engines come from the shared registries (the same on Android): the extractor, then the
+  // manager, each leased for the whole run of the pipeline. A destroy or re-init of either stops
+  // the pipeline (the registries' quiesce steps) and the engines are released when it ended.
+  auto extractor = sherpaonnx::SpeakerEmbeddingExtractors().acquire(instanceIdStr);
+  if (!extractor) {
     reject(@"SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND", @"Speaker embedding extractor not initialized", nil);
     return;
   }
-  auto manager =
-      sherpaonnx::speaker_embedding::bridge::LookupManager(managerIdStr);
-  if (!manager || !manager->isInitialized()) {
+  auto manager = sherpaonnx::SpeakerEmbeddingManagers().acquire(managerIdStr);
+  if (!manager) {
     reject(@"SPEAKER_IDENTIFICATION_MANAGER_NOT_FOUND", @"Speaker embedding manager not found", nil);
     return;
   }
@@ -104,7 +98,7 @@ SoInstancePipelines &SidLivePipelines() {
   }
 
   try {
-    if (!SidLivePipelines().stopActive(instanceIdStr)) {
+    if (!sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().stopActive(instanceIdStr)) {
       // The old pipeline still runs after the wait: do not run a second one on the same engine.
       reject(@"SPEAKER_IDENTIFICATION_PIPELINE_ALREADY_RUNNING",
              [NSString stringWithFormat:@"Speaker identification pipeline already running for instance: %@ (the previous one did not stop in time)", instanceId],
@@ -128,8 +122,9 @@ SoInstancePipelines &SidLivePipelines() {
     );
 
     // A start() that throws leaves no registered pipeline behind.
+    sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationTrackManager(instanceIdStr, managerIdStr);
     so_register_and_start_streaming_pipeline(self, pipelineId, worker);
-    SidLivePipelines().track(instanceIdStr, pipelineId);
+    sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().track(instanceIdStr, pipelineId);
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });
   } catch (const std::exception &e) {
