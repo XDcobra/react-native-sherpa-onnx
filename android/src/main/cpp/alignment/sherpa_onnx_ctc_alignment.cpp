@@ -1137,6 +1137,7 @@ CtcAlignmentResult CtcAlignmentSession::Align(
   ExpandedTarget expanded = BuildExpandedTarget(built.ids, blankId);
   std::vector<int32_t> path = CtcBacktrack(logProbs, expanded.ids, blankId);
 
+  size_t blankFrames = 0;
   std::vector<std::vector<int32_t>> frameIndicesByToken(built.ids.size());
   for (int32_t t = 0; t < static_cast<int32_t>(path.size()); ++t) {
     int32_t state = path[t];
@@ -1145,6 +1146,7 @@ CtcAlignmentResult CtcAlignmentSession::Align(
     }
     int32_t tokenIndex = expanded.tokenIndices[state];
     int32_t tokenId = expanded.ids[state];
+    blankFrames += tokenId == blankId;
     if (tokenIndex >= 0 &&
         tokenIndex < static_cast<int32_t>(frameIndicesByToken.size()) &&
         tokenId != blankId) {
@@ -1203,6 +1205,9 @@ CtcAlignmentResult CtcAlignmentSession::Align(
   CtcAlignmentResult out;
   out.words = std::move(wordItems);
   out.chars = std::move(charItems);
+  if (!path.empty()) {
+    out.blank_ratio = static_cast<double>(blankFrames) / path.size();
+  }
   return out;
 #endif
 }

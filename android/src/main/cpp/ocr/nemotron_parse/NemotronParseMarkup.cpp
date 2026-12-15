@@ -18,16 +18,6 @@ namespace ocr {
 namespace nemotron_parse {
 namespace {
 
-void StripTrailingEos(std::string& text) {
-  while (text.size() >= 4 && text.compare(text.size() - 4, 4, "</s>") == 0) {
-    text.resize(text.size() - 4);
-  }
-  while (!text.empty() &&
-         (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) {
-    text.pop_back();
-  }
-}
-
 bool StartsWith(const std::string& s, size_t i, const char* lit) {
   const size_t n = std::char_traits<char>::length(lit);
   return i + n <= s.size() && s.compare(i, n, lit) == 0;
@@ -357,7 +347,12 @@ NemotronParseMarkup ParseNemotronMarkup(const std::string& generated, int frame_
                                         int frame_h, int frame_index) {
   NemotronParseMarkup out;
   out.raw_utf8 = generated;
-  StripTrailingEos(out.raw_utf8);
+  StripTrailingDecoderTokens(out.raw_utf8);
+  while (!out.raw_utf8.empty() &&
+         (out.raw_utf8.back() == '\n' || out.raw_utf8.back() == '\r' ||
+          out.raw_utf8.back() == ' ')) {
+    out.raw_utf8.pop_back();
+  }
   const BodyViews views = RewriteStripped(StripTags(out.raw_utf8));
   out.markdown_utf8 = views.markdown;
   out.text_utf8 = views.text;

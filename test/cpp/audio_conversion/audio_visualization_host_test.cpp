@@ -4,6 +4,7 @@
  */
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -48,6 +49,33 @@ TEST(AudioVisualizationUnits, FrameDurationIsValidatedInMicroseconds) {
   EXPECT_THROW(sherpa::AudioVisualizationAccumulator acc(cfg), std::runtime_error);
   cfg.timeline.frameDurationUs = 50000.0;
   EXPECT_NO_THROW(sherpa::AudioVisualizationAccumulator acc(cfg));
+}
+
+TEST(AudioVisualizationUnits, CountTimelineKeepsEarlyAndLatePeaksAcrossCompaction) {
+  sherpa::AudioVisualizationConfig cfg;
+  cfg.fftSize = 256;
+  cfg.hopSize = 128;
+  cfg.barCount = 16;
+  cfg.timeline.enabled = true;
+  cfg.timeline.frameCount = 8;
+  const auto tone = Sine(2048, cfg.sampleRate);
+  std::vector<float> pcm(131072, 0.0F);
+  std::copy(tone.begin(), tone.end(), pcm.begin());
+  std::copy(tone.begin(), tone.end(), pcm.end() - tone.size());
+
+  sherpa::AudioVisualizationAccumulator streamed(cfg);
+  for (size_t i = 0; i < pcm.size(); i += 1024) {
+    streamed.feed(pcm.data() + i, 1024);
+  }
+  const auto profile = streamed.finish();
+  const auto expected = sherpa::computeAudioVisualizationProfile(pcm.data(), pcm.size(), cfg);
+  ASSERT_EQ(profile.frameCount, 8);
+  ASSERT_EQ(profile.frames.size(), 128u);
+  EXPECT_EQ(profile.frames, expected.frames);
+  EXPECT_DOUBLE_EQ(profile.frameDurationUs, 1024000.0);
+  EXPECT_GT(*std::max_element(profile.frames.begin(), profile.frames.begin() + 16), 0.0F);
+  EXPECT_EQ(*std::max_element(profile.frames.begin() + 16, profile.frames.end() - 16), 0.0F);
+  EXPECT_GT(*std::max_element(profile.frames.end() - 16, profile.frames.end()), 0.0F);
 }
 
 TEST(AudioVisualizationUnits, SidecarKeepsMicroseconds) {

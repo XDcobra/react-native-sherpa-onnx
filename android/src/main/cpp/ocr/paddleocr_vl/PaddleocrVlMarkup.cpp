@@ -20,31 +20,6 @@ namespace {
 
 constexpr const char kLocPrefix[] = "<|LOC_";
 
-void StripTrailingEos(std::string& s) {
-  auto ends_with = [&](const char* lit) {
-    const size_t n = std::char_traits<char>::length(lit);
-    return s.size() >= n && s.compare(s.size() - n, n, lit) == 0;
-  };
-  while (!s.empty()) {
-    if (ends_with("</s>")) {
-      s.resize(s.size() - 4);
-      continue;
-    }
-    if (ends_with("<s>")) {
-      s.resize(s.size() - 3);
-      continue;
-    }
-    break;
-  }
-  while (!s.empty() && (s.back() == '\0' || s.back() == '\n' || s.back() == ' ')) {
-    if (s.back() == '\0') {
-      s.pop_back();
-      continue;
-    }
-    break;
-  }
-}
-
 std::string StripSpecialsKeepMarkup(const std::string& raw) {
   std::string out;
   out.reserve(raw.size());
@@ -197,7 +172,7 @@ PaddleocrVlMarkup ParsePaddleocrVlMarkup(
     const std::string& generated, const PaddleocrVlParseOptions& options) {
   PaddleocrVlMarkup out;
   std::string raw = generated;
-  StripTrailingEos(raw);
+  StripTrailingDecoderTokens(raw, /*strip_start_token=*/true);
   out.raw_utf8 = raw;
   const auto& profile = ProfileForId(options.task);
   if (profile.parser == PaddleocrVlParser::kSpotting) {
