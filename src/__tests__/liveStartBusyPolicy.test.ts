@@ -90,7 +90,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       J + 'separation/facade/SherpaOnnxSeparationHelper.kt',
       'promise.withLiveStart(',
-      'stopActiveLivePipeline(instanceId)',
+      'livePipelines.stopActive(instanceId)',
     ],
     [
       J + 'slid/facade/SherpaOnnxLanguageIdLivePipelineHelper.kt',
@@ -142,7 +142,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       'ios/separation/bridge/SherpaOnnx+SeparationOffline.mm',
       'buf_acquire_start(',
-      'StopActive',
+      'SeparationLivePipelines().stopActive(',
     ],
     [
       'ios/slid/bridge/SherpaOnnx+LanguageIdLive.mm',

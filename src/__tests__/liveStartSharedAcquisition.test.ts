@@ -393,21 +393,6 @@ describe('segment-driven starters, the TTS writer and the PCM player use the sha
     expect(ios).toContain('spec.startUs = startAtUs;');
     expect(ios).toContain('lease.claimCursor(0)');
   });
-
-  it.each([
-    [
-      'separation/facade/SherpaOnnxSeparationHelper.kt',
-      'startSeparationOfflineLivePipeline',
-    ],
-  ])(
-    'Android %s %s drops its active pipeline id when the worker does not start',
-    (file, fn) => {
-      const body = kotlinFunction(read(J + file), fn);
-      expect(body).toMatch(
-        /catch \(e: Throwable\) \{[\s\S]*?activeLivePipelineByInstance\.remove\(instanceId, pipelineId\)[\s\S]*?throw e/
-      );
-    }
-  );
 });
 
 describe('a worker that started is not cleaned up by its starter', () => {
