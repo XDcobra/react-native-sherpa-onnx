@@ -23,6 +23,9 @@ Granularity rules:
 
 ### Detailed behavior matrix (mode x granularity)
 
+At the native boundary, an empty or whitespace-only granularity defaults to
+`sentence`. Use an explicit granularity supported by the selected mode in TypeScript.
+
 | Mode | Granularity | Input assumptions | Runtime behavior | Notes |
 | --- | --- | --- | --- | --- |
 | `proportional` | `sentence`, `word` | Offline text + offline audio duration | Splits text by granularity and distributes timing by text weight over full audio duration | No acoustic boundaries; purely duration/text-weight based |
