@@ -135,6 +135,7 @@ import {
 import {
   createDiarization,
   createStreamingDiarization,
+  detectDiarizationModel,
 } from 'react-native-sherpa-onnx/diarization';
 import { getBundledModelFileSource } from './modelConfig';
 import { bundledEnUsTtsLexicon } from './utils/enUsTtsLexicon';
@@ -3015,7 +3016,7 @@ async function errorCodeChecks(): Promise<CaseResult[]> {
     [
       'diarization_stream_flush_unknown',
       () => native.flushStreamingDiarization('diar_release_check_none'),
-      'DIARIZATION_NOT_INITIALIZED',
+      'DIARIZATION_INSTANCE_NOT_FOUND',
     ],
     [
       'diarization_stream_feed_no_id',
@@ -3068,7 +3069,7 @@ async function errorCodeChecks(): Promise<CaseResult[]> {
           'seg_live_release_check_none',
           {}
         ),
-      'DIARIZATION_NOT_INITIALIZED',
+      'DIARIZATION_INSTANCE_NOT_FOUND',
     ],
   ];
   const cases: CaseResult[] = [];
@@ -6573,6 +6574,11 @@ type ModuleInitSpec = {
   liveStarter?: string;
   /** The module's engine also owns a speaker embedding manager (speaker identification). */
   hasManager?: boolean;
+  /**
+   * A destroy cancels the run in flight (offline diarization): the run then ends with
+   * `<CODE>_CANCELLED` instead of finishing.
+   */
+  destroyCancelsRun?: boolean;
 };
 
 /** The completion reasons of the streaming pipelines, from the completion event. */
@@ -6814,7 +6820,9 @@ async function runningUseRows(
         !runEndedBeforeDestroy &&
         destroyed === 'resolved' &&
         destroyMs < 2000 &&
-        ran === 'resolved' &&
+        (ran === 'resolved' ||
+          (spec.destroyCancelsRun === true &&
+            ran === `${spec.codePrefix}_CANCELLED`)) &&
         endedAt >= startedDestroy &&
         after === `${spec.codePrefix}_INSTANCE_NOT_FOUND`,
       runEndedBeforeDestroy,
@@ -7426,6 +7434,195 @@ async function audioTaggingInitChecks(): Promise<CaseResult[]> {
     name: 'audio_tagging_init_unknown_model_type_rejects',
     ok: (await noKind('spleeter')) === 'AUDIO_TAGGING_INVALID_ARGUMENT',
     got: await noKind('spleeter'),
+  });
+  return cases;
+}
+
+/**
+ * The offline diarization init rules on the bundled pyannote segmentation and titanet embedding
+ * packs: every option (the ms durations and the ranges), the invalid ones, the re-init rules, a
+ * destroy and a re-init during a diarize run. The quantization is applied by the detection of the
+ * model source before the init (no native detect), so the quantization rows load the packs with
+ * each preference.
+ */
+async function diarizationInitChecks(): Promise<CaseResult[]> {
+  const segSource = getBundledModelFileSource(
+    'sherpa-onnx-pyannote-segmentation-3-0'
+  );
+  const embSource = getBundledModelFileSource('nemo_en_titanet_small');
+  const segPath = async () =>
+    (await detectDiarizationModel(segSource, { modelType: 'auto' })).paths
+      ?.model;
+  const embPath = async () =>
+    (await detectSpeakerEmbeddingModel(embSource, { modelType: 'auto' })).paths
+      ?.model;
+  return moduleInitChecks({
+    prefix: 'diarization',
+    codePrefix: 'DIARIZATION',
+    create: (extra) =>
+      createDiarization({
+        segmentation: { modelSource: segSource },
+        embedding: { modelSource: embSource },
+        ...extra,
+      } as Parameters<typeof createDiarization>[0]),
+    // A usable engine answers the (empty) cluster embeddings; no engine is a coded rejection.
+    use: (native, id) => native.getDiarizationClusterEmbeddings(id),
+    nativeInit: async (native, id, extra, modelPath) =>
+      native.initializeDiarization(id, {
+        segmentationModel: modelPath,
+        embeddingModel: (await embPath()) ?? modelPath,
+        ...extra,
+      }),
+    modelPath: segPath,
+    options: [
+      [
+        'segmentation_window_shift_ratio',
+        { segmentation: { modelSource: segSource, windowShiftRatio: 0.2 } },
+      ],
+      [
+        'clustering',
+        {
+          clustering: {
+            threshold: 0.6,
+            computeConfidence: true,
+            minActiveRatio: 0.3,
+          },
+        },
+      ],
+      ['clustering_num_clusters', { clustering: { numClusters: 2 } }],
+      ['min_duration_on_ms', { minDurationOnMs: 0 }],
+      ['min_duration_off_ms', { minDurationOffMs: 800 }],
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+    ],
+    invalid: [
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      [
+        'min_duration_on_ms_infinite',
+        { minDurationOnMs: Number.POSITIVE_INFINITY },
+      ],
+      ['min_active_ratio_above_one', { clustering: { minActiveRatio: 1.5 } }],
+    ],
+    // The quantization of a model source is applied by its detection (before the init).
+    quantization: {
+      segmentation: { modelSource: segSource, quantization: 'fp16' },
+    },
+    quantizationHit: {
+      segmentation: { modelSource: segSource, quantization: 'fp32' },
+    },
+    // A long diarize run on noise; a destroy cancels it, a re-init waits for it.
+    destroyCancelsRun: true,
+    longRun: async (native, id) => {
+      const input = noiseBuffer(16000, 60);
+      const out = await createEmptyOfflineSegmentBuffer();
+      try {
+        return await native.diarizeOffline(
+          id,
+          input.bufferId,
+          out.bufferId,
+          false,
+          null
+        );
+      } finally {
+        await releasePipelineAudioBuffer(input).catch(() => undefined);
+        await releasePipelineSegmentBuffer(out).catch(() => undefined);
+      }
+    },
+  });
+}
+
+/**
+ * The streaming diarization init rules on the bundled sortformer pack: every option (medianWindow
+ * and the µs / ms units included), the invalid ones, the re-init rules, a destroy and a re-init
+ * during a feed and the stream worker ending `stopped`. The resolved options echo back from the
+ * init (`sampleRate`, `feedSamples`, `strideSamples`, `latencySeconds`): `chunkLen` and the latency
+ * preset change them, `medianWindow` is accepted from 1.
+ */
+async function streamingDiarizationInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource(
+    'diar_streaming_sortformer_4spk-v2.1'
+  );
+  const detected = async () =>
+    (await detectDiarizationModel(source, { modelType: 'sortformer' })).paths;
+  const cases = await moduleInitChecks({
+    prefix: 'diarization_streaming',
+    codePrefix: 'DIARIZATION',
+    create: (extra) =>
+      createStreamingDiarization({
+        modelSource: source,
+        modelType: 'sortformer',
+        ...extra,
+      } as Parameters<typeof createStreamingDiarization>[0]),
+    // A usable engine resets; no engine is a coded rejection.
+    use: (native, id) => native.resetStreamingDiarization(id),
+    nativeInit: async (native, id, extra, modelPath) =>
+      native.initializeStreamingDiarization(id, { model: modelPath, ...extra }),
+    modelPath: async () => (await detected())?.model,
+    options: [
+      ['onset_offset', { onset: 0.6, offset: 0.4 }],
+      ['pad_us', { padOnsetUs: 100000, padOffsetUs: 50000 }],
+      ['min_duration_ms', { minDurationOnMs: 200, minDurationOffMs: 800 }],
+      ['median_window', { medianWindow: 5 }],
+      ['median_window_one', { medianWindow: 1 }],
+      ['median_window_below_one_is_the_default', { medianWindow: 0 }],
+      ['chunk_len', { chunkLen: 6, rightContext: 7, fifoLen: 188 }],
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+    ],
+    invalid: [
+      ['median_window_not_whole', { medianWindow: 2.5 }],
+      ['onset_above_one', { onset: 1.5 }],
+      ['pad_negative', { padOnsetUs: -1 }],
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+    ],
+    quantization: { quantization: 'fp16' },
+    quantizationHit: { quantization: 'fp32' },
+    // A long feed (several windows of noise).
+    longRun: async (native, id) => {
+      const input = noiseBuffer(16000, 120);
+      try {
+        return await native.feedStreamingDiarization(id, input.bufferId);
+      } finally {
+        await releasePipelineAudioBuffer(input).catch(() => undefined);
+      }
+    },
+    liveStarter: 'diarization_streaming',
+  });
+  // The effective options echo back from the init: the default chunk and a chunkLen override
+  // change the feed / stride sizes the engine reports; medianWindow does not change them.
+  const echo = async (extra: Record<string, unknown>) => {
+    let engine:
+      | Awaited<ReturnType<typeof createStreamingDiarization>>
+      | undefined;
+    try {
+      engine = await createStreamingDiarization({
+        modelSource: source,
+        modelType: 'sortformer',
+        ...extra,
+      } as Parameters<typeof createStreamingDiarization>[0]);
+      return { feed: engine.feedSamples, stride: engine.strideSamples };
+    } catch (e) {
+      return { feed: codeOf(e), stride: '' };
+    } finally {
+      await engine?.destroy().catch(() => undefined);
+    }
+  };
+  const defaults = await echo({});
+  const withMedian = await echo({ medianWindow: 3 });
+  const lowLatency = await echo({ chunkLen: 6, rightContext: 7 });
+  cases.push({
+    name: 'diarization_streaming_init_chunk_len_changes_the_feed_size_median_window_does_not',
+    ok:
+      typeof defaults.feed === 'number' &&
+      defaults.feed === withMedian.feed &&
+      typeof lowLatency.feed === 'number' &&
+      lowLatency.feed < defaults.feed,
+    defaults,
+    withMedian,
+    lowLatency,
   });
   return cases;
 }
@@ -9080,6 +9277,26 @@ export async function runReleaseChecks(): Promise<void> {
       // The shared separation init: defaults, every option, invalid values, quantization and both re-init rules.
       await step('separation_init', async () => {
         cases.push(...(await separationInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'diarization_init') {
+      // The shared diarization init (offline and streaming engine): defaults, every option, invalid values, quantization and both re-init rules.
+      await step('diarization_init', async () => {
+        cases.push(...(await diarizationInitChecks()));
+      });
+      await step('diarization_streaming_init', async () => {
+        cases.push(...(await streamingDiarizationInitChecks()));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
