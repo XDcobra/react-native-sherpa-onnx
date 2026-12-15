@@ -19,9 +19,11 @@ namespace ocr {
  * - VLM families only (IsOcrVlmFamily): `stopReason`, `complete`;
  * - `content` `{ format, value, language? }` when the result has content.
  *
- * The cost is O(elements + content): never O(spans).
+ * The cost is O(elements + content): never O(spans). The result is taken by rvalue: its large
+ * texts (`raw_utf8`, the content value) are moved into the value, not copied; the caller does not
+ * read them afterwards (the spans and elements stay untouched).
  */
-so::Value BuildOcrRecognizeSuccessValue(const std::string& family, const OcrResult& result);
+so::Value BuildOcrRecognizeSuccessValue(const std::string& family, OcrResult&& result);
 
 }  // namespace ocr
 }  // namespace sherpa_onnx

@@ -29,13 +29,19 @@ static inline BOOL SoIsAutoModelType(NSString *value) {
   return t.length == 0 || [t caseInsensitiveCompare:@"auto"] == NSOrderedSame;
 }
 
-/** Null-safe std::string -> NSString (an empty or invalid UTF-8 string gives @""). */
+/**
+ * Null-safe std::string -> NSString. Invalid or truncated UTF-8 is converted leniently, each bad
+ * run becoming U+FFFD, exactly as Android's NewJStringUtf8 does (an empty string gives @"").
+ */
 static inline NSString *NSStringFromUtf8(std::string_view value) {
   if (value.empty()) return @"";
   NSString *s = [[NSString alloc] initWithBytes:value.data()
                                          length:value.size()
                                        encoding:NSUTF8StringEncoding];
-  return s != nil ? s : @"";
+  if (s != nil) return s;
+  const std::u16string units = sherpaonnx::Utf8ToUtf16Lenient(value.data(), value.size());
+  return [NSString stringWithCharacters:reinterpret_cast<const unichar *>(units.data())
+                                 length:units.size()];
 }
 
 /**

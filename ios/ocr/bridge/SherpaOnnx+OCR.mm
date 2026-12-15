@@ -3,6 +3,8 @@
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 
+#include <utility>
+
 #include "ImageRegistry.h"
 #include "OcrCapabilities.h"
 #include "OcrDetect.h"
@@ -388,7 +390,7 @@ static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErro
       // The one shared so::Value (ocr/OcrRecognizeJsValue.h), converted generically: no spans on
       // the bridge, the same keys as Android.
       NSDictionary *payload = SoValueToNSDictionary(
-          sherpa_onnx::ocr::BuildOcrRecognizeSuccessValue(outcome.family, outcome.result));
+          sherpa_onnx::ocr::BuildOcrRecognizeSuccessValue(outcome.family, std::move(outcome.result)));
       resolve(payload);
     } catch (const std::exception &e) {
       reject(kOcrInternal, [NSString stringWithUTF8String:e.what()], nil);

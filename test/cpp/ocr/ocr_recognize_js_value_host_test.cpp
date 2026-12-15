@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "OcrRecognizeJsValue.h"
@@ -107,7 +108,7 @@ TEST(OcrRecognizeJsValue, PpocrKeysAreTheSameWithoutExtras) {
 
 TEST(OcrRecognizeJsValue, InstructionSpecAndElementsAreAlwaysPresent) {
   OcrResult result;  // nothing recognized, no spec
-  const so::Value v = BuildOcrRecognizeSuccessValue("doctr", result);
+  const so::Value v = BuildOcrRecognizeSuccessValue("doctr", std::move(result));
   ASSERT_NE(v.Find("instructionSpec"), nullptr);
   EXPECT_EQ(v.Find("instructionSpec")->AsString(), "");
   ASSERT_NE(v.Find("elements"), nullptr);
@@ -121,7 +122,7 @@ TEST(OcrRecognizeJsValue, VlmFamiliesAddStopReasonAndComplete) {
     result.stop_reason = "eos";
     result.complete = false;
     result.raw_utf8 = "<doctag/>";
-    const so::Value v = BuildOcrRecognizeSuccessValue(family, result);
+    const so::Value v = BuildOcrRecognizeSuccessValue(family, std::move(result));
     EXPECT_EQ(Keys(v), (std::vector<std::string>{"complete", "elements", "family",
                                                   "instructionSpec", "raw", "spanCount",
                                                   "stopReason"}))
@@ -135,14 +136,14 @@ TEST(OcrRecognizeJsValue, VlmFamiliesAddStopReasonAndComplete) {
 TEST(OcrRecognizeJsValue, ContentCarriesLanguageOnlyWhenSet) {
   OcrResult result = SpansOnly(0);
   SetOcrContent(result, OcrContentFormat::kLatex, "x^2");
-  so::Value v = BuildOcrRecognizeSuccessValue("doc_vlm", result);
+  so::Value v = BuildOcrRecognizeSuccessValue("doc_vlm", std::move(result));
   const so::Value* content = v.Find("content");
   ASSERT_NE(content, nullptr);
   EXPECT_EQ(Keys(*content), (std::vector<std::string>{"format", "value"}));
   EXPECT_EQ(content->Find("format")->AsString(), "latex");
 
   SetOcrContent(result, OcrContentFormat::kCode, "int x;", "cpp");
-  v = BuildOcrRecognizeSuccessValue("doc_vlm", result);
+  v = BuildOcrRecognizeSuccessValue("doc_vlm", std::move(result));
   content = v.Find("content");
   ASSERT_NE(content, nullptr);
   EXPECT_EQ(Keys(*content), (std::vector<std::string>{"format", "language", "value"}));
@@ -164,7 +165,7 @@ TEST(OcrRecognizeJsValue, ElementFieldsOnlyWhenPresent) {
   rich.heading_level = 2;
   rich.checked = true;
   result.elements = {plain, rich};
-  const so::Value v = BuildOcrRecognizeSuccessValue("doc_vlm", result);
+  const so::Value v = BuildOcrRecognizeSuccessValue("doc_vlm", std::move(result));
   const auto& elements = v.Find("elements")->AsArray();
   ASSERT_EQ(elements.size(), 2u);
   EXPECT_EQ(Keys(elements[0]), (std::vector<std::string>{"frameIndex", "kind"}));
@@ -190,7 +191,7 @@ TEST(OcrRecognizeJsValue, GoldenDumpIsTheSharedShape) {
   el.utf16_start = 0;
   el.utf16_end = 3;
   result.elements = {el};
-  EXPECT_EQ(DumpOf(BuildOcrRecognizeSuccessValue("doc_vlm", result)),
+  EXPECT_EQ(DumpOf(BuildOcrRecognizeSuccessValue("doc_vlm", std::move(result))),
             "{\"family\":\"doc_vlm\",\"spanCount\":2,\"raw\":\"r\","
             "\"instructionSpec\":\"v1;family=ppocr\",\"stopReason\":\"doctag_end\","
             "\"complete\":true,\"content\":{\"format\":\"markdown\",\"value\":\"# t\"},"
@@ -208,10 +209,10 @@ TEST(OcrRecognizeJsValue, NodeCountIsIndependentOfTheSpanCount) {
 
 TEST(OcrRecognizeJsValue, NodeCountGrowsWithElementsOnly) {
   OcrResult result = SpansOnly(1000);
-  const size_t base = BuildOcrRecognizeSuccessValue("ppocr", result).CountNodes();
+  const size_t base = BuildOcrRecognizeSuccessValue("ppocr", OcrResult(result)).CountNodes();
   OcrLayoutElement el;
   el.has_quad = true;
   result.elements.assign(10, el);
   // Per element: the map, kind, frameIndex, quad array and its 8 numbers.
-  EXPECT_EQ(BuildOcrRecognizeSuccessValue("ppocr", result).CountNodes(), base + 10 * (1 + 2 + 1 + 8));
+  EXPECT_EQ(BuildOcrRecognizeSuccessValue("ppocr", OcrResult(result)).CountNodes(), base + 10 * (1 + 2 + 1 + 8));
 }

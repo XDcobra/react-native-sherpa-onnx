@@ -4,9 +4,9 @@
  * so::Value -> Foundation object, the one generic converter of the iOS bridges (header only; the
  * value itself is common/SoValue.h, shared with Android's jni/jni_so_value.h).
  *
- * Map -> NSDictionary, Array -> NSArray, String -> NSString (invalid UTF-8 gives @""), Int ->
- * NSNumber (long long), Double -> NSNumber (double), Bool -> NSNumber (BOOL). A Null map entry is
- * not put (the key is absent, as on Android); a Null array element is NSNull.
+ * Map -> NSDictionary, Array -> NSArray, String -> NSString (invalid UTF-8 becomes U+FFFD, as on
+ * Android), Int -> NSNumber (long long), Double -> NSNumber (double), Bool -> NSNumber (BOOL). A
+ * Null map entry is not put (the key is absent, as on Android); a Null array element is NSNull.
  */
 
 #pragma once
