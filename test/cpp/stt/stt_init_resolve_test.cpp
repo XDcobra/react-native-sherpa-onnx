@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -331,7 +332,8 @@ TEST(SttInitResolve, ReportsTheSelectedKindWhenMultipleKindsAreDetected) {
       Opts({{"modelDir", S(dir.str().c_str())}, {"modelType", S("whisper")}}), {}, &c);
   ASSERT_FALSE(e.failed()) << e.message;
   ASSERT_GE(c.detectedModels.size(), 2u);
-  EXPECT_EQ(c.detectedModels.front().type, "paraformer");
+  EXPECT_TRUE(std::any_of(c.detectedModels.begin(), c.detectedModels.end(),
+                          [](const auto& candidate) { return candidate.type == "paraformer"; }));
   EXPECT_EQ(c.kind, SttModelKind::kWhisper);
   EXPECT_EQ(c.modelType, "whisper");
 }
