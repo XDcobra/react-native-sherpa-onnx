@@ -11,11 +11,13 @@
 
 #import "../../SherpaOnnx.h"
 #include "CodedSplit.h"
+#include "LiveTextEventsJsValue.h"
 #include "SoReject.h"
 #include "TextRegistry.h"
 #include "TxtJetsamCaps.h"
 #include "TxtMetaBridge.h"
 #import <React/RCTLog.h>
+#import "SoValueObjC.h"
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -153,15 +155,10 @@ static void txt_ios_partial_emit(
 ) {
     SherpaOnnx *bridge = g_txt_partial_event_module;
     if (bridge == nil) return;
-    NSString *bid = [NSString stringWithUTF8String:bufferId.c_str()];
-    NSString *src = source ? [NSString stringWithUTF8String:source] : @"unknown";
+    NSDictionary *body = SoValueToNSDictionary(sherpaonnx::events::BuildLiveTextPartialValue(
+        bufferId, source ? source : "unknown", utf16Length, revisionValue));
     dispatch_async(dispatch_get_main_queue(), ^{
-        [bridge sendEventWithName:@"pipelineLiveTextPartial" body:@{
-            @"liveBufferId": bid ?: @"",
-            @"source": src ?: @"unknown",
-            @"utf16Length": @(utf16Length),
-            @"revision": @(revisionValue),
-        }];
+        [bridge sendEventWithName:@"pipelineLiveTextPartial" body:body];
     });
 }
 
@@ -178,12 +175,9 @@ static void txt_emit_live_text_segment_event(
 ) {
     if (module == nil) return;
 
-    NSMutableDictionary *body = [NSMutableDictionary dictionary];
-    body[@"liveBufferId"] = liveBufferId ?: @"";
-    body[@"totalSegments"] = @(totalSegments);
-    body[@"source"] = [NSString stringWithUTF8String:segment.source.c_str()] ?: @"unknown";
-    body[@"segmentIndex"] = @(segment.segmentIndex);
-    body[@"utf16Length"] = @(txt_utf16_length(segment.text));
+    NSDictionary *body = SoValueToNSDictionary(sherpaonnx::events::BuildLiveTextSegmentAppendedValue(
+        liveBufferId ? std::string(liveBufferId.UTF8String ?: "") : std::string(), segment.source,
+        segment.segmentIndex, txt_utf16_length(segment.text), totalSegments));
 
     dispatch_async(dispatch_get_main_queue(), ^{
         [module sendEventWithName:@"pipelineLiveTextSegmentAppended" body:body];

@@ -5,7 +5,9 @@
 #include "SegmentRegistry.h"
 #include "SegJson.h"
 #include "SegEngine.h"
+#include "LiveSegmentAppendedJsValue.h"
 #include "SoReject.h"
+#import "SoValueObjC.h"
 
 #ifdef __cplusplus
 #include <algorithm>
@@ -286,31 +288,10 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
   ) {
     SherpaOnnx *m = weakModule;
     if (!m) return;
-    NSMutableDictionary *body = [NSMutableDictionary dictionary];
-    body[@"segmentBufferId"] = seg_nsstring_from_std(segmentBufferId);
-    body[@"segmentId"] = seg_nsstring_from_std(rec.id);
-    body[@"kind"] = seg_nsstring_from_std(rec.kind);
-    body[@"segmentIndex"] = @(segIdx);
-    body[@"totalSegments"] = @(totalSegments);
-    body[@"sourceAudioBufferId"] = seg_nsstring_from_std(rec.sourceAudioBufferId);
-    body[@"startSample"] = @(rec.startSample);
-    body[@"endSample"] = @(rec.endSample);
-    body[@"sampleRate"] = @(rec.sampleRate);
-    body[@"durationUs"] = @((double)rec.durationUs);
-    std::string annReason;
-    std::string annSource;
-    int64_t annCreatedAtMs = 0;
-    int annSegmentIndex = 0;
-    if (seg_engine_peek_annotation(rec.id, &annReason, &annSource, &annCreatedAtMs, &annSegmentIndex)) {
-      body[@"reason"] = seg_nsstring_from_std(annReason);
-      body[@"source"] = seg_nsstring_from_std(annSource);
-      body[@"createdAtMs"] = @(annCreatedAtMs);
-    } else {
-      body[@"reason"] = @"manual_commit";
-      body[@"source"] = @"manual";
-      body[@"createdAtMs"] = @((int64_t)([[NSDate date] timeIntervalSince1970] * 1000.0));
-    }
-    if (rec.hasConfidence) body[@"confidence"] = @(rec.confidence);
+    // The payload comes from the shared builder (common/events), the same one Android converts.
+    NSDictionary *body = SoValueToNSDictionary(sherpaonnx::events::BuildLiveSegmentAppendedValue(
+      segmentBufferId, rec, segIdx, totalSegments,
+      sherpaonnx::events::PeekLiveSegmentAnnotation(rec.id), sherpaonnx::events::LiveEventNowMs()));
     dispatch_async(dispatch_get_main_queue(), ^{
       [m sendEventWithName:@"pipelineLiveSegmentAppended" body:body];
     });
