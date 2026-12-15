@@ -1,7 +1,8 @@
 #include "sherpa-onnx-validate-punctuation.h"
 
+#include "init/SoRequiredPaths.h"
+
 #include <cstddef>
-#include <sstream>
 
 namespace sherpaonnx {
 namespace {
@@ -36,14 +37,7 @@ PunctuationValidationResult ValidatePunctuationPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        std::ostringstream os;
-        os << "Punctuation " << PunctuationModelKindDisplayName(kind) << ": missing required paths in " << modelDir
-           << ": ";
-        for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-            if (i > 0) os << ", ";
-            os << result.missingRequired[i];
-        }
-        result.error = os.str();
+        result.error = FormatMissingRequiredKeys(PunctuationModelKindDisplayName(kind), modelDir, result.missingRequired);
     }
     return result;
 }

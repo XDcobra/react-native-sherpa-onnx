@@ -99,6 +99,10 @@ add_executable(model_detect_test
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/tts/sherpa-onnx-tts-init.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/tts/sherpa-onnx-tts-generation-options.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt/sherpa-onnx-stt-text-options.cpp"
+  # The shared punctuation init (offline + streaming: rows, envelope, kind per engine, detect +
+  # validate, engine config invariants).
+  "${CMAKE_CURRENT_SOURCE_DIR}/punctuation/punctuation_init_resolve_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation/sherpa-onnx-punctuation-init.cpp"
 )
 
 target_sources(model_detect_test PRIVATE ${PRODUCTION_SOURCES}
@@ -132,6 +136,7 @@ target_include_directories(model_detect_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/vad"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/stt"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/punctuation"
 )
 
 find_package(GTest QUIET)
@@ -2596,6 +2601,8 @@ if(_SLID_HAS_C_API)
   )
   target_include_directories(punctuation_host_test PRIVATE
     "${PUNCTUATION_CPP_ROOT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
     "${_SHERPA_HOST_INCLUDE}"
     "${SHERPA_ONNX_SRC_ROOT_PUNCT}"
   )

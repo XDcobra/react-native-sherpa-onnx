@@ -36,9 +36,26 @@ bool HaveOnlineFixture(std::string* model, std::string* bpe) {
 
 }  // namespace
 
+namespace {
+
+sherpaonnx::PunctuationOfflineEngineConfig OfflineConfig(const std::string& path) {
+  sherpaonnx::PunctuationOfflineEngineConfig c;
+  c.ctTransformerPath = path;
+  return c;
+}
+
+sherpaonnx::PunctuationOnlineEngineConfig OnlineConfig(const std::string& cnn, const std::string& bpe) {
+  sherpaonnx::PunctuationOnlineEngineConfig c;
+  c.cnnBilstmPath = cnn;
+  c.bpeVocabPath = bpe;
+  return c;
+}
+
+}  // namespace
+
 TEST(PunctuationHost, OfflineInitRejectsEmptyPath) {
   sherpaonnx::OfflinePunctuationWrapper punct;
-  const auto r = punct.initialize("", 1, "cpu", false);
+  const auto r = punct.initialize(OfflineConfig(""));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(r.error.empty());
   EXPECT_FALSE(punct.isInitialized());
@@ -46,8 +63,7 @@ TEST(PunctuationHost, OfflineInitRejectsEmptyPath) {
 
 TEST(PunctuationHost, OfflineInitRejectsMissingFile) {
   sherpaonnx::OfflinePunctuationWrapper punct;
-  const auto r =
-      punct.initialize("/no/such/ct_transformer.onnx", 1, "cpu", false);
+  const auto r = punct.initialize(OfflineConfig("/no/such/ct_transformer.onnx"));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(punct.isInitialized());
 }
@@ -61,7 +77,7 @@ TEST(PunctuationHost, OfflineAddBeforeInitFails) {
 
 TEST(PunctuationHost, OnlineInitRejectsEmptyPaths) {
   sherpaonnx::OnlinePunctuationWrapper punct;
-  const auto r = punct.initialize("", "", 1, "cpu", false);
+  const auto r = punct.initialize(OnlineConfig("", ""));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(r.error.empty());
   EXPECT_FALSE(punct.isInitialized());
@@ -69,8 +85,7 @@ TEST(PunctuationHost, OnlineInitRejectsEmptyPaths) {
 
 TEST(PunctuationHost, OnlineInitRejectsMissingFiles) {
   sherpaonnx::OnlinePunctuationWrapper punct;
-  const auto r = punct.initialize("/no/such/cnn.onnx", "/no/such/bpe.vocab", 1,
-                                  "cpu", false);
+  const auto r = punct.initialize(OnlineConfig("/no/such/cnn.onnx", "/no/such/bpe.vocab"));
   EXPECT_FALSE(r.success);
   EXPECT_FALSE(punct.isInitialized());
 }
@@ -93,7 +108,7 @@ TEST(PunctuationHost, OfflineInitAddDestroyWithRealModel) {
   }
 
   sherpaonnx::OfflinePunctuationWrapper punct;
-  const auto init = punct.initialize(model, 1, "cpu", false);
+  const auto init = punct.initialize(OfflineConfig(model));
   ASSERT_TRUE(init.success) << init.error;
   ASSERT_TRUE(punct.isInitialized());
 
@@ -116,7 +131,7 @@ TEST(PunctuationHost, OnlineInitAddDestroyWithRealModel) {
   }
 
   sherpaonnx::OnlinePunctuationWrapper punct;
-  const auto init = punct.initialize(model, bpe, 1, "cpu", false);
+  const auto init = punct.initialize(OnlineConfig(model, bpe));
   ASSERT_TRUE(init.success) << init.error;
   ASSERT_TRUE(punct.isInitialized());
 
@@ -136,4 +151,25 @@ TEST(PunctuationHost, OnlineInitAddDestroyWithRealModel) {
 
   punct.release();
   EXPECT_FALSE(punct.isInitialized());
+}
+
+TEST(PunctuationHost, EngineConfigInvariants) {
+  std::string error;
+  sherpaonnx::PunctuationOfflineEngineConfig off;
+  EXPECT_FALSE(sherpaonnx::PunctuationOfflineEngineConfigInvariants(off, &error));
+  EXPECT_NE(error.find("ct_transformer"), std::string::npos) << error;
+  off.ctTransformerPath = "/m/ct.onnx";
+  EXPECT_TRUE(sherpaonnx::PunctuationOfflineEngineConfigInvariants(off, &error));
+  off.numThreads = 0;
+  EXPECT_FALSE(sherpaonnx::PunctuationOfflineEngineConfigInvariants(off, &error));
+  EXPECT_NE(error.find("numThreads >= 1"), std::string::npos) << error;
+  off.numThreads = 1;
+  off.provider.clear();
+  EXPECT_FALSE(sherpaonnx::PunctuationOfflineEngineConfigInvariants(off, &error));
+  sherpaonnx::PunctuationOnlineEngineConfig on;
+  on.cnnBilstmPath = "/m/c.onnx";
+  EXPECT_FALSE(sherpaonnx::PunctuationOnlineEngineConfigInvariants(on, &error));
+  EXPECT_NE(error.find("bpe_vocab"), std::string::npos) << error;
+  on.bpeVocabPath = "/m/b.vocab";
+  EXPECT_TRUE(sherpaonnx::PunctuationOnlineEngineConfigInvariants(on, &error));
 }

@@ -1,5 +1,6 @@
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "punct-text-spacing.h"
+#include "init/SoRequiredPaths.h"
 #include "../ort/NativeRunGuard.h"
 #include "../ort/ProviderError.h"
 #include "../ort/OomInjection.h"
@@ -31,33 +32,66 @@
 
 namespace sherpaonnx {
 
+bool PunctuationOfflineEngineConfigInvariants(const PunctuationOfflineEngineConfig& config, std::string* error) {
+  if (config.ctTransformerPath.empty()) {
+    *error = FormatMissingRequiredKeys("Punctuation engine config", "the engine config", {"ct_transformer"});
+    return false;
+  }
+  const char* broken = nullptr;
+  if (config.numThreads < 1) broken = "numThreads >= 1";
+  else if (config.provider.empty()) broken = "a provider";
+  if (broken != nullptr) {
+    *error = std::string("Punctuation engine config breaks an invariant (") + broken + ")";
+    return false;
+  }
+  return true;
+}
+
+bool PunctuationOnlineEngineConfigInvariants(const PunctuationOnlineEngineConfig& config, std::string* error) {
+  std::vector<std::string> missing;
+  if (config.cnnBilstmPath.empty()) missing.push_back("cnn_bilstm");
+  if (config.bpeVocabPath.empty()) missing.push_back("bpe_vocab");
+  if (!missing.empty()) {
+    *error = FormatMissingRequiredKeys("Punctuation engine config", "the engine config", missing);
+    return false;
+  }
+  const char* broken = nullptr;
+  if (config.numThreads < 1) broken = "numThreads >= 1";
+  else if (config.provider.empty()) broken = "a provider";
+  if (broken != nullptr) {
+    *error = std::string("Punctuation engine config breaks an invariant (") + broken + ")";
+    return false;
+  }
+  return true;
+}
+
 // --- Offline ---
 
 class OfflinePunctuationWrapper::Impl {
  public:
   ~Impl() { release(); }
 
-  PunctuationInitializeResult initialize(const std::string& ctTransformerPath,
-                                         int32_t numThreads,
-                                         const std::string& provider,
-                                         bool debug) {
+  PunctuationInitializeResult initialize(const PunctuationOfflineEngineConfig& engineConfig) {
     release();
     PunctuationInitializeResult out;
-    if (ctTransformerPath.empty()) {
-      out.error = "ct_transformer path is required";
+    // The config is resolved (ResolvePunctuationOfflineInit, or a caller that builds it itself):
+    // its invariants are checked, never clamped.
+    std::string invalid;
+    if (!PunctuationOfflineEngineConfigInvariants(engineConfig, &invalid)) {
+      out.error = invalid;
       PUNCT_LOGE("offline init fail: %s", out.error.c_str());
       return out;
     }
 
-    ctPath_ = ctTransformerPath;
-    provider_ = provider.empty() ? "cpu" : provider;
+    ctPath_ = engineConfig.ctTransformerPath;
+    provider_ = engineConfig.provider;
     requestedProvider_ = provider_;
 
     SherpaOnnxOfflinePunctuationConfig config;
     std::memset(&config, 0, sizeof(config));
     config.model.ct_transformer = ctPath_.c_str();
-    config.model.num_threads = numThreads > 0 ? numThreads : 1;
-    config.model.debug = debug ? 1 : 0;
+    config.model.num_threads = engineConfig.numThreads;
+    config.model.debug = engineConfig.debug ? 1 : 0;
 
     const auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider_, "offline punctuation",
@@ -81,6 +115,7 @@ class OfflinePunctuationWrapper::Impl {
     if (!ladder.ok) {
       out.error = ladder.error;
       out.outOfMemory = ladder.out_of_memory;
+      out.providerFailed = ladder.provider_failed;
       PUNCT_LOGE("offline init fail: %s", out.error.c_str());
       return out;
     }
@@ -163,9 +198,8 @@ OfflinePunctuationWrapper::OfflinePunctuationWrapper()
 OfflinePunctuationWrapper::~OfflinePunctuationWrapper() = default;
 
 PunctuationInitializeResult OfflinePunctuationWrapper::initialize(
-    const std::string& ctTransformerPath, int32_t numThreads,
-    const std::string& provider, bool debug) {
-  return pImpl->initialize(ctTransformerPath, numThreads, provider, debug);
+    const PunctuationOfflineEngineConfig& config) {
+  return pImpl->initialize(config);
 }
 
 PunctuationAddResult OfflinePunctuationWrapper::addPunctuation(
@@ -189,30 +223,27 @@ class OnlinePunctuationWrapper::Impl {
  public:
   ~Impl() { release(); }
 
-  PunctuationInitializeResult initialize(const std::string& cnnBilstmPath,
-                                         const std::string& bpeVocabPath,
-                                         int32_t numThreads,
-                                         const std::string& provider,
-                                         bool debug) {
+  PunctuationInitializeResult initialize(const PunctuationOnlineEngineConfig& engineConfig) {
     release();
     PunctuationInitializeResult out;
-    if (cnnBilstmPath.empty() || bpeVocabPath.empty()) {
-      out.error = "cnn_bilstm and bpe_vocab paths are required";
+    std::string invalid;
+    if (!PunctuationOnlineEngineConfigInvariants(engineConfig, &invalid)) {
+      out.error = invalid;
       PUNCT_LOGE("online init fail: %s", out.error.c_str());
       return out;
     }
 
-    cnnPath_ = cnnBilstmPath;
-    bpePath_ = bpeVocabPath;
-    provider_ = provider.empty() ? "cpu" : provider;
+    cnnPath_ = engineConfig.cnnBilstmPath;
+    bpePath_ = engineConfig.bpeVocabPath;
+    provider_ = engineConfig.provider;
     requestedProvider_ = provider_;
 
     SherpaOnnxOnlinePunctuationConfig config;
     std::memset(&config, 0, sizeof(config));
     config.model.cnn_bilstm = cnnPath_.c_str();
     config.model.bpe_vocab = bpePath_.c_str();
-    config.model.num_threads = numThreads > 0 ? numThreads : 1;
-    config.model.debug = debug ? 1 : 0;
+    config.model.num_threads = engineConfig.numThreads;
+    config.model.debug = engineConfig.debug ? 1 : 0;
 
     const auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider_, "online punctuation",
@@ -236,6 +267,7 @@ class OnlinePunctuationWrapper::Impl {
     if (!ladder.ok) {
       out.error = ladder.error;
       out.outOfMemory = ladder.out_of_memory;
+      out.providerFailed = ladder.provider_failed;
       PUNCT_LOGE("online init fail: %s", out.error.c_str());
       return out;
     }
@@ -319,10 +351,8 @@ OnlinePunctuationWrapper::OnlinePunctuationWrapper()
 OnlinePunctuationWrapper::~OnlinePunctuationWrapper() = default;
 
 PunctuationInitializeResult OnlinePunctuationWrapper::initialize(
-    const std::string& cnnBilstmPath, const std::string& bpeVocabPath,
-    int32_t numThreads, const std::string& provider, bool debug) {
-  return pImpl->initialize(cnnBilstmPath, bpeVocabPath, numThreads, provider,
-                           debug);
+    const PunctuationOnlineEngineConfig& config) {
+  return pImpl->initialize(config);
 }
 
 PunctuationAddResult OnlinePunctuationWrapper::addPunctuation(

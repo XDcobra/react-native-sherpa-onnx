@@ -210,11 +210,28 @@ TEST_F(NativeRunExceptionTest, GuardReportsSuccess) {
   EXPECT_TRUE(error.empty());
 }
 
+namespace {
+sherpaonnx::PunctuationOfflineEngineConfig PunctOffline(const std::string& path, const std::string& provider) {
+  sherpaonnx::PunctuationOfflineEngineConfig c;
+  c.ctTransformerPath = path;
+  c.provider = provider;
+  return c;
+}
+sherpaonnx::PunctuationOnlineEngineConfig PunctOnline(const std::string& cnn, const std::string& bpe,
+                                                      const std::string& provider) {
+  sherpaonnx::PunctuationOnlineEngineConfig c;
+  c.cnnBilstmPath = cnn;
+  c.bpeVocabPath = bpe;
+  c.provider = provider;
+  return c;
+}
+}  // namespace
+
 // ---- offline punctuation (the reported crash) --------------------------------
 
 TEST_F(NativeRunExceptionTest, OfflinePunctuationRunErrorRejects) {
   sherpaonnx::OfflinePunctuationWrapper punct;
-  ASSERT_TRUE(punct.initialize("/m/ct.onnx", 1, "xnnpack", false).success);
+  ASSERT_TRUE(punct.initialize(PunctOffline("/m/ct.onnx", "xnnpack")).success);
   S().run = Throw::kRuntimeError;
   const auto r = punct.addPunctuation("hello world how are you");
   EXPECT_FALSE(r.success);
@@ -228,7 +245,7 @@ TEST_F(NativeRunExceptionTest, OfflinePunctuationRunErrorRejects) {
 
 TEST_F(NativeRunExceptionTest, OfflinePunctuationOutOfMemoryRejects) {
   sherpaonnx::OfflinePunctuationWrapper punct;
-  ASSERT_TRUE(punct.initialize("/m/ct.onnx", 1, "cpu", false).success);
+  ASSERT_TRUE(punct.initialize(PunctOffline("/m/ct.onnx", "cpu")).success);
   S().run = Throw::kBadAlloc;
   const auto r = punct.addPunctuation("hello");
   EXPECT_FALSE(r.success);
@@ -237,7 +254,7 @@ TEST_F(NativeRunExceptionTest, OfflinePunctuationOutOfMemoryRejects) {
 
 TEST_F(NativeRunExceptionTest, OfflinePunctuationNonStdExceptionRejects) {
   sherpaonnx::OfflinePunctuationWrapper punct;
-  ASSERT_TRUE(punct.initialize("/m/ct.onnx", 1, "cpu", false).success);
+  ASSERT_TRUE(punct.initialize(PunctOffline("/m/ct.onnx", "cpu")).success);
   S().run = Throw::kNonStd;
   EXPECT_FALSE(punct.addPunctuation("hello").success);
 }
@@ -245,7 +262,7 @@ TEST_F(NativeRunExceptionTest, OfflinePunctuationNonStdExceptionRejects) {
 TEST_F(NativeRunExceptionTest, OfflinePunctuationCreateErrorRejects) {
   sherpaonnx::OfflinePunctuationWrapper punct;
   S().create = Throw::kRuntimeError;
-  const auto r = punct.initialize("/m/ct.onnx", 1, "xnnpack", false);
+  const auto r = punct.initialize(PunctOffline("/m/ct.onnx", "xnnpack"));
   EXPECT_FALSE(r.success);
   EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
   EXPECT_FALSE(punct.isInitialized());
@@ -255,7 +272,7 @@ TEST_F(NativeRunExceptionTest, OfflinePunctuationCreateErrorRejects) {
 
 TEST_F(NativeRunExceptionTest, OnlinePunctuationRunErrorRejects) {
   sherpaonnx::OnlinePunctuationWrapper punct;
-  ASSERT_TRUE(punct.initialize("/m/cnn.onnx", "/m/bpe.vocab", 1, "cpu", false).success);
+  ASSERT_TRUE(punct.initialize(PunctOnline("/m/cnn.onnx", "/m/bpe.vocab", "cpu")).success);
   S().run = Throw::kRuntimeError;
   const auto r = punct.addPunctuation("hello world", false);
   EXPECT_FALSE(r.success);
@@ -265,7 +282,7 @@ TEST_F(NativeRunExceptionTest, OnlinePunctuationRunErrorRejects) {
 TEST_F(NativeRunExceptionTest, OnlinePunctuationCreateErrorRejects) {
   sherpaonnx::OnlinePunctuationWrapper punct;
   S().create = Throw::kRuntimeError;
-  EXPECT_FALSE(punct.initialize("/m/cnn.onnx", "/m/bpe.vocab", 1, "cpu", false).success);
+  EXPECT_FALSE(punct.initialize(PunctOnline("/m/cnn.onnx", "/m/bpe.vocab", "cpu")).success);
 }
 
 // ---- offline enhancement (the reported crash, dpdfnet8 + CoreML) ------------
@@ -689,13 +706,13 @@ std::vector<Engine> AllEngines() {
   return {
       {"offline punctuation",
        [](const std::string& p) {
-         auto r = punct.initialize("/m/ct.onnx", 1, p, false);
+         auto r = punct.initialize(PunctOffline("/m/ct.onnx", p));
          return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] { return punct.addPunctuation("hello").errorCode; }, [] { punct.release(); }},
       {"online punctuation",
        [](const std::string& p) {
-         auto r = onlinePunct.initialize("/m/cnn.onnx", "/m/bpe.vocab", 1, p, false);
+         auto r = onlinePunct.initialize(PunctOnline("/m/cnn.onnx", "/m/bpe.vocab", p));
          return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        [] { return onlinePunct.addPunctuation("hello", false).errorCode; },
@@ -1216,7 +1233,7 @@ TEST_F(NativeRunExceptionTest, InitOutOfMemoryOnAProviderStepKeepsTheFlag) {
   SetIos(17);
   S().create = Throw::kBadAlloc;
   sherpaonnx::OfflinePunctuationWrapper punct;
-  const auto p = punct.initialize("/m/ct.onnx", 1, "coreml", false);
+  const auto p = punct.initialize(PunctOffline("/m/ct.onnx", "coreml"));
   EXPECT_FALSE(p.success);
   EXPECT_TRUE(p.outOfMemory) << p.error;
   sherpaonnx::EnhancementWrapper enh;
@@ -1370,18 +1387,18 @@ TEST_F(NativeRunExceptionTest, SttGuardMapsAllocationFailureTextToOutOfMemory) {
 TEST_F(NativeRunExceptionTest, PunctuationOutOfMemoryFlag) {
   sherpaonnx::OfflinePunctuationWrapper off;
   S().create = Throw::kBadAlloc;
-  const auto init = off.initialize("/m/ct.onnx", 1, "cpu", false);
+  const auto init = off.initialize(PunctOffline("/m/ct.onnx", "cpu"));
   EXPECT_FALSE(init.success);
   EXPECT_TRUE(init.outOfMemory);
   S().create = Throw::kNone;
-  ASSERT_TRUE(off.initialize("/m/ct.onnx", 1, "cpu", false).success);
+  ASSERT_TRUE(off.initialize(PunctOffline("/m/ct.onnx", "cpu")).success);
   S().run = Throw::kBadAlloc;
   EXPECT_TRUE(off.addPunctuation("hello").outOfMemory);
   S().run = Throw::kRuntimeError;
   EXPECT_FALSE(off.addPunctuation("hello").outOfMemory);
   sherpaonnx::OnlinePunctuationWrapper on;
   S().run = Throw::kNone;
-  ASSERT_TRUE(on.initialize("/m/cnn.onnx", "/m/bpe.vocab", 1, "cpu", false).success);
+  ASSERT_TRUE(on.initialize(PunctOnline("/m/cnn.onnx", "/m/bpe.vocab", "cpu")).success);
   S().run = Throw::kBadAlloc;
   EXPECT_TRUE(on.addPunctuation("hello world", false).outOfMemory);
 }
