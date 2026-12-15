@@ -15,13 +15,25 @@ package com.sherpaonnx.lifecycle
 internal class InstanceQueues(private val runner: InstanceSerialRunner) {
 
   /** @return false if the runner was shut down and the block was not run. */
-  fun lifecycle(key: String, block: () -> Unit): Boolean = runner.run(key, block)
+  fun lifecycle(key: String, onDropped: () -> Unit = {}, block: () -> Unit): Boolean =
+    runner.run(lifecycleKey(key), onDropped, block)
 
-  /** @return false if the runner was shut down and the block was not run. */
-  fun run(key: String, block: () -> Unit): Boolean = runner.run(runKey(key), block)
+  /**
+   * @param onDropped runs instead of [block] when the module shut down while the block was queued
+   * (it frees what the caller holds for the run and settles its promise).
+   * @return false if the runner was shut down and the block was not run.
+   */
+  fun run(key: String, onDropped: () -> Unit = {}, block: () -> Unit): Boolean =
+    runner.run(runKey(key), onDropped, block)
 
   companion object {
-    /** The run queue key of an instance key; a distinct chain from the lifecycle one. */
-    fun runKey(key: String): String = "$key#run"
+    /**
+     * The runner keys of the two chains of an instance key: a fixed prefix per chain, so the
+     * mapping is injective and no instance id (any string) can make a lifecycle key equal to a run
+     * key of another instance.
+     */
+    fun lifecycleKey(key: String): String = "L:$key"
+
+    fun runKey(key: String): String = "R:$key"
   }
 }

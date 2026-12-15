@@ -71,4 +71,25 @@ class InstanceQueuesTest {
     releaseRun.countDown()
     runner.shutdown()
   }
+
+  @Test
+  fun anInstanceIdThatLooksLikeAChainSuffix_doesNotJoinAnotherInstancesChain() {
+    val runner = InstanceSerialRunner("test-queues")
+    val queues = InstanceQueues(runner)
+    val runStarted = CountDownLatch(1)
+    val releaseRun = CountDownLatch(1)
+    val otherRan = CountDownLatch(1)
+    queues.run("ocr:a") {
+      runStarted.countDown()
+      releaseRun.await(10, TimeUnit.SECONDS)
+    }
+    assertTrue(runStarted.await(5, TimeUnit.SECONDS))
+    // The lifecycle chain of an instance whose id is "a#run" is not the run chain of "a".
+    queues.lifecycle("ocr:a#run") { otherRan.countDown() }
+    queues.lifecycle("ocr:a") { otherRan.countDown() }
+    assertTrue(otherRan.await(2, TimeUnit.SECONDS))
+    assertTrue(InstanceQueues.lifecycleKey("ocr:a#run") != InstanceQueues.runKey("ocr:a"))
+    releaseRun.countDown()
+    runner.shutdown()
+  }
 }

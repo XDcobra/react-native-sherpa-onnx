@@ -33,6 +33,7 @@ const DESTROYS = [
   'destroyLanguageId',
   'destroyDiarization',
   'destroyStreamingDiarization',
+  'destroyOcr',
 ];
 
 function bodyOf(src: string, fn: string): string {
@@ -52,6 +53,13 @@ describe('lifecycle and runs are separate queues (v2.4)', () => {
 
   it.each(DESTROYS)('%s runs on the lifecycle chain', (fn) => {
     expect(bodyOf(module, fn)).toContain('runOffModuleThread(');
+  });
+
+  it('ocrRecognize runs on the run chain (its handle is freed if the module shuts down while it waits)', () => {
+    const body = bodyOf(module, 'ocrRecognize');
+    expect(body).toMatch(/runOffModuleRunAccepted\(\s*"ocr:\$instanceId"/);
+    expect(body).toContain('onDropped');
+    expect(body).not.toContain('runOffModuleThread(');
   });
 
   it.each(NEW_MODULE_RUNS)('%s runs on the run chain', (fn, key) => {

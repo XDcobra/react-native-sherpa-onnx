@@ -1,5 +1,6 @@
 #include "OcrEngine.h"
 #include "OcrBackendLoad.h"
+#include "sherpa-onnx-ocr-init.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
 
@@ -146,7 +147,7 @@ OcrEngine::RecognizeOutcome OcrEngine::RecognizeMulti(
   RecognizeOutcome out;
   std::unique_lock<std::mutex> lock(mutex_);
   if (!backend_) {
-    out.errorCode = "OCR_INSTANCE_NOT_FOUND";
+    out.errorCode = sherpaonnx::kOcrCodes.instanceNotFound;
     out.errorMessage = "OCR engine has no loaded model";
     return out;
   }

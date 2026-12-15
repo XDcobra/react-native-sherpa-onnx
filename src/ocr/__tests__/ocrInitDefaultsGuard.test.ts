@@ -194,14 +194,14 @@ describe('ocr init: the bridges only convert', () => {
       /runOffModuleThread\("ocr:\$instanceId", promise, "OCR_DESTROY_FAILED"/
     );
     expect(module).toMatch(
-      /runOffModuleRunAccepted\("ocr:\$instanceId", promise, "OCR_RECOGNIZE_FAILED"/
+      /runOffModuleRunAccepted\(\s*"ocr:\$instanceId",\s*promise,\s*"OCR_RECOGNIZE_FAILED"/
     );
   });
 
   it('a recognize takes its lease and cancel registration on the module thread, both with Early::kIgnore', () => {
     // Android: the begin call runs before the run is queued, and registers with kIgnore.
     const begin = module.indexOf('ocrHelper.beginRecognize(');
-    const queued = module.indexOf('runOffModuleRunAccepted("ocr:');
+    const queued = module.search(/runOffModuleRunAccepted\(\s*"ocr:/);
     expect(begin).toBeGreaterThan(0);
     expect(queued).toBeGreaterThan(begin);
     expect(strip(jni)).toMatch(/Early::kIgnore/);

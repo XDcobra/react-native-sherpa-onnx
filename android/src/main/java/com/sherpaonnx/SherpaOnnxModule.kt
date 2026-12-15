@@ -1193,25 +1193,46 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   private fun runOffModuleThread(key: String, promise: Promise, failCode: String, block: () -> Unit) {
-    runQueued(promise, failCode, block) { instanceQueues.lifecycle(key, it) }
+    runQueued(promise, failCode, block) { onDropped, task -> instanceQueues.lifecycle(key, onDropped, task) }
   }
 
   /** [runOffModuleThread] for a run of an instance: its own queue, not the init/destroy one. */
   private fun runOffModuleRun(key: String, promise: Promise, failCode: String, block: () -> Unit) {
-    runQueued(promise, failCode, block) { instanceQueues.run(key, it) }
+    runQueued(promise, failCode, block) { onDropped, task -> instanceQueues.run(key, onDropped, task) }
   }
 
-  /** [runOffModuleRun] that says whether the run was queued (a caller that holds a resource frees it when not). */
-  private fun runOffModuleRunAccepted(key: String, promise: Promise, failCode: String, block: () -> Unit): Boolean =
-    runQueued(promise, failCode, block) { instanceQueues.run(key, it) }
+  /**
+   * [runOffModuleRun] that says whether the run was queued (a caller that holds a resource frees it
+   * when not), and frees that resource through [onDropped] when the module shuts down while the run
+   * is still queued (the promise rejects either way).
+   */
+  private fun runOffModuleRunAccepted(
+    key: String,
+    promise: Promise,
+    failCode: String,
+    onDropped: () -> Unit,
+    block: () -> Unit,
+  ): Boolean =
+    runQueued(promise, failCode, block, onDropped) { dropped, task -> instanceQueues.run(key, dropped, task) }
 
   private fun runQueued(
     promise: Promise,
     failCode: String,
     block: () -> Unit,
-    submit: (() -> Unit) -> Boolean,
+    onDropped: () -> Unit = {},
+    submit: (onDropped: () -> Unit, task: () -> Unit) -> Boolean,
   ): Boolean {
-    val accepted = submit {
+    val accepted = submit(
+      {
+        // The module shut down while the block was queued: it never runs, so what it was to hold is
+        // freed and its promise settles.
+        try {
+          onDropped()
+        } finally {
+          promise.reject(failCode, "module is shutting down")
+        }
+      },
+    ) {
       try {
         block()
       } catch (t: Throwable) {
@@ -4465,12 +4486,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     // Started here, on the module thread, in call order: the engine lease and the cancel
     // registration exist before the run is queued, so a cancel that follows finds the operation
     // and a destroy resolves at once while the run goes on (and ends cancelled).
-    val handle = ocrHelper.beginRecognize(instanceId, options, promise) ?: return
+    val pending = ocrHelper.beginRecognize(instanceId, options, promise) ?: return
     val accepted =
-      runOffModuleRunAccepted("ocr:$instanceId", promise, "OCR_RECOGNIZE_FAILED") {
-        ocrHelper.ocrRecognize(handle, imageBufferId, textOutBufferId, options, promise)
+      runOffModuleRunAccepted(
+        "ocr:$instanceId",
+        promise,
+        "OCR_RECOGNIZE_FAILED",
+        onDropped = { ocrHelper.dropRecognize(pending) },
+      ) {
+        ocrHelper.ocrRecognize(pending, imageBufferId, textOutBufferId, options, promise)
       }
-    if (!accepted) ocrHelper.endRecognize(handle)
+    if (!accepted) ocrHelper.dropRecognize(pending)
   }
 
   override fun cancelOcrRecognize(operationId: String, promise: Promise) {

@@ -31,8 +31,60 @@ class SherpaOnnxOcrHelper(
     private const val TAG = "SherpaOnnx:ocr"
   }
 
+  /**
+   * A recognize between its start on the module thread and the moment it reaches the head of its
+   * instance's run queue: it holds the native handle (run registration, engine lease, cancel
+   * registration) and its promise. Exactly one of three things claims it: the run starting
+   * ([ocrRecognize]), a quiesce or cancel that rejects it at once ([rejectQueued]), or the module
+   * shutting down ([dropRecognize]).
+   */
+  class PendingRecognize internal constructor(
+    internal val instanceId: String,
+    internal val operationId: String,
+    internal val handle: Long,
+    internal val promise: Promise,
+  ) {
+    private val claimed = java.util.concurrent.atomic.AtomicBoolean(false)
+    internal fun claim(): Boolean = claimed.compareAndSet(false, true)
+  }
+
+  private val pendingRecognizes = java.util.Collections.synchronizedSet(LinkedHashSet<PendingRecognize>())
+
+  /**
+   * Rejects the queued (not yet started) recognizes of [instanceId] and/or [operationId] with
+   * OCR_CANCELLED at once and frees their handles, so a destroy, a re-init or a cancel does not
+   * leave them holding a lease until they reach the head of the queue.
+   */
+  private fun rejectQueued(instanceId: String?, operationId: String?) {
+    val targets = synchronized(pendingRecognizes) {
+      pendingRecognizes.filter {
+        (instanceId != null && it.instanceId == instanceId) ||
+          (operationId != null && operationId.isNotEmpty() && it.operationId == operationId)
+      }
+    }
+    for (pending in targets) {
+      if (!pending.claim()) continue
+      pendingRecognizes.remove(pending)
+      OcrNative.nativeEndRecognize(pending.handle)
+      pending.promise.reject(OcrErrorCodes.CANCELLED, "OCR recognize was cancelled")
+    }
+  }
+
+  /**
+   * The quiesce step of a re-init or a destroy (template v2.5): the running recognizes of the
+   * instance are stopped natively (they reject OCR_CANCELLED) and the queued ones reject at once.
+   */
+  private fun stopRuns(instanceId: String) {
+    OcrNative.nativeStopRuns(instanceId)
+    rejectQueued(instanceId, null)
+  }
+
   /** Module shutdown: stops every run, then releases every idle engine. */
   fun shutdown() {
+    // Queued recognizes hold a lease through their handle: reject them and free the handles first,
+    // so the shutdown's drain does not wait for runs that never start.
+    val ids = synchronized(pendingRecognizes) { pendingRecognizes.map { it.instanceId }.toSet() }
+    ids.forEach { rejectQueued(it, null) }
     OcrNative.nativeShutdownAll()
   }
 
@@ -72,7 +124,7 @@ class SherpaOnnxOcrHelper(
         instanceId,
         optionMap,
         modelPaths,
-        Runnable { OcrNative.nativeStopRuns(instanceId) },
+        Runnable { stopRuns(instanceId) },
       ) as? HashMap<String, Any>
       if (result == null) {
         promise.reject(OcrErrorCodes.INIT_FAILED, "OCR initialization returned null")
@@ -118,7 +170,7 @@ class SherpaOnnxOcrHelper(
     try {
       // Deferred-free: native drops the id at once (no new use), stops its recognize runs and
       // releases the engine when its last running use ends. Never waits, never busy.
-      OcrNative.nativeUnload(instanceId, Runnable { OcrNative.nativeStopRuns(instanceId) })
+      OcrNative.nativeUnload(instanceId, Runnable { stopRuns(instanceId) })
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
@@ -131,6 +183,8 @@ class SherpaOnnxOcrHelper(
   fun cancelOcrRecognize(operationId: String, promise: Promise) {
     try {
       com.sherpaonnx.cancel.NativeCancel.cancel(operationId)
+      // A recognize still queued behind other runs of its instance rejects now, not at the head.
+      rejectQueued(null, operationId.trim())
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject(OcrErrorCodes.INTERNAL_ERROR, e.message, e)
@@ -140,17 +194,18 @@ class SherpaOnnxOcrHelper(
   /**
    * Starts a recognize on the module thread, in call order: the run registration, the engine lease
    * and the cancel registration (native; an earlier cancel of the operation id is dropped).
-   * Returns the handle for [ocrRecognize] (or [endRecognize] when the run never starts); rejects
-   * with the coded error and returns null when the id has no usable engine.
+   * Returns the pending run for [ocrRecognize] (or [dropRecognize] when the run never starts);
+   * rejects with the coded error and returns null when the id has no usable engine.
    */
-  fun beginRecognize(instanceId: String, options: ReadableMap?, promise: Promise): Long? {
+  fun beginRecognize(instanceId: String, options: ReadableMap?, promise: Promise): PendingRecognize? {
     val operationId =
       options?.takeIf { it.hasKey("operationId") && !it.isNull("operationId") }
         ?.getString("operationId")
         ?.trim()
         .orEmpty()
     return try {
-      OcrNative.nativeBeginRecognize(instanceId, operationId)
+      val handle = OcrNative.nativeBeginRecognize(instanceId, operationId)
+      PendingRecognize(instanceId, operationId, handle, promise).also { pendingRecognizes.add(it) }
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
       null
@@ -160,16 +215,27 @@ class SherpaOnnxOcrHelper(
     }
   }
 
-  /** Frees the handle of a recognize that never started. */
-  fun endRecognize(handle: Long) = OcrNative.nativeEndRecognize(handle)
+  /**
+   * Frees the handle of a recognize that never started (the module shut down while it was queued, or
+   * it was never queued). A recognize that a quiesce or cancel already rejected is left alone.
+   */
+  fun dropRecognize(pending: PendingRecognize) {
+    if (!pending.claim()) return
+    pendingRecognizes.remove(pending)
+    OcrNative.nativeEndRecognize(pending.handle)
+  }
 
   fun ocrRecognize(
-    handle: Long,
+    pending: PendingRecognize,
     imageBufferId: String,
     textOutBufferId: String,
     options: ReadableMap?,
     promise: Promise,
   ) {
+    // Already rejected (cancelled while queued) or dropped: nothing left to run.
+    if (!pending.claim()) return
+    pendingRecognizes.remove(pending)
+    val handle = pending.handle
     // The native call consumes the handle; until then every early return frees it.
     var handleLive = true
     try {

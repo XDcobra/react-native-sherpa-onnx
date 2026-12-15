@@ -360,7 +360,7 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
   sherpa_onnx::ocr::OcrEngine* engine = handle ? handle->lease.get() : nullptr;
   if (!engine) {
     PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "OCR_INSTANCE_NOT_FOUND");
+    PutString(env, map, put, "errorCode", kOcrCodes.instanceNotFound);
     PutString(env, map, put, "errorMessage", "OCR recognize without a leased engine");
     return map;
   }

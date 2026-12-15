@@ -263,15 +263,27 @@ static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErro
   // the run or answers busy. The run itself is off the module queue: a page of a large document
   // takes seconds. The registration comes before the lease (common/OcrRunTracker.h).
   const std::string iid = OcrInstanceIdOf(instanceId);
-  auto runScope = std::make_shared<OcrRunScope>(iid, sherpa_onnx::ocr::OcrRuns().Begin(iid));
+  auto runScope = std::make_shared<OcrRunScope>(
+      iid, sherpa_onnx::ocr::OcrRuns().Begin(
+               iid, ([beginOperationId isKindOfClass:[NSString class]] ? std::string([beginOperationId UTF8String])
+                                                                       : std::string())));
   sherpaonnx::SoRegistryStatus leaseStatus = sherpaonnx::SoRegistryStatus::kOk;
   auto engineLease = std::make_shared<OcrLease>(OcrEngines().acquire(iid, &leaseStatus));
   if (!*engineLease) {
     RejectOcr(reject, sherpaonnx::SoRegistryError(leaseStatus, "OCR", iid));
     return;
   }
+  // A recognize that waits in the instance queue is ended at once when a destroy / re-init quiesce
+  // or a cancel by operation id reaches it (it does not wait for the runs ahead of it): the hook
+  // frees its lease and rejects OCR_CANCELLED, and the block then does nothing (TryStart). Template
+  // v2.5: a cancelled run is not restored when the re-init answers busy.
+  runScope->run->SetQueuedStop([engineLease, reject]() {
+    *engineLease = OcrLease();
+    reject(kOcrCancelled, @"OCR recognize was cancelled", nil);
+  });
   SherpaOnnxRunInference(@"ocr", instanceId, ^{
   // The block owns the registrations (captured copies): they end with the run (common/SoCancel.h).
+  if (!runScope->run->TryStart()) return;  // already ended by the queued-stop hook
   @try {
     try {
       auto *engine = engineLease->get();
@@ -442,7 +454,10 @@ static void RejectOcr(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitErro
 - (void)cancelOcrRecognize:(NSString *)operationId
                    resolve:(RCTPromiseResolveBlock)resolve
                     reject:(RCTPromiseRejectBlock)reject {
-  sherpaonnx::cancel::Cancel(operationId ? [operationId UTF8String] : "");
+  const std::string op = operationId ? [operationId UTF8String] : "";
+  sherpaonnx::cancel::Cancel(op);
+  // A recognize still queued behind other runs of its instance rejects now, not when it reaches the head.
+  sherpa_onnx::ocr::OcrRuns().StopOperation(op);
   resolve(nil);
 }
 
