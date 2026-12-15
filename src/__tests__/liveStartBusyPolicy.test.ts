@@ -75,7 +75,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       J + 'diarization/facade/SherpaOnnxDiarizationHelper.kt',
       'promise.withLiveStart(',
-      'livePipelines.stopActive(instanceId)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       J + 'enhancement/facade/SherpaOnnxEnhancementHelper.kt',
@@ -127,7 +127,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       'ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm',
       'buf_acquire_start(',
-      'DiarizationLivePipelines().stopActive(',
+      'DiarizationLivePipelines().replaceActive(',
     ],
     [
       'ios/enhancement/bridge/SherpaOnnx+EnhancementOnline.mm',

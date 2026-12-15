@@ -138,6 +138,11 @@ export type InitBridgeKeysSpec = {
    * put-list like every other key.
    */
   extraNativeKeys?: readonly string[];
+  /**
+   * False: the init has no envelope (initMode, modelDir, ...): the caller sends resolved model
+   * paths as plain option keys and the feature's rows name them (offline diarization). Default true.
+   */
+  envelope?: boolean;
 };
 
 /** The shared row factories that fix their key (SoInitOptionTable.h `SoInitRows`). */
@@ -168,7 +173,10 @@ export function expectInitBridgeKeysMatch(spec: InitBridgeKeysSpec): void {
   const envelopeBlock =
     envelopeSource.match(/kSoInitEnvelopeKeys\[\]\s*=\s*\{([^}]*)\}/)?.[1] ??
     '';
-  const envelope = [...envelopeBlock.matchAll(/"(\w+)"/g)].map((m) => m[1]!);
+  const envelope =
+    spec.envelope === false
+      ? []
+      : [...envelopeBlock.matchAll(/"(\w+)"/g)].map((m) => m[1]!);
 
   const rowsSource = read(spec.rows.path);
   const tableAt = rowsSource.indexOf(`${spec.rows.tableName}[] = {`);
@@ -215,7 +223,7 @@ export function expectInitBridgeKeysMatch(spec: InitBridgeKeysSpec): void {
     ...[...converter.matchAll(/options\.(\w+)\(\)/g)].map((m) => m[1]!),
   ]);
 
-  if (envelope.length === 0)
+  if (envelope.length === 0 && spec.envelope !== false)
     problems.push('no kSoInitEnvelopeKeys in SoInitRequest.h');
   if (rowKeys.length === 0) problems.push(`no rows in ${spec.rows.tableName}`);
   if (JSON.stringify(specKeys) !== JSON.stringify(nativeKeys)) {

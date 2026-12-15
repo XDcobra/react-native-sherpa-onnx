@@ -41,6 +41,10 @@ const IOS: IosSite[] = [
     selector: 'startAudioTaggingOfflineLivePipeline',
   },
   {
+    file: 'ios/diarization/bridge/SherpaOnnx+DiarizationStreaming.mm',
+    selector: 'startStreamingDiarizationPipeline',
+  },
+  {
     file: 'ios/slid/bridge/SherpaOnnx+LanguageIdLive.mm',
     selector: 'startLanguageIdOfflineLivePipeline',
   },
@@ -83,6 +87,10 @@ const KOTLIN: KotlinSite[] = [
   {
     file: `${J}/audiotagging/facade/SherpaOnnxAudioTaggingLivePipelineHelper.kt`,
     fn: 'startAudioTaggingOfflineLivePipeline',
+  },
+  {
+    file: `${J}/diarization/facade/SherpaOnnxDiarizationHelper.kt`,
+    fn: 'startStreamingDiarizationPipeline',
   },
   {
     file: `${J}/slid/facade/SherpaOnnxLanguageIdLivePipelineHelper.kt`,
