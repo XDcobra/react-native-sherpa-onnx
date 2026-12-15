@@ -1,5 +1,7 @@
-#include "sherpa-onnx-kws-init-defaults.h"
 #include "sherpa-onnx-kws-engine-wrapper.h"
+#include "sherpa-onnx-kws-init.h"
+#include "init/SoEngineRegistry.h"
+#include "jni/jni_engine_registry.h"
 #include "jni/jni_utf8.h"
 #include "jni/jni_native_guard.h"
 #include "jni/jni_option_map.h"
@@ -9,9 +11,7 @@
 #include <jni.h>
 
 #include <memory>
-#include <mutex>
 #include <string>
-#include <unordered_map>
 #include <vector>
 #include "jni/jni_common.h"
 
@@ -25,9 +25,23 @@ using sherpaonnx::CopyFloatArray;
 
 namespace {
 
-std::mutex g_kws_mutex;
-std::unordered_map<std::string, std::shared_ptr<sherpaonnx::KwsEngineWrapper>>
-    g_kws;
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every entry point below
+// holds a lease while it touches the engine.
+sherpaonnx::SoEngineRegistry<sherpaonnx::KwsEngineWrapper> g_kws;
+using KwsLease = sherpaonnx::SoEngineLease<sherpaonnx::KwsEngineWrapper>;
+
+using sherpaonnx::kKwsCodes;
+
+KwsLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
+  return sherpaonnx::JniAcquireOrThrow(env, g_kws, kKwsCodes, "keyword spotting", instanceId);
+}
+
+// The lease of an id without a throw: a use that has nothing to do when the engine is gone (a
+// worker's stream cleanup; the engine's release freed its streams).
+KwsLease AcquireQuiet(JNIEnv* env, jstring instanceId) {
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  return g_kws.acquire(sherpaonnx::JStringToUtf8(env, instanceId), &status);
+}
 
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   jclass listClass = env->FindClass("java/util/ArrayList");
@@ -66,87 +80,48 @@ bool PutLong(JNIEnv* env, jobject map, jmethodID putId, const char* key,
   return true;
 }
 
-// The init result handed to Kotlin; the spotter's input rate is set on success only.
-jobject KwsInitResultMap(JNIEnv* env, const sherpaonnx::KwsEngineInitResult& result,
-                         int32_t sampleRate) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  // The spotter's input rate: a pipeline start checks its live audio input against it.
-  if (result.success) PutLong(env, map, mapPut, "sampleRate", sampleRate);
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  return map;
-}
-
-std::shared_ptr<sherpaonnx::KwsEngineWrapper> Lookup(const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_kws_mutex);
-  auto it = g_kws.find(id);
-  if (it == g_kws.end()) return nullptr;
-  return it->second;
-}
-
 }  // namespace
 
 extern "C" {
 
+// One call for the whole init (jni/jni_engine_registry.h): the options (the model paths are
+// options of this module) are resolved first (a failure leaves the old engine untouched), then the
+// registry re-inits the id and `quiesce.run()` stops the live pipeline. Returns success with the
+// spotter's input rate, or `code` (the KWS code row) and `error`, with the provider fields either
+// way.
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInitialize(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring encoder,
-    jstring decoder, jstring joiner, jstring tokens, jstring keywordsFile,
-    jobject options) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  const std::string enc = sherpaonnx::JStringToUtf8(env, encoder);
-  const std::string dec = sherpaonnx::JStringToUtf8(env, decoder);
-  const std::string joi = sherpaonnx::JStringToUtf8(env, joiner);
-  const std::string tok = sherpaonnx::JStringToUtf8(env, tokens);
-  const std::string kw = sherpaonnx::JStringToUtf8(env, keywordsFile);
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject quiesce) {
+  using Config = sherpaonnx::KwsEngineConfig;
+  using Result = sherpaonnx::KwsEngineInitResult;
+  return sherpaonnx::JniInitializeEngine<Config, Result>(
+      env, g_kws, kKwsCodes, "keyword spotting", KWS_JNI_TAG, instanceId, options, /*modelPaths=*/nullptr, quiesce,
+      sherpaonnx::ResolveKwsInit,
+      [](sherpaonnx::KwsEngineWrapper& engine, const Config& config) { return engine.initialize(config); },
+      [](const Result& r) { return sherpaonnx::KwsLoadError(r.outOfMemory, r.providerFailed, r.error); },
+      // The spotter's input rate: a pipeline start checks its live audio input against it.
+      [](JNIEnv*, jobject, jmethodID, const Config&, const Result&) {});
+}
 
-  // Only the keys the caller set cross (String / Double / Boolean); the defaults are applied in
-  // C++ (sherpa-onnx-kws-init-defaults.h).
-  sherpaonnx::KwsInitRequest request;
-  {
-    sherpaonnx::OptionMap map;
-    std::string error;
-    if (!sherpaonnx::JavaMapToOptionMap(env, options, &map, &error) ||
-        !sherpaonnx::ParseKwsInitRequest(map, &request, &error)) {
-      LOGE("nativeInitialize bad options id=%s: %s", id.c_str(), error.c_str());
-      sherpaonnx::KwsEngineInitResult bad;
-      bad.error = error;
-      return KwsInitResultMap(env, bad, 0);
-    }
-  }
-
-  sherpaonnx::KwsEngineInitResult result;
-  int32_t sampleRate = 0;
-  {
-    std::lock_guard<std::mutex> lock(g_kws_mutex);
-    g_kws.erase(id);
-    auto inst = std::make_shared<sherpaonnx::KwsEngineWrapper>();
-    result = inst->initialize(enc, dec, joi, tok, kw, request);
-    if (!result.success) {
-      LOGE("nativeInitialize failed id=%s: %s", id.c_str(),
-           result.error.c_str());
-    } else {
-      sampleRate = inst->getSampleRate();
-      g_kws[id] = std::move(inst);
-      LOGI("nativeInitialize ok id=%s", id.c_str());
-    }
-  }
-
-  return KwsInitResultMap(env, result, sampleRate);
+// The instance first: throws coded KWS_INVALID_ARGUMENT / KWS_INSTANCE_NOT_FOUND when the id has no
+// usable engine, so the check and the answer are one call. Returns the spotter's input rate.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInstanceInfo(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  KwsLease inst = AcquireOrThrow(env, instanceId);
+  if (!inst) return nullptr;
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  PutLong(env, map, mapPut, "sampleRate", inst->getSampleRate());
+  return map;
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeCreateStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId,
     jstring keywords) {
-  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
+  KwsLease inst = AcquireOrThrow(env, instanceId);
   if (!inst) return JNI_FALSE;
   bool ok = false;
   const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
@@ -163,7 +138,7 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeAcceptWaveform(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId,
     jint sampleRate, jfloatArray samples) {
-  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
+  KwsLease inst = AcquireOrThrow(env, instanceId);
   if (!inst) return;
   const auto pcm = CopyFloatArray(env, samples);
   if (!pcm.empty()) {
@@ -177,7 +152,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeAcceptWaveform(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInputFinished(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
+  KwsLease inst = AcquireOrThrow(env, instanceId);
   if (inst) {
     const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "KWS inputFinished", [&] {
@@ -189,7 +164,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeInputFinished(
 JNIEXPORT jboolean JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeIsReady(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
+  KwsLease inst = AcquireOrThrow(env, instanceId);
   if (!inst) return JNI_FALSE;
   const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
   bool ready = false;
@@ -204,7 +179,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeIsReady(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeDecode(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
+  KwsLease inst = AcquireOrThrow(env, instanceId);
   if (inst) {
     const std::string sid = sherpaonnx::JStringToUtf8(env, streamId);
     sherpaonnx::JniGuardNativeRun(env, "SherpaOnnxDecodeKeywordStream", [&] {
@@ -216,7 +191,8 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeDecode(
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeGetResult(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
+  KwsLease inst = AcquireOrThrow(env, instanceId);
+  if (!inst) return nullptr;
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
@@ -266,7 +242,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeGetResult(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeResetStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
+  KwsLease inst = AcquireQuiet(env, instanceId);
   if (inst) {
     inst->resetStream(sherpaonnx::JStringToUtf8(env, streamId));
   }
@@ -275,7 +251,7 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeResetStream(
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeReleaseStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
-  auto inst = Lookup(sherpaonnx::JStringToUtf8(env, instanceId));
+  KwsLease inst = AcquireQuiet(env, instanceId);
   if (inst) {
     inst->releaseStream(sherpaonnx::JStringToUtf8(env, streamId));
   }
@@ -297,46 +273,20 @@ Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeChunkSizeMessage(
   return sherpaonnx::NewJStringUtf8(env, sherpaonnx::StreamingChunkSizeMessage(sampleRate));
 }
 
-JNIEXPORT jboolean JNICALL
-Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeHasInstance(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  std::lock_guard<std::mutex> lock(g_kws_mutex);
-  return g_kws.count(sherpaonnx::JStringToUtf8(env, instanceId)) > 0 ? JNI_TRUE
-                                                               : JNI_FALSE;
-}
-
+// Destroy, deferred-free: the id is gone at once (a new use is KWS_INSTANCE_NOT_FOUND),
+// `quiesce.run()` stops its live pipeline, and the engine is released when its last running use
+// ends (at once when none runs). Never waits, never busy.
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeUnload(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  std::shared_ptr<sherpaonnx::KwsEngineWrapper> removed;
-  {
-    std::lock_guard<std::mutex> lock(g_kws_mutex);
-    auto it = g_kws.find(id);
-    if (it != g_kws.end()) {
-      removed = std::move(it->second);
-      g_kws.erase(it);
-    }
-  }
-  if (removed) {
-    removed->unload();
-    LOGI("nativeUnload id=%s", id.c_str());
-  }
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
+  sherpaonnx::JniUnloadEngine(env, g_kws, kKwsCodes, "keyword spotting", KWS_JNI_TAG, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_kws_facade_SherpaOnnxKwsHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  std::unordered_map<std::string, std::shared_ptr<sherpaonnx::KwsEngineWrapper>>
-      local;
-  {
-    std::lock_guard<std::mutex> lock(g_kws_mutex);
-    local.swap(g_kws);
-  }
-  for (auto& entry : local) {
-    if (entry.second) entry.second->unload();
-  }
-  LOGI("nativeShutdownAll cleared=%zu", local.size());
+  const size_t removed = g_kws.removeAll();
+  LOGI("nativeShutdownAll removed=%zu", removed);
 }
 
 }  // extern "C"

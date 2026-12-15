@@ -698,7 +698,7 @@ TEST_F(NativeRunExceptionTest, KeywordStreamCreateErrorReturnsFalse) {
   EXPECT_FALSE(kws.createStream("s1", "bad keywords"));
   S().run = Throw::kNone;
   EXPECT_TRUE(kws.createStream("s1", ""));
-  kws.unload();
+  kws.release();
 }
 
 TEST_F(NativeRunExceptionTest, VadCreateErrorRejects) {
@@ -963,7 +963,7 @@ std::vector<Engine> AllEngines() {
          auto r = kws.initialize(KwsCfg(p));
          return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
-       nullptr, [] { kws.unload(); }},
+       nullptr, [] { kws.release(); }},
       {"vad",
        [](const std::string& p) {
          sherpaonnx::VadEngineConfig cfg;
@@ -1283,7 +1283,7 @@ TEST_F(NativeRunExceptionTest, StreamingEngineRunsOffCpuNameTheirCode) {
     }
     S().run = Throw::kNone;
     kws.releaseStream("s1");
-    kws.unload();
+    kws.release();
 
     sherpaonnx::VadEngineWrapper vad;
     sherpaonnx::VadEngineConfig cfg;
@@ -1685,7 +1685,7 @@ TEST_F(NativeRunExceptionTest, KeywordStreamOutOfMemoryIsRethrown) {
       "KWS createStream", &failure, [&] { kws.createStream("s1", "bad keywords"); }));
   EXPECT_TRUE(failure.outOfMemory);
   S().run = Throw::kNone;
-  kws.unload();
+  kws.release();
 }
 
 TEST_F(NativeRunExceptionTest, SeparationInitOutOfMemoryFlag) {
@@ -1987,7 +1987,7 @@ TEST_F(NativeRunExceptionTest, ABrokenKwsModelNeverReportsAnotherEnginesAttempts
   const auto kwsInit = kws.initialize(KwsCfg("cpu", false));
   EXPECT_FALSE(kwsInit.success);
   EXPECT_EQ(kwsInit.providerReport, "");  // the bridge: KWS_INIT_FAILED, attempts []
-  kws.unload();
+  kws.release();
   vad.release();
 }
 

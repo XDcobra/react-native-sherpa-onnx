@@ -60,7 +60,8 @@ class KwsEngineWrapper {
    */
   KwsEngineInitResult initialize(const KwsEngineConfig& config);
 
-  void unload();
+  /** Frees the streams and the spotter (the registry calls it when the engine is released). */
+  void release();
   bool isInitialized() const;
   /** The execution provider that runs (the attempt that created the engine). */
   const std::string& executionProvider() const;

@@ -125,6 +125,6 @@ TEST(KwsHost, InitCreateStreamAcceptFlushWithRealModel) {
     (void)kws.getResult("s1");
   }
   kws.releaseStream("s1");
-  kws.unload();
+  kws.release();
   EXPECT_FALSE(kws.isInitialized());
 }

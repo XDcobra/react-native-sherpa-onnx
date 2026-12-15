@@ -7,7 +7,8 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.kws.core.KwsErrorCodes
 import com.sherpaonnx.kws.facade.SherpaOnnxKwsHelper
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.LiveAudioInput
 import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.livePipeline.cursorDone
@@ -55,7 +56,6 @@ class KwsStreamingPipelineWorker internal constructor(
     private const val TAIL_PADDING_SECONDS = 0.66f
   }
 
-  private val gateKey = "kws:$instanceId"
   private val drainScratch = FloatArray(chunkSize)
 
   @Volatile
@@ -133,13 +133,6 @@ class KwsStreamingPipelineWorker internal constructor(
   }
 
   private fun runLoop() {
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      error = "KWS instance unavailable"
-      errorCode = KwsErrorCodes.INSTANCE_NOT_FOUND
-      Log.e(LOG_TAG, "$PREFIX beginUse failed pipelineId=$pipelineId")
-      finishCleanup()
-      return
-    }
     try {
       while (loopActive) {
         processCommands()
@@ -206,7 +199,11 @@ class KwsStreamingPipelineWorker internal constructor(
       // No Error may end the worker thread unreported: the status carries the failure.
       // A refused write: a finalized output ends the pipeline normally, a released one fails it.
       val refusal = outputs.refusal(e)
-      if (refusal is OutputRefusal.Finalized) {
+      if (e is NativeCodedException && e.code == KwsErrorCodes.INSTANCE_NOT_FOUND) {
+        // The engine was destroyed or re-initialized under this worker (the registry closed the id
+        // before the stop reaches it): the pipeline ends as stopped, no error.
+        StreamingPipelineRegistry.noteStopped(pipelineId)
+      } else if (refusal is OutputRefusal.Finalized) {
         outputFinalized = true
       } else {
         val failure = (refusal as? OutputRefusal.Gone)?.failure
@@ -217,7 +214,6 @@ class KwsStreamingPipelineWorker internal constructor(
         Log.e(LOG_TAG, "$PREFIX worker error pipelineId=$pipelineId: $error", e)
       }
     } finally {
-      NativeInstanceGate.endUse(gateKey)
       finishCleanup()
     }
   }

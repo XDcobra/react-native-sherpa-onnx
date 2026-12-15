@@ -33,7 +33,7 @@
 
 namespace sherpaonnx {
 
-KwsEngineWrapper::~KwsEngineWrapper() { unload(); }
+KwsEngineWrapper::~KwsEngineWrapper() { release(); }
 
 KwsEngineInitResult KwsEngineWrapper::initialize(const KwsEngineConfig& resolved) {
   KwsEngineInitResult result;
@@ -107,7 +107,7 @@ KwsEngineInitResult KwsEngineWrapper::initialize(const KwsEngineConfig& resolved
   return result;
 }
 
-void KwsEngineWrapper::unload() {
+void KwsEngineWrapper::release() {
   for (auto& entry : streams_) {
     if (entry.second != nullptr) {
       SherpaOnnxDestroyOnlineStream(entry.second);

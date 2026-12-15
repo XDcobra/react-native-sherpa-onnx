@@ -12,11 +12,12 @@ import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.bridge.typedOptionMap
-import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.kws.core.KwsErrorCodes
 import com.sherpaonnx.kws.pipeline.KwsStreamingPipelineWorker
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.InstancePipelines
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
@@ -29,118 +30,63 @@ import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 internal class SherpaOnnxKwsHelper(
   private val context: ReactApplicationContext,
 ) {
-  private data class KwsInstance(
-    val sampleRate: Int,
-    val keywordsFile: String,
-    var activePipelineId: String? = null,
-  )
+  /**
+   * The streaming pipeline of each instance (single-stream busy policy of its start; stopped by
+   * the registry's quiesce step before a re-init or a destroy releases the engine).
+   */
+  internal val livePipelines = InstancePipelines()
 
-  private val instances = ConcurrentHashMap<String, KwsInstance>()
   private val mainHandler = Handler(Looper.getMainLooper())
 
+  /**
+   * A converter only: the shared C++ checks the id, resolves the options
+   * (kws/sherpa-onnx-kws-init.h: rows and the required model paths), re-inits the id in the engine
+   * registry and names the code of a failure (the KWS code row).
+   */
   fun initializeKws(
     instanceId: String,
     options: ReadableMap,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject("KWS_INVALID_ARGUMENT", "instanceId is required")
-      return
-    }
-
-    // Blank paths are passed on as empty: the engine wrapper validates the required ones (the same
-    // check iOS goes through), so no key list is kept here for a second validation.
-    val paths = listOf("encoder", "decoder", "joiner", "tokens", "keywords")
-      .associateWith { key ->
-        if (options.hasKey(key) && !options.isNull(key)) {
-          options.getString(key)?.trim().orEmpty()
-        } else {
-          ""
-        }
-      }
-
-    if (instances.containsKey(instanceId)) {
-      promise.reject(ERROR_INIT, "Keyword spotting instance already exists: $instanceId")
-      return
-    }
-
     try {
-      // Only what the caller set goes down; the shared C++ applies every default
-      // (sherpa-onnx-kws-init-defaults.h).
-      val initOptions = typedOptionMap(options, KWS_PATH_KEYS)
+      val initOptions = typedOptionMap(options)
 
       @Suppress("UNCHECKED_CAST")
-      val raw = nativeInitialize(
+      val result = nativeInitialize(
         instanceId,
-        paths.getValue("encoder"),
-        paths.getValue("decoder"),
-        paths.getValue("joiner"),
-        paths.getValue("tokens"),
-        paths.getValue("keywords"),
         initOptions,
+        Runnable { livePipelines.stopActive(instanceId) },
       ) as? HashMap<String, Any>
-      val ok = raw?.get("success") as? Boolean ?: false
-      if (!ok) {
-        val err = raw?.get("error") as? String ?: "Keyword spotting init failed"
-        if (NativeFailures.isOutOfMemory(raw)) {
-          ProviderErrors.rejectOutOfMemory(promise, raw, KwsErrorCodes.OUT_OF_MEMORY, "Not enough memory to initialize keyword spotting ($err)")
-          return
-        }
-        ProviderErrors.rejectInit(promise, raw, ERROR_INIT, err)
+      if (result == null) {
+        promise.reject(KwsErrorCodes.INIT_FAILED, "Keyword spotting initialization returned null")
         return
       }
-
-      // The spotter's own input rate, as iOS reads it from the same engine wrapper.
-      val sampleRate = (raw?.get("sampleRate") as? Number)?.toInt() ?: 0
-      if (sampleRate <= 0) {
-        nativeUnload(instanceId)
-        ProviderErrors.rejectInit(promise, raw, ERROR_INIT, "Keyword spotting init gave no sample rate")
+      if (result["success"] as? Boolean != true) {
+        val message =
+          (result["error"] as? String)?.takeIf { it.isNotBlank() } ?: "Keyword spotting init failed"
+        Log.e(TAG, "$PREFIX initialize failed instanceId=$instanceId: $message")
+        ProviderErrors.rejectInitFailure(
+          promise,
+          result["code"] as? String ?: KwsErrorCodes.INIT_FAILED,
+          message,
+          ProviderErrors.reportOf(result),
+        )
         return
       }
-      val inst = KwsInstance(
-        sampleRate = sampleRate,
-        keywordsFile = paths.getValue("keywords"),
-      )
-      val existing = instances.putIfAbsent(instanceId, inst)
-      if (existing != null) {
-        nativeUnload(instanceId)
-        promise.reject(ERROR_INIT, "Keyword spotting instance already exists: $instanceId")
-        return
-      }
-
-      val keywordsFilePath = paths.getValue("keywords")
-      val keywordsFileLines = try {
-        java.io.File(keywordsFilePath).useLines { seq ->
-          seq.count { line -> line.isNotBlank() && !line.trimStart().startsWith("#") }
-        }
-      } catch (e: Exception) {
-        Log.w(TAG, "$PREFIX keywords file unreadable path=$keywordsFilePath: ${e.message}")
-        -1
-      }
-      Log.i(
-        TAG,
-        "$PREFIX initialized instanceId=$instanceId " +
-          "keywordsFile=$keywordsFilePath keywordsFileLines=$keywordsFileLines " +
-          "options=${initOptions.keys.sorted()}",
-      )
+      Log.i(TAG, "$PREFIX initialized instanceId=$instanceId options=${initOptions.keys.sorted()}")
       promise.resolve(
         Arguments.createMap().apply {
           putBoolean("success", true)
-          ProviderErrors.putExecutionProvider(this, raw)
+          ProviderErrors.putExecutionProvider(this, result)
         },
       )
     } catch (e: Exception) {
       Log.e(TAG, "$PREFIX initialize failed instanceId=$instanceId: ${e.message}", e)
-      try {
-        nativeUnload(instanceId)
-      } catch (_: Exception) {
-      }
-      promise.reject(ERROR_INIT, "Keyword spotting init failed: ${e.message}", e)
+      promise.reject(KwsErrorCodes.INIT_FAILED, "Keyword spotting init failed: ${e.message}", e)
     }
   }
 
@@ -152,42 +98,50 @@ internal class SherpaOnnxKwsHelper(
     keywords: String?,
     promise: Promise,
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startKwsPipeline(reservation, instanceId, audioInLiveBufferId, textOutLiveBufferId, chunkSize, keywords, promise)
+    }
+  }
+
+  private fun startKwsPipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    audioInLiveBufferId: String,
+    textOutLiveBufferId: String,
+    chunkSize: Double?,
+    keywords: String?,
+    promise: Promise,
+  ) {
     try {
-      val inst = instances[instanceId]
-      if (inst == null) {
-        promise.reject(
-          "KWS_PIPELINE_INSTANCE_NOT_FOUND",
-          "Keyword spotting instance not found: $instanceId",
-        )
-        return
-      }
+      // The instance first: a blank id or an id without a usable engine is a coded failure. The
+      // spotter's own input rate is read from the engine (iOS reads it from the same wrapper).
+      @Suppress("UNCHECKED_CAST")
+      val info = nativeInstanceInfo(instanceId) as? HashMap<String, Any>
+        ?: throw IllegalStateException("nativeInstanceInfo returned null")
+      val sampleRate = (info["sampleRate"] as? Number)?.toInt() ?: 0
+      if (sampleRate <= 0) throw IllegalStateException("nativeInstanceInfo gave no sample rate")
       // The raw request goes to the shared native rule (unset or <= 0 gives the default, a
       // fractional or too large value is rejected); nothing here narrows it first.
-      val resolvedChunkSize = nativeResolveChunkSize(chunkSize ?: 0.0, inst.sampleRate)
+      val resolvedChunkSize = nativeResolveChunkSize(chunkSize ?: 0.0, sampleRate)
       if (resolvedChunkSize <= 0) {
-        promise.reject("KWS_INVALID_ARGUMENT", nativeChunkSizeMessage(inst.sampleRate))
+        promise.reject(KwsErrorCodes.INVALID_ARGUMENT, nativeChunkSizeMessage(sampleRate))
         return
       }
 
       promise.withLiveStart(
         KWS_START,
         arrayOf(audioInLiveBufferId, textOutLiveBufferId),
-        intArrayOf(inst.sampleRate, 0),
+        intArrayOf(sampleRate, 0),
       ) { lease ->
-        synchronized(inst) {
-          val existingPipelineId = inst.activePipelineId
-          if (!existingPipelineId.isNullOrBlank()) {
-            val existingWorker = StreamingPipelineRegistry.get(existingPipelineId)
-            if (existingWorker != null && existingWorker.isRunning) {
-              promise.reject(
-                "KWS_PIPELINE_ALREADY_RUNNING",
-                "Keyword spotting pipeline already running for instance: $instanceId",
-              )
-              return
-            }
-            StreamingPipelineRegistry.remove(existingPipelineId)
-            inst.activePipelineId = null
-          }
+        // One stream per instance: a second start while one runs is refused (not replaced).
+        if (livePipelines.isRunning(instanceId)) {
+          promise.reject(
+            "KWS_PIPELINE_ALREADY_RUNNING",
+            "Keyword spotting pipeline already running for instance: $instanceId",
+          )
+          return@withLiveStart
         }
 
         val pipelineId = UUID.randomUUID().toString()
@@ -203,8 +157,7 @@ internal class SherpaOnnxKwsHelper(
           "$PREFIX createStream begin instanceId=$instanceId streamId=$streamId " +
             "keywordsOverrideChars=${keywordsOverride.length} " +
             "keywordsOverrideLines=$overrideLines " +
-            "keywordsOverridePreview=${keywordsOverride.take(160).ifEmpty { "(empty→keywordsFile)" }} " +
-            "keywordsFile=${inst.keywordsFile}",
+            "keywordsOverridePreview=${keywordsOverride.take(160).ifEmpty { "(empty→keywordsFile)" }}",
         )
 
         val created = nativeCreateStream(instanceId, streamId, keywordsOverride)
@@ -219,7 +172,7 @@ internal class SherpaOnnxKwsHelper(
             "Keyword stream creation failed: keywords could not be encoded against this model's tokens.txt. " +
               "Omit keywords to use the engine keywords file, or pass only in-vocabulary tokens.",
           )
-          return
+          return@withLiveStart
         }
         val labels = extractKeywordLabels(keywordsOverride)
 
@@ -230,12 +183,12 @@ internal class SherpaOnnxKwsHelper(
           inputEntry = PipelineAudioRegistry.liveHandle(audioInLiveBufferId, lease.sampleRate(0)),
           input = lease.liveAudioInput(0, audioInLiveBufferId),
           outputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
-          sampleRate = inst.sampleRate,
+          sampleRate = sampleRate,
           chunkSize = resolvedChunkSize,
         )
 
         var workerStarted = false
-        try {
+        val registeredId = try {
           StreamingPipelineRegistry.registerAndStart(
             worker,
             onStarted = {
@@ -243,12 +196,8 @@ internal class SherpaOnnxKwsHelper(
               lease.claimInput(0)
             },
           ) { completion ->
+            livePipelines.clear(instanceId, completion.pipelineId)
             emitPipelineCompletedEvent(completion)
-            synchronized(inst) {
-              if (inst.activePipelineId == pipelineId) {
-                inst.activePipelineId = null
-              }
-            }
           }
         } catch (e: Throwable) {
           // A worker that started owns the stream (the registry stopped it, its cleanup releases
@@ -261,25 +210,31 @@ internal class SherpaOnnxKwsHelper(
           }
           throw e
         }
-
-        synchronized(inst) {
-          inst.activePipelineId = pipelineId
+        if (!reservation.commit(registeredId)) {
+          // A destroy or re-init ran since the start began and may have missed the worker.
+          StreamingPipelineRegistry.stop(registeredId)
+          promise.reject(
+            KwsErrorCodes.INSTANCE_NOT_FOUND,
+            "Keyword spotting instance was destroyed or re-initialized while the pipeline started: $instanceId",
+          )
+          return@withLiveStart
         }
 
         Log.i(
           TAG,
-          "$PREFIX pipeline start instanceId=$instanceId pipelineId=$pipelineId " +
+          "$PREFIX pipeline start instanceId=$instanceId pipelineId=$registeredId " +
             "chunkSize=$resolvedChunkSize " +
             "streamId=$streamId " +
             "keywordsOverrideChars=${keywordsOverride.length} " +
             "keywordsOverrideLines=$overrideLines " +
-            "keywordLabels=${labels.joinToString("|").ifEmpty { "(none/file)" }} " +
-            "keywordsFile=${inst.keywordsFile}",
+            "keywordLabels=${labels.joinToString("|").ifEmpty { "(none/file)" }}",
         )
         promise.resolve(
-          Arguments.createMap().apply { putString("pipelineId", pipelineId) },
+          Arguments.createMap().apply { putString("pipelineId", registeredId) },
         )
       }
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: NativeOutOfMemoryException) {
       Log.e(TAG, "$PREFIX startKwsPipeline out of memory: ${e.message}", e)
       promise.reject(
@@ -300,61 +255,22 @@ internal class SherpaOnnxKwsHelper(
   fun destroyKws(instanceId: String, promise: Promise) {
     try {
       Log.i(TAG, "$PREFIX unload begin instanceId=$instanceId")
-      val inst = instances.remove(instanceId)
-      if (inst != null) {
-        val pipelineId = synchronized(inst) {
-          val id = inst.activePipelineId
-          inst.activePipelineId = null
-          id
-        }
-        if (!pipelineId.isNullOrBlank()) {
-          // Join worker fully before destroying the spotter (stream vs spotter free race).
-          StreamingPipelineRegistry.stop(pipelineId)
-          StreamingPipelineRegistry.remove(pipelineId)
-        }
-        val gateKey = "kws:$instanceId"
-        val inFlight = NativeInstanceGate.inFlight(gateKey)
-        if (inFlight > 0) {
-          Log.w(TAG, "$PREFIX UNLOAD_DURING_COMPUTE instanceId=$instanceId inFlight=$inFlight")
-        }
-        NativeInstanceGate.releaseWhenIdle(gateKey) {
-          try {
-            nativeUnload(instanceId)
-          } catch (_: Exception) {
-          }
-        }
-      }
-      Log.i(TAG, "$PREFIX unloaded instanceId=$instanceId found=${inst != null}")
+      // Deferred-free: native drops the id at once (no new use), runs the pipeline stop (the worker
+      // is joined before the engine is released: stream vs spotter free race) and releases the
+      // engine when its last running use ends. Never waits, never busy.
+      nativeUnload(instanceId, Runnable { livePipelines.stopActive(instanceId) })
       promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       Log.e(TAG, "$PREFIX unload failed instanceId=$instanceId: ${e.message}", e)
       promise.reject(KwsErrorCodes.DESTROY_FAILED, "Keyword spotting unload failed: ${e.message}", e)
     }
   }
 
+  /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
-    instances.keys.toList().forEach { instanceId ->
-      try {
-        val inst = instances.remove(instanceId) ?: return@forEach
-        val pipelineId = synchronized(inst) {
-          val id = inst.activePipelineId
-          inst.activePipelineId = null
-          id
-        }
-        if (!pipelineId.isNullOrBlank()) {
-          StreamingPipelineRegistry.stop(pipelineId)
-          StreamingPipelineRegistry.remove(pipelineId)
-        }
-        NativeInstanceGate.releaseWhenIdle("kws:$instanceId") {
-          try {
-            nativeUnload(instanceId)
-          } catch (_: Exception) {
-          }
-        }
-      } catch (e: Exception) {
-        Log.w(TAG, "$PREFIX shutdown release failed instanceId=$instanceId: ${e.message}")
-      }
-    }
+    livePipelines.stopAll()
     try {
       nativeShutdownAll()
     } catch (_: Exception) {
@@ -386,21 +302,17 @@ internal class SherpaOnnxKwsHelper(
 
     private const val TAG = "SherpaOnnxKws"
     private const val PREFIX = "[SherpaOnnx:kws]"
-    private const val ERROR_INIT = "KWS_INIT_FAILED"
-
-    /** The model paths of the init options; every other key is forwarded to the native init. */
-    private val KWS_PATH_KEYS = setOf("encoder", "decoder", "joiner", "tokens", "keywords")
 
     @JvmStatic
     private external fun nativeInitialize(
       instanceId: String,
-      encoder: String,
-      decoder: String,
-      joiner: String,
-      tokens: String,
-      keywordsFile: String,
       options: HashMap<String, Any>,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
+
+    /** The instance first (coded failure without a usable engine); the spotter's input rate. */
+    @JvmStatic
+    private external fun nativeInstanceInfo(instanceId: String): HashMap<String, Any>?
 
     @JvmStatic
     external fun nativeCreateStream(
@@ -450,10 +362,7 @@ internal class SherpaOnnxKwsHelper(
     private external fun nativeChunkSizeMessage(sampleRate: Int): String
 
     @JvmStatic
-    private external fun nativeHasInstance(instanceId: String): Boolean
-
-    @JvmStatic
-    private external fun nativeUnload(instanceId: String)
+    private external fun nativeUnload(instanceId: String, quiesce: Runnable)
 
     @JvmStatic
     private external fun nativeShutdownAll()
