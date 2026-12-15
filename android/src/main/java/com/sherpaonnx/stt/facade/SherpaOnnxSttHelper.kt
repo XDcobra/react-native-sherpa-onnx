@@ -114,6 +114,8 @@ internal class SherpaOnnxSttHelper(
       promise.resolve(JniWritables.soValueMap(raw, SttErrorCodes.INIT_FAILED))
     } catch (e: NativeOutOfMemoryException) {
       promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       val errorMsg = "Exception creating recognizer: ${e.message ?: e.javaClass.simpleName}"
       Log.e(logTag, "[SherpaOnnx:init] stt Create branch=reject $errorMsg", e)

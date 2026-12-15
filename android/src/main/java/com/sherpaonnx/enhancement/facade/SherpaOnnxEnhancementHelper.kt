@@ -79,6 +79,10 @@ internal class SherpaOnnxEnhancementHelper(
         return
       }
       promise.resolve(JniWritables.soValueMap(result, EnhancementErrorCodes.ENHANCEMENT_DETECT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(EnhancementErrorCodes.TAG, "Enhancement detection failed", e)
       promise.reject(
@@ -139,6 +143,8 @@ internal class SherpaOnnxEnhancementHelper(
       }
       promise.resolve(JniWritables.soValueMap(result, EnhancementErrorCodes.ENHANCEMENT_INIT_FAILED))
     } catch (e: NativeOutOfMemoryException) {
+      promise.reject(EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
       promise.reject(EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(EnhancementErrorCodes.TAG, "Failed to initialize enhancement", e)

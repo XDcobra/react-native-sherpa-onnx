@@ -1,5 +1,6 @@
 package com.sherpaonnx.livePipeline
 
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.audio.pipeline.LiveEntry
 import com.sherpaonnx.audio.pipeline.PipelineErrorBuffer
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
@@ -60,6 +61,8 @@ internal abstract class OfflineLivePipelineWorker(
   protected val attachedSegmentationEngineId: String,
   private val audioInput: AudioInput?,
   private val textInput: TextInput?,
+  private val detachEngine: (String, Boolean) -> Unit = SegmentationEngineRegistry::detachEngine,
+  private val logFlush: (String) -> Unit = { android.util.Log.i("SherpaOnnx:slid-dbg", it) },
 ) : StreamingPipelineWorker {
 
   data class AudioInput(
@@ -118,11 +121,6 @@ internal abstract class OfflineLivePipelineWorker(
   private var textCursorId: Int? = null
   private var audioCommitListenerToken: Int? = null
   private var textCommitListenerToken: Int? = null
-
-  private sealed class PipelineCommand {
-    data class Flush(val completion: CompletableFuture<Unit>) : PipelineCommand()
-    data class Reset(val completion: CompletableFuture<Unit>) : PipelineCommand()
-  }
 
   /** The module's out-of-memory code, stored as the pipeline error code on an out-of-memory failure. */
   protected abstract val outOfMemoryCode: String
@@ -224,10 +222,15 @@ internal abstract class OfflineLivePipelineWorker(
     workerThread = thread(name = "OfflineLivePipelineWorker-$pipelineId", isDaemon = true) {
       try {
         runLoop()
+      } catch (e: NativeOutOfMemoryException) {
+        recordFailure(PipelineFailures.outOfMemory(outOfMemoryCode, e, featureName))
+      } catch (e: OutOfMemoryError) {
+        recordFailure(PipelineFailures.outOfMemory(outOfMemoryCode, e, featureName))
       } catch (e: Throwable) {
         // No Error may end this thread unreported: the status carries the failure (an input that
         // went away keeps its code: classify returns a PipelineFailureException as it is).
-        recordFailure(classify(e))
+        // A fatal segment in the flush tail already recorded its failure.
+        if (!failedFatally) recordFailure(classify(e))
       } finally {
         // Only this thread reads through the pin: it lets go of it once nothing reads any more.
         try {
@@ -238,10 +241,7 @@ internal abstract class OfflineLivePipelineWorker(
         // before running flipped false — otherwise flush()/reset() hang forever.
         synchronized(cmdLock) {
           while (commandQueue.isNotEmpty()) {
-            when (val cmd = commandQueue.removeFirst()) {
-              is PipelineCommand.Flush -> cmd.completion.complete(Unit)
-              is PipelineCommand.Reset -> cmd.completion.complete(Unit)
-            }
+            PipelineFailures.finishFlush(commandQueue.removeFirst().completion, outOfMemoryCode, errorCode, error)
           }
           running.set(false)
         }
@@ -260,19 +260,13 @@ internal abstract class OfflineLivePipelineWorker(
       // Mic stop: finalize often finishes the worker before JS calls flush().
       // Queuing after runLoop exit would hang the CompletableFuture forever.
       if (!running.get()) {
-        android.util.Log.i(
-          "SherpaOnnx:slid-dbg",
-          "lifecycle.worker.flush.shortCircuit pipelineId=$pipelineId reason=not_running",
-        )
-        future.complete(Unit)
+        logFlush("lifecycle.worker.flush.shortCircuit pipelineId=$pipelineId reason=not_running")
+        PipelineFailures.finishFlush(future, outOfMemoryCode, errorCode, error)
         return future
       }
       commandQueue.addLast(PipelineCommand.Flush(future))
     }
-    android.util.Log.i(
-      "SherpaOnnx:slid-dbg",
-      "lifecycle.worker.flush.queued pipelineId=$pipelineId",
-    )
+    logFlush("lifecycle.worker.flush.queued pipelineId=$pipelineId")
     workerThreadLock.withLock { dataAvailable.signalAll() }
     return future
   }
@@ -281,7 +275,7 @@ internal abstract class OfflineLivePipelineWorker(
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!running.get()) {
-        future.complete(Unit)
+        PipelineFailures.finishFlush(future, outOfMemoryCode, errorCode, error)
         return future
       }
       commandQueue.addLast(PipelineCommand.Reset(future))
@@ -354,13 +348,15 @@ internal abstract class OfflineLivePipelineWorker(
     if (segmentationDetached.get()) return
     try {
       SegmentationEngineRegistry.flushEngine(attachedSegmentationEngineId)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+      if (PipelineFailures.isOutOfMemory(e, outOfMemoryCode)) throw e
     }
   }
 
   private fun runLoop() {
     while (!stopRequested.get()) {
       processCommands()
+      if (failedFatally || outputFinalized) break
 
       var drained = drainNextSegment()
       // Nothing to read: an input that went away fails the pipeline instead of being waited for.
@@ -393,18 +389,15 @@ internal abstract class OfflineLivePipelineWorker(
       } ?: return
 
       when (cmd) {
-        is PipelineCommand.Flush -> {
-          try {
-            detachSegmentationEngineSafe(flushFinal = true)
-            drainTail()
-            cmd.completion.complete(Unit)
-          } catch (e: Throwable) {
-            cmd.completion.completeExceptionally(e)
+        is PipelineCommand.Flush -> PipelineFailures.completeFlush(cmd.completion, outOfMemoryCode, featureName) {
+          detachSegmentationEngineSafe(flushFinal = true)
+          drainTail()
+          if (errorCode == outOfMemoryCode) {
+            throw PipelineFailureException(outOfMemoryCode, error ?: "Not enough memory for $featureName", fatal = true)
           }
         }
-        is PipelineCommand.Reset -> {
+        is PipelineCommand.Reset -> PipelineFailures.completeReset(cmd.completion, outOfMemoryCode, featureName) {
           // Per sub-02 OQ-2.4, reset is intentionally a no-op in the shared base.
-          cmd.completion.complete(Unit)
         }
       }
     }
@@ -423,6 +416,10 @@ internal abstract class OfflineLivePipelineWorker(
       onSegmentCommitted(drained.segment)
       chunksProcessed += 1
       unitsRead += drained.unitsRead
+    } catch (e: NativeOutOfMemoryException) {
+      failFatally(PipelineFailures.outOfMemory(outOfMemoryCode, e, featureName))
+    } catch (e: OutOfMemoryError) {
+      failFatally(PipelineFailures.outOfMemory(outOfMemoryCode, e, featureName))
     } catch (e: Throwable) {
       if (isEngineGone(e)) {
         StreamingPipelineRegistry.noteStopped(pipelineId)
@@ -468,7 +465,7 @@ internal abstract class OfflineLivePipelineWorker(
     errorBuffer = failure.errorBuffer
   }
 
-  private fun drainNextSegment(): DrainedSegment? {
+  protected open fun drainNextSegment(): DrainedSegment? {
     val localAudioCursor = audioCursorId
     if (audioInput != null && localAudioCursor != null) {
       val next = audioInput.liveSegmentEntry.drainSegments(localAudioCursor, 1).firstOrNull()
@@ -520,11 +517,7 @@ internal abstract class OfflineLivePipelineWorker(
         if (commandQueue.isEmpty()) null else commandQueue.removeFirst()
       } ?: return
 
-      val ex = IllegalStateException("Pipeline stopped before command could complete")
-      when (cmd) {
-        is PipelineCommand.Flush -> cmd.completion.completeExceptionally(ex)
-        is PipelineCommand.Reset -> cmd.completion.completeExceptionally(ex)
-      }
+      PipelineFailures.finishFlush(cmd.completion, outOfMemoryCode, errorCode, error, stopped = true)
     }
   }
 
@@ -603,12 +596,15 @@ internal abstract class OfflineLivePipelineWorker(
   private fun detachSegmentationEngineSafe(flushFinal: Boolean) {
     if (!segmentationDetached.compareAndSet(false, true)) return
     try {
-      SegmentationEngineRegistry.detachEngine(attachedSegmentationEngineId, flushFinal)
-    } catch (_: Exception) {
+      detachEngine(attachedSegmentationEngineId, flushFinal)
+    } catch (e: NativeOutOfMemoryException) {
+      if (flushFinal) throw e
+    } catch (e: Exception) {
+      if (flushFinal && PipelineFailures.isOutOfMemory(e, outOfMemoryCode)) throw e
     }
   }
 
-  private data class DrainedSegment(
+  protected data class DrainedSegment(
     val segment: CommittedSegmentRef,
     val unitsRead: Long,
   )

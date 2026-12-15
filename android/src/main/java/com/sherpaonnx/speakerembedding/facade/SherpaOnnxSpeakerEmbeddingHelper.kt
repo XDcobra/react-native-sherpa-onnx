@@ -93,6 +93,10 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         return
       }
       promise.resolve(JniWritables.soValueMap(result, DETECT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(SpeakerEmbeddingErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(SpeakerEmbeddingErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(TAG, "Speaker embedding detection failed", e)
       promise.reject(
@@ -143,6 +147,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       }
       promise.resolve(JniWritables.soValueMap(result, INIT_FAILED))
     } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
       promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to initialize speaker embedding extractor", e)
@@ -195,6 +201,10 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
             operationId,
           )
           promise.resolve(JniWritables.soValueMap(result.payload, COMPUTE_FAILED))
+        } catch (e: NativeOutOfMemoryException) {
+          promise.reject(OFFLINE_OOM, OfflineOomError.message("speaker embedding"), e)
+        } catch (e: OutOfMemoryError) {
+          promise.reject(OFFLINE_OOM, OfflineOomError.message("speaker embedding"), e)
         } catch (e: Exception) {
           if ((e as? NativeCodedException)?.code == CANCELLED) {
             promise.reject(CANCELLED, "Speaker embedding cancelled", e)
@@ -273,6 +283,10 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         val out = Arguments.createMap()
         out.putString("name", name)
         promise.resolve(out)
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(OFFLINE_OOM, OfflineOomError.message("speaker embedding"), e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(OFFLINE_OOM, OfflineOomError.message("speaker embedding"), e)
       } catch (e: Exception) {
         Log.e(TAG, "Speaker identify offline failed", e)
         rejectRunFailure(promise, e, "Speaker identify offline failed")
@@ -328,6 +342,10 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       }
       val ok = verifySpeaker(managerId, name, embedding, threshold.toFloat())
       promise.resolve(okMap(ok))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OFFLINE_OOM, OfflineOomError.message("speaker embedding"), e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(OFFLINE_OOM, OfflineOomError.message("speaker embedding"), e)
     } catch (e: Exception) {
       Log.e(TAG, "Speaker verify offline failed", e)
       rejectRunFailure(promise, e, "Speaker verify offline failed")
@@ -431,6 +449,10 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         nativeManagerAdd(managerId, name, flat, embeddings.size, includeEmbeddings = true),
       ) { "Speaker enrollment returned null" }
       promise.resolve(JniWritables.soValueMap(result, COMPUTE_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OFFLINE_OOM, OfflineOomError.message("speaker embedding"), e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(OFFLINE_OOM, OfflineOomError.message("speaker embedding"), e)
     } catch (e: Exception) {
       Log.e(TAG, "Speaker enroll offline failed", e)
       rejectRunFailure(promise, e, "Speaker enroll offline failed")
@@ -490,6 +512,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       promise.resolve(JniWritables.soValueMap(result, MANAGER_FAILED))
     } catch (e: NativeOutOfMemoryException) {
       promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(TAG, "Failed to create speaker embedding manager", e)
       promise.reject(
@@ -519,6 +543,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       ) { "Speaker manager add returned null" }
       promise.resolve(JniWritables.soValueMap(result, MANAGER_FAILED))
     } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
       promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
@@ -639,6 +665,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       }
       promise.resolve(JniWritables.soValueMap(result, MANAGER_FAILED))
     } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
       promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
@@ -803,6 +831,8 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
           OfflineOomError.message("speaker-identification"),
           e
         )
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(OFFLINE_OOM, OfflineOomError.message("speaker-identification"), e)
       } catch (e: Exception) {
         Log.e(TAG, "Speaker identification labeling failed", e)
         rejectRunFailure(promise, e, "Speaker identification labeling failed")
@@ -816,10 +846,6 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
    * userInfo) keeps its code, anything else is `SPEAKER_EMBEDDING_COMPUTE_FAILED`.
    */
   private fun rejectRunFailure(promise: Promise, e: Exception, fallbackMessage: String) {
-    if (e is NativeOutOfMemoryException) {
-      promise.reject(OFFLINE_OOM, OfflineOomError.message("speaker embedding"), e)
-      return
-    }
     if (e is NativeCodedException) {
       rejectCoded(promise, e)
       return

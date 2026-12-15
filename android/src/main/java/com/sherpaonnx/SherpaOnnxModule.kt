@@ -1,6 +1,11 @@
 package com.sherpaonnx
 
+import com.sherpaonnx.slid.core.LanguageIdErrorCodes
+import com.sherpaonnx.kws.core.KwsErrorCodes
+import com.sherpaonnx.audiotagging.core.AudioTaggingErrorCodes
+import com.sherpaonnx.alignment.core.AlignmentErrorCodes
 import com.sherpaonnx.bridge.JniWritables
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.media.AudioDeviceInfo
@@ -23,6 +28,7 @@ import com.sherpaonnx.audio.pipeline.OfflineEntry
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.PipelineNotFoundException
 import com.sherpaonnx.audio.pipeline.PipelineNotRunningException
+import com.sherpaonnx.livePipeline.PipelineFailureException
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.alignment.facade.SherpaOnnxAlignmentHelper
 import com.sherpaonnx.archive.core.SherpaOnnxExtractionNotificationHelper
@@ -966,6 +972,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           return@runDetect
         }
         promise.resolve(JniWritables.soValueMap(result, "STT_DETECT_FAILED"))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(SttErrorCodes.STT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         android.util.Log.e(NAME, "STT_DETECT_FAILED: STT model detection failed: ${e.message}", e)
         promise.reject("STT_DETECT_FAILED", "STT model detection failed: ${e.message}", e)
@@ -8116,6 +8126,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           return@runDetect
         }
         promise.resolve(JniWritables.soValueMap(result, "LANGUAGE_ID_DETECT_FAILED"))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         Log.e(NAME, "detectLanguageIdModel failed", e)
         promise.reject("LANGUAGE_ID_DETECT_FAILED", "Language ID model detection failed: ${e.message}", e)
@@ -8142,6 +8156,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           return@runDetect
         }
         promise.resolve(JniWritables.soValueMap(result, "KWS_DETECT_FAILED"))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(KwsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(KwsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         Log.e(NAME, "detectKwsModel failed", e)
         promise.reject("KWS_DETECT_FAILED", "KWS model detection failed: ${e.message}", e)
@@ -8168,6 +8186,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           return@runDetect
         }
         promise.resolve(JniWritables.soValueMap(result, "AUDIO_TAGGING_DETECT_FAILED"))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(AudioTaggingErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(AudioTaggingErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         Log.e(NAME, "detectAudioTaggingModel failed", e)
         promise.reject("AUDIO_TAGGING_DETECT_FAILED", "Audio tagging model detection failed: ${e.message}", e)
@@ -8789,6 +8811,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           return@runDetect
         }
         promise.resolve(JniWritables.soValueMap(result, "ALIGNMENT_DETECT_FAILED"))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         android.util.Log.e(NAME, "ALIGNMENT_DETECT_FAILED: Alignment model detection failed: ${e.message}", e)
         promise.reject("ALIGNMENT_DETECT_FAILED", "Alignment model detection failed: ${e.message}", e)
@@ -8906,6 +8932,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           return@runDetect
         }
         promise.resolve(JniWritables.soValueMap(result, "DETECT_FAILED"))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("DETECT_FAILED", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("DETECT_FAILED", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         promise.reject("DETECT_FAILED", "Unified model detection failed: ${e.message}", e)
       }
@@ -8933,6 +8963,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val results = Companion.nativeDetectModelsBatch(nativeInputs)
           ?: error("Could not convert batch detect results")
         promise.resolve(JniWritables.soValueMapArray(results, "DETECT_FAILED"))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("DETECT_FAILED", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("DETECT_FAILED", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         promise.reject("DETECT_FAILED", "Unified batch model detection failed: ${e.message}", e)
       }
@@ -8981,6 +9015,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           return
         }
       promise.resolve(Companion.customPathRequirementsHashMapToWritableMap(result))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("DETECT_VALIDATE_FAILED", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("DETECT_VALIDATE_FAILED", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject(
         "DETECT_VALIDATE_FAILED",
@@ -9233,6 +9271,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           if (error != null) {
             val code = when (error) {
               is PipelineNotFoundException -> "PIPELINE_NOT_FOUND"
+              is PipelineFailureException -> error.code
               is PipelineNotRunningException -> error.code
               else -> "PIPELINE_FLUSH_FAILED"
             }
@@ -9260,6 +9299,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           if (error != null) {
             val code = when (error) {
               is PipelineNotFoundException -> "PIPELINE_NOT_FOUND"
+              is PipelineFailureException -> error.code
               is PipelineNotRunningException -> error.code
               else -> "PIPELINE_RESET_FAILED"
             }
@@ -9570,7 +9610,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       quantization: String? = null,
     ): HashMap<String, Any>? {
       SherpaOnnxNativeLoader.ensureLoaded()
-      return nativeDetectTtsModel(modelDir, assetName, modelType ?: "auto", quantization)
+      // The blocking system service has no promise. Preserve its nullable result on
+      // conversion failure now that the same JNI entry throws for bridge callers.
+      return try {
+        nativeDetectTtsModel(modelDir, assetName, modelType ?: "auto", quantization)
+      } catch (_: NativeOutOfMemoryException) {
+        null
+      } catch (_: OutOfMemoryError) {
+        null
+      } catch (_: RuntimeException) {
+        null
+      }
     }
 
     /** Model detection for TTS: optional directory and/or asset name; returns HashMap (for Kotlin API config). */

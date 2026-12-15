@@ -22,7 +22,7 @@ class TtsBatchGenerationServiceTest {
         null
       } as Promise
 
-      TtsBatchGenerationService.rejectSynthesisFailure(promise, failure)
+      TtsBatchGenerationService.withSynthesisErrors(promise) { throw failure }
       assertEquals(listOf("TTS_OUT_OF_MEMORY"), rejections)
     }
   }
