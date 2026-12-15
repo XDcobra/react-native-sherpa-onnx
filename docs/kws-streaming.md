@@ -201,6 +201,8 @@ An option value that is not usable rejects with `KWS_INVALID_ARGUMENT` naming th
 
 Initializing an instance id that already exists (native module level) first resolves the new options completely; an invalid option rejects and leaves the running engine untouched. Then it stops the streaming pipeline of the id, waits for running uses of the engine to end (and for a destroyed instance's pipeline that is still ending), releases the engine and only then loads the new one, so two copies of the model never coexist. When the load fails the id stays registered but has no engine: every call on it (a pipeline start included) rejects with `KWS_INSTANCE_NOT_FOUND`, the same on both platforms, until an init succeeds or the instance is destroyed. A second init of the same id while one runs rejects with `KWS_INSTANCE_BUSY`; so does an init whose wait for a running use times out (nothing is released then). Loads of the keyword spotting engines run one after the other.
 
+**Re-init and destroy while a run is going on.** A re-init or a destroy stops the live pipeline of the id first (it ends as `stopped`). A stream call (`feed`, `flush`, `reset`) has no cancel hook, so a run that is already going on is not cancelled: it finishes on its engine lease and rejects or resolves as it would have. A destroy resolves at once (the engine is freed when that run ends); a re-init waits for the run (at most 10 s) and rejects with `KWS_INSTANCE_BUSY` when it takes longer, leaving the engine as it was.
+
 ## LiveTextBuffer spooling
 
 `textOut` uses normal LiveTextBuffer defaults (**spooling on/auto**), same as STT/VAD. KWS does not override that.

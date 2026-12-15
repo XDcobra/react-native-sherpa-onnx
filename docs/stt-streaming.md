@@ -233,6 +233,8 @@ An option value that is not usable rejects with `STT_INVALID_ARGUMENT` naming th
 
 **Re-creating an instance.** Creating an engine again under an instance id that exists releases the old engine first and then loads the new one (never both at once: a large model loaded next to the old one could exhaust the memory of a low-RAM phone); its running pipeline is stopped first. A rejected option leaves the old engine untouched. A model that fails to load leaves the id without an engine: every later use (a pipeline start) rejects with `STT_INSTANCE_NOT_FOUND` until a create succeeds or the id is destroyed. A create of an id while another create of it runs, or while a running use of the old engine does not end within 10 s, rejects with `STT_INSTANCE_BUSY` and leaves the engine as it was. A destroy never waits and is never busy.
 
+**Re-init and destroy while a run is going on.** A re-init or a destroy stops the live pipeline of the id first (it ends as `stopped`). A stream call (`feed`, `flush`, `reset`) has no cancel hook, so a run that is already going on is not cancelled: it finishes on its engine lease and rejects or resolves as it would have. A destroy resolves at once (the engine is freed when that run ends); a re-init waits for the run (at most 10 s) and rejects with `STT_INSTANCE_BUSY` when it takes longer, leaving the engine as it was.
+
 ### `engine.transcribe(audioIn, textOut, options?)`
 
 Starts one native STT pipeline for this engine instance.

@@ -177,6 +177,8 @@ An option value that is not usable rejects with `AUDIO_TAGGING_INVALID_ARGUMENT`
 
 Initializing an instance id that already exists (native module level) first resolves the new options completely; an invalid option or a model that is not found rejects and leaves the running engine untouched. Then it stops the live pipeline of the id, waits for running uses of the engine to end (and for a destroyed instance's tag run that is still ending), releases the engine and only then loads the new one, so two copies of the model never coexist. When the load fails the id stays registered but has no engine: every call on it rejects with `AUDIO_TAGGING_INSTANCE_NOT_FOUND`, the same on both platforms, until an init succeeds or the instance is destroyed. A second init of the same id while one runs rejects with `AUDIO_TAGGING_INSTANCE_BUSY`; so does an init whose wait for a running use times out (nothing is released then). Offline and live use of one engine are one registry; loads of one registry run one after the other.
 
+**Re-init and destroy while a run is going on.** A re-init or a destroy stops the live pipeline of the id first (it ends as `stopped`). A tag run (`tag`) has no cancel hook, so a run that is already going on is not cancelled: it finishes on its engine lease and rejects or resolves as it would have. A destroy resolves at once (the engine is freed when that run ends); a re-init waits for the run (at most 10 s) and rejects with `AUDIO_TAGGING_INSTANCE_BUSY` when it takes longer, leaving the engine as it was.
+
 ### `tagger.tag(audio, options?)` — oneshot
 
 Whole-clip offline compute. Omit `segmentation` or set `mode: 'off'`. Optional per-call `topK`. Does **not** emit `onProgress` / `onSegment`.

@@ -214,6 +214,8 @@ An option value that is not usable rejects with `DIARIZATION_INVALID_ARGUMENT` n
 
 Initializing an instance id that already exists (native module level) first resolves the new options completely; an invalid option rejects and leaves the running engine untouched. Then it stops the pipeline of the id, waits for running uses of the engine to end (and for a destroyed instance's use that is still ending), releases the engine and only then loads the new one. When the load fails the id stays registered but has no engine: every call on it (`startPipeline`, `feed`, `flush`, `reset`) rejects with `DIARIZATION_INSTANCE_NOT_FOUND`, the same on both platforms, until an init succeeds or the instance is destroyed. A second init of the same id while one runs rejects with `DIARIZATION_INSTANCE_BUSY`; so does an init whose wait for a running use times out (nothing is released then). Offline and streaming engines are separate registries; loads of one registry run one after the other.
 
+**Re-init and destroy while a run is going on.** A re-init or a destroy stops the live pipeline of the id first (it ends as `stopped`). A stream call (`feed`, `flush`, `reset`) has no cancel hook, so a run that is already going on is not cancelled: it finishes on its engine lease and rejects or resolves as it would have. A destroy resolves at once (the engine is freed when that run ends); a re-init waits for the run (at most 10 s) and rejects with `DIARIZATION_INSTANCE_BUSY` when it takes longer, leaving the engine as it was.
+
 Engine read-only properties after init: `instanceId`, `sampleRate` (always `16000`), `maxSpeakers` (e.g. `4`), `feedSamples`, `strideSamples`, `latencyUs`.
 
 ### `engine.startPipeline(audioIn, segmentOut, options?)`

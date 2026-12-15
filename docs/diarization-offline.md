@@ -134,6 +134,8 @@ An option value that is not usable rejects with `DIARIZATION_INVALID_ARGUMENT` n
 
 Initializing an instance id that already exists (native module level) first resolves the new options completely; an invalid option rejects and leaves the running engine untouched. Then it waits for running uses of the engine to end (and for a destroyed instance's run that is still ending), releases the engine and only then loads the new one, so two copies of the models never coexist. When the load fails the id stays registered but has no engine: every call on it rejects with `DIARIZATION_INSTANCE_NOT_FOUND`, the same on both platforms, until an init succeeds or the instance is destroyed. A second init of the same id while one runs rejects with `DIARIZATION_INSTANCE_BUSY`; so does an init whose wait for a running use times out (nothing is released then). Offline and streaming engines are separate registries; loads of one registry run one after the other.
 
+**Re-init and destroy while `diarize` is running (cancel rule).** `diarize` has a cancel hook (also `cancelDiarization` and the `signal`), so the quiesce step of a re-init or a destroy cancels every `diarize` run of the id: it rejects with `DIARIZATION_CANCELLED` at its next window or embedding (a run that has not reached the model yet is cancelled too; the cancel is never wiped by the start of a run). The cancel is done before the re-init knows whether it will succeed: when the init then answers `DIARIZATION_INSTANCE_BUSY` (a second init runs, or the wait for a use without a cancel hook such as `recluster` timed out) the cancelled runs are not restored. `recluster` and `getClusterEmbeddings` have no cancel hook: they finish on their lease. A destroy is never busy.
+
 ### `engine.diarize(audioIn, segmentOut, options?)`
 
 Runs the full pipeline and writes `{start, end, speaker}` into `segmentOut` natively (`kind: 'diarization'`, payload `{ source: 'diarization', speaker }`). When `clustering.computeConfidence` is `true`, each segment also gets `confidence` in `[-1, 1]`. If confidence was not requested or could not be computed, the field is omitted.
@@ -196,7 +198,7 @@ End-to-end example (3 enrolled speakers + meeting with an unknown guest): **[dia
 
 ### `engine.destroy()`
 
-Releases the native diarization instance. Methods throw after this call. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `DIARIZATION_INSTANCE_NOT_FOUND`), a run in flight is cancelled and finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
+Releases the native diarization instance. Methods throw after this call. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `DIARIZATION_INSTANCE_NOT_FOUND`), a `diarize` run in flight is cancelled (it rejects with `DIARIZATION_CANCELLED`; `recluster` and `getClusterEmbeddings` have no cancel hook and finish on their engine), and the engine is released when the last such use ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -325,7 +327,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `DIARIZATION_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed, or its re-init failed. |
 | `DIARIZATION_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (a diarize run) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
-| `DIARIZATION_CANCELLED` | Operation cancelled. Through `signal` the call rejects with `name: 'AbortError'` (before or during the run), like the other offline engines; a cancel via `cancelDiarization` without the signal resolves with `status: 'cancelled'`. |
+| `DIARIZATION_CANCELLED` | Operation cancelled. Through `signal` the call rejects with `name: 'AbortError'` (before or during the run), like the other offline engines; a cancel without the signal (`cancelDiarization`, a `destroy()` or a re-init of the instance during the run) rejects with `DIARIZATION_CANCELLED` too; a run that never started because the instance was destroyed first rejects `DIARIZATION_INSTANCE_NOT_FOUND`. |
 | `DIARIZATION_BUFFER_NOT_FOUND` | Audio or segment buffer id missing/released |
 | `DIARIZATION_BUFFER_KIND_MISMATCH` | The audio input is not an offline audio buffer (`off_*`), or the segment output is not an offline segment buffer (`seg_off_*`). |
 | `DIARIZATION_BUFFER_EMPTY` | The audio input buffer holds no samples. |
