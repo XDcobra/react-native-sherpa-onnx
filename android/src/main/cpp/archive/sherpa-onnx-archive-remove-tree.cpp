@@ -30,8 +30,9 @@ struct RemoveState {
 struct Frame {
   std::string name;   // in its parent
   std::string shown;  // path for messages
-  dev_t dev = 0;
-  ino_t ino = 0;
+  // The types of struct stat itself: 32-bit bionic widens st_dev/st_ino beyond dev_t/ino_t.
+  decltype(stat::st_dev) dev = 0;
+  decltype(stat::st_ino) ino = 0;
   std::vector<std::string> names;  // entries not handled yet
   size_t next = 0;
 };
