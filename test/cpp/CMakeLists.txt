@@ -302,6 +302,17 @@ set_tests_properties(model_detect_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
+# Parse the actual native snapshot at the JS boundary, independent of FFmpeg.
+find_program(SHERPA_HOST_NODE node)
+if(SHERPA_HOST_NODE)
+  add_executable(native_diagnostic_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/diagnostic/native_diagnostic_test.cpp"
+    "${JNI_DIR}/diagnostic/NativeDiagnostic.cpp")
+  target_include_directories(native_diagnostic_test PRIVATE "${JNI_DIR}/diagnostic")
+  add_test(NAME native_diagnostic_test COMMAND "${SHERPA_HOST_NODE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/diagnostic/check_snapshot.mjs" $<TARGET_FILE:native_diagnostic_test>)
+endif()
+
 # --- PDFium for host tests (pdfium-binaries, same chromium/<N> pin as the app prebuilts) ---
 # ON by default so the PDF text layer, rasterizer, lazy session and the reader PDF paths run
 # against real PDFium. -DSHERPA_ONNX_HOST_ENABLE_PDFIUM=OFF exercises PDF_PDFIUM_DISABLED.

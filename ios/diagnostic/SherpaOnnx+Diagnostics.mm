@@ -1,4 +1,5 @@
 #import "SherpaOnnx.h"
+#include "SoReject.h"
 
 #include "../../android/src/main/cpp/jni/diagnostic/NativeDiagnostic.h"
 #include "../../android/src/main/cpp/ort/OomInjection.h"
@@ -21,7 +22,7 @@ void sherpa_diag_init(int installSignalHandler);
       resolve(@"{\"enabled\":true,\"signalHandlerInstalled\":false,\"entries\":[]}");
       return;
     }
-    resolve([NSString stringWithUTF8String:json]);
+    resolve(SoNSString(json, @"{}"));
   } @catch (NSException* exception) {
     reject(@"DIAGNOSTICS_SNAPSHOT_FAILED", exception.reason, nil);
   }
