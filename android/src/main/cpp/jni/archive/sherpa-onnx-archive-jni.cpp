@@ -170,8 +170,13 @@ Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeExtract(
   if (j_progress_callback) {
     jclass cb_class = env->GetObjectClass(j_progress_callback);
     progress_method = env->GetMethodID(cb_class, "invoke", "(JJDI)V");
+    if (env->ExceptionCheck()) {
+      // No usable callback: extract without progress.
+      env->ExceptionClear();
+      progress_method = nullptr;
+    }
     env->DeleteLocalRef(cb_class);
-    callback_global = env->NewGlobalRef(j_progress_callback);
+    callback_global = progress_method != nullptr ? env->NewGlobalRef(j_progress_callback) : nullptr;
   }
 
   auto on_progress = MakeProgressCallback(callback_global, progress_method);
@@ -207,19 +212,34 @@ Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeExtractFromStre
   jobject stream_global = env->NewGlobalRef(j_input_stream);
   jclass stream_class = env->GetObjectClass(j_input_stream);
   jmethodID read_method = env->GetMethodID(stream_class, "read", "([BII)I");
+  // A failed lookup leaves a pending exception: clear it before any further JNI call.
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+    read_method = nullptr;
+  }
   env->DeleteLocalRef(stream_class);
 
   // An early return below never reaches ArchiveHelper::ExtractFromStream, which is what ends the
   // registration of BeginOperation (FinishOperation): end it here, and settle the promise.
   auto reject_before_extract = [&](const char* message) {
     ArchiveHelper::EndOperation(operation_id);
+    // The failure that brought us here may have left an exception pending (a missing method, an
+    // OutOfMemoryError): clear it, every call below needs a clean env.
+    if (env->ExceptionCheck()) env->ExceptionClear();
     jclass promise_class = env->GetObjectClass(j_promise);
-    jmethodID reject = env->GetMethodID(promise_class, "reject",
-                                          "(Ljava/lang/String;Ljava/lang/String;)V");
-    env->CallVoidMethod(j_promise, reject,
-                         env->NewStringUTF("DOWNLOAD_INTERNAL_ERROR"),
-                         env->NewStringUTF(message));
-    env->DeleteLocalRef(promise_class);
+    jmethodID reject = promise_class != nullptr
+                           ? env->GetMethodID(promise_class, "reject",
+                                              "(Ljava/lang/String;Ljava/lang/String;)V")
+                           : nullptr;
+    jstring code = env->NewStringUTF("DOWNLOAD_INTERNAL_ERROR");
+    jstring text = env->NewStringUTF(message);
+    if (reject != nullptr && code != nullptr && text != nullptr) {
+      env->CallVoidMethod(j_promise, reject, code, text);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (code != nullptr) env->DeleteLocalRef(code);
+    if (text != nullptr) env->DeleteLocalRef(text);
+    if (promise_class != nullptr) env->DeleteLocalRef(promise_class);
   };
 
   if (!read_method) {
@@ -247,8 +267,13 @@ Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeExtractFromStre
   if (j_progress_callback) {
     jclass cb_class = env->GetObjectClass(j_progress_callback);
     progress_method = env->GetMethodID(cb_class, "invoke", "(JJDI)V");
+    if (env->ExceptionCheck()) {
+      // No usable callback: extract without progress.
+      env->ExceptionClear();
+      progress_method = nullptr;
+    }
     env->DeleteLocalRef(cb_class);
-    callback_global = env->NewGlobalRef(j_progress_callback);
+    callback_global = progress_method != nullptr ? env->NewGlobalRef(j_progress_callback) : nullptr;
   }
 
   auto on_progress = MakeProgressCallback(callback_global, progress_method);
