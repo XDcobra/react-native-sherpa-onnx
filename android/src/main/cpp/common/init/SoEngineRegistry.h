@@ -36,8 +36,9 @@
  * remove(id, quiesce) - destroy, deferred-free: the id is gone at once (every new acquire is
  * kNotFound, a new init of the id starts a fresh slot), `quiesce()` stops the live pipeline of
  * the id, and the engine is released when the last lease ends - at once when nobody leases it.
- * A release that has not ended is "pending" - the one of a destroyed id and the one of the old
- * engine of a reinit (step 5): an init / reinit of this registry waits for the pending releases
+ * A release that has not ended is "pending" - the one of a destroyed id, the one of the old
+ * engine of a reinit (step 5), the one of an engine discarded by a destroy / shutdown during its
+ * init and the ones of removeAll: an init / reinit of this registry waits for the pending releases
  * (bounded, step 4 above) before it loads, so a released model never overlaps the next one in
  * memory.
  * No drain wait and never kBusy: a destroy answers immediately, also during a held lease or a
@@ -221,12 +222,19 @@ class SoEngineRegistry {
       candidate = std::make_shared<Engine>();
       ok = load(*candidate);
     } catch (...) {
-      if (candidate) candidate->release();
+      // A throwing release must not skip finishLoad: the slot is always reopened.
+      try {
+        if (candidate) candidate->release();
+      } catch (...) {
+      }
       finishLoad(id, slot, existed, nullptr);
       throw;
     }
     if (!ok) {
-      candidate->release();
+      try {
+        candidate->release();
+      } catch (...) {  // the load failure is the answer; the slot must still reopen
+      }
       candidate.reset();
     }
     if (!finishLoad(id, slot, existed, std::move(candidate))) return SoRegistryStatus::kNotFound;
@@ -305,9 +313,23 @@ class SoEngineRegistry {
         }
       }
     }
-    for (auto& engine : released) {
-      if (engine) engine->release();
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      for (auto& engine : released) {
+        if (engine) ++pendingReleases_;  // a load of this registry waits for it
+      }
     }
+    std::exception_ptr failure;
+    for (auto& engine : released) {
+      if (!engine) continue;
+      PendingReleaseEnd end(this);  // also when release() throws
+      try {
+        engine->release();
+      } catch (...) {
+        if (!failure) failure = std::current_exception();  // the other engines are still released
+      }
+    }
+    if (failure) std::rethrow_exception(failure);
     return removed;
   }
 
@@ -363,6 +385,7 @@ class SoEngineRegistry {
       if (slot->removed || slot->generation != generation_) {
         // Destroyed, or the registry was shut down while this init ran: nothing is published.
         discard = std::move(loaded);
+        if (discard) ++pendingReleases_;  // a load of this registry waits for it
         published = false;
         if (!slot->removed) {
           const auto it = map_.find(id);
@@ -378,7 +401,13 @@ class SoEngineRegistry {
         }
       }
     }
-    if (discard) discard->release();
+    if (discard) {
+      PendingReleaseEnd end(this);
+      try {
+        discard->release();
+      } catch (...) {  // the init was discarded, not failed: a throwing release must not turn it into an error
+      }
+    }
     return published;
   }
 

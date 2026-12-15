@@ -1289,3 +1289,112 @@ TEST(EngineRegistry, AGuardedReinitTurnsEveryExceptionIntoAnInitError) {
   EXPECT_EQ(failed.kind, SoInitErrorKind::kModel);
   EXPECT_FALSE(SoReinitGuarded(reg, "test", "a", good, SoNoQuiesce(), noLoadError).failed());  // usable after all
 }
+
+// A throwing release of the partially loaded engine (load threw, or returned false) must not skip
+// the slot's reopening: the next init of the id is not busy and not stuck.
+TEST(EngineRegistry, AThrowingReleaseInTheLoadFailurePathStillReopensTheSlot) {
+  SoEngineRegistry<SlowReleaseEngine> reg(std::chrono::milliseconds(2000));
+  SlowReleaseEngine::started = nullptr;
+  SlowReleaseEngine::throwOnRelease = true;
+  auto good = [](SlowReleaseEngine& e) {
+    e.loaded = true;
+    return true;
+  };
+  // load returned false after taking a resource; its release throws
+  EXPECT_EQ(reg.reinit("a",
+                       [](SlowReleaseEngine& e) {
+                         e.loaded = true;
+                         return false;
+                       }),
+            SoRegistryStatus::kLoadFailed);
+  // load threw; the release of the candidate throws too: the load's exception is what surfaces
+  EXPECT_THROW(reg.reinit("a",
+                          [](SlowReleaseEngine& e) -> bool {
+                            e.loaded = true;
+                            throw std::logic_error("load");
+                          }),
+               std::logic_error);
+  SlowReleaseEngine::throwOnRelease = false;
+  EXPECT_FALSE(reg.acquire("a"));
+  EXPECT_EQ(reg.reinit("a", good), SoRegistryStatus::kOk);  // not kBusy, the slot was reopened
+  EXPECT_TRUE(reg.acquire("a"));
+}
+
+// The engine of an init that a destroy discarded is a pending release (a load of another id waits
+// for it), and a throwing discard release does not turn the discarded init into an error.
+TEST(EngineRegistry, ADiscardedEnginesReleaseIsPendingAndItsFailureIsSwallowed) {
+  SoEngineRegistry<SlowReleaseEngine> reg(std::chrono::milliseconds(5000));
+  Latch started;
+  SlowReleaseEngine::started = &started;
+  SlowReleaseEngine::throwOnRelease = true;
+  Latch loading;
+  Latch finish;
+  SoRegistryStatus firstStatus = SoRegistryStatus::kOk;
+  std::thread first([&] {
+    firstStatus = reg.reinit("a", [&](SlowReleaseEngine& e) {
+      loading.open();
+      finish.wait();
+      e.loaded = true;
+      return true;
+    });
+  });
+  loading.wait();
+  EXPECT_EQ(reg.remove("a"), SoRegistryStatus::kOk);
+  finish.open();
+  started.wait();  // the discarded engine of "a" is being released
+  int releasingAtLoad = -1;
+  EXPECT_EQ(reg.reinit("b",
+                       [&](SlowReleaseEngine& e) {
+                         releasingAtLoad = SlowReleaseEngine::releasing.load();
+                         e.loaded = true;
+                         return true;
+                       }),
+            SoRegistryStatus::kOk);
+  first.join();
+  SlowReleaseEngine::throwOnRelease = false;
+  SlowReleaseEngine::started = nullptr;
+  EXPECT_EQ(releasingAtLoad, 0);
+  EXPECT_EQ(firstStatus, SoRegistryStatus::kNotFound);  // discarded, not INIT_FAILED
+}
+
+// removeAll counts its releases as pending too and releases every engine even if one throws.
+TEST(EngineRegistry, RemoveAllCountsItsReleasesAndReleasesEveryEngine) {
+  SoEngineRegistry<SlowReleaseEngine> reg(std::chrono::milliseconds(2000));
+  SlowReleaseEngine::started = nullptr;
+  SlowReleaseEngine::throwOnRelease = false;
+  auto load = [](SlowReleaseEngine& e) {
+    e.loaded = true;
+    return true;
+  };
+  ASSERT_EQ(reg.reinit("a", load), SoRegistryStatus::kOk);
+  ASSERT_EQ(reg.reinit("b", load), SoRegistryStatus::kOk);
+  SlowReleaseEngine::throwOnRelease = true;
+  EXPECT_THROW(reg.removeAll(), std::runtime_error);
+  SlowReleaseEngine::throwOnRelease = false;
+  EXPECT_EQ(SlowReleaseEngine::releasing.load(), 0);
+  EXPECT_FALSE(reg.registered("a"));
+  EXPECT_FALSE(reg.registered("b"));
+  EXPECT_EQ(reg.reinit("c", load), SoRegistryStatus::kOk);  // nothing left pending
+}
+
+// The module's loadError() is only asked for a failed load, and a throwing one cannot escape.
+TEST(EngineRegistry, AGuardedReinitAsksLoadErrorOnlyForAFailedLoadAndNeverThrows) {
+  SoEngineRegistry<SlowReleaseEngine> reg(std::chrono::milliseconds(2000));
+  SlowReleaseEngine::started = nullptr;
+  SlowReleaseEngine::throwOnRelease = false;
+  int asked = 0;
+  auto throwingLoadError = [&]() -> SoInitError {
+    ++asked;
+    throw std::runtime_error("loadError");
+  };
+  auto good = [](SlowReleaseEngine& e) {
+    e.loaded = true;
+    return true;
+  };
+  EXPECT_FALSE(SoReinitGuarded(reg, "test", "a", good, SoNoQuiesce(), throwingLoadError).failed());
+  EXPECT_EQ(asked, 0);
+  SoInitError failed = SoReinitGuarded(
+      reg, "test", "a", [](SlowReleaseEngine&) { return false; }, SoNoQuiesce(), throwingLoadError);
+  EXPECT_EQ(asked, 1);
+  EXPECT_EQ(failed.kind, SoInitErrorKind::kLoad);
+}
