@@ -120,7 +120,10 @@ import { createAudioTagging } from 'react-native-sherpa-onnx/audio-tagging';
 import { createSpeakerIdentification } from 'react-native-sherpa-onnx/speaker-identification';
 import { createLanguageId } from 'react-native-sherpa-onnx/language-identification';
 import { createOcr } from 'react-native-sherpa-onnx/ocr';
-import { createSeparation } from 'react-native-sherpa-onnx/separation';
+import {
+  createSeparation,
+  detectSeparationModel,
+} from 'react-native-sherpa-onnx/separation';
 import {
   createDiarization,
   createStreamingDiarization,
@@ -6795,6 +6798,51 @@ async function enhancementInitChecks(): Promise<CaseResult[]> {
   return cases;
 }
 
+/** The separation init rules on the bundled spleeter pack (fp16 files: an int8 request finds none). */
+async function separationInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource('sherpa-onnx-spleeter-2stems-fp16');
+  return moduleInitChecks({
+    prefix: 'separation',
+    code: 'SEPARATION',
+    create: (extra) =>
+      createSeparation({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createSeparation>[0]),
+    // The stem count of the engine of an id, from the native lease registry: resolves on a usable engine.
+    use: (native, id) => native.getSeparationNumStems(id),
+    nativeInit: async (native, id, extra, modelPath) => {
+      const vocals = modelPath;
+      const accompaniment = (
+        await detectSeparationModel(source, { modelType: 'auto' })
+      ).paths?.accompaniment;
+      return native.initializeSeparation(id, {
+        initMode: 'custom',
+        modelType: 'spleeter',
+        modelPaths: { vocals, accompaniment: accompaniment ?? vocals },
+        ...extra,
+      });
+    },
+    modelPath: async () =>
+      (await detectSeparationModel(source, { modelType: 'auto' })).paths
+        ?.vocals,
+    options: [
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+    ],
+    invalid: [
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      [
+        'num_threads_negative_infinity',
+        { numThreads: Number.NEGATIVE_INFINITY },
+      ],
+    ],
+    quantization: { quantization: 'int8' },
+  });
+}
+
 /**
  * Control calls on a streaming pipeline that already completed (a stop that raced the
  * completion): stop, status and flush resolve, reset rejects with PIPELINE_NOT_RUNNING on both
@@ -8334,6 +8382,23 @@ export async function runReleaseChecks(): Promise<void> {
       console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
       return;
     }
+    if (only === 'separation_init') {
+      // The shared separation init: defaults, every option, invalid values, quantization and both re-init rules.
+      await step('separation_init', async () => {
+        cases.push(...(await separationInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'vad_init') {
       // The shared VAD init: defaults, every option, invalid values and the failed re-init.
       await step('vad_init', async () => {
@@ -8503,6 +8568,9 @@ export async function runReleaseChecks(): Promise<void> {
     });
     await step('enhancement_init', async () => {
       cases.push(...(await enhancementInitChecks()));
+    });
+    await step('separation_init', async () => {
+      cases.push(...(await separationInitChecks()));
     });
     await step('pipeline_control_after_complete', async () => {
       cases.push(...(await pipelineControlAfterCompleteChecks()));
