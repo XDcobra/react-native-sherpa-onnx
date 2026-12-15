@@ -1,11 +1,12 @@
-import { NativeEventEmitter, NativeModules } from 'react-native';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
-
-let separationProgressOpCounter = 0;
+import {
+  nextOperationId,
+  subscribeOperationProgress,
+} from '../pipeline/operationProgress';
 
 /** Operation id that ties the native `separationProgress` events to one run. */
 export function nextSeparationProgressOperationId(): string {
-  return `sep_${Date.now()}_${++separationProgressOpCounter}`;
+  return nextOperationId('sep');
 }
 
 /**
@@ -22,11 +23,17 @@ export function subscribeSeparationProgress(
 ): { remove(): void; lastTotal(): number } {
   let last = 0;
   let lastTotal = 1;
-  const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
-  const subscription = emitter.addListener(
-    'separationProgress',
-    (event: { operationId?: string; done?: number; total?: number }) => {
-      if (event?.operationId !== operationId) return;
+  const subscription = subscribeOperationProgress<OrchestrationProgress>({
+    eventName: 'separationProgress',
+    operationId,
+    onProgress,
+    mapEvent: (raw, id) => {
+      const event = raw as {
+        operationId?: string;
+        done?: number;
+        total?: number;
+      } | null;
+      if (event?.operationId !== id) return null;
       if (
         typeof event.done !== 'number' ||
         typeof event.total !== 'number' ||
@@ -34,7 +41,7 @@ export function subscribeSeparationProgress(
         !Number.isFinite(event.total) ||
         event.total <= 0
       ) {
-        return;
+        return null;
       }
       const total = Math.trunc(event.total);
       const done = Math.min(total, Math.max(0, Math.trunc(event.done)));
@@ -42,21 +49,17 @@ export function subscribeSeparationProgress(
       const fraction = Math.max(last, (done / total) * 0.99);
       last = fraction;
       lastTotal = total;
-      try {
-        onProgress({
-          currentSegment: done,
-          totalSegments: total,
-          fraction,
-          currentSegmentDurationUs: 0,
-          elapsedMs: Date.now() - startedAtMs,
-        });
-      } catch {
-        // Errors thrown by the callback are ignored.
-      }
-    }
-  );
+      return {
+        currentSegment: done,
+        totalSegments: total,
+        fraction,
+        currentSegmentDurationUs: 0,
+        elapsedMs: Date.now() - startedAtMs,
+      };
+    },
+  });
   return {
-    remove: () => subscription.remove(),
+    remove: () => subscription?.remove(),
     lastTotal: () => lastTotal,
   };
 }
