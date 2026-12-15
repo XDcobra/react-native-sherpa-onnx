@@ -1,7 +1,7 @@
 // The Android so::Value converter (jni/jni_so_value.cpp) against a fake JNIEnv: the structure it
-// builds equals the shared snapshot, the classes / method ids are resolved once per call (not per
-// node), no local ref leaks, and a failing JNI call anywhere fails the whole conversion (null
-// result, ok == false, no exception left pending) instead of dropping a child.
+// builds equals the shared snapshot, the classes / method ids are resolved once per VM, no local
+// ref leaks, and a failing JNI call anywhere fails the whole conversion (null result,
+// ok == false, no exception left pending) instead of dropping a child.
 
 #include <gtest/gtest.h>
 #include <jni.h>
@@ -19,6 +19,7 @@
 
 #include "SoValue.h"
 #include "jni/jni_so_value.h"
+#include "live_event_samples.h"
 #include "so_value_snapshot.h"
 
 namespace {
@@ -54,6 +55,8 @@ class FakeVm {
   FakeVm() {
     std::memset(&table_, 0, sizeof(table_));
     table_.FindClass = &FindClass;
+    table_.NewGlobalRef = &NewGlobalRef;
+    table_.DeleteGlobalRef = &DeleteGlobalRef;
     table_.GetMethodID = &GetMethodID;
     table_.GetStaticMethodID = &GetStaticMethodID;
     table_.NewObjectV = &NewObjectV;
@@ -67,7 +70,11 @@ class FakeVm {
     env_.functions = &table_;
     g_ = this;
   }
-  ~FakeVm() { g_ = nullptr; }
+  ~FakeVm() {
+    sherpaonnx::ReleaseSoValueJniCache(env());
+    EXPECT_EQ(globals_, 0);
+    g_ = nullptr;
+  }
 
   JNIEnv* env() { return &env_; }
 
@@ -143,6 +150,12 @@ class FakeVm {
     return false;
   }
 
+  static jobject NewGlobalRef(JNIEnv*, jobject ref) {
+    if (g_->Fail()) return nullptr;
+    ++g_->globals_;
+    return ref;
+  }
+  static void DeleteGlobalRef(JNIEnv*, jobject) { --g_->globals_; }
   static jclass FindClass(JNIEnv*, const char* name) {
     ++g_->findClasses_;
     if (g_->Fail()) return nullptr;
@@ -235,6 +248,7 @@ class FakeVm {
   std::deque<std::unique_ptr<Obj>> arena_;
   int failAt_ = 0;
   int calls_ = 0;
+  int globals_ = 0;
   int findClasses_ = 0;
   int methodLookups_ = 0;
   bool pending_ = false;
@@ -269,6 +283,22 @@ TEST(JniSoValue, StructureEqualsTheSharedSnapshot) {
   }
 }
 
+// The live event payloads (common/events) through the Android converter: the structure equals the
+// frozen JS wire, the same lines the iOS converter and the builders are held to.
+TEST(JniSoValue, LiveEventPayloadsEqualTheirFrozenWire) {
+  const auto goldens = events_test::Goldens();
+  ASSERT_FALSE(goldens.empty());
+  for (const auto& sample : events_test::EventSamples()) {
+    FakeVm vm;
+    bool ok = false;
+    jobject out = sherpaonnx::SoValueToJObject(vm.env(), sample.second, &ok);
+    ASSERT_TRUE(ok) << sample.first;
+    auto it = goldens.find(sample.first);
+    ASSERT_NE(it, goldens.end()) << sample.first;
+    EXPECT_EQ(FakeVm::Snapshot(reinterpret_cast<Obj*>(out)), it->second) << sample.first;
+  }
+}
+
 TEST(JniSoValue, NullRootIsSuccessWithoutAnObject) {
   FakeVm vm;
   bool ok = false;
@@ -289,17 +319,19 @@ TEST(JniSoValue, IntegerInsideTheIntRangeLongBeyondIt) {
   EXPECT_EQ(kinds[1], K::Long);
 }
 
-TEST(JniSoValue, ClassesAndMethodIdsAreResolvedOncePerConversion) {
+TEST(JniSoValue, ClassesAndMethodIdsAreResolvedOnceAcrossConversions) {
   int classes[2];
   int lookups[2];
   int calls[2];
+  FakeVm vm;
+  sherpaonnx::SoValueToJObject(vm.env(), so::Value());
   const int sizes[2] = {2, 60};
   for (int n = 0; n < 2; ++n) {
-    FakeVm vm;
+    const int before = vm.calls();
     sherpaonnx::SoValueToJObject(vm.env(), so_test::ListOfMaps(sizes[n]));
     classes[n] = vm.findClasses();
     lookups[n] = vm.methodLookups();
-    calls[n] = vm.calls();
+    calls[n] = vm.calls() - before;
   }
   EXPECT_EQ(classes[0], 6);
   EXPECT_EQ(lookups[0], 8);
@@ -339,6 +371,8 @@ TEST(JniSoValue, AFailingJniCallFailsTheWholeConversionAtEveryPosition) {
       EXPECT_EQ(out, nullptr) << input.first << " failing call " << failAt;
       EXPECT_FALSE(vm.pending()) << input.first << " failing call " << failAt;
       EXPECT_EQ(vm.HeldLocalRefs(), 0) << input.first << " failing call " << failAt;
+      sherpaonnx::SoValueToJObject(vm.env(), input.second, &ok);
+      EXPECT_TRUE(ok) << "retry after failure at " << failAt;
     }
   }
 }

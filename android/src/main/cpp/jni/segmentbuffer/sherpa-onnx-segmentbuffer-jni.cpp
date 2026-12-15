@@ -1,8 +1,10 @@
 #include <jni.h>
 #include "CodedSplit.h"
 #include "jni/jni_coded.h"
+#include "jni/jni_so_value.h"
 #include "jni/jni_utf8.h"
 
+#include "LiveSegmentAppendedJsValue.h"
 #include "SegJson.h"
 #include "SegmentLinkMapRegistry.h"
 #include "SegmentRegistry.h"
@@ -35,6 +37,30 @@ void throwLinkMapError(JNIEnv *env, const std::string &code, const std::string &
 }  // namespace
 
 extern "C" {
+
+// The JS payload of pipelineLiveSegmentAppended for a segment a Kotlin buffer handle committed
+// (a java.util.HashMap, or null when it cannot be built): the same shared builder the
+// segmentation engine's native emitter uses.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeBuildAppendedPayload(
+    JNIEnv *env, jclass, jstring segmentBufferId, jstring segmentId, jstring kind,
+    jint segmentIndex, jint totalSegments, jstring sourceAudioBufferId, jint startSample,
+    jint endSample, jint sampleRate, jlong durationUs, jboolean hasConfidence, jdouble confidence) {
+  SegRecord rec;
+  rec.id = sherpaonnx::JStringToUtf8(env, segmentId);
+  rec.kind = sherpaonnx::JStringToUtf8(env, kind);
+  rec.sourceAudioBufferId = sherpaonnx::JStringToUtf8(env, sourceAudioBufferId);
+  rec.startSample = startSample;
+  rec.endSample = endSample;
+  rec.sampleRate = sampleRate;
+  rec.durationUs = durationUs;
+  rec.hasConfidence = hasConfidence == JNI_TRUE;
+  rec.confidence = confidence;
+  const so::Value payload = sherpaonnx::events::BuildLiveSegmentAppendedValue(
+      sherpaonnx::JStringToUtf8(env, segmentBufferId), rec, segmentIndex, totalSegments,
+      sherpaonnx::events::PeekLiveSegmentAnnotation(rec.id), sherpaonnx::events::LiveEventNowMs());
+  return sherpaonnx::SoValueToJObject(env, payload);
+}
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeInit(JNIEnv *env, jclass,

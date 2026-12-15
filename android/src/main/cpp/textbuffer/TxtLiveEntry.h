@@ -32,7 +32,8 @@ void txt_dispatch_pipeline_live_text_partial(
     const char *source,
     int utf16Length,
     int64_t revisionValue,
-    int64_t partialEventMinIntervalMs);
+    int64_t partialEventMinIntervalMs,
+    const std::atomic<bool> *unregistered = nullptr);
 
 /** Spatial span linking UTF-16 text range to pixel coords on a source image frame. */
 struct TxtSpatialSpan {
@@ -120,6 +121,12 @@ struct TxtLiveEntry {
 	int currentUtf16Len_ = 0;
 	int64_t totalCharsWritten = 0;
 	std::atomic<int> revision{0};
+	// Under stateMutex. Keep the source with the revision, even when another writer
+	// is the one that returns from the engine first and dispatches it.
+	int64_t lastDispatchedRevision = 0;
+	const char *partialSource = "replace";
+	// Under g_txt_mutex at delivery on the iOS main queue. Its lifetime follows the entry.
+	int64_t lastDeliveredPartialRevision = 0;
 	int windowMaxChars = 65536;
 	int maxSegments = 1000;
 	bool emitPartialEvents = false;
@@ -658,12 +665,26 @@ struct TxtLiveEntry {
 		}
 	}
 
+	// The engine or a listener can commit and/or write a remainder before returning.
+	// Claim the latest window once, then cross the bridge without any text-buffer lock.
+	void dispatchLatestPartial() {
+		if (!emitPartialEvents) return;
+		int64_t rev;
+		int length;
+		const char *source;
+		{
+			std::lock_guard<std::mutex> lock(stateMutex);
+			rev = revision.load();
+			if (unregistered_ || rev <= lastDispatchedRevision) return;
+			lastDispatchedRevision = rev;
+			length = currentUtf16Len_;
+			source = partialSource;
+		}
+		txt_dispatch_pipeline_live_text_partial(bufferId, source, length, rev,
+											   partialEventMinIntervalMs, &unregistered_);
+	}
+
 	void writePartial(const std::string &text) {
-		bool shouldEmitPartial = false;
-		int64_t minIntervalMs = 0;
-		std::string bid;
-		int utf16LenSnap = 0;
-		int64_t revSnap = 0;
 		std::string spoolSnap;
 		bool doSpool = false;
 		{
@@ -681,6 +702,7 @@ struct TxtLiveEntry {
 				currentUtf16Len_ = len;
 			}
 			totalCharsWritten += len;
+			partialSource = "replace";
 			revision.fetch_add(1);
 			// Snapshot under stateMutex; spool I/O after unlock.
 			// Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (C4).
@@ -688,28 +710,16 @@ struct TxtLiveEntry {
 				spoolSnap = currentFullSnapshotLocked();
 				doSpool = true;
 			}
-			shouldEmitPartial = emitPartialEvents;
-			minIntervalMs = partialEventMinIntervalMs;
-			bid = bufferId;
-			utf16LenSnap = currentUtf16Len_;
-			revSnap = (int64_t)revision.load();
 		}
 		if (doSpool) {
 			maybeWriteSnapshotToSpool(spoolSnap, true);
 		}
 		// Outside stateMutex: the engine reads and commits the partial.
-		seg_engine_on_text_write(bid);
-		if (shouldEmitPartial) {
-			txt_dispatch_pipeline_live_text_partial(bid, "replace", utf16LenSnap, revSnap, minIntervalMs);
-		}
+		seg_engine_on_text_write(bufferId);
+		dispatchLatestPartial();
 	}
 
 	void appendText(const std::string &text) {
-		bool shouldEmitPartial = false;
-		int64_t minIntervalMs = 0;
-		std::string bid;
-		int utf16LenSnap = 0;
-		int64_t revSnap = 0;
 		std::string spoolSnap;
 		bool doSpool = false;
 		{
@@ -729,24 +739,18 @@ struct TxtLiveEntry {
 				currentUtf16Len_ = combinedLen;
 			}
 			totalCharsWritten += appendLen;
+			partialSource = "append";
 			revision.fetch_add(1);
 			if (spoolEnabled()) {
 				spoolSnap = currentFullSnapshotLocked();
 				doSpool = true;
 			}
-			shouldEmitPartial = emitPartialEvents;
-			minIntervalMs = partialEventMinIntervalMs;
-			bid = bufferId;
-			utf16LenSnap = currentUtf16Len_;
-			revSnap = (int64_t)revision.load();
 		}
 		if (doSpool) {
 			maybeWriteSnapshotToSpool(spoolSnap, true);
 		}
-		seg_engine_on_text_write(bid);
-		if (shouldEmitPartial) {
-			txt_dispatch_pipeline_live_text_partial(bid, "append", utf16LenSnap, revSnap, minIntervalMs);
-		}
+		seg_engine_on_text_write(bufferId);
+		dispatchLatestPartial();
 	}
 
 	int commitSegment(const std::string &text,
@@ -794,6 +798,8 @@ struct TxtLiveEntry {
 				}
 				int charLen = txt_utf16_length(text);
 				totalCharsWritten += charLen;
+				// A commit advances the revision even when it leaves the window unchanged.
+				partialSource = "unknown";
 				revision.fetch_add(1);
 				// Match former Android LiveTextEntry.commitSegment: strip committed
 				// prefix from the live window when present.
@@ -801,6 +807,7 @@ struct TxtLiveEntry {
 					currentText.compare(0, text.size(), text) == 0) {
 					currentText = currentText.substr(text.size());
 					currentUtf16Len_ = std::max(0, currentUtf16Len_ - charLen);
+					if (!text.empty()) partialSource = "replace";
 				}
 				// Never eagerly build full snapshot when spool is off; spool I/O after unlock.
 				// Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (C12).
@@ -819,6 +826,9 @@ struct TxtLiveEntry {
 		if (hasCommittedSegment) {
 			notifyCommitListeners(committedSegment);
 		}
+		// A standalone commit advances revision even without a subsequent write.
+		// Publish that final window as well, or JS could retain the pre-commit prefix.
+		dispatchLatestPartial();
 		return committedSegmentIndex;
 	}
 

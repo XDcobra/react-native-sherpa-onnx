@@ -1,7 +1,9 @@
 #include "jni/jni_so_value.h"
 
+#include <atomic>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 
 #include "jni/jni_utf8.h"
 
@@ -25,35 +27,59 @@ struct Boxing {
   jclass boolean = nullptr;
   jmethodID booleanValueOf = nullptr;
 
-  bool ok = false;
-
-  explicit Boxing(JNIEnv* env) {
-    hashMap = env->FindClass("java/util/HashMap");
-    arrayList = env->FindClass("java/util/ArrayList");
-    integer = env->FindClass("java/lang/Integer");
-    longClass = env->FindClass("java/lang/Long");
-    doubleClass = env->FindClass("java/lang/Double");
-    boolean = env->FindClass("java/lang/Boolean");
-    if (!hashMap || !arrayList || !integer || !longClass || !doubleClass || !boolean) return;
-    hashMapInit = env->GetMethodID(hashMap, "<init>", "(I)V");
-    hashMapPut = env->GetMethodID(
-        hashMap, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-    arrayListInit = env->GetMethodID(arrayList, "<init>", "(I)V");
-    arrayListAdd = env->GetMethodID(arrayList, "add", "(Ljava/lang/Object;)Z");
-    integerValueOf = env->GetStaticMethodID(integer, "valueOf", "(I)Ljava/lang/Integer;");
-    longValueOf = env->GetStaticMethodID(longClass, "valueOf", "(J)Ljava/lang/Long;");
-    doubleValueOf = env->GetStaticMethodID(doubleClass, "valueOf", "(D)Ljava/lang/Double;");
-    booleanValueOf = env->GetStaticMethodID(boolean, "valueOf", "(Z)Ljava/lang/Boolean;");
-    ok = hashMapInit && hashMapPut && arrayListInit && arrayListAdd && integerValueOf &&
-         longValueOf && doubleValueOf && booleanValueOf;
+  bool Init(JNIEnv* env) {
+    auto globalClass = [env](const char* name) -> jclass {
+      jclass local = env->FindClass(name);
+      if (!local) return nullptr;
+      auto global = static_cast<jclass>(env->NewGlobalRef(local));
+      env->DeleteLocalRef(local);
+      return global;
+    };
+    // Stop on the first failure. Only ref deletion is safe with a pending exception.
+    return (hashMap = globalClass("java/util/HashMap")) &&
+           (arrayList = globalClass("java/util/ArrayList")) &&
+           (integer = globalClass("java/lang/Integer")) &&
+           (longClass = globalClass("java/lang/Long")) &&
+           (doubleClass = globalClass("java/lang/Double")) &&
+           (boolean = globalClass("java/lang/Boolean")) &&
+           (hashMapInit = env->GetMethodID(hashMap, "<init>", "(I)V")) &&
+           (hashMapPut = env->GetMethodID(
+                hashMap, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;")) &&
+           (arrayListInit = env->GetMethodID(arrayList, "<init>", "(I)V")) &&
+           (arrayListAdd = env->GetMethodID(arrayList, "add", "(Ljava/lang/Object;)Z")) &&
+           (integerValueOf = env->GetStaticMethodID(integer, "valueOf", "(I)Ljava/lang/Integer;")) &&
+           (longValueOf = env->GetStaticMethodID(longClass, "valueOf", "(J)Ljava/lang/Long;")) &&
+           (doubleValueOf = env->GetStaticMethodID(doubleClass, "valueOf", "(D)Ljava/lang/Double;")) &&
+           (booleanValueOf = env->GetStaticMethodID(boolean, "valueOf", "(Z)Ljava/lang/Boolean;")) &&
+           !env->ExceptionCheck();
   }
 
   void Release(JNIEnv* env) {
     for (jclass c : {hashMap, arrayList, integer, longClass, doubleClass, boolean}) {
-      if (c) env->DeleteLocalRef(c);
+      if (c) env->DeleteGlobalRef(c);
     }
   }
 };
+
+// Bootstrap classes live for the VM lifetime. Publish only a complete cache, so a
+// transient failure frees its globals and the next conversion can retry.
+Boxing g_boxing;
+std::atomic<bool> g_ready{false};
+std::mutex g_init_mutex;
+
+bool EnsureBoxing(JNIEnv* env) {
+  if (g_ready.load(std::memory_order_acquire)) return true;
+  std::lock_guard<std::mutex> lock(g_init_mutex);
+  if (g_ready.load(std::memory_order_relaxed)) return true;
+  Boxing candidate;
+  if (!candidate.Init(env)) {
+    candidate.Release(env);
+    return false;
+  }
+  g_boxing = candidate;
+  g_ready.store(true, std::memory_order_release);
+  return true;
+}
 
 /**
  * Converts one node into `*out` (a new local ref, or null for a Null value). Returns false when
@@ -146,12 +172,15 @@ bool Convert(JNIEnv* env, const Boxing& b, const so::Value& value, jobject* out)
 
 }  // namespace
 
+void ReleaseSoValueJniCache(JNIEnv* env) {
+  g_boxing.Release(env);
+  g_boxing = {};
+  g_ready.store(false, std::memory_order_release);
+}
+
 jobject SoValueToJObject(JNIEnv* env, const so::Value& value, bool* ok) {
-  Boxing boxing(env);
   jobject out = nullptr;
-  bool success = false;
-  if (boxing.ok) success = Convert(env, boxing, value, &out);
-  boxing.Release(env);
+  const bool success = EnsureBoxing(env) && Convert(env, g_boxing, value, &out);
   // A failed conversion leaves no exception behind: the caller reports one coded error.
   if (!success && env->ExceptionCheck()) env->ExceptionClear();
   if (ok) *ok = success;

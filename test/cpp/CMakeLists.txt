@@ -667,6 +667,30 @@ target_include_directories(ocr_recognize_js_value_host_test PRIVATE
 target_link_libraries(ocr_recognize_js_value_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
 add_test(NAME ocr_recognize_js_value_host_test COMMAND $<TARGET_FILE:ocr_recognize_js_value_host_test>)
 
+# The shared builders of the live text / segment events (common/events): the frozen JS wire of
+# each event (events/live_event_payload_goldens.txt), annotation hit / miss, optional confidence.
+set(EVENTS_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
+set(LIVE_EVENT_BUILDER_SOURCES
+  "${EVENTS_CPP_ROOT}/common/events/LiveSegmentAppendedJsValue.cpp"
+  "${EVENTS_CPP_ROOT}/common/events/LiveTextEventsJsValue.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/events/seg_engine_annotation_stub.cpp")
+set(LIVE_EVENT_INCLUDE_DIRS
+  "${CMAKE_CURRENT_SOURCE_DIR}/events"
+  "${CMAKE_CURRENT_SOURCE_DIR}/so_value"
+  "${EVENTS_CPP_ROOT}"
+  "${EVENTS_CPP_ROOT}/common"
+  "${EVENTS_CPP_ROOT}/common/events"
+  "${EVENTS_CPP_ROOT}/segmentbuffer")
+set(LIVE_EVENT_GOLDEN_DEFINE
+  "LIVE_EVENT_GOLDEN_FILE=\"${CMAKE_CURRENT_SOURCE_DIR}/events/live_event_payload_goldens.txt\"")
+add_executable(live_event_js_value_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/events/live_event_js_value_host_test.cpp"
+  ${LIVE_EVENT_BUILDER_SOURCES})
+target_include_directories(live_event_js_value_host_test PRIVATE ${LIVE_EVENT_INCLUDE_DIRS})
+target_compile_definitions(live_event_js_value_host_test PRIVATE ${LIVE_EVENT_GOLDEN_DEFINE})
+target_link_libraries(live_event_js_value_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+add_test(NAME live_event_js_value_host_test COMMAND $<TARGET_FILE:live_event_js_value_host_test>)
+
 # so::Value -> platform converters: the Android one (jni/jni_so_value.cpp) against a fake JNIEnv
 # (needs a JDK for jni.h), the iOS one (ios/common/SoValueObjC.h) on macOS. Both must give the
 # structure of test/cpp/so_value/so_value_snapshot.h.
@@ -674,12 +698,12 @@ find_package(JNI QUIET)
 if(JNI_FOUND)
   add_executable(jni_so_value_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/so_value/jni_so_value_host_test.cpp"
-    "${JNI_DIR}/jni_so_value.cpp")
+    "${JNI_DIR}/jni_so_value.cpp"
+    ${LIVE_EVENT_BUILDER_SOURCES})
   target_include_directories(jni_so_value_host_test PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/so_value"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+    ${LIVE_EVENT_INCLUDE_DIRS}
     ${JNI_INCLUDE_DIRS})
+  target_compile_definitions(jni_so_value_host_test PRIVATE ${LIVE_EVENT_GOLDEN_DEFINE})
   target_link_libraries(jni_so_value_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
   add_test(NAME jni_so_value_host_test COMMAND $<TARGET_FILE:jni_so_value_host_test>)
 else()
@@ -688,14 +712,14 @@ endif()
 if(APPLE)
   enable_language(OBJCXX)
   add_executable(so_value_objc_host_test
-    "${CMAKE_CURRENT_SOURCE_DIR}/so_value/so_value_objc_host_test.mm")
+    "${CMAKE_CURRENT_SOURCE_DIR}/so_value/so_value_objc_host_test.mm"
+    ${LIVE_EVENT_BUILDER_SOURCES})
   set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/so_value/so_value_objc_host_test.mm"
     PROPERTIES COMPILE_FLAGS "-fobjc-arc")
   target_include_directories(so_value_objc_host_test PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/so_value"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/common"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common")
+    ${LIVE_EVENT_INCLUDE_DIRS}
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/common")
+  target_compile_definitions(so_value_objc_host_test PRIVATE ${LIVE_EVENT_GOLDEN_DEFINE})
   target_link_libraries(so_value_objc_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS}
     "-framework Foundation")
   add_test(NAME so_value_objc_host_test COMMAND $<TARGET_FILE:so_value_objc_host_test>)

@@ -350,7 +350,7 @@ Raw: [`textbuffer-device-bench-di1-ios-sim-baseline.json`](./textbuffer-device-b
 
 ## D-A4 — partial JS emit batching (Binder)
 
-**Path:** `LiveTextEntry.writePartial` → `pipelineLiveTextPartial` via `LiveTextPartialEmitPolicy`. Suite `D_partial_emit` (600 ops, emit on, interval=0). Compare to D-A1 no-emit ~4.25 ms (emit tax).
+**Path:** `LiveTextEntry.writePartial` → `pipelineLiveTextPartial` via `LiveTextPartialDelivery`. Suite `D_partial_emit` (600 ops, emit on, interval=0). Compare to D-A1 no-emit ~4.25 ms (emit tax).
 
 | Platform | Phase | Wall ms | vs | RSS Δ | Notes |
 |----------|-------|--------:|----|------:|-------|
@@ -359,7 +359,7 @@ Raw: [`textbuffer-device-bench-di1-ios-sim-baseline.json`](./textbuffer-device-b
 | Host | — | — | — | — | JS bridge N/A |
 | iOS | — | — | — | — | Android-first; CFRunLoop coalesce later if needed |
 
-**Ship?** **keep** — ≥2× wall + flatter RSS. Default `LiveTextPartialEmitPolicy.Mode.Batched`. `partialEventMinIntervalMs` still applies before schedule. Suite retained.
+**Ship?** **keep** — ≥2× wall + flatter RSS. Default `LiveTextPartialDelivery.Mode.Batched`. `partialEventMinIntervalMs` still applies before schedule. Suite retained.
 
 Raw: [`textbuffer-device-bench-da4-a142p-baseline.json`](./textbuffer-device-bench-da4-a142p-baseline.json), [`textbuffer-device-bench-da4-a142p.json`](./textbuffer-device-bench-da4-a142p.json).
 

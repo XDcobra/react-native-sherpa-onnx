@@ -1,14 +1,18 @@
 #include <jni.h>
 #include "CodedSplit.h"
 #include "jni/jni_coded.h"
+#include "jni/jni_scoped_env.h"
+#include "jni/jni_so_value.h"
 #include "jni/jni_utf8.h"
 
+#include "LiveTextEventsJsValue.h"
 #include "TextRegistry.h"
 #include "TxtSpatialSpanJson.h"
 #include "TxtUtf16Codec.h"
 
 #include <cstdio>
 #include <sstream>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -138,9 +142,88 @@ std::vector<int64_t> jlongArrayToVector(JNIEnv *env, jlongArray arr) {
   return out;
 }
 
+// pipelineLiveTextPartial: the shared C++ gates the interval and calls this; the payload is the
+// shared builder's, delivered to LiveTextPartialDelivery.emitFromNative.
+// The three globals are written by nativeSetPartialEmitter (module thread) and read by every
+// text-writer thread: all access is under g_partial_mutex. The global class ref is kept for the
+// process lifetime on purpose (releasing it on uninstall would race an in-flight emitter, and the
+// class is one per process).
+std::mutex g_partial_mutex;
+JavaVM *g_partial_vm = nullptr;
+jclass g_partial_class = nullptr;
+jmethodID g_partial_emit = nullptr;
+
+void emitPartialToKotlin(const std::string &bufferId, const char *source, int utf16Length,
+                         int64_t revision) {
+  JavaVM *vm = nullptr;
+  jclass cls = nullptr;
+  jmethodID emit = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(g_partial_mutex);
+    vm = g_partial_vm;
+    cls = g_partial_class;
+    emit = g_partial_emit;
+  }
+  if (!vm || !cls || !emit) return;
+  sherpaonnx::ScopedJniEnv scoped(vm);
+  JNIEnv *env = scoped.env();
+  if (!env) return;
+  const so::Value payload = sherpaonnx::events::BuildLiveTextPartialValue(
+      bufferId, source ? source : "unknown", utf16Length, revision);
+  jobject jpayload = sherpaonnx::SoValueToJObject(env, payload);
+  if (!jpayload) return;
+  env->CallStaticVoidMethod(cls, emit, jpayload);
+  if (env->ExceptionCheck()) env->ExceptionClear();
+  env->DeleteLocalRef(jpayload);
+}
+
 }  // namespace
 
 extern "C" {
+
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeSetPartialEmitter(JNIEnv *env, jclass,
+                                                                         jboolean enabled) {
+  if (enabled != JNI_TRUE) {
+    txt_set_partial_emit_fn(nullptr);
+    return;
+  }
+  std::lock_guard<std::mutex> lock(g_partial_mutex);
+  if (!g_partial_class) {
+    JavaVM *vm = nullptr;
+    env->GetJavaVM(&vm);
+    jclass local = env->FindClass("com/sherpaonnx/textbuffer/LiveTextPartialDelivery");
+    if (!local) {
+      if (env->ExceptionCheck()) env->ExceptionClear();
+      return;
+    }
+    jmethodID method = env->GetStaticMethodID(local, "emitFromNative", "(Ljava/util/HashMap;)V");
+    if (!method) {
+      if (env->ExceptionCheck()) env->ExceptionClear();
+      env->DeleteLocalRef(local);
+      return;
+    }
+    jclass global = static_cast<jclass>(env->NewGlobalRef(local));
+    env->DeleteLocalRef(local);
+    if (!global) return;
+    g_partial_vm = vm;
+    g_partial_emit = method;
+    g_partial_class = global;
+  }
+  txt_set_partial_emit_fn(&emitPartialToKotlin);
+}
+
+// The JS payload of pipelineLiveTextSegmentAppended (a java.util.HashMap, or null when it cannot
+// be built): the shared builder, converted once.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeBuildSegmentAppendedPayload(
+    JNIEnv *env, jclass, jstring liveBufferId, jstring source, jint segmentIndex,
+    jint utf16Length, jint totalSegments) {
+  const so::Value payload = sherpaonnx::events::BuildLiveTextSegmentAppendedValue(
+      sherpaonnx::JStringToUtf8(env, liveBufferId), sherpaonnx::JStringToUtf8(env, source),
+      segmentIndex, utf16Length, totalSegments);
+  return sherpaonnx::SoValueToJObject(env, payload);
+}
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeInit(JNIEnv *env, jclass, jstring cacheDir) {
@@ -246,14 +329,6 @@ Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeLiveRevision(JNIEnv *en
                                                                       jstring liveId) {
   auto live = txt_get_live_entry(sherpaonnx::JStringToUtf8(env, liveId));
   return live ? live->revision.load() : -1;
-}
-
-JNIEXPORT jint JNICALL
-Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeLivePartialUtf16Length(JNIEnv *env,
-                                                                                jclass,
-                                                                                jstring liveId) {
-  auto live = txt_get_live_entry(sherpaonnx::JStringToUtf8(env, liveId));
-  return txt_live_partial_utf16_length(live);
 }
 
 JNIEXPORT jint JNICALL

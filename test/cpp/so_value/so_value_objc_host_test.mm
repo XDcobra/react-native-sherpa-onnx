@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "SoValueObjC.h"
+#include "live_event_samples.h"
 #include "so_value_snapshot.h"
 
 namespace {
@@ -63,6 +64,21 @@ TEST(SoValueObjC, StructureEqualsTheSharedSnapshot) {
     @autoreleasepool {
       id out = SoValueToObjC(sample.second);
       EXPECT_EQ(Snapshot(out), so_test::ExpectedSnapshot(sample.second)) << sample.first;
+    }
+  }
+}
+
+// The live event payloads (common/events) through the iOS converter: the structure equals the
+// frozen JS wire, the same lines the Android converter and the builders are held to.
+TEST(SoValueObjC, LiveEventPayloadsEqualTheirFrozenWire) {
+  const auto goldens = events_test::Goldens();
+  ASSERT_FALSE(goldens.empty());
+  for (const auto &sample : events_test::EventSamples()) {
+    @autoreleasepool {
+      NSDictionary *out = SoValueToNSDictionary(sample.second);
+      auto it = goldens.find(sample.first);
+      ASSERT_NE(it, goldens.end()) << sample.first;
+      EXPECT_EQ(Snapshot(out), it->second) << sample.first;
     }
   }
 }

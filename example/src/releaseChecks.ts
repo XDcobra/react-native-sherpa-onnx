@@ -99,6 +99,8 @@ import {
   createEmptyOfflineSegmentBuffer,
   createOfflineSegmentBufferFromLive,
   finalizeLiveSegmentBuffer,
+  getLiveSegmentBufferSegmentCount,
+  getLiveSegmentBufferSegments,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
 import { createKws, detectKwsModel } from 'react-native-sherpa-onnx/kws';
@@ -4622,6 +4624,184 @@ async function providerChecks(): Promise<CaseResult[]> {
 const STREAMING_STT_TAIL_MODEL =
   'sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06';
 
+type LivePayload = Record<string, unknown>;
+
+// Compare raw bridge events with live_event_payload_goldens.txt. The public callbacks
+// normalize fields and suppress duplicate segment indices, which would hide wire errors.
+function livePayloadShape(
+  event: LivePayload,
+  strings: string[],
+  numbers: string[]
+): boolean {
+  return (
+    Object.keys(event).length === strings.length + numbers.length &&
+    strings.every((key) => typeof event[key] === 'string') &&
+    numbers.every((key) => Number.isFinite(event[key]))
+  );
+}
+
+function observeLivePayloads(textId: string, segmentId?: string) {
+  const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
+  const partials: LivePayload[] = [];
+  const commits: LivePayload[] = [];
+  const segments: LivePayload[] = [];
+  const subscriptions = [
+    emitter.addListener('pipelineLiveTextPartial', (raw: unknown) => {
+      const e = raw as LivePayload;
+      if (e?.liveBufferId === textId) partials.push(e);
+    }),
+    emitter.addListener('pipelineLiveTextSegmentAppended', (raw: unknown) => {
+      const e = raw as LivePayload;
+      if (e?.liveBufferId === textId) commits.push(e);
+    }),
+  ];
+  if (segmentId) {
+    subscriptions.push(
+      emitter.addListener('pipelineLiveSegmentAppended', (raw: unknown) => {
+        const e = raw as LivePayload;
+        if (e?.segmentBufferId === segmentId) segments.push(e);
+      })
+    );
+  }
+  return {
+    remove() {
+      for (const subscription of subscriptions) subscription.remove();
+    },
+    async checks(prefix: string): Promise<CaseResult[]> {
+      const info = await getPipelineTextBufferInfo(textId);
+      if (info.kind !== 'liveTextBuffer') throw new Error('Expected live text');
+      const count = segmentId
+        ? await getLiveSegmentBufferSegmentCount(segmentId)
+        : 0;
+      const records =
+        segmentId && count
+          ? await getLiveSegmentBufferSegments(segmentId, 0, count)
+          : [];
+      // Completion can beat main-queue delivery. Wait for the final events, then
+      // leave the listeners up for late duplicates from a second emit path.
+      for (let i = 0; i < 100; i++) {
+        if (
+          partials[partials.length - 1]?.revision === info.revision &&
+          commits.length >= info.segmentCount &&
+          segments.length >= count
+        )
+          break;
+        await sleep(20);
+      }
+      await sleep(100);
+      const revisions = partials.map((e) => e.revision);
+      const indices = commits.map((e) => e.segmentIndex);
+      const rows: CaseResult[] = [
+        {
+          name: `${prefix}_text_partial_payload`,
+          ok:
+            partials.length > 0 &&
+            partials.every((e) =>
+              livePayloadShape(
+                e,
+                ['liveBufferId', 'source'],
+                ['utf16Length', 'revision']
+              )
+            ),
+          observed: partials.length,
+        },
+        {
+          name: `${prefix}_text_partial_revisions_strictly_increasing`,
+          ok:
+            revisions.length > 0 &&
+            revisions.every(
+              (r, i) =>
+                typeof r === 'number' && r > (i ? Number(revisions[i - 1]) : 0)
+            ),
+          revisions,
+        },
+        {
+          name: `${prefix}_text_partial_final_revision`,
+          ok:
+            revisions.length > 0 &&
+            revisions[revisions.length - 1] === info.revision,
+          revision: info.revision,
+          last: revisions[revisions.length - 1],
+        },
+        {
+          name: `${prefix}_text_segment_appended_payload`,
+          ok:
+            commits.length > 0 &&
+            commits.every((e) =>
+              livePayloadShape(
+                e,
+                ['liveBufferId', 'source'],
+                ['totalSegments', 'segmentIndex', 'utf16Length']
+              )
+            ),
+          observed: commits.length,
+        },
+        {
+          name: `${prefix}_text_segment_appended_once_per_commit`,
+          ok:
+            info.segmentCount > 0 &&
+            indices.length === info.segmentCount &&
+            indices.every((_, i) => indices.includes(i)),
+          expected: info.segmentCount,
+          indices,
+        },
+      ];
+      if (segmentId) {
+        rows.push(
+          {
+            name: `${prefix}_segment_appended_payload`,
+            ok:
+              segments.length > 0 &&
+              segments.every((e) => {
+                const record = records.find((r) => r.id === e.segmentId);
+                return (
+                  record !== undefined &&
+                  livePayloadShape(
+                    e,
+                    [
+                      'segmentBufferId',
+                      'segmentId',
+                      'kind',
+                      'sourceAudioBufferId',
+                      'reason',
+                      'source',
+                    ],
+                    [
+                      'segmentIndex',
+                      'totalSegments',
+                      'startSample',
+                      'endSample',
+                      'sampleRate',
+                      'durationUs',
+                      'createdAtMs',
+                      ...(record.confidence == null ? [] : ['confidence']),
+                    ]
+                  )
+                );
+              }),
+            observed: segments.length,
+          },
+          {
+            name: `${prefix}_segment_appended_once_per_commit`,
+            ok:
+              count > 0 &&
+              records.length === count &&
+              segments.length === count &&
+              records.every((r, i) =>
+                segments.some(
+                  (e) => e.segmentIndex === i && e.segmentId === r.id
+                )
+              ),
+            expected: count,
+            indices: segments.map((e) => e.segmentIndex),
+          }
+        );
+      }
+      return rows;
+    },
+  };
+}
+
 /** What a streaming STT session wrote for `pcm`. */
 type StreamingSttRun = { text: string; segmentCount: number };
 
@@ -4632,7 +4812,11 @@ type StreamingSttRun = { text: string; segmentCount: number };
 async function streamingSttRun(
   modelSource: FileSource,
   pcm: Float32Array,
-  opts: { enableEndpoint?: boolean; chunkSize?: number } = {}
+  opts: {
+    enableEndpoint?: boolean;
+    chunkSize?: number;
+    eventChecks?: CaseResult[];
+  } = {}
 ): Promise<StreamingSttRun> {
   const engine = await createStreamingStt({
     modelSource,
@@ -4650,12 +4834,19 @@ async function streamingSttRun(
   let offline:
     | Awaited<ReturnType<typeof createOfflineTextBufferFromLive>>
     | undefined;
+  let events: ReturnType<typeof observeLivePayloads> | undefined;
   try {
     audioIn = await createEmptyLiveAudioBuffer({
       sampleRate: 16000,
       channelCount: 1,
     });
-    textOut = await createEmptyLiveTextBuffer({ maxSegments: 64 });
+    textOut = await createEmptyLiveTextBuffer({
+      maxSegments: 64,
+      ...(opts.eventChecks
+        ? { streamEvents: { partial: { enabled: true, minIntervalMs: 50 } } }
+        : {}),
+    });
+    if (opts.eventChecks) events = observeLivePayloads(textOut.bufferId);
     const pipeline = await engine.transcribe(
       audioIn,
       textOut,
@@ -4668,6 +4859,9 @@ async function streamingSttRun(
     await finalizeLiveAudioBuffer(audioIn);
     await pipeline.completed;
     await finalizeLiveTextBuffer(textOut);
+    if (events && opts.eventChecks) {
+      opts.eventChecks.push(...(await events.checks('stt_stream')));
+    }
     const liveInfo = await getPipelineTextBufferInfo(textOut);
     const segmentCount =
       liveInfo.kind === 'liveTextBuffer' ? liveInfo.segmentCount : 0;
@@ -4681,6 +4875,7 @@ async function streamingSttRun(
       segmentCount,
     };
   } finally {
+    events?.remove();
     if (offline)
       await releasePipelineTextBuffer(offline).catch(() => undefined);
     if (textOut)
@@ -4924,7 +5119,9 @@ async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
     const twice = new Float32Array(speech.length * 2 + 3 * 16000);
     twice.set(speech, 0);
     twice.set(speech, speech.length + 3 * 16000);
-    const byDefault = await streamingSttRun(modelSource, twice);
+    const byDefault = await streamingSttRun(modelSource, twice, {
+      eventChecks: cases,
+    });
     const noEndpoint = await streamingSttRun(modelSource, twice, {
       enableEndpoint: false,
     });
@@ -8346,6 +8543,10 @@ async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
   let textOut:
     | Awaited<ReturnType<typeof createEmptyLiveTextBuffer>>
     | undefined;
+  let segmentOut:
+    | Awaited<ReturnType<typeof createEmptyLiveSegmentBuffer>>
+    | undefined;
+  let events: ReturnType<typeof observeLivePayloads> | undefined;
   let tagging: Awaited<ReturnType<typeof createAudioTagging>> | undefined;
   const outcome = async (run: () => Promise<unknown>): Promise<string> => {
     try {
@@ -8361,18 +8562,26 @@ async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
       ringMs: 1000,
       retention: { mode: 'maxDuration', maxMs: 60000 },
     });
-    textOut = await createEmptyLiveTextBuffer();
+    textOut = await createEmptyLiveTextBuffer({
+      streamEvents: { partial: { enabled: true, minIntervalMs: 0 } },
+    });
+    segmentOut = await createEmptyLiveSegmentBuffer({
+      streamEvents: { segmentAppended: { enabled: true, minIntervalMs: 0 } },
+    });
+    events = observeLivePayloads(textOut.bufferId, segmentOut.bufferId);
     tagging = await createAudioTagging({
       modelSource: getBundledModelFileSource(
         'sherpa-onnx-ced-mini-audio-tagging-2024-04-19'
       ),
     });
     const pipeline = await tagging.tag(live, textOut, {
+      targetSegmentBuffer: segmentOut,
       segmentation: { policy: { evaluator: 'speech_energy_silence' } },
     });
-    appendSamplesToLiveAudioBuffer(live, new Float32Array(16000), 16000);
-    await finalizeLiveAudioBuffer(live);
+    // Exercise both outputs of this same pipeline with a known speech span.
+    await feedSegmentedTone(live.bufferId);
     await pipeline.completed;
+    cases.push(...(await events.checks('audio_tagging_live')));
     const id = pipeline.pipelineId;
     cases.push({
       name: 'pipeline_control_after_complete_stop_resolves',
@@ -8429,7 +8638,10 @@ async function pipelineControlAfterCompleteChecks(): Promise<CaseResult[]> {
       message: e instanceof Error ? e.message : String(e),
     });
   } finally {
+    events?.remove();
     await tagging?.destroy().catch(() => undefined);
+    if (segmentOut)
+      await releasePipelineSegmentBuffer(segmentOut).catch(() => undefined);
     if (textOut)
       await releasePipelineTextBuffer(textOut).catch(() => undefined);
     if (live) await releasePipelineAudioBuffer(live).catch(() => undefined);

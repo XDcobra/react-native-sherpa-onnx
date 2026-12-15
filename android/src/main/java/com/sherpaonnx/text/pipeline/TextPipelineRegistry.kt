@@ -1,6 +1,7 @@
 package com.sherpaonnx.text.pipeline
 
 import com.sherpaonnx.SherpaOnnxNativeLoader
+import com.sherpaonnx.textbuffer.LiveTextPartialDelivery
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -18,13 +19,6 @@ object TextPipelineRegistry {
 
   @Volatile
   private var cacheDir: File? = null
-
-  @Volatile
-  var liveTextPartialEmitter: ((LiveTextEntry, String) -> Unit)? = null
-
-  internal fun notifyLivePartialWritten(entry: LiveTextEntry, source: String) {
-    liveTextPartialEmitter?.invoke(entry, source)
-  }
 
   fun initializeWithCacheDir(dir: File) {
     cacheDir = dir
@@ -108,13 +102,12 @@ object TextPipelineRegistry {
         bufferId = id,
         windowMaxChars = windowMaxChars,
         maxSegments = maxSegments,
-        emitPartialEvents = emitPartialEvents,
-        partialEventMinIntervalMs = partialEventMinIntervalMs,
         spoolingMode = spoolingMode,
         spoolPath = resolvedSpoolPath,
         spoolTemporary = resolvedTemporary,
         spoolThresholdBytes = spoolingThresholdBytes,
       )
+    if (emitPartialEvents) LiveTextPartialDelivery.register(id)
     liveEntries[id] = entry
     return entry
   }
@@ -144,8 +137,6 @@ object TextPipelineRegistry {
         bufferId = id,
         windowMaxChars = 65536,
         maxSegments = 4096,
-        emitPartialEvents = false,
-        partialEventMinIntervalMs = 0L,
         spoolingMode = spoolingMode,
         spoolPath = resolvedSpoolPath,
         spoolTemporary = true,
