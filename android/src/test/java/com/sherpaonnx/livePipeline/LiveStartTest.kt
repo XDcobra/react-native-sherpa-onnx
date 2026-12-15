@@ -1,6 +1,8 @@
 package com.sherpaonnx.livePipeline
 
+import com.sherpaonnx.errors.FakeProviderReader
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.errors.ProviderErrors
 import com.sherpaonnx.errors.StartCodesId
 import org.junit.After
 import com.facebook.react.bridge.Promise
@@ -364,6 +366,26 @@ class LiveStartTest {
     assertEquals("txt_off_1", info.getString("bufferId"))
     assertEquals("input", info.getString("bufferRole"))
     assertEquals("offlineText", info.getString("bufferKind"))
+  }
+
+  @Test
+  fun rejectCodedPreservesSttProviderAndRunPhase() {
+    val reader = ProviderErrors.providerReader
+    val newMap = ProviderErrors.newMap
+    try {
+      FakeProviderReader.install()
+      ProviderErrors.newMap = { JavaOnlyMap() }
+      val promise = RecordingPromise()
+      val message = "STT_PROVIDER_FAILED: Decode failed (execution provider nnapi)"
+      rejectCoded(promise, NativeCodedException("STT_PROVIDER_FAILED", message))
+      assertEquals(listOf<String?>("STT_PROVIDER_FAILED"), promise.rejectCodes)
+      val info = promise.userInfos.single()!!
+      assertEquals("nnapi", info.getString("provider"))
+      assertEquals("run", info.getString("phase"))
+    } finally {
+      ProviderErrors.providerReader = reader
+      ProviderErrors.newMap = newMap
+    }
   }
 
   @Test

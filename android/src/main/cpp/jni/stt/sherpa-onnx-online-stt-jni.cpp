@@ -118,17 +118,19 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeCreateStream(
   auto inst = AcquireOrThrow(env, instanceId);
   if (!inst) return JNI_FALSE;
   const std::string sid = JStringToUtf8(env, streamId);
+  if (env->ExceptionCheck()) return JNI_FALSE;
   const std::string hw = JStringToUtf8(env, hotwords);
+  if (env->ExceptionCheck()) return JNI_FALSE;
   bool ok = false;
-  sherpaonnx::SttNativeFailure failure;
+  sherpaonnx::NativeRunFailure failure;
   if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer CreateStream", [&] {
         ok = inst->createStream(sid, hw, &failure);
       })) {
     return JNI_FALSE;
   }
-  // A std::bad_alloc is not a plain "stream exists / not ready" false: raise it.
-  if (!ok && failure.code == sherpaonnx::kSttErrorOutOfMemory) {
-    sherpaonnx::JniThrowOutOfMemory(env, failure.message);
+  // An unavailable stream is an ordinary false. Preserve a native exception's kind.
+  if (!ok && (failure.outOfMemory || !failure.message.empty())) {
+    sherpaonnx::JniThrowNativeFailure(env, failure);
     return JNI_FALSE;
   }
   return ok ? JNI_TRUE : JNI_FALSE;
@@ -141,8 +143,10 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeAcceptWaveform(
   auto inst = AcquireOrThrow(env, instanceId);
   if (!inst) return;
   const auto pcm = CopyFloatArray(env, samples);
+  if (env->ExceptionCheck()) return;
   if (!pcm.empty()) {
     const std::string sid = JStringToUtf8(env, streamId);
+    if (env->ExceptionCheck()) return;
     sherpaonnx::JniGuardNativeRun(env, "OnlineStream AcceptWaveform", [&] {
       inst->acceptWaveform(sid, sampleRate, pcm.data(), pcm.size());
     });
@@ -155,6 +159,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeInputFinished(
   auto inst = AcquireOrThrow(env, instanceId);
   if (inst) {
     const std::string sid = JStringToUtf8(env, streamId);
+    if (env->ExceptionCheck()) return;
     sherpaonnx::JniGuardNativeRun(env, "OnlineStream InputFinished", [&] {
       inst->inputFinished(sid);
     });
@@ -167,6 +172,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsReady(
   auto inst = AcquireOrThrow(env, instanceId);
   if (!inst) return JNI_FALSE;
   const std::string sid = JStringToUtf8(env, streamId);
+  if (env->ExceptionCheck()) return JNI_FALSE;
   bool ready = false;
   if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer IsReady", [&] {
         ready = inst->isReady(sid);
@@ -182,6 +188,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeDecode(
   auto inst = AcquireOrThrow(env, instanceId);
   if (inst) {
     const std::string sid = JStringToUtf8(env, streamId);
+    if (env->ExceptionCheck()) return;
     sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer Decode", [&] {
       inst->decode(sid);
     });
@@ -215,6 +222,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeIsEndpoint(
   auto inst = AcquireOrThrow(env, instanceId);
   if (!inst) return JNI_FALSE;
   const std::string sid = JStringToUtf8(env, streamId);
+  if (env->ExceptionCheck()) return JNI_FALSE;
   bool endpoint = false;
   if (!sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer IsEndpoint", [&] {
         endpoint = inst->isEndpoint(sid);
@@ -230,6 +238,7 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeResetStream(
   auto inst = AcquireOrThrow(env, instanceId);
   if (inst) {
     const std::string sid = JStringToUtf8(env, streamId);
+    if (env->ExceptionCheck()) return;
     sherpaonnx::JniGuardNativeRun(env, "OnlineRecognizer Reset", [&] {
       inst->resetStream(sid);
     });
@@ -240,7 +249,9 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_stt_facade_SherpaOnnxOnlineSttHelper_nativeReleaseStream(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring streamId) {
   auto inst = LeaseOrNone(env, instanceId);
-  if (inst) inst->releaseStream(JStringToUtf8(env, streamId));
+  if (!inst || env->ExceptionCheck()) return;
+  const auto sid = JStringToUtf8(env, streamId);
+  if (!env->ExceptionCheck()) inst->releaseStream(sid);
 }
 
 JNIEXPORT jint JNICALL

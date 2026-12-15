@@ -124,7 +124,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   // The instance first (a coded throw), under a lease for the whole call.
   SpeakerEmbeddingExtractorLease extractor = AcquireExtractorOrThrow(env, instanceId);
   if (!extractor) return nullptr;
-  return sherpaonnx::JniResult(env, [&] {
+  return sherpaonnx::JniResult(env, "Speaker embedding", [&] {
     if (!samples || sampleRate <= 0) {
       return ComputeFailure(sherpaonnx::speaker_embedding::kErrInvalidArgument, "invalid compute args");
     }
@@ -167,7 +167,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
                                           startSample, endSample, &view, &rangeEmpty)) {
     return nullptr;
   }
-  return sherpaonnx::JniResult(env, [&] {
+  return sherpaonnx::JniResult(env, "Speaker embedding", [&] {
     if (rangeEmpty) return ComputeValue({}, *extractor, view.sampleRate, true);
     if (view.sampleRate <= 0) {
       return ComputeFailure(sherpaonnx::speaker_embedding::kErrInvalidArgument, "invalid compute args");
@@ -234,7 +234,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nativeManagerAdd(
     JNIEnv* env, jclass /* clazz */, jstring managerId, jstring name,
     jfloatArray embeddings, jint count, jboolean includeEmbeddings) {
-  return sherpaonnx::JniResult(env, [&] {
+  return sherpaonnx::JniResult(env, "Speaker enrollment", [&] {
     // All ranges clamped away. Enrollment already checked the manager before computing.
     if (includeEmbeddings == JNI_TRUE && count == 0) {
       return sherpaonnx::BuildSpeakerManagerAddJsValue(false, std::vector<float>{});
@@ -263,7 +263,9 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
     JNIEnv* env, jclass /* clazz */, jstring managerId, jstring name) {
   SpeakerEmbeddingManagerLease manager = AcquireManagerOrThrow(env, managerId);
   if (!manager) return nullptr;
-  return OkMap(env, manager->remove(sherpaonnx::JStringToUtf8(env, name)));
+  const auto speaker = sherpaonnx::JStringToUtf8(env, name);
+  if (env->ExceptionCheck()) return nullptr;
+  return OkMap(env, manager->remove(speaker));
 }
 
 JNIEXPORT jobject JNICALL
@@ -273,6 +275,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   SpeakerEmbeddingManagerLease manager = AcquireManagerOrThrow(env, managerId);
   if (!manager) return nullptr;
   jsize n = embedding != nullptr ? env->GetArrayLength(embedding) : 0;
+  if (env->ExceptionCheck()) return nullptr;
   std::vector<float> emb(static_cast<size_t>(n));
   if (n > 0) {
     env->GetFloatArrayRegion(embedding, 0, n, emb.data());
@@ -291,7 +294,9 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
   SpeakerEmbeddingManagerLease manager = AcquireManagerOrThrow(env, managerId);
   if (!manager) return nullptr;
   const std::string nameStr = sherpaonnx::JStringToUtf8(env, name);
+  if (env->ExceptionCheck()) return nullptr;
   jsize n = embedding != nullptr ? env->GetArrayLength(embedding) : 0;
+  if (env->ExceptionCheck()) return nullptr;
   std::vector<float> emb(static_cast<size_t>(n));
   if (n > 0) {
     env->GetFloatArrayRegion(embedding, 0, n, emb.data());
@@ -305,7 +310,9 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
     JNIEnv* env, jclass /* clazz */, jstring managerId, jstring name) {
   SpeakerEmbeddingManagerLease manager = AcquireManagerOrThrow(env, managerId);
   if (!manager) return nullptr;
-  return OkMap(env, manager->contains(sherpaonnx::JStringToUtf8(env, name)));
+  const auto speaker = sherpaonnx::JStringToUtf8(env, name);
+  if (env->ExceptionCheck()) return nullptr;
+  return OkMap(env, manager->contains(speaker));
 }
 
 JNIEXPORT jint JNICALL
@@ -321,32 +328,15 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
     JNIEnv* env, jclass /* clazz */, jstring managerId) {
   SpeakerEmbeddingManagerLease manager = AcquireManagerOrThrow(env, managerId);
   if (!manager) return nullptr;
-  const std::vector<std::string> names = manager->allSpeakers();
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  if (!listClass) return map;
-  jmethodID listInit = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID listAdd =
-      env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  jobject arr = env->NewObject(listClass, listInit);
-  if (arr && listAdd) {
-    for (const auto& n : names) {
-      jstring js = sherpaonnx::NewJStringUtf8(env, n);
-      if (js) {
-        env->CallBooleanMethod(arr, listAdd, js);
-        env->DeleteLocalRef(js);
-      }
-    }
-    jstring key = env->NewStringUTF("names");
-    env->CallObjectMethod(map, mapPut, key, arr);
-    env->DeleteLocalRef(key);
-  }
-  if (arr) env->DeleteLocalRef(arr);
-  env->DeleteLocalRef(listClass);
-  return map;
+  return sherpaonnx::JniResult(env, "Speaker name lookup", [&] {
+    auto names = manager->allSpeakers();
+    auto list = so::Value::MakeArray();
+    list.Reserve(names.size());
+    for (auto& name : names) list.Push(so::Value::String(std::move(name)));
+    auto out = so::Value::MakeMap();
+    out.Set("names", std::move(list));
+    return out;
+  });
 }
 
 JNIEXPORT jobject JNICALL
@@ -354,7 +344,7 @@ Java_com_sherpaonnx_speakerembedding_facade_SherpaOnnxSpeakerEmbeddingHelper_nat
     JNIEnv* env, jclass /* clazz */, jstring managerId, jstring name) {
   SpeakerEmbeddingManagerLease manager = AcquireManagerOrThrow(env, managerId);
   if (!manager) return nullptr;
-  return sherpaonnx::JniResult(env, [&] {
+  return sherpaonnx::JniResult(env, "Speaker embedding lookup", [&] {
     const auto speaker = sherpaonnx::JStringToUtf8(env, name);
     if (env->ExceptionCheck()) return so::Value();
     return sherpaonnx::BuildSpeakerEmbeddingJsValue(manager->getEmbedding(speaker));

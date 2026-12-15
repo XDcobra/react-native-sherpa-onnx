@@ -6,7 +6,7 @@
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-qnn-pack-info.h"
 #include "sherpa-onnx-stt-modeling-unit.h"
-#include "sherpa-onnx-stt-native-guard.h"
+#include "sherpa-onnx-stt-codes.h"
 #include "sherpa-onnx-stt-qnn.h"
 
 #include <optional>
@@ -171,8 +171,8 @@ SoInitError ResolveOnlineSttInit(const OptionMap& options, const OptionMap& mode
 SoInitError OnlineSttLoadError(const OnlineSttInitResult& result) {
   const std::string message = result.error.empty() ? "Streaming STT engine load failed" : result.error;
   // The QNN file rule of the load: the same invalid path an init finds before it.
-  if (result.errorCode == kSttErrorInvalidArgument) return SoInitError::Invalid("modelPaths", message);
-  return SoLoadError(result.errorCode == kSttErrorOutOfMemory, result.providerFailed, message);
+  if (result.errorCode == kSttCodes.invalidArgument) return SoInitError::Invalid("modelPaths", message);
+  return SoLoadError(result.errorCode == kSttCodes.outOfMemory, result.providerFailed, message);
 }
 
 }  // namespace sherpaonnx

@@ -13,7 +13,7 @@
 #include "sherpa-onnx-stt-modeling-unit.h"
 #include "sherpa-onnx-stt-init.h"
 #include "sherpa-onnx-stt-offline-config.h"
-#include "sherpa-onnx-stt-native-guard.h"
+#include "sherpa-onnx-stt-codes.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-stt.h"
 #include "sherpa-onnx-stt-online-guard.h"
@@ -164,7 +164,7 @@ bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, 
             result.error = ladder.out_of_memory
                 ? std::string("Not enough memory to load the speech-to-text model: ") + ladder.error
                 : ladder.error;
-            if (ladder.out_of_memory) result.errorCode = kSttErrorOutOfMemory;
+            if (ladder.out_of_memory) result.errorCode = kSttCodes.outOfMemory;
             result.providerFailed = ladder.provider_failed;
             result.success = false;
             LOGE("[SherpaOnnx:init] %s Create Get()==null branch=reject", logWhat);
@@ -177,7 +177,7 @@ bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, 
         LOGE("Out of memory creating recognizer: %s", e.what());
         result.success = false;
         result.error = std::string("Not enough memory to load the speech-to-text model: ") + e.what();
-        result.errorCode = kSttErrorOutOfMemory;
+        result.errorCode = kSttCodes.outOfMemory;
         return false;
     }
 }
@@ -218,7 +218,7 @@ SttInitializeResult SttWrapper::createFromPaths(SttModelKind kind, const SttMode
         const std::string files = CheckSttQnnFiles(SttQnnRoles(kind), paths.qnn);
         if (!files.empty()) {
             result.error = files;
-            result.errorCode = kSttErrorInvalidArgument;
+            result.errorCode = kSttCodes.invalidArgument;
             LOGE("%s", result.error.c_str());
             return result;
         }
