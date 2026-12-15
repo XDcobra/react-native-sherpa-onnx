@@ -187,6 +187,7 @@ Unpack one archive into `targetDir` before `listModelsAtPath` / engine init.
 - `archive.fileSize` is **not** catalog expected size — pass `expectedBytes` to `probeArchiveIntegrity` yourself if needed.
 - `ExtractResult.sha256` is a computed digest of the source archive (output). SHA verify vs catalog lives on download / `extractModel`.
 - Parallelism: Android up to **2** concurrent extracts (queue beyond); iOS multiple via GCD. `AbortSignal` cancels only that operation.
+- Operation ids: `extractArchive` registers its id (`options.operationId`, default the archive path) with the native side before the work is queued, so a cancel that arrives while the extraction waits for a worker still stops it (it returns paused before its first entry). The native extractor can also be called directly (a host test, native code) without that registration; it then registers the id itself. Two extractions under one id at once are not supported (they share one cancel flag and the first to finish ends the registration); use a distinct `operationId` per concurrent extraction.
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |

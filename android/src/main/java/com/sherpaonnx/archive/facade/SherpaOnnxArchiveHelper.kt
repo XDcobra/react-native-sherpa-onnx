@@ -3,6 +3,7 @@ package com.sherpaonnx.archive.facade
 import android.content.Context
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
+import com.sherpaonnx.archive.core.ExtractionSubmission
 import com.sherpaonnx.archive.core.SherpaOnnxExtractionNotificationHelper
 import com.sherpaonnx.errors.NativeCodedException
 import java.util.concurrent.ExecutorService
@@ -139,19 +140,22 @@ class SherpaOnnxArchiveHelper {
    * stay registered for good.
    */
   private fun submitExtraction(operationId: String, promise: Promise, task: () -> Unit) {
-    try {
-      extractExecutor.execute(task)
-    } catch (e: Throwable) {
-      nativeEndOperation(operationId)
-      val result = Arguments.createMap()
-      result.putBoolean("success", false)
-      result.putBoolean("paused", false)
-      result.putInt("lastEntryIndex", -1)
-      result.putDouble("bytesExtracted", 0.0)
-      result.putString("lastEntryPath", "")
-      result.putString("reason", "Archive extraction could not be started: ${e.message}")
-      promise.resolve(result)
-    }
+    ExtractionSubmission.submit(
+      executor = extractExecutor,
+      operationId = operationId,
+      endOperation = { id -> nativeEndOperation(id) },
+      onRejected = { e ->
+        val result = Arguments.createMap()
+        result.putBoolean("success", false)
+        result.putBoolean("paused", false)
+        result.putInt("lastEntryIndex", -1)
+        result.putDouble("bytesExtracted", 0.0)
+        result.putString("lastEntryPath", "")
+        result.putString("reason", "Archive extraction could not be started: ${e.message}")
+        promise.resolve(result)
+      },
+      task = task,
+    )
   }
 
   /** Cancel an ongoing extraction by operation ID. */

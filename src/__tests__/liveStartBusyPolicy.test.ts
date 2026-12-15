@@ -188,7 +188,8 @@ describe('busy policy of the pipeline starters', () => {
       const src = read(file);
       const at = src.indexOf(busy, src.indexOf(check));
       const after = src.slice(at, at + 700);
-      expect(after).toMatch(/PIPELINE_ALREADY_RUNNING/);
+      // A code constant of the module (Kotlin `PIPELINE_ALREADY_RUNNING`, C++ `kErrPipelineAlreadyRunning`).
+      expect(after).toMatch(/PIPELINE_ALREADY_RUNNING|PipelineAlreadyRunning/);
     }
   );
 

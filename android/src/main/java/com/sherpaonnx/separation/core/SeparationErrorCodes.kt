@@ -4,7 +4,7 @@ package com.sherpaonnx.separation.core
  * The separation codes the Kotlin bridge rejects with itself (buffers, pipelines, run failures).
  * The init and instance codes of the native side (invalid option, init failed, out of memory,
  * provider failed, instance busy, instance not found) come from the shared C++ code row
- * (separation/sherpa-onnx-separation-init.h `kSeparationCodes`). Must match iOS and TypeScript.
+ * (separation/sherpa-onnx-separation-init.h `kSeparationCodes`). Bridge-only codes: the init and instance codes come from that C++ row.
  */
 object SeparationErrorCodes {
   const val TAG = "SherpaOnnxSeparation"

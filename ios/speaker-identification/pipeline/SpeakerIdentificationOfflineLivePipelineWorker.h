@@ -2,10 +2,13 @@
 
 #include "../../livePipeline/OfflineLivePipelineWorker.h"
 #include "init/SoEngineRegistry.h"
+#include "sherpa-onnx-speaker-embedding-init.h"
 #include "sherpa-onnx-speaker-embedding-wrapper.h"
+#include "speaker-identification-codes.h"
 
 #include <memory>
 #include <string>
+#include <vector>
 
 class SpeakerIdentificationOfflineLivePipelineWorker : public OfflineLivePipelineWorker {
 public:
@@ -26,8 +29,10 @@ protected:
   void onSegmentCommitted(const CommittedSegmentRef &segment) override;
   /** The leases end with the run, so a re-init or destroy waiting for them goes on. */
   void onRunEnded() override;
-  std::string outOfMemoryCode() const override { return "SPEAKER_EMBEDDING_OUT_OF_MEMORY"; }
-  std::string failureCode() const override { return "SPEAKER_EMBEDDING_COMPUTE_FAILED"; }
+  std::string outOfMemoryCode() const override { return sherpaonnx::speaker_identification::kErrOutOfMemory; }
+  std::string failureCode() const override { return sherpaonnx::speaker_identification::kErrLabelFailed; }
+  /** The extractor's own out-of-memory code (a coded native error) ends the run fatally as well. */
+  std::vector<std::string> fatalFailureCodes() const override { return {sherpaonnx::kSpeakerEmbeddingCodes.outOfMemory}; }
 
 protected:
 private:

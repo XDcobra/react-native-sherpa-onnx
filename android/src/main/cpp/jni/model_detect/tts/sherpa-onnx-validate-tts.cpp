@@ -6,6 +6,8 @@
  * edit them when adding a new model type or changing what is required.
  */
 #include "sherpa-onnx-validate-tts.h"
+
+#include "init/SoRequiredPaths.h"
 #include <cstddef>
 #include <cstring>
 
@@ -122,18 +124,14 @@ TtsValidationResult ValidateTtsPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("TTS ") + TtsModelKindDisplayName(kind)
-                     + ": missing required files in " + modelDir + ": ";
-        for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-            if (i > 0) result.error += ", ";
-            result.error += result.missingRequired[i];
-            const char* hint = GetFieldHint(result.missingRequired[i].c_str());
-            if (hint) {
-                result.error += " (";
-                result.error += hint;
-                result.error += ")";
-            }
+        // A key with a hint names it in brackets: "tokens (the vocabulary file)".
+        std::vector<std::string> shown;
+        shown.reserve(result.missingRequired.size());
+        for (const std::string& key : result.missingRequired) {
+            const char* hint = GetFieldHint(key.c_str());
+            shown.push_back(hint ? key + " (" + hint + ")" : key);
         }
+        result.error = FormatMissingRequiredKeys(std::string("TTS ") + TtsModelKindDisplayName(kind), modelDir, shown);
     }
     return result;
 }

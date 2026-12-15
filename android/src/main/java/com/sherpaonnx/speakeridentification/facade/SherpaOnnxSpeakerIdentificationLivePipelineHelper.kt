@@ -1,6 +1,7 @@
 package com.sherpaonnx.speakeridentification.facade
 
 import android.util.Log
+import com.sherpaonnx.speakeridentification.core.SpeakerIdentificationErrorCodes
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -120,7 +121,7 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
         if (!livePipelines.replaceActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
-            "SPEAKER_IDENTIFICATION_PIPELINE_ALREADY_RUNNING",
+            SpeakerIdentificationErrorCodes.PIPELINE_ALREADY_RUNNING,
             "Speaker identification pipeline already running for instance: $instanceId (the previous one did not stop in time)",
           )
           return@withLiveStart
@@ -167,9 +168,9 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
   }
 
   companion object {
-    private const val ERR_INVALID = "SPEAKER_IDENTIFICATION_INVALID_ARGUMENT"
-    private const val ERR_INSTANCE_NOT_FOUND = "SPEAKER_IDENTIFICATION_INSTANCE_NOT_FOUND"
-    private const val ERR_MANAGER_NOT_FOUND = "SPEAKER_IDENTIFICATION_MANAGER_NOT_FOUND"
+    private const val ERR_INVALID = SpeakerIdentificationErrorCodes.INVALID_ARGUMENT
+    private const val ERR_INSTANCE_NOT_FOUND = SpeakerIdentificationErrorCodes.INSTANCE_NOT_FOUND
+    private const val ERR_MANAGER_NOT_FOUND = SpeakerIdentificationErrorCodes.MANAGER_NOT_FOUND
 
     /**
      * Live audio in (recording), the live segment buffer the attached segmentation engine commits
@@ -182,6 +183,6 @@ internal class SherpaOnnxSpeakerIdentificationLivePipelineHelper(
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.IN),
         LiveBufferSpec(LiveBufKind.LIVE_SEG, LiveBufRole.OUT, LiveBufNeed.RECORDING),
       )
-    private const val ERR_START_FAILED = "SPEAKER_IDENTIFICATION_LABEL_FAILED"
+    private const val ERR_START_FAILED = SpeakerIdentificationErrorCodes.LABEL_FAILED
   }
 }

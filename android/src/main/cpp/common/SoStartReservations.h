@@ -4,6 +4,9 @@
  * The start-versus-quiesce rule of the live pipelines of an engine instance (header-only). Only
  * the iOS bridges include it (ios/livePipeline/SoInstancePipelines.h); Android has no C++ copy:
  * the Kotlin InstancePipelines implements the same reserve / commit / revoke operations.
+ * Why two: the Android live starts are Kotlin and have no native state to guard, so a C++ copy
+ * would only add JNI round-trips to every start. Parity is guarded by liveStartReservationOrder.test.ts
+ * and InstancePipelinesReservationTest; see docs/engine-lifecycle.md.
  *
  * A destroy or re-init of an instance stops its live pipeline ("quiesce") and then waits for the
  * leases of the engine to end. A pipeline start that is still on its way (it has leased the engine

@@ -92,6 +92,14 @@ class ArchiveHelper {
    * @param on_progress   Progress callback (nullable)
    * @param operation_id  Unique ID for per-operation cancellation
    * @param skip_integrity_probe  When true, skip Probe() before extract
+   *
+   * Internal contract of the operation id: the public API (TypeScript `extractArchive`, through the
+   * platform wrappers) always registers the id with BeginOperation first, and this call takes that
+   * registration over and ends it. A direct call without BeginOperation (a host test, native code)
+   * registers the id itself and ends that registration only. Two extractions running under the
+   * same id at once is not a supported use: they share one cancel flag, and the first to finish
+   * ends the registration. Both Extract and ExtractFromStream end the registration on every way
+   * out, an exception included.
    */
   static ExtractionResult Extract(
       const std::string& source_path,

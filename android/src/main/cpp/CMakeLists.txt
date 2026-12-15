@@ -292,7 +292,6 @@ set(SOURCES
     jni/livestart/sherpa-onnx-livestart-jni.cpp
     jni/segmentbuffer/sherpa-onnx-segmentbuffer-jni.cpp
     jni/segmentbuffer/sherpa-onnx-segengine-jni.cpp
-    jni/audio/audio_f32le_to_format.cpp
     jni/audio/AudioDecodeSession.cpp
     jni/audio/AudioVisualization.cpp
     jni/audio/AudioVisualizationSidecar.cpp

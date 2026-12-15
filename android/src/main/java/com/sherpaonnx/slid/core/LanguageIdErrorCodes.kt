@@ -4,7 +4,7 @@ package com.sherpaonnx.slid.core
  * The language identification codes the Kotlin bridge rejects with itself (buffers, pipelines, run
  * failures). The init and instance codes of the native side (invalid option, init failed, out of
  * memory, provider failed, instance busy, instance not found) come from the shared C++ code row
- * (slid/sherpa-onnx-language-id-init.h `kLanguageIdCodes`). Must match iOS and TypeScript.
+ * (slid/sherpa-onnx-language-id-init.h `kLanguageIdCodes`). Bridge-only codes: the init and instance codes come from that C++ row.
  */
 object LanguageIdErrorCodes {
   const val TAG = "SherpaOnnxLanguageId"

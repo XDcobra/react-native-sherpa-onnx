@@ -592,13 +592,6 @@ internal class SherpaOnnxEnhancementHelper(
     private external fun nativeCheckOnline(instanceId: String)
 
     @JvmStatic
-    private external fun nativeSetVoiceSample(
-      instanceId: String,
-      samples: FloatArray,
-      sampleRate: Int,
-    ): HashMap<String, Any>?
-
-    @JvmStatic
     private external fun nativeSetVoiceSampleFromBuffer(
       instanceId: String,
       bufferId: String,

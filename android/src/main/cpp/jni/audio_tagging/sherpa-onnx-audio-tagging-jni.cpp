@@ -202,7 +202,7 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeComputeFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
-    jint startSample, jint endSampleExclusive, jint topK) {
+    jboolean hasRange, jdouble startSample, jdouble endSample, jint topK) {
   // The instance first (blank id, no usable engine: coded), under a lease for the whole run: the
   // buffer read and the compute call.
   AtLease inst = AcquireOrThrow(env, instanceId);
@@ -216,18 +216,24 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   if (topK > 0) {
     topKOpt = topK;
   }
-  if (startSample >= 0 && endSampleExclusive <= startSample) {
-    // An empty slice: no events, the effective topK under this lease like any other call.
+
+  PaOfflineSampleView view;
+  bool rangeEmpty = false;
+  // The coded failure of the buffer itself (missing, file changed). The range is clamped in C++.
+  if (!JniAcquireOfflineInputRangeOrThrow(env, so_offline_run::kAudioTagging, bufferId, hasRange, startSample,
+                                          endSample, &view, &rangeEmpty)) {
+    return nullptr;
+  }
+
+  // The frames the compute ran on and their rate: the caller derives the audio duration from them.
+  PutInt(env, map, mapPut, "frameCount", static_cast<jint>(rangeEmpty ? 0 : view.count));
+  PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(view.sampleRate));
+  if (rangeEmpty) {
+    // A range without a sample: no events, the effective topK under this lease like any other call.
     sherpaonnx::AudioTaggingComputeResult empty;
     empty.success = true;
     PutTagResult(env, map, mapPut, empty, topKOpt.value_or(inst->defaultTopK()));
     return map;
-  }
-
-  PaOfflineSampleView view;
-  // The coded failure of the buffer itself (missing, file changed, bad range).
-  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kAudioTagging, bufferId, startSample, endSampleExclusive, &view)) {
-    return nullptr;
   }
 
   const auto result = inst->compute(view.count > 0 ? view.data : nullptr,

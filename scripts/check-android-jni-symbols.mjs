@@ -7,6 +7,10 @@
  * missing `@JvmStatic` next to a C++ definition of the static name loads fine and fails at the
  * first call with an UnsatisfiedLinkError, so it only shows on a device.
  *
+ * The check also runs the other way: every `Java_com_sherpaonnx_*` function a C++ file defines
+ * must have a Kotlin `external fun` that expects it. A JNI export without a Kotlin declaration is
+ * dead code that still ships in the library (and an orphan after a rename); delete it.
+ *
  * Usage: node scripts/check-android-jni-symbols.mjs
  */
 
@@ -39,13 +43,21 @@ function blank(src) {
 }
 
 const defined = new Set();
+// The JNI functions a C++ file really defines (the name after JNICALL or at the start of a line,
+// followed by its parameter list), by file, for the reverse check. Comments and strings are blanked first.
+const definitions = new Map();
 for (const f of walk(CPP_ROOT, /\.(cpp|cc|h)$/)) {
-  for (const m of fs
-    .readFileSync(f, 'utf8')
-    .matchAll(/\bJava_[A-Za-z0-9_]+/g)) {
+  const text = fs.readFileSync(f, 'utf8');
+  for (const m of text.matchAll(/\bJava_[A-Za-z0-9_]+/g)) {
     defined.add(m[0]);
   }
+  for (const m of blank(text).matchAll(
+    /(?:\bJNICALL\s+|^[ \t]*)(Java_com_sherpaonnx_[A-Za-z0-9_]+)\s*\(/gm
+  )) {
+    definitions.set(m[1], f);
+  }
 }
+const expectedSymbols = new Set();
 
 const errors = [];
 let count = 0;
@@ -100,6 +112,7 @@ for (const file of walk(KT_ROOT, /\.kt$/)) {
         inner.kind === 'companion' && !jvmStatic
           ? companionSymbol
           : staticSymbol;
+      expectedSymbols.add(expected);
       if (!defined.has(expected)) {
         let hint = '';
         if (expected === companionSymbol && defined.has(staticSymbol)) {
@@ -117,6 +130,17 @@ for (const file of walk(KT_ROOT, /\.kt$/)) {
   }
 }
 
+// The reverse direction: a JNI export that no Kotlin `external fun` expects.
+for (const [symbol, file] of definitions) {
+  if (!expectedSymbols.has(symbol)) {
+    errors.push(
+      `${rel(
+        file
+      )}: JNI export ${symbol} has no Kotlin external fun that expects it (delete it, or declare the external fun)`
+    );
+  }
+}
+
 function rel(p) {
   return path.relative(ROOT, p);
 }
@@ -127,5 +151,5 @@ if (errors.length) {
   process.exit(1);
 }
 console.log(
-  `check-android-jni-symbols: ${count} external funs match a C++ JNI symbol`
+  `check-android-jni-symbols: ${count} external funs match a C++ JNI symbol, ${definitions.size} C++ JNI exports match an external fun`
 );

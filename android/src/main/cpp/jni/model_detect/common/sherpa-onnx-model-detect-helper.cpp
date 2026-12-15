@@ -308,13 +308,6 @@ std::vector<FileEntry> ListFilesRecursive(const std::string& path, int maxDepth)
     return results;
 }
 
-std::string ToLower(std::string value) {
-    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return value;
-}
-
 std::string FindFileByName(const std::vector<FileEntry>& files, const std::string& fileName) {
     std::string target = ToLower(fileName);
     for (const auto& entry : files) {

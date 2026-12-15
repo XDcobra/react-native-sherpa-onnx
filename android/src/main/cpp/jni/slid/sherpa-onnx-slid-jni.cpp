@@ -106,7 +106,7 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeCompute(
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
-    jint startSample, jint endSampleExclusive) {
+    jboolean hasRange, jdouble startSample, jdouble endSample) {
   // The instance first (blank id, no usable engine: coded), under a lease for the whole run: the
   // buffer read and the compute call.
   SlidLease inst = AcquireOrThrow(env, instanceId);
@@ -117,9 +117,22 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuff
   if (!map) return nullptr;
 
   PaOfflineSampleView view;
-  // The coded failure of the buffer itself (missing, file changed, bad range).
-  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kLanguageId, bufferId, startSample, endSampleExclusive, &view)) {
+  bool rangeEmpty = false;
+  // The coded failure of the buffer itself (missing, file changed). The range is clamped in C++.
+  if (!JniAcquireOfflineInputRangeOrThrow(env, so_offline_run::kLanguageId, bufferId, hasRange, startSample,
+                                          endSample, &view, &rangeEmpty)) {
     return nullptr;
+  }
+
+  // The frames the compute ran on and their rate: the caller derives the audio duration from them.
+  sherpaonnx::PutInt(env, map, mapPut, "frameCount", static_cast<jint>(rangeEmpty ? 0 : view.count));
+  sherpaonnx::PutInt(env, map, mapPut, "sampleRate", static_cast<jint>(view.sampleRate));
+  if (rangeEmpty) {
+    // A range without a sample: no language, no compute.
+    sherpaonnx::SlidComputeResult empty;
+    empty.success = true;
+    PutComputeResult(env, map, mapPut, empty);
+    return map;
   }
 
   const auto result = inst->compute(

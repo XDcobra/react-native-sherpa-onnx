@@ -158,9 +158,15 @@ AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromise
                        reject)) {
     return;
   }
-  const int inSampleRate = wholeView.sampleRate;
-  const int inNumSamples = static_cast<int>(wholeView.count);
   wholeView = PaOfflineSampleView{};
+
+  // The range as the caller gave it: native clamps it once (so_clamp_sample_range).
+  SoSampleRange range;
+  range.has = hasStart;
+  if (hasStart) {
+    range.start = [startSample doubleValue];
+    range.end = [endSample doubleValue];
+  }
 
   const int32_t effectiveTopK = topK != nil
       ? std::max<int32_t>(1, static_cast<int32_t>([topK intValue]))
@@ -168,35 +174,23 @@ AudioTaggingLease AcquireAudioTaggingOrReject(const std::string &iid, RCTPromise
 
   dispatch_async(SherpaOnnxInstanceQueue(@"audioTagging", instanceId), ^{
     @try {
-      int sampleRate = inSampleRate;
-      int rangeStart = -1;
-      int rangeEnd = -1;
-      if (hasStart) {
-        const int start = std::max(0, static_cast<int>(std::floor([startSample doubleValue])));
-        const int endRaw = std::max(start, static_cast<int>(std::floor([endSample doubleValue])));
-        const int end = std::min(endRaw, inNumSamples);
-        if (end <= start) {
-          resolve(@{
-            @"events": @[],
-            @"audioDurationUs": @(0.0),
-            @"elapsedMs": @(0.0),
-            @"topK": @(effectiveTopK),
-          });
-          return;
-        }
-        rangeStart = start;
-        rangeEnd = end;
-        RCTLogInfo(@"[SherpaOnnx:audioTagging] tagOffline slice instanceId=%@ bufferId=%@ startSample=%d endSample=%d frameCount=%d",
-                   instanceId, audioBufferId, start, end, end - start);
-      }
-
       PaOfflineSampleView pcmView;
-      if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kAudioTagging, audioInId,
-                                                    rangeStart, rangeEnd, &pcmView),
+      bool rangeEmpty = false;
+      if (SoRejectIfFailed(so_acquire_offline_input(so_offline_run::kAudioTagging, audioInId, range,
+                                                    &pcmView, &rangeEmpty),
                            reject)) {
         return;
       }
-      sampleRate = pcmView.sampleRate;
+      if (rangeEmpty) {
+        resolve(@{
+          @"events": @[],
+          @"audioDurationUs": @(0.0),
+          @"elapsedMs": @(0.0),
+          @"topK": @(effectiveTopK),
+        });
+        return;
+      }
+      const int sampleRate = pcmView.sampleRate;
 
       const auto t0 = std::chrono::steady_clock::now();
       const int64_t audioDurationUs =

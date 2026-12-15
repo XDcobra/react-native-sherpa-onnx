@@ -1,6 +1,8 @@
 #ifndef SHERPA_ONNX_MODEL_DETECT_HELPER_H
 #define SHERPA_ONNX_MODEL_DETECT_HELPER_H
 
+#include "../../../common/AsciiCase.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -24,7 +26,7 @@ std::string AccessDeniedHint(const std::string& path);
 std::vector<std::string> ListDirectories(const std::string& path);
 std::vector<FileEntry> ListFiles(const std::string& path);
 std::vector<FileEntry> ListFilesRecursive(const std::string& path, int maxDepth = 2);
-std::string ToLower(std::string value);
+using sherpaonnx::ToLower;  // the one shared ASCII lower-casing (common/AsciiCase.h)
 std::string BaseName(const std::string& path);
 /** Last path component with trailing separators ignored ("/a/b/" -> "b"). Name hints use this, never parent folders. */
 std::string DirLeafName(const std::string& path);

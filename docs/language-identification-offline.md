@@ -160,9 +160,9 @@ All defaults and range rules are applied once in native code, identically on And
 
 An option value that is not usable rejects with `LANGUAGE_ID_INVALID_ARGUMENT` naming the option, before any model file is read: a whole-number option that is not whole (`numThreads: 1.5`; it is never rounded), a number that is not finite, or a value of the wrong type; so does a custom init with `customConfig` paths missing. The native init detects the model of `modelSource` itself (one call), and `quantization` is honoured on both platforms. A model that cannot be found, detected or loaded rejects with `LANGUAGE_ID_INIT_FAILED`, `LANGUAGE_ID_PROVIDER_FAILED` or `LANGUAGE_ID_OUT_OF_MEMORY`.
 
-Initializing an instance id that already exists (native module level) first resolves the new options completely; an invalid option or a model that is not found rejects and leaves the running engine untouched. Then it stops the live pipeline of the id, waits for running uses of the engine to end (and for a destroyed instance's identify that is still ending), releases the engine and only then loads the new one, so two copies of the model never coexist. When the load fails the id stays registered but has no engine: every call on it rejects with `LANGUAGE_ID_INSTANCE_NOT_FOUND`, the same on both platforms, until an init succeeds or the instance is destroyed. A second init of the same id while one runs rejects with `LANGUAGE_ID_INSTANCE_BUSY`; so does an init whose wait for a running use times out (nothing is released then). Offline and live use of one engine are one registry; loads of one registry run one after the other.
+Initializing an instance id that already exists (native module level) follows the shared [engine lifecycle](engine-lifecycle.md): the new options are resolved completely first (an invalid option or a model that is not found rejects and leaves the running engine untouched), then the live pipeline of the id is stopped, the running uses are drained, the old engine is released and only then the new one is loaded. A call on an id without a usable engine (a failed re-init included) rejects with `LANGUAGE_ID_INSTANCE_NOT_FOUND`, the same on both platforms; a second init of the id while one runs, or a drain that does not end within 10 s, rejects with `LANGUAGE_ID_INSTANCE_BUSY`. A destroy never waits and is never busy. Offline and live use of one engine are one registry.
 
-**Re-init and destroy while a run is going on.** A re-init or a destroy stops the live pipeline of the id first (it ends as `stopped`). An identify or label run has no cancel hook, so a run that is already going on is not cancelled: it finishes on its engine lease and rejects or resolves as it would have. A destroy resolves at once (the engine is freed when that run ends); a re-init waits for the run (at most 10 s) and rejects with `LANGUAGE_ID_INSTANCE_BUSY` when it takes longer, leaving the engine as it was.
+**Re-init and destroy while a run is going on.** A re-init or a destroy stops the live pipeline of the id first (it ends as `stopped`). An identify or label run has no cancel hook ([cancel table](engine-lifecycle.md#cancel-at-the-quiesce-step)): a run that is already going on finishes on its engine lease. A destroy resolves at once; a re-init waits for the run (at most 10 s) and rejects with `LANGUAGE_ID_INSTANCE_BUSY` when it takes longer, leaving the engine as it was.
 
 ### `slid.identify(audio, options?)` — oneshot
 
@@ -238,7 +238,7 @@ console.log(labeled.labeledCount, labeled.dominantLanguage);
 
 ### `slid.destroy()`
 
-Releases the native instance. A destroy never waits and is never busy: the id is gone at once (a new call on it rejects with `LANGUAGE_ID_INSTANCE_NOT_FOUND`), the live pipeline of the engine ends as `stopped`, an identify that is already running finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
+Releases the native instance. A destroy never waits and is never busy: the id is gone at once (a native call on it rejects with `LANGUAGE_ID_INSTANCE_NOT_FOUND`; a method of the destroyed engine object throws `LANGUAGE_ID_DESTROYED` in JS), the live pipeline of the engine ends as `stopped`, an identify that is already running finishes on its engine, and the engine is released when the last such run ends. Destroying an unknown id resolves.
 
 ```ts
 destroy(): Promise<void>;
@@ -349,7 +349,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 | Error code | Explanation |
 | --- | --- |
 | `LANGUAGE_ID_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, required custom paths missing), bad buffer kind / missing required fields. |
-| `LANGUAGE_ID_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed, or its re-init failed. |
+| `LANGUAGE_ID_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed. A method of an engine object after its own `destroy()` throws `LANGUAGE_ID_DESTROYED` in JS instead (no native call). |
 | `LANGUAGE_ID_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine (an identify) did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `LANGUAGE_ID_BUFFER_NOT_FOUND` | Audio buffer id missing from the registry. |
 | `LANGUAGE_ID_BUFFER_KIND_MISMATCH` | The id names a buffer that is not an offline audio buffer (a live, text or segment buffer). `error.userInfo` names it: `bufferId`, `bufferRole`, `bufferKind` (the kind it is). |

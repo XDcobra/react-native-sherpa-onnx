@@ -4,7 +4,7 @@ package com.sherpaonnx.ocr.core
  * The OCR codes the Kotlin bridge rejects with itself (detect, buffers, run failures). The init and
  * instance codes of the native side (invalid option, init failed, out of memory, provider failed,
  * instance busy, instance not found) come from the shared C++ code row (ocr/sherpa-onnx-ocr-init.h
- * `kOcrCodes`). Must match iOS and TypeScript.
+ * `kOcrCodes`). Bridge-only codes: the init and instance codes come from that C++ row.
  */
 object OcrErrorCodes {
   const val INVALID_ARGUMENT = "OCR_INVALID_ARGUMENT"

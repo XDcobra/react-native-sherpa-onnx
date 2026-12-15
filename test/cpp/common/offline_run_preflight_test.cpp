@@ -3,6 +3,8 @@
  * predicate and one code per condition, whichever module asks. The code rows themselves are
  * kept in step with the TypeScript catalog by src/__tests__/offlineBufferCodedErrors.test.ts.
  */
+#include <cmath>
+#include <limits>
 #include "AudioRegistry.h"
 #include "OfflineRunCodes.h"
 #include "PaResample.h"
@@ -123,6 +125,104 @@ TEST_F(OfflineRunFixture, TheEmptyCodeOfLanguageIdentificationKeepsItsCatalogVal
   const SoError err = so_acquire_offline_input(so_offline_run::kLanguageId, Offline(0), -1, -1, &view);
   ASSERT_TRUE(err);
   EXPECT_STREQ(err.code, "LANGUAGE_ID_AUDIO_BUFFER_EMPTY");
+}
+
+// The caller range is clamped once, in C++ (so_clamp_sample_range): floor, start in [0, total], end in
+// [start, total]; a range without a sample is not an error but `rangeEmpty`.
+TEST(SampleRangeClamp, TableOfRanges) {
+  struct Row {
+    bool has;
+    double start;
+    double end;
+    int total;
+    bool nonEmpty;
+    int wantStart;
+    int wantEnd;
+  };
+  const double nan = std::nan("");
+  const double inf = std::numeric_limits<double>::infinity();
+  const Row rows[] = {
+      {false, 0, 0, 160, true, -1, -1},         // both omitted: the whole buffer
+      {true, 10, 50, 160, true, 10, 50},        // inside
+      {true, -20, 50, 160, true, 0, 50},        // negative start is 0, never "whole buffer"
+      {true, 10.9, 50.9, 160, true, 10, 50},    // floored
+      {true, 100, 500, 160, true, 100, 160},    // end past the end
+      {true, 300, 500, 160, false, 160, 160},   // start past the end
+      {true, 50, 10, 160, false, 50, 50},       // end before start
+      {true, 40, 40, 160, false, 40, 40},       // empty
+      {true, nan, nan, 160, false, 0, 0},       // not a number counts as 0
+      {true, 0, inf, 160, true, 0, 160},        // infinite end
+      {true, -inf, 20, 160, true, 0, 20},       // infinite start
+  };
+  for (const Row &r : rows) {
+    SoSampleRange range;
+    range.has = r.has;
+    range.start = r.start;
+    range.end = r.end;
+    int start = 99;
+    int end = 99;
+    EXPECT_EQ(so_clamp_sample_range(range, r.total, &start, &end), r.nonEmpty)
+        << r.start << ".." << r.end;
+    EXPECT_EQ(start, r.wantStart) << r.start << ".." << r.end;
+    EXPECT_EQ(end, r.wantEnd) << r.start << ".." << r.end;
+  }
+}
+
+TEST_F(OfflineRunFixture, ARangeIsClampedByTheAcquire) {
+  const std::string id = Offline(160);
+  PaOfflineSampleView view;
+  bool rangeEmpty = true;
+  SoSampleRange range;
+  range.has = true;
+  range.start = -5;
+  range.end = 1000;
+  SoError err = so_acquire_offline_input(Codes(), id, range, &view, &rangeEmpty);
+  EXPECT_FALSE(err);
+  EXPECT_FALSE(rangeEmpty);
+  EXPECT_EQ(view.count, 160u);
+  range.start = 40;
+  range.end = 100;
+  view = PaOfflineSampleView{};
+  err = so_acquire_offline_input(Codes(), id, range, &view, &rangeEmpty);
+  EXPECT_FALSE(err);
+  EXPECT_EQ(view.count, 60u);
+}
+
+TEST_F(OfflineRunFixture, ARangeWithoutASampleIsNotAnError) {
+  const std::string id = Offline(160);
+  PaOfflineSampleView view;
+  bool rangeEmpty = false;
+  SoSampleRange range;
+  range.has = true;
+  range.start = 200;
+  range.end = 300;
+  const SoError err = so_acquire_offline_input(Codes(), id, range, &view, &rangeEmpty);
+  EXPECT_FALSE(err);
+  EXPECT_TRUE(rangeEmpty);
+  EXPECT_EQ(view.count, 0u);
+  EXPECT_EQ(view.sampleRate, 16000);
+}
+
+TEST_F(OfflineRunFixture, ARangeOnAnEmptyBufferIsTheEmptyCode) {
+  PaOfflineSampleView view;
+  bool rangeEmpty = false;
+  SoSampleRange range;
+  range.has = true;
+  range.start = 0;
+  range.end = 10;
+  const SoError err = so_acquire_offline_input(Codes(), Offline(0), range, &view, &rangeEmpty);
+  ASSERT_TRUE(err);
+  EXPECT_STREQ(err.code, "ENHANCEMENT_BUFFER_EMPTY");
+}
+
+TEST_F(OfflineRunFixture, ARangeWithoutRangeIsTheWholeBuffer) {
+  const std::string id = Offline(160);
+  PaOfflineSampleView view;
+  bool rangeEmpty = true;
+  const SoError err = so_acquire_offline_input(Codes(), id, SoSampleRange{}, &view, &rangeEmpty);
+  EXPECT_FALSE(err);
+  EXPECT_FALSE(rangeEmpty);
+  EXPECT_EQ(view.count, 160u);
 }
 
 TEST_F(OfflineRunFixture, EveryModuleRowHasTheThreeInputCodesInItsOwnNamespace) {

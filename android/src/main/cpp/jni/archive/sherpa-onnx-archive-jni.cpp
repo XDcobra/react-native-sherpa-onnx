@@ -209,21 +209,29 @@ Java_com_sherpaonnx_archive_facade_SherpaOnnxArchiveHelper_nativeExtractFromStre
   jmethodID read_method = env->GetMethodID(stream_class, "read", "([BII)I");
   env->DeleteLocalRef(stream_class);
 
-  if (!read_method) {
-    env->DeleteGlobalRef(stream_global);
+  // An early return below never reaches ArchiveHelper::ExtractFromStream, which is what ends the
+  // registration of BeginOperation (FinishOperation): end it here, and settle the promise.
+  auto reject_before_extract = [&](const char* message) {
+    ArchiveHelper::EndOperation(operation_id);
     jclass promise_class = env->GetObjectClass(j_promise);
     jmethodID reject = env->GetMethodID(promise_class, "reject",
                                           "(Ljava/lang/String;Ljava/lang/String;)V");
     env->CallVoidMethod(j_promise, reject,
                          env->NewStringUTF("DOWNLOAD_INTERNAL_ERROR"),
-                         env->NewStringUTF("InputStream.read([B)I not found"));
+                         env->NewStringUTF(message));
     env->DeleteLocalRef(promise_class);
+  };
+
+  if (!read_method) {
+    env->DeleteGlobalRef(stream_global);
+    reject_before_extract("InputStream.read([B)I not found");
     return;
   }
 
   jbyteArray byte_array = env->NewByteArray(static_cast<jsize>(64 * 1024));
   if (!byte_array) {
     env->DeleteGlobalRef(stream_global);
+    reject_before_extract("could not allocate the stream read buffer");
     return;
   }
 

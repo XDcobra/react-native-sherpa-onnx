@@ -1,5 +1,7 @@
 #include "sherpa-onnx-stt-qnn.h"
 
+#include "init/SoRequiredPaths.h"
+
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -137,11 +139,7 @@ std::string CheckSttQnnSet(const std::string& label, const std::vector<SttQnnRol
     }
     if (!hasTokens) absent.push_back("tokens");
     if (absent.empty()) return "";
-    std::string msg = label + ": missing required files for its QNN context binaries: ";
-    for (size_t i = 0; i < absent.size(); ++i) {
-        if (i > 0) msg += ", ";
-        msg += absent[i];
-    }
+    std::string msg = FormatMissingRequiredKeys(label, "its QNN context binaries", absent);
     if (missing) missing->insert(missing->end(), absent.begin(), absent.end());
     return msg;
 }

@@ -27,6 +27,14 @@ internal class TtsBatchGenerationService(
    * Runs synthesis off the React Native module thread, so other SDK calls (buffers,
    * unload, player) are not blocked while a model generates. Single-threaded: calls
    * on one engine never overlap, as before.
+   *
+   * This is deliberately not an [com.sherpaonnx.lifecycle.InstanceQueues] run chain: one
+   * process-wide thread also serializes the synthesis of different TTS instances, which caps the
+   * memory and CPU a model run takes at once on a small phone (the per-instance queues of the
+   * other modules run different instances in parallel). The cancel lease of an `operationId` is
+   * taken on the module thread before the task is queued, so a cancel always finds it. Native
+   * re-init and destroy do not depend on this queue (they cancel or wait through the engine
+   * registry lease). See docs/engine-lifecycle.md ("Documented queue exceptions").
    */
   private val synthesisExecutor: ExecutorService,
 ) {

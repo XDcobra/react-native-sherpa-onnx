@@ -1,5 +1,7 @@
 #include "sherpa-onnx-validate-kws.h"
 
+#include "init/SoRequiredPaths.h"
+
 #include <cstddef>
 
 namespace sherpaonnx {
@@ -44,12 +46,8 @@ KwsValidationResult ValidateKwsPaths(
 
     if (!result.missingRequired.empty()) {
         result.ok = false;
-        result.error = std::string("KWS ") + KwsModelKindDisplayName(kind) +
-                       ": missing required files in " + modelDir + ": ";
-        for (size_t i = 0; i < result.missingRequired.size(); ++i) {
-            if (i > 0) result.error += ", ";
-            result.error += result.missingRequired[i];
-        }
+        result.error = FormatMissingRequiredKeys(std::string("KWS ") + KwsModelKindDisplayName(kind), modelDir,
+                                                 result.missingRequired);
     }
     return result;
 }

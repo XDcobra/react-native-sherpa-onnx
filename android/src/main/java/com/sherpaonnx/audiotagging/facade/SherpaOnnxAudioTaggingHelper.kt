@@ -10,7 +10,6 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.audiotagging.core.AudioTaggingErrorCodes
 import com.sherpaonnx.audio.pipeline.OfflineRun
-import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.bridge.typedOptionMap
 import com.facebook.react.bridge.ReadableType
 import com.sherpaonnx.livePipeline.InstancePipelines
@@ -159,16 +158,6 @@ internal class SherpaOnnxAudioTaggingHelper {
       rejectCoded(promise, e)
       return
     }
-    val audioEntry = PipelineAudioRegistry.getOffline(audioBufferId)
-    if (audioEntry == null) {
-      // Released between the preflight and here.
-      promise.reject(
-        AudioTaggingErrorCodes.BUFFER_NOT_FOUND,
-        "Offline audio buffer not found: $audioBufferId",
-      )
-      return
-    }
-
     val hasStart = startSample != null
     val hasEnd = endSample != null
     if (hasStart != hasEnd) {
@@ -186,41 +175,14 @@ internal class SherpaOnnxAudioTaggingHelper {
     run {
       try {
         val t0 = SystemClock.uptimeMillis()
-        val sampleRate = audioEntry.sampleRate
-        val start: Int
-        val end: Int
-        val frameCount: Int
-        if (!hasStart) {
-          start = -1
-          end = -1
-          frameCount = audioEntry.numSamples
-        } else {
-          start = kotlin.math.floor(startSample!!).toInt().coerceAtLeast(0)
-          val endRaw = kotlin.math.floor(endSample!!).toInt().coerceAtLeast(start)
-          end = endRaw.coerceAtMost(audioEntry.numSamples)
-          frameCount = (end - start).coerceAtLeast(0)
-          Log.d(
-            AudioTaggingErrorCodes.TAG,
-            "tagOffline slice instanceId=$instanceId bufferId=$audioBufferId " +
-              "startSample=$start endSample=$end frameCount=$frameCount",
-          )
-        }
-        val audioDurationUs =
-          com.sherpaonnx.segment.pipeline.SegmentRecord.framesToUs(frameCount.toLong(), sampleRate)
-
-        Log.d(
-          AudioTaggingErrorCodes.TAG,
-          "tagOffline instanceId=$instanceId bufferId=$audioBufferId " +
-            "sampleRate=$sampleRate numSamples=$frameCount topK=$requestedTopK",
-        )
-
         // One native lease for the whole buffer read and compute call (coded failure when the engine is gone).
         @Suppress("UNCHECKED_CAST")
         val raw = nativeComputeFromBuffer(
           instanceId,
           audioBufferId,
-          start,
-          end,
+          hasStart,
+          startSample ?: 0.0,
+          endSample ?: 0.0,
           requestedTopK,
         )
           as? HashMap<String, Any>
@@ -233,6 +195,16 @@ internal class SherpaOnnxAudioTaggingHelper {
           (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
           throw IllegalStateException(err)
         }
+        // The frames the compute ran on and their rate (native clamps the range once).
+        val audioDurationUs = com.sherpaonnx.segment.pipeline.SegmentRecord.framesToUs(
+          (raw["frameCount"] as? Number)?.toLong() ?: 0L,
+          (raw["sampleRate"] as? Number)?.toInt() ?: 0,
+        )
+        Log.d(
+          AudioTaggingErrorCodes.TAG,
+          "tagOffline instanceId=$instanceId bufferId=$audioBufferId topK=$requestedTopK " +
+            "frameCount=${raw["frameCount"]} sampleRate=${raw["sampleRate"]}",
+        )
         @Suppress("UNCHECKED_CAST")
         val events = mapEvents(raw["events"] as? List<*>)
 
@@ -320,8 +292,9 @@ internal class SherpaOnnxAudioTaggingHelper {
     private external fun nativeComputeFromBuffer(
       instanceId: String,
       bufferId: String,
-      startSample: Int,
-      endSampleExclusive: Int,
+      hasRange: Boolean,
+      startSample: Double,
+      endSample: Double,
       topK: Int,
     ): HashMap<String, Any>?
 

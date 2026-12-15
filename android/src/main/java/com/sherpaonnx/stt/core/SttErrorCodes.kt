@@ -4,7 +4,7 @@ package com.sherpaonnx.stt.core
  * The STT codes the Kotlin bridge rejects with itself (buffers, pipelines, run failures, a content
  * URI that cannot be resolved). The init and instance codes of the native side (invalid option,
  * init failed, out of memory, provider failed, instance busy, instance not found) come from the
- * shared C++ code row (stt/sherpa-onnx-stt-codes.h `kSttCodes`). Must match iOS and TypeScript.
+ * shared C++ code row (stt/sherpa-onnx-stt-codes.h `kSttCodes`). Bridge-only codes: the init and instance codes come from that C++ row.
  */
 object SttErrorCodes {
   /** A pipeline start argument (the chunk size) and a blank-id check of a Kotlin-only call. */
