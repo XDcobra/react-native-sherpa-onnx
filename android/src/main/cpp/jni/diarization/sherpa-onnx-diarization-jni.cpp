@@ -1,6 +1,10 @@
 #include "sherpa-onnx-detect-jni-common.h"
+#include "sherpa-onnx-diarization-offline-init.h"
+#include "sherpa-onnx-diarization-streaming-init.h"
 #include "sherpa-onnx-diarization-wrapper.h"
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
+#include "init/SoEngineRegistry.h"
+#include "jni/jni_engine_registry.h"
 #include "jni/offline_pcm_view.h"
 
 #include <android/log.h>
@@ -25,30 +29,24 @@ using sherpaonnx::NewHashMap;
 
 namespace {
 
-std::mutex g_diarization_mutex;
-std::unordered_map<std::string, std::shared_ptr<sherpaonnx::DiarizationWrapper>>
-    g_diarization_instances;
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): one registry per engine
+// kind (offline, streaming); every entry point below holds a lease while it touches the engine.
+// The embedding model of an offline engine comes from the process-wide embedding model cache
+// (speaker-embedding/speaker-embedding-runner.h), not from the speaker embedding registries.
+sherpaonnx::SoEngineRegistry<sherpaonnx::DiarizationWrapper> g_diar_offline;
+sherpaonnx::SoEngineRegistry<sherpaonnx::StreamingDiarizationWrapper> g_diar_streaming;
+using OfflineLease = sherpaonnx::SoEngineLease<sherpaonnx::DiarizationWrapper>;
+using StreamingLease = sherpaonnx::SoEngineLease<sherpaonnx::StreamingDiarizationWrapper>;
 
-std::mutex g_streaming_diarization_mutex;
-std::unordered_map<std::string,
-                   std::shared_ptr<sherpaonnx::StreamingDiarizationWrapper>>
-    g_streaming_diarization_instances;
+using sherpaonnx::kDiarizationCodes;
 
-std::shared_ptr<sherpaonnx::DiarizationWrapper> LookupDiarization(
-    const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_diarization_mutex);
-  auto it = g_diarization_instances.find(id);
-  if (it == g_diarization_instances.end() || !it->second) return nullptr;
-  return it->second;
+OfflineLease AcquireOfflineOrThrow(JNIEnv* env, jstring instanceId) {
+  return sherpaonnx::JniAcquireOrThrow(env, g_diar_offline, kDiarizationCodes, "diarization", instanceId);
 }
 
-std::shared_ptr<sherpaonnx::StreamingDiarizationWrapper>
-LookupStreamingDiarization(const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_streaming_diarization_mutex);
-  auto it = g_streaming_diarization_instances.find(id);
-  if (it == g_streaming_diarization_instances.end() || !it->second)
-    return nullptr;
-  return it->second;
+StreamingLease AcquireStreamingOrThrow(JNIEnv* env, jstring instanceId) {
+  return sherpaonnx::JniAcquireOrThrow(env, g_diar_streaming, kDiarizationCodes, "streaming diarization",
+                                       instanceId);
 }
 
 bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key, jint value) {
@@ -93,28 +91,6 @@ bool PutFloat(JNIEnv* env, jobject map, jmethodID putId, const char* key, jfloat
   env->DeleteLocalRef(jkey);
   env->DeleteLocalRef(boxed);
   return true;
-}
-
-jobject DiarizationInitializeResultToJava(
-    JNIEnv* env,
-    const sherpaonnx::DiarizationInitializeResult& result
-) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
-  if (result.sampleRate > 0) {
-    PutInt(env, map, mapPut, "sampleRate", result.sampleRate);
-  }
-  if (result.embeddingDim > 0) {
-    PutInt(env, map, mapPut, "embeddingDim", result.embeddingDim);
-  }
-  return map;
 }
 
 jobject DiarizationProcessResultToJava(
@@ -202,359 +178,6 @@ jobject DiarizationProcessResultToJava(
   return map;
 }
 
-}  // namespace
-
-extern "C" {
-
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitializeDiarization(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId,
-    jstring segmentationModelPath,
-    jstring embeddingModelPath,
-    jfloat windowShiftRatio,
-    jint numClusters,
-    jfloat threshold,
-    jboolean computeConfidence,
-    jfloat minDurationOn,
-    jfloat minDurationOff,
-    jfloat minActiveRatio,
-    jint numThreads,
-    jstring provider,
-    jboolean debug
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  const std::string segmentationPath = sherpaonnx::JStringToUtf8(env, segmentationModelPath);
-  const std::string embeddingPath = sherpaonnx::JStringToUtf8(env, embeddingModelPath);
-  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
-
-  LOGI(
-      "nativeInitializeDiarization: instanceId=%s threads=%d numClusters=%d computeConfidence=%d",
-      instanceIdStr.c_str(),
-      numThreads,
-      numClusters,
-      computeConfidence == JNI_TRUE ? 1 : 0
-  );
-
-  sherpaonnx::DiarizationInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_diarization_mutex);
-    // Replace the map entry so in-flight shared_ptrs keep the old wrapper.
-    auto inst = std::make_shared<sherpaonnx::DiarizationWrapper>();
-    result = inst->initialize(
-        segmentationPath,
-        embeddingPath,
-        windowShiftRatio,
-        numClusters,
-        threshold,
-        computeConfidence == JNI_TRUE,
-        minDurationOn,
-        minDurationOff,
-        minActiveRatio,
-        numThreads > 0 ? numThreads : 1,
-        providerOpt,
-        debug == JNI_TRUE
-    );
-    if (!result.success) {
-      LOGE(
-          "nativeInitializeDiarization failed: instanceId=%s error=%s code=%s",
-          instanceIdStr.c_str(),
-          result.error.c_str(),
-          result.errorCode.c_str()
-      );
-      g_diarization_instances.erase(instanceIdStr);
-    } else {
-      g_diarization_instances[instanceIdStr] = std::move(inst);
-      LOGI(
-          "nativeInitializeDiarization ok: instanceId=%s sampleRate=%d",
-          instanceIdStr.c_str(),
-          result.sampleRate
-      );
-    }
-  }
-  return DiarizationInitializeResultToJava(env, result);
-}
-
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcessDiarization(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId,
-    jfloatArray samples,
-    jint sampleRate,
-    jboolean includeOverlap
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-
-  jsize n = samples != nullptr ? env->GetArrayLength(samples) : 0;
-  if (n <= 0 || sampleRate <= 0) {
-    LOGE(
-        "nativeProcessDiarization: invalid input instanceId=%s n=%d sampleRate=%d",
-        instanceIdStr.c_str(),
-        static_cast<int>(n),
-        sampleRate
-    );
-    sherpaonnx::DiarizationProcessResult bad;
-    bad.success = false;
-    bad.errorCode = "DIARIZATION_INVALID_ARGUMENT";
-    bad.error = "Invalid samples or sampleRate";
-    return DiarizationProcessResultToJava(env, bad);
-  }
-
-  LOGI(
-      "nativeProcessDiarization: instanceId=%s n=%d sampleRate=%d includeOverlap=%d",
-      instanceIdStr.c_str(),
-      static_cast<int>(n),
-      sampleRate,
-      includeOverlap == JNI_TRUE ? 1 : 0
-  );
-
-  std::vector<float> input(static_cast<size_t>(n));
-  env->GetFloatArrayRegion(samples, 0, n, input.data());
-
-  // Unlock during process so nativeCancelDiarization can interrupt.
-  auto wrapper = LookupDiarization(instanceIdStr);
-  if (!wrapper) {
-    LOGE("nativeProcessDiarization: instance not found: %s", instanceIdStr.c_str());
-    sherpaonnx::DiarizationProcessResult missing;
-    missing.success = false;
-    missing.errorCode = "DIARIZATION_NOT_INITIALIZED";
-    missing.error = "Diarization instance not found: " + instanceIdStr;
-    return DiarizationProcessResultToJava(env, missing);
-  }
-
-  sherpaonnx::DiarizationProcessResult result =
-      wrapper->processMonoSamples(input.data(), static_cast<int32_t>(input.size()), sampleRate,
-                                  includeOverlap == JNI_TRUE, {});
-  if (!result.success) {
-    LOGE(
-        "nativeProcessDiarization failed: %s code=%s",
-        result.error.c_str(),
-        result.errorCode.c_str()
-    );
-  } else {
-    LOGI(
-        "nativeProcessDiarization ok: instanceId=%s segments=%zu speakers=%d",
-        instanceIdStr.c_str(),
-        result.segments.size(),
-        result.numSpeakers
-    );
-  }
-  return DiarizationProcessResultToJava(env, result);
-}
-
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcessDiarizationFromBuffer(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId,
-    jstring bufferId,
-    jboolean includeOverlap,
-    jobject progressCallback
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  PaOfflineSampleView view;
-  // The coded failure of the buffer itself (missing, file changed, bad range).
-  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kDiarization, bufferId, -1, -1, &view)) {
-    return nullptr;
-  }
-  if (view.count == 0 || view.data == nullptr || view.sampleRate <= 0) {
-    // An empty input, as the start check and iOS report it.
-    sherpaonnx::DiarizationProcessResult bad;
-    bad.success = false;
-    bad.errorCode = "DIARIZATION_FAILED";
-    bad.error = "Input offline audio buffer is empty";
-    return DiarizationProcessResultToJava(env, bad);
-  }
-
-  auto wrapper = LookupDiarization(instanceIdStr);
-  if (!wrapper) {
-    sherpaonnx::DiarizationProcessResult missing;
-    missing.success = false;
-    missing.errorCode = "DIARIZATION_NOT_INITIALIZED";
-    missing.error = "Diarization instance not found: " + instanceIdStr;
-    return DiarizationProcessResultToJava(env, missing);
-  }
-
-  const int32_t n = static_cast<int32_t>(view.count);
-  LOGI(
-      "nativeProcessDiarizationFromBuffer: instanceId=%s n=%d sampleRate=%d",
-      instanceIdStr.c_str(),
-      n,
-      view.sampleRate
-  );
-  // Progress runs on this thread (the process call is synchronous), so `env`
-  // and the local callback ref stay valid inside the lambda.
-  sherpaonnx::DiarizationProgressFn onProgress;
-  jmethodID onProgressMethod = nullptr;
-  if (progressCallback != nullptr) {
-    jclass cls = env->GetObjectClass(progressCallback);
-    if (cls != nullptr) {
-      onProgressMethod =
-          env->GetMethodID(cls, "onProgress", "(FLjava/lang/String;II)V");
-      env->DeleteLocalRef(cls);
-    }
-    if (onProgressMethod == nullptr && env->ExceptionCheck()) {
-      env->ExceptionClear();
-    }
-  }
-  if (onProgressMethod != nullptr) {
-    onProgress = [env, progressCallback, onProgressMethod](
-                     const sherpaonnx::DiarizationProgressDto& p) {
-      jstring phase = env->NewStringUTF(p.phase.c_str());
-      env->CallVoidMethod(progressCallback, onProgressMethod, p.fraction, phase,
-                          static_cast<jint>(p.current), static_cast<jint>(p.total));
-      if (env->ExceptionCheck()) {
-        env->ExceptionClear();
-      }
-      if (phase != nullptr) {
-        env->DeleteLocalRef(phase);
-      }
-    };
-  }
-  sherpaonnx::DiarizationProcessResult result = wrapper->processMonoSamples(
-      view.data, n, view.sampleRate, includeOverlap == JNI_TRUE, onProgress);
-  return DiarizationProcessResultToJava(env, result);
-}
-
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeReclusterDiarization(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId,
-    jint numClusters,
-    jfloat threshold,
-    jboolean computeConfidence
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  LOGI(
-      "nativeReclusterDiarization: instanceId=%s numClusters=%d threshold=%f computeConfidence=%d",
-      instanceIdStr.c_str(),
-      numClusters,
-      threshold,
-      computeConfidence == JNI_TRUE ? 1 : 0
-  );
-
-  sherpaonnx::DiarizationProcessResult result;
-  auto wrapper = LookupDiarization(instanceIdStr);
-  if (!wrapper) {
-    result.success = false;
-    result.errorCode = "DIARIZATION_NOT_INITIALIZED";
-    result.error = "Diarization instance not found: " + instanceIdStr;
-    return DiarizationProcessResultToJava(env, result);
-  }
-  result = wrapper->recluster(numClusters, threshold,
-                              computeConfidence == JNI_TRUE);
-  return DiarizationProcessResultToJava(env, result);
-}
-
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeGetClusterEmbeddings(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-
-  std::vector<sherpaonnx::DiarizationClusterEmbeddingDto> embeddings;
-  auto wrapper = LookupDiarization(instanceIdStr);
-  if (!wrapper) {
-    LOGW("nativeGetClusterEmbeddings: instance not found: %s", instanceIdStr.c_str());
-    embeddings.clear();
-  } else {
-    embeddings = wrapper->getClusterEmbeddings();
-  }
-
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  jclass mapClass = env->FindClass("java/util/HashMap");
-  if (!listClass || !mapClass) {
-    if (listClass) env->DeleteLocalRef(listClass);
-    if (mapClass) env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-  jmethodID listInit = env->GetMethodID(listClass, "<init>", "()V");
-  jmethodID listAdd = env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
-  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
-  jmethodID mapPut =
-      env->GetMethodID(mapClass, "put",
-                       "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
-  if (!listInit || !listAdd || !mapInit || !mapPut) {
-    env->DeleteLocalRef(listClass);
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-
-  jobject list = env->NewObject(listClass, listInit);
-  env->DeleteLocalRef(listClass);
-  if (!list) {
-    env->DeleteLocalRef(mapClass);
-    return nullptr;
-  }
-
-  for (const auto& entry : embeddings) {
-    jobject map = env->NewObject(mapClass, mapInit);
-    if (!map) continue;
-    PutInt(env, map, mapPut, "speaker", entry.speaker);
-    jfloatArray embArray =
-        env->NewFloatArray(static_cast<jsize>(entry.embedding.size()));
-    if (embArray) {
-      if (!entry.embedding.empty()) {
-        env->SetFloatArrayRegion(
-            embArray,
-            0,
-            static_cast<jsize>(entry.embedding.size()),
-            entry.embedding.data()
-        );
-      }
-      jstring keyEmb = env->NewStringUTF("embedding");
-      env->CallObjectMethod(map, mapPut, keyEmb, embArray);
-      env->DeleteLocalRef(keyEmb);
-      env->DeleteLocalRef(embArray);
-    }
-    env->CallBooleanMethod(list, listAdd, map);
-    env->DeleteLocalRef(map);
-  }
-  env->DeleteLocalRef(mapClass);
-  return list;
-}
-
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeCancelDiarization(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  LOGI("nativeCancelDiarization: instanceId=%s", instanceIdStr.c_str());
-  auto wrapper = LookupDiarization(instanceIdStr);
-  if (wrapper) {
-    wrapper->cancel();
-  }
-}
-
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeUnloadDiarization(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  LOGI("nativeUnloadDiarization: instanceId=%s", instanceIdStr.c_str());
-  std::shared_ptr<sherpaonnx::DiarizationWrapper> doomed;
-  {
-    std::lock_guard<std::mutex> lock(g_diarization_mutex);
-    auto it = g_diarization_instances.find(instanceIdStr);
-    if (it != g_diarization_instances.end()) {
-      if (it->second) {
-        it->second->cancel();
-      }
-      doomed = std::move(it->second);
-      g_diarization_instances.erase(it);
-    }
-  }
-  // Destructor releases when last shared_ptr drops (after in-flight process).
-}
 
 jobject SegmentListToArrayList(
     JNIEnv* env,
@@ -619,109 +242,220 @@ jobject StreamingFeedResultToHashMap(
   return map;
 }
 
-jobject StreamingInitResultToHashMap(
-    JNIEnv* env,
-    const sherpaonnx::StreamingDiarizationInitResult& result) {
+}  // namespace
+
+extern "C" {
+
+// One call for the whole offline init (jni/jni_engine_registry.h): the options are resolved first
+// (a failure leaves the old engine untouched), then the registry re-inits the id and `quiesce.run()`
+// stops what runs on it. Returns success with the model facts (the sample rate), or `code` (the
+// diarization code row) and `error`, with the provider fields either way.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitializeDiarization(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject quiesce) {
+  using Config = sherpaonnx::DiarizationEngineConfig;
+  using Result = sherpaonnx::DiarizationInitializeResult;
+  return sherpaonnx::JniInitializeEngine<Config, Result>(
+      env, g_diar_offline, kDiarizationCodes, "diarization", DIARIZATION_JNI_TAG, instanceId, options,
+      /*modelPaths=*/nullptr, quiesce,
+      [](const sherpaonnx::OptionMap& optionMap, const sherpaonnx::OptionMap& /* paths */, Config* config) {
+        return sherpaonnx::ResolveDiarizationInit(optionMap, config);
+      },
+      [](sherpaonnx::DiarizationWrapper& engine, const Config& config) { return engine.initialize(config); },
+      [](const Result& r) { return sherpaonnx::DiarizationLoadError(r); },
+      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
+        if (r.sampleRate > 0) PutInt(e, map, put, "sampleRate", r.sampleRate);
+        if (r.embeddingDim > 0) PutInt(e, map, put, "embeddingDim", r.embeddingDim);
+      });
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeProcessDiarizationFromBuffer(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId, jboolean includeOverlap,
+    jobject progressCallback) {
+  // The instance first (blank id, no usable engine: coded), under a lease for the whole run: the
+  // buffer read and the process call.
+  OfflineLease wrapper = AcquireOfflineOrThrow(env, instanceId);
+  if (!wrapper) return nullptr;
+  PaOfflineSampleView view;
+  // The coded failure of the buffer itself (missing, file changed, bad range).
+  if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kDiarization, bufferId, -1, -1, &view)) {
+    return nullptr;
+  }
+  if (view.count == 0 || view.data == nullptr || view.sampleRate <= 0) {
+    // An empty input, as the start check and iOS report it.
+    sherpaonnx::DiarizationProcessResult bad;
+    bad.success = false;
+    bad.errorCode = "DIARIZATION_FAILED";
+    bad.error = "Input offline audio buffer is empty";
+    return DiarizationProcessResultToJava(env, bad);
+  }
+
+  const int32_t n = static_cast<int32_t>(view.count);
+  LOGI("nativeProcessDiarizationFromBuffer: n=%d sampleRate=%d", n, view.sampleRate);
+  // Progress runs on this thread (the process call is synchronous), so `env`
+  // and the local callback ref stay valid inside the lambda.
+  sherpaonnx::DiarizationProgressFn onProgress;
+  jmethodID onProgressMethod = nullptr;
+  if (progressCallback != nullptr) {
+    jclass cls = env->GetObjectClass(progressCallback);
+    if (cls != nullptr) {
+      onProgressMethod = env->GetMethodID(cls, "onProgress", "(FLjava/lang/String;II)V");
+      env->DeleteLocalRef(cls);
+    }
+    if (onProgressMethod == nullptr && env->ExceptionCheck()) {
+      env->ExceptionClear();
+    }
+  }
+  if (onProgressMethod != nullptr) {
+    onProgress = [env, progressCallback, onProgressMethod](const sherpaonnx::DiarizationProgressDto& p) {
+      jstring phase = env->NewStringUTF(p.phase.c_str());
+      env->CallVoidMethod(progressCallback, onProgressMethod, p.fraction, phase, static_cast<jint>(p.current),
+                          static_cast<jint>(p.total));
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+      }
+      if (phase != nullptr) {
+        env->DeleteLocalRef(phase);
+      }
+    };
+  }
+  sherpaonnx::DiarizationProcessResult result =
+      wrapper->processMonoSamples(view.data, n, view.sampleRate, includeOverlap == JNI_TRUE, onProgress);
+  return DiarizationProcessResultToJava(env, result);
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeReclusterDiarization(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jint numClusters, jfloat threshold,
+    jboolean computeConfidence) {
+  OfflineLease wrapper = AcquireOfflineOrThrow(env, instanceId);
+  if (!wrapper) return nullptr;
+  LOGI("nativeReclusterDiarization: numClusters=%d threshold=%f computeConfidence=%d", numClusters, threshold,
+       computeConfidence == JNI_TRUE ? 1 : 0);
+  return DiarizationProcessResultToJava(
+      env, wrapper->recluster(numClusters, threshold, computeConfidence == JNI_TRUE));
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeGetClusterEmbeddings(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  OfflineLease wrapper = AcquireOfflineOrThrow(env, instanceId);
+  if (!wrapper) return nullptr;
+  const std::vector<sherpaonnx::DiarizationClusterEmbeddingDto> embeddings = wrapper->getClusterEmbeddings();
+
+  jclass listClass = env->FindClass("java/util/ArrayList");
+  jclass mapClass = env->FindClass("java/util/HashMap");
+  if (!listClass || !mapClass) {
+    if (listClass) env->DeleteLocalRef(listClass);
+    if (mapClass) env->DeleteLocalRef(mapClass);
+    return nullptr;
+  }
+  jmethodID listInit = env->GetMethodID(listClass, "<init>", "()V");
+  jmethodID listAdd = env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
+  jmethodID mapInit = env->GetMethodID(mapClass, "<init>", "()V");
+  jmethodID mapPut = env->GetMethodID(mapClass, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
+  if (!listInit || !listAdd || !mapInit || !mapPut) {
+    env->DeleteLocalRef(listClass);
+    env->DeleteLocalRef(mapClass);
+    return nullptr;
+  }
+
+  jobject list = env->NewObject(listClass, listInit);
+  env->DeleteLocalRef(listClass);
+  if (!list) {
+    env->DeleteLocalRef(mapClass);
+    return nullptr;
+  }
+
+  for (const auto& entry : embeddings) {
+    jobject map = env->NewObject(mapClass, mapInit);
+    if (!map) continue;
+    PutInt(env, map, mapPut, "speaker", entry.speaker);
+    jfloatArray embArray = env->NewFloatArray(static_cast<jsize>(entry.embedding.size()));
+    if (embArray) {
+      if (!entry.embedding.empty()) {
+        env->SetFloatArrayRegion(embArray, 0, static_cast<jsize>(entry.embedding.size()), entry.embedding.data());
+      }
+      jstring keyEmb = env->NewStringUTF("embedding");
+      env->CallObjectMethod(map, mapPut, keyEmb, embArray);
+      env->DeleteLocalRef(keyEmb);
+      env->DeleteLocalRef(embArray);
+    }
+    env->CallBooleanMethod(list, listAdd, map);
+    env->DeleteLocalRef(map);
+  }
+  env->DeleteLocalRef(mapClass);
+  return list;
+}
+
+// Cancels the run on the instance (a no-op for an id without a usable engine: nothing runs).
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeCancelDiarization(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  OfflineLease wrapper = g_diar_offline.acquire(id, &status);
+  if (wrapper) {
+    LOGI("nativeCancelDiarization: instanceId=%s", id.c_str());
+    wrapper->cancel();
+  }
+}
+
+// Destroy, deferred-free: the id is gone at once (a new use is DIARIZATION_INSTANCE_NOT_FOUND),
+// `quiesce.run()` stops what runs on it, and the engine is released when its last running use ends
+// (at once when none runs). Never waits, never busy.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeUnloadDiarization(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
+  sherpaonnx::JniUnloadEngine(env, g_diar_offline, kDiarizationCodes, "diarization", DIARIZATION_JNI_TAG,
+                              instanceId, quiesce);
+}
+
+// The streaming init, one call like the offline one. Success carries the model facts the engine
+// reports (rate, speakers, feed / stride samples, latency).
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitializeStreamingDiarization(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject quiesce) {
+  using Config = sherpaonnx::StreamingDiarizationEngineConfig;
+  using Result = sherpaonnx::StreamingDiarizationInitResult;
+  return sherpaonnx::JniInitializeEngine<Config, Result>(
+      env, g_diar_streaming, kDiarizationCodes, "streaming diarization", DIARIZATION_JNI_TAG, instanceId, options,
+      /*modelPaths=*/nullptr, quiesce,
+      [](const sherpaonnx::OptionMap& optionMap, const sherpaonnx::OptionMap& /* paths */, Config* config) {
+        return sherpaonnx::ResolveStreamingDiarizationInit(optionMap, config);
+      },
+      [](sherpaonnx::StreamingDiarizationWrapper& engine, const Config& config) { return engine.initialize(config); },
+      [](const Result& r) { return sherpaonnx::StreamingDiarizationLoadError(r); },
+      [](JNIEnv* e, jobject map, jmethodID put, const Config&, const Result& r) {
+        PutInt(e, map, put, "sampleRate", r.sampleRate);
+        PutInt(e, map, put, "maxSpeakers", r.maxSpeakers);
+        PutInt(e, map, put, "feedSamples", r.feedSamples);
+        PutInt(e, map, put, "strideSamples", r.strideSamples);
+        PutFloat(e, map, put, "latencySeconds", r.latencySeconds);
+      });
+}
+
+// The instance first: throws coded DIARIZATION_INVALID_ARGUMENT / DIARIZATION_INSTANCE_NOT_FOUND when
+// the id has no usable engine, so the check and the answer are one call. Returns the facts a bridge
+// needs of the engine (the model sample rate), read under the lease.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeStreamingInstanceInfo(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  StreamingLease wrapper = AcquireStreamingOrThrow(env, instanceId);
+  if (!wrapper) return nullptr;
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
-  if (!map || !mapPut) return nullptr;
-
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
-  if (!result.error.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  }
-  if (!result.errorCode.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
-  }
-  PutInt(env, map, mapPut, "sampleRate", result.sampleRate);
-  PutInt(env, map, mapPut, "maxSpeakers", result.maxSpeakers);
-  PutInt(env, map, mapPut, "feedSamples", result.feedSamples);
-  PutInt(env, map, mapPut, "strideSamples", result.strideSamples);
-  PutFloat(env, map, mapPut, "latencySeconds", result.latencySeconds);
-
+  if (!map) return nullptr;
+  PutInt(env, map, mapPut, "sampleRate", wrapper->getSampleRate());
   return map;
 }
 
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeInitializeStreamingDiarization(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId,
-    jstring modelPath,
-    jstring metadataPath,
-    jint numThreads,
-    jstring provider,
-    jboolean debug,
-    jfloat onset,
-    jfloat offset,
-    jfloat padOnset,
-    jfloat padOffset,
-    jfloat minDurationOn,
-    jfloat minDurationOff,
-    jint medianWindow,
-    jint chunkLen,
-    jint rightContext,
-    jint fifoLen,
-    jstring latencyPreset
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  const std::string modelPathStr = sherpaonnx::JStringToUtf8(env, modelPath);
-  const std::string metadataPathStr = metadataPath ? sherpaonnx::JStringToUtf8(env, metadataPath) : "";
-  const auto providerOpt = sherpaonnx::OptionalJStringToUtf8(env, provider);
-  const std::string latencyPresetStr =
-      latencyPreset ? sherpaonnx::JStringToUtf8(env, latencyPreset) : "";
-
-  LOGI("nativeInitializeStreamingDiarization: id=%s model=%s meta=%s threads=%d chunkLen=%d rightContext=%d fifoLen=%d preset=%s",
-       instanceIdStr.c_str(), modelPathStr.c_str(), metadataPathStr.c_str(),
-       static_cast<int>(numThreads), static_cast<int>(chunkLen),
-       static_cast<int>(rightContext), static_cast<int>(fifoLen),
-       latencyPresetStr.c_str());
-
-  auto wrapper = std::make_shared<sherpaonnx::StreamingDiarizationWrapper>();
-  auto result = wrapper->initialize(
-      modelPathStr,
-      metadataPathStr,
-      numThreads,
-      providerOpt.value_or("cpu"),
-      debug,
-      onset,
-      offset,
-      padOnset,
-      padOffset,
-      minDurationOn,
-      minDurationOff,
-      medianWindow,
-      chunkLen,
-      rightContext,
-      fifoLen,
-      latencyPresetStr);
-
-  if (result.success) {
-    std::lock_guard<std::mutex> lock(g_streaming_diarization_mutex);
-    g_streaming_diarization_instances[instanceIdStr] = wrapper;
-  }
-
-  return StreamingInitResultToHashMap(env, result);
-}
-
-JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStreamingDiarization(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId,
-    jfloatArray samples
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto wrapper = LookupStreamingDiarization(instanceIdStr);
-  if (!wrapper) {
-    sherpaonnx::StreamingDiarizationFeedResult res;
-    res.success = false;
-    res.error = "Streaming diarization instance not found: " + instanceIdStr;
-    res.errorCode = "DIARIZATION_NOT_INITIALIZED";
-    return StreamingFeedResultToHashMap(env, res);
-  }
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples) {
+  StreamingLease wrapper = AcquireStreamingOrThrow(env, instanceId);
+  if (!wrapper) return nullptr;
 
   jsize count = samples ? env->GetArrayLength(samples) : 0;
   std::vector<float> buf;
@@ -736,20 +470,9 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStreamingDiarizationFromBuffer(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId,
-    jstring bufferId
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto wrapper = LookupStreamingDiarization(instanceIdStr);
-  if (!wrapper) {
-    sherpaonnx::StreamingDiarizationFeedResult res;
-    res.success = false;
-    res.error = "Streaming diarization instance not found: " + instanceIdStr;
-    res.errorCode = "DIARIZATION_NOT_INITIALIZED";
-    return StreamingFeedResultToHashMap(env, res);
-  }
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId) {
+  StreamingLease wrapper = AcquireStreamingOrThrow(env, instanceId);
+  if (!wrapper) return nullptr;
 
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
@@ -763,67 +486,34 @@ Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFeedStr
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeFlushStreamingDiarization(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto wrapper = LookupStreamingDiarization(instanceIdStr);
-  if (!wrapper) {
-    sherpaonnx::StreamingDiarizationFeedResult res;
-    res.success = false;
-    res.error = "Streaming diarization instance not found: " + instanceIdStr;
-    res.errorCode = "DIARIZATION_NOT_INITIALIZED";
-    return StreamingFeedResultToHashMap(env, res);
-  }
-
-  auto res = wrapper->flush();
-  return StreamingFeedResultToHashMap(env, res);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeHasStreamingDiarization(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  return LookupStreamingDiarization(instanceIdStr) ? JNI_TRUE : JNI_FALSE;
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  StreamingLease wrapper = AcquireStreamingOrThrow(env, instanceId);
+  if (!wrapper) return nullptr;
+  return StreamingFeedResultToHashMap(env, wrapper->flush());
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeResetStreamingDiarization(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto wrapper = LookupStreamingDiarization(instanceIdStr);
-  if (wrapper) {
-    wrapper->reset();
-  }
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  StreamingLease wrapper = AcquireStreamingOrThrow(env, instanceId);
+  if (!wrapper) return;
+  wrapper->reset();
+}
+
+// Destroy of a streaming engine: deferred-free like the offline one.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeUnloadStreamingDiarization(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
+  sherpaonnx::JniUnloadEngine(env, g_diar_streaming, kDiarizationCodes, "streaming diarization",
+                              DIARIZATION_JNI_TAG, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
-Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeReleaseStreamingDiarization(
-    JNIEnv* env,
-    jclass /* clazz */,
-    jstring instanceId
-) {
-  const std::string instanceIdStr = sherpaonnx::JStringToUtf8(env, instanceId);
-  LOGI("nativeReleaseStreamingDiarization: id=%s", instanceIdStr.c_str());
-  std::shared_ptr<sherpaonnx::StreamingDiarizationWrapper> doomed;
-  {
-    std::lock_guard<std::mutex> lock(g_streaming_diarization_mutex);
-    auto it = g_streaming_diarization_instances.find(instanceIdStr);
-    if (it != g_streaming_diarization_instances.end()) {
-      doomed = std::move(it->second);
-      g_streaming_diarization_instances.erase(it);
-    }
-  }
-  if (doomed) {
-    doomed->release();
-  }
+Java_com_sherpaonnx_diarization_facade_SherpaOnnxDiarizationHelper_nativeShutdownAll(
+    JNIEnv* /* env */, jclass /* clazz */) {
+  const size_t offline = g_diar_offline.removeAll();
+  const size_t streaming = g_diar_streaming.removeAll();
+  LOGI("nativeShutdownAll offline=%zu streaming=%zu", offline, streaming);
 }
 
 }  // extern "C"
