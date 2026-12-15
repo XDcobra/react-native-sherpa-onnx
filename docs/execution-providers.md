@@ -340,6 +340,8 @@ const qnn = await getQnnSupport(); // probes with the QNN context-binary test mo
 
 Checks QNN (Qualcomm AI Engine Direct), Android only; iOS answers `reason: 'platform'`. The device is judged first, from the same native facts as [`getQnnDeviceInfo`](#getqnndeviceinfo): a device that is no eligible Qualcomm phone answers `canInit: false`, `hasAccelerator: false` and its device reason (`soc_unknown`, `not_qualcomm` or `unsupported_soc`, the reasons of [`probeQnnRuntime`](#probeqnnruntime)), and no QNN library is loaded. It needs a Qualcomm Snapdragon device with a Hexagon HTP, the QNN runtime libraries your app ships ([status](#qnn-status-and-runtime-libraries)) and a QNN-compatible model (an `.onnx` compiled for QNN, or a QNN context binary); without `modelBase64` the probe uses a context-binary test model. `hasAccelerator` is the answer of [`probeQnnRuntime`](#probeqnnruntime) (a backend and device can be created), not a symbol lookup. The SDK's own sessions do not select QNN; sherpa-onnx engines that have a QNN implementation use their own QNN path; this probe tests ONNX Runtime's QNN EP only.
 
+After [preparation](#prepareqnnruntimeoptions) with `libDir`, the SDK supplies the absolute `backend_path` to ONNX Runtime. A `qnn:` options file that sets `backend_type` or a different `backend_path` makes the probe fail.
+
 ---
 
 ### `getQnnDeviceInfo()`
@@ -381,18 +383,22 @@ The SoC table is native and the only one in the SDK: the device facts, a pack's 
 ### `prepareQnnRuntime(options?)`
 
 ```ts
-function prepareQnnRuntime(options?: { skelDir?: string }): Promise<QnnPrepareStatus>;
+function prepareQnnRuntime(options?: { libDir?: string; skelDir?: string }): Promise<QnnPrepareStatus>;
 ```
 
 ```ts
-const prep = await prepareQnnRuntime({ skelDir: '/data/user/0/<app>/files/qnn' }); // ok, adspLibraryPath, ...
+const prep = await prepareQnnRuntime({ libDir });
+if (!prep.ok) throw new Error(prep.message ?? prep.reason);
 ```
 
-Prepares the process for the QNN runtime, once per process. It sets `ADSP_LIBRARY_PATH` (your `skelDir`, then the app's native library directory, then the system entries; an entry already in it is not added again) and loads `libQnnHtp.so` and `libQnnSystem.so`, which then stay loaded (sherpa-onnx's own QNN code unloads its handle; the libraries register thread-exit code that crashes when the image goes away). Call it before `probeQnnRuntime` and before any QNN engine is created; it changes the process environment, so do not call it while engines are being created on other threads.
+Call this once before inspecting a QNN pack, calling `probeQnnRuntime` or `getQnnSupport`, or creating a QNN recognizer. Preparation changes the process environment, so finish it before starting engines on other threads.
 
-- On a device that is not an eligible Qualcomm phone ([`getQnnDeviceInfo`](#getqnndeviceinfo)) it does nothing and answers the device reason (`ok: false`, `reason: 'not_qualcomm'`, `adspLibraryPath: null`).
-- A missing library is `ok: false`, `reason: 'library_missing'` (`'system_library_missing'` when only `libQnnSystem.so` is missing); `adspLibraryPath` is still set. `PROVIDER_QNN_RUNTIME_FAILED` rejects when the native call itself fails, and `PROVIDER_QNN_DEVICE_INFO_FAILED` when the device check fails or answers a reason this SDK does not know (see [`getQnnDeviceInfo`](#getqnndeviceinfo)).
-- `skelDir` must be an absolute path without `;` or a line break, otherwise `PROVIDER_INVALID_REQUEST`. The DSP library `libQnnHtpV<nn>Skel.so` of this device's HTP generation must be in `skelDir`; FastRPC finds it only through this path. The app's native library directory only helps when the Skel is stored there as a file, which needs `useLegacyPackaging = true` (extracted native libraries); with the default compressed-in-APK packaging, extract the Skel to a directory of your own and pass it as `skelDir`.
+- **`libDir`** selects `libQnnHtp.so` and `libQnnSystem.so` by absolute path. Pack inspection, probes and both speech recognizers use those files. Omit it to load by name from the app's native libraries. Once a directory is selected, omitting it reuses that directory.
+- **`skelDir`** tells FastRPC where to find `libQnnHtpV<nn>Skel.so`. It defaults to `libDir`. The SDK puts the Skel directory first in `ADSP_LIBRARY_PATH` and retains the app's native library directory and system entries. If you rely on the native library directory for the Skel, it must be extracted as a file (`useLegacyPackaging = true`).
+- **One library set per process.** Repeating the same call is safe. Once either library loads, even during pack inspection or a partially successful prepare, switching directories rejects with `PROVIDER_INVALID_REQUEST`. The SDK compares canonical paths, so aliases that resolve to the same directory are accepted. Before either library loads, selecting another directory replaces the previous Skel entry.
+- **Directories** must be absolute, exist and allow searches by the app. The app needs read access to the files. Paths containing `..` segments, semicolons, NULs or line breaks reject with `PROVIDER_INVALID_REQUEST`.
+- An ineligible device returns its [device reason](#getqnndeviceinfo) without loading anything. A missing or unloadable library returns `ok: false` with `library_missing` or, if only System failed, `system_library_missing`. The SDK keeps the selected paths for retries. A failed native call rejects with `PROVIDER_QNN_RUNTIME_FAILED` and a failed device check with `PROVIDER_QNN_DEVICE_INFO_FAILED`.
+- If preparation changes the selection during a probe, pack inspection or engine pre-check, the message or `binaryInfoDetail` starts with `qnn_selection_changed:`. The reason stays `library_missing` for probes and pack inspection or `runtime_missing` for engine attempts. Wait for preparation to finish and retry.
 
 ---
 
@@ -406,7 +412,7 @@ function probeQnnRuntime(): Promise<QnnRuntimeStatus>;
 const rt = await probeQnnRuntime(); // { ok: false, reason: 'library_missing', ... } without the libraries
 ```
 
-Asks the QNN runtime itself whether a Hexagon HTP backend and device can be created: the device check, then `libQnnHtp.so`, its `QnnInterface_getProviders` entry (the only symbol the library exports), the backend, and the device (this one reaches the DSP through FastRPC and needs the Skel). It frees what it creates; the library stays loaded. The SDK's own code never ends the process on a failure here: every failure is a `reason` (`library_missing`, `symbol_missing`, `no_provider`, `backend_create_failed`, `device_create_failed`, or a device reason). This says nothing about sherpa-onnx's own QNN code, which can still end the process on an error. Call [`prepareQnnRuntime`](#prepareqnnruntimeoptions) first; a native call can also reject with `PROVIDER_QNN_RUNTIME_FAILED`, and the device check with `PROVIDER_QNN_DEVICE_INFO_FAILED` (see [`getQnnDeviceInfo`](#getqnndeviceinfo)). `buildId` is the QNN build id of the loaded runtime (record it with the pack versions you test). `getQnnSupport().hasAccelerator` is this same check.
+Asks the QNN runtime itself whether a Hexagon HTP backend and device can be created: the device check, then `libQnnHtp.so`, its `QnnInterface_getProviders` entry (the only symbol the library exports), the backend, and the device (this one reaches the DSP through FastRPC and needs the Skel). It frees what it creates; the library stays loaded. The SDK's own code never ends the process on a failure here: every failure is a `reason` (`library_missing`, `symbol_missing`, `no_provider`, `backend_create_failed`, `device_create_failed`, or a device reason). Call [`prepareQnnRuntime`](#prepareqnnruntimeoptions) first; a native call can also reject with `PROVIDER_QNN_RUNTIME_FAILED`, and the device check with `PROVIDER_QNN_DEVICE_INFO_FAILED` (see [`getQnnDeviceInfo`](#getqnndeviceinfo)). `buildId` is the QNN build id of the loaded runtime (record it with the pack versions you test). `getQnnSupport().hasAccelerator` is this same check.
 
 It tests that a device can be created, not that a model pack runs: a pack for another SoC or an older QNN version still fails.
 
@@ -418,6 +424,8 @@ It tests that a device can be created, not that a model pack runs: a pack for an
 import { setDebugQnnSimulation } from 'react-native-sherpa-onnx/diagnostics';
 await setDebugQnnSimulation({ soc: 'SM8650', manufacturer: 'QTI', api: 34 }); // null clears
 ```
+
+When you simulate `runtime`, preparation validates both directories and records the selected library paths. It skips loading the libraries and leaves `ADSP_LIBRARY_PATH` unchanged. A subsequent engine create uses the selected paths and can load real libraries. Only an actual load locks the selection. To set up the Skel path too, simulate only device facts and call `prepareQnnRuntime({ libDir })`.
 
 Test-only, in a debuggable Android app (it resolves `false` and does nothing in release builds and on iOS). It replaces the device facts every consumer reads (`getQnnDeviceInfo` and the provider pre-check of a create call), and with `runtime` the answer of `probeQnnRuntime` and `prepareQnnRuntime` (no library is touched; the result says `simulated: true`), so the Snapdragon paths of your own code run on any phone. With the SoC of a QNN pack simulated, a create with `['qnn']` passes the pre-check and really loads the QNN runtime your app ships: on a phone without a Hexagon HTP it then ends `failed` / `create_failed`, and the process stays alive. A field you leave out keeps the real value. A bad field rejects with `DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT`; `DIAGNOSTICS_QNN_SIMULATION_FAILED` is a native failure. An `api` below 31 hides the real SoC fields too, and the simulated `api` is also the API level the NNAPI pre-check reads (`os_version`) while the simulation is on. `getDebugQnnSimulation()` returns the spec in effect.
 
@@ -518,6 +526,12 @@ What works today, and what does not:
 - **Context-binary packs do not need `libQnnHtpPrepare.so`.** That library (about 80 MiB) is only for building graphs on the device.
 - **A QNN model pack is built for one SoC.** The pre-check refuses a pack for another SoC (`model_mismatch`); a pack built with a different QNN version than the runtime you ship may still fail at create.
 
+**Delivering the runtime as app assets**
+
+1. Package one set per HTP generation. Use all four files from one QAIRT release, at least **2.40.0** for the speech recognizers (the version of the prebuilt's headers). The separate ONNX Runtime QNN probe uses 2.43.1 headers and can reject a runtime that works for speech.
+2. Use `(await getQnnDeviceInfo()).htpArch` to select a set. Extract it to a versioned directory in private app storage, such as `noBackupFilesDir`. Keep the matching Stub next to `libQnnHtp.so` and `libQnnSystem.so`. QAIRT's HTP documentation (“Supported Library Use”) says QNN searches the directory containing `libQnnHtp.so` first for the Stub.
+3. Pass that directory as `libDir`. If you extract the Skel separately, pass its directory as `skelDir`. Keep the files in place for the lifetime of the process.
+
 ## Running a QNN pack
 
 A QNN pack (`sherpa-onnx-qnn-<SoC>-binary-...`, Download Manager category `Qnn`) holds QNN context binaries (`model.bin`, or `encoder.bin`, `predictor.bin`, `decoder.bin`, `joiner.bin`), `tokens.txt` and usually an `info.txt`. It runs only with the provider `qnn`, only on the SoC it was built for, and only with the QNN runtime your app ships.
@@ -526,7 +540,8 @@ A QNN pack (`sherpa-onnx-qnn-<SoC>-binary-...`, Download Manager category `Qnn`)
 import { prepareQnnRuntime } from 'react-native-sherpa-onnx/provider';
 import { createStt } from 'react-native-sherpa-onnx/stt';
 
-await prepareQnnRuntime({ skelDir }); // once per process, before the first QNN engine
+const prep = await prepareQnnRuntime({ libDir });
+if (!prep.ok) throw new Error(prep.message ?? prep.reason);
 const stt = await createStt({ modelSource: { kind: 'fs', path: packDir }, provider: ['qnn'] });
 ```
 
@@ -626,20 +641,20 @@ console.log(info.eligible ? `Snapdragon ${info.soc} (HTP ${info.htpArch})` : `no
 | --- | --- |
 | A create call rejects with `<MODULE>_PROVIDER_FAILED` (`phase: 'init'`) | Read `error.userInfo.attempts` (`reason`, `message`) and the `SherpaOnnx:ort` log line; add `'cpu'` to the list to fall back |
 | `engine.executionProvider` is `'cpu'` although `'coreml'` was listed first | The Core ML attempt did not create the engine; see `engine.providerAttempts` |
-| `PROVIDER_INVALID_REQUEST` | The `provider` option is empty, an empty list or has an empty or multi-line entry |
+| `PROVIDER_INVALID_REQUEST` | Check for empty or multi-line provider entries, an empty provider list, invalid QNN directories or an attempt to switch a loaded library set. |
 | An attempt is `options_rejected` | The options file cannot be read (use an absolute path or a `file://` URI), has a key the provider does not know, or `MLComputeUnits=CPUAndNeuralEngine` runs on iOS below 16 |
 | `canInit` false for NNAPI | Read `reason`: `os_version` below Android API 27; `no_nodes` when the model's operators are not supported; test with `modelBase64` of your actual model |
 | `canInit` false with `reason: 'no_nodes'` | The session built but the provider took no node (ONNX Runtime ran everything on cpu); the provider does not help this model |
 | `canInit` false with `reason: 'output_mismatch'` | The provider's output differs from cpu's beyond half-precision tolerance; validate the model's output on that provider before you enable it |
-| `probeQnnRuntime` says `library_missing` | Your app does not ship `libQnnHtp.so` for this ABI (arm64-v8a). The SDK ships none |
-| `probeQnnRuntime` says `device_create_failed` | Usually the DSP library `libQnnHtpV<nn>Skel.so` of this device's HTP generation was not found: ship it and pass its directory to `prepareQnnRuntime({ skelDir })` (QNN error 1008) |
+| `probeQnnRuntime` says `library_missing` | Check that `libQnnHtp.so` matches the ABI and can load from `libDir` or the app's native libraries |
+| `probeQnnRuntime` says `device_create_failed` | QNN error 1008 usually means FastRPC could not find the matching `libQnnHtpV<nn>Skel.so`. It looks in `libDir` by default. Pass `skelDir` if the Skel is elsewhere. |
 | `canInit` false for QNN | The device needs a Qualcomm Snapdragon with a Hexagon HTP and the QNN runtime libraries from your own app package; the SDK ships none. `getQnnSupport` only tests ONNX Runtime's QNN EP |
 | Provider not in `getAvailableProviders()` | The execution provider was not compiled into the ONNX Runtime build (the names are lower case: `xnnpack`, not `XnnpackExecutionProvider`) |
 | `dlopen` / missing `OrtGetApiBase` on Android | `libonnxruntime.so` must come from the `com.xdcobra.sherpa:onnxruntime` release the SDK was built against (the sherpa-onnx AAR does not ship it). Clean and rebuild so `jniLibs` refresh; see `prebuilt-download.gradle`. |
 | Core ML `hasAccelerator` false on the Simulator | The Simulator has no Neural Engine and does not predict device behaviour; test on a physical device |
 | A QNN pack is refused with `model_mismatch` | The pack is for another SoC than the device's (the message names both), the device has no Qualcomm SoC of the SDK's table, the provider is not `qnn`, or the binaries do not state their SoC |
-| A QNN pack is refused with `runtime_missing` | `libQnnSystem.so` or `libQnnHtp.so` is not in your app's package (the message has the loader's text) |
-| A QNN pack ends `create_failed` | The runtime could not create the backend or device (for example no Skel: call `prepareQnnRuntime({ skelDir })`), or the pack was built with a QNN version your runtime cannot load |
+| A QNN pack is refused with `runtime_missing` | The loader could not use `libQnnSystem.so` or `libQnnHtp.so`. Check the path and loader message |
+| A QNN pack ends `create_failed` | Check backend and device creation, the Skel in `libDir` (or the explicit `skelDir`), and the compatibility of the pack with your runtime. |
 
 **Unsupported hardware:** Rockchip RK35xx has no QNN or NNAPI acceleration; Ascend NPUs are not supported by ONNX Runtime mobile.
 
@@ -683,7 +698,7 @@ If native code fails or the app crashes but the tombstone shows only a UI/GPU th
 
 | Code | Meaning |
 | --- | --- |
-| `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call. |
+| `PROVIDER_INVALID_REQUEST` | Invalid `provider` entry or empty list, invalid QNN directory, or a request to switch QNN library sets after loading. |
 | `PROVIDER_LIST_FAILED` | Reading the available providers failed. |
 | `PROVIDER_QNN_DEVICE_INFO_FAILED` | Reading the QNN device facts failed. |
 | `PROVIDER_QNN_RUNTIME_FAILED` | Preparing the QNN runtime failed. |
