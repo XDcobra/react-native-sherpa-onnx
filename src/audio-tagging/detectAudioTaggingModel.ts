@@ -1,23 +1,12 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveFileSource } from '../detect/resolveModelInput';
+import { mapDetectResult } from '../detect/mapDetectResult';
 import { ModelCategory } from '../download/types';
 import type { QuantizationPreference } from '../download/types';
 import type { FileSource } from '../fileio/types';
-import {
-  publicLanguageHintsFromNative,
-  readPublicLanguageRows,
-} from '../model-languages';
-import {
-  isDetectionSource,
-  normalizeQuantization,
-  type AudioTaggingDetectModelResult,
-  type DetectionSource,
-} from '../types/modelDetect';
+import type { AudioTaggingDetectModelResult } from '../types/modelDetect';
 import type { AudioTaggingModelType } from './types';
-import {
-  pickDetectPaths,
-  AUDIO_TAGGING_DETECT_PATH_KEYS,
-} from '../detect/detectPathKeys';
+import { AUDIO_TAGGING_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
 export type AudioTaggingDetectOptions = {
   assetName?: string;
@@ -49,28 +38,10 @@ export async function detectAudioTaggingModel(
     options?.modelType ?? null,
     options?.quantization ?? null
   );
-  const error = typeof raw.error === 'string' ? raw.error.trim() : '';
-  const detectionSources: DetectionSource[] = [];
-  for (const sourceValue of raw.detectionSources ?? []) {
-    if (isDetectionSource(sourceValue)) detectionSources.push(sourceValue);
-  }
-  const languages = publicLanguageHintsFromNative({
-    domain: ModelCategory.AudioTagging,
-    modelType: raw.modelType,
-    rawRows: readPublicLanguageRows(raw.languages),
-  });
-  const paths = pickDetectPaths(raw.paths, AUDIO_TAGGING_DETECT_PATH_KEYS);
-  return {
-    success: raw.success,
-    isStreaming: false,
-    ...(error ? { error } : {}),
-    detectedModels: raw.detectedModels ?? [],
-    ...(raw.modelType ? { modelType: raw.modelType } : {}),
-    ...(languages.length > 0 ? { languages } : {}),
-    ...(normalizeQuantization(raw.quantization)
-      ? { quantization: normalizeQuantization(raw.quantization) }
-      : {}),
-    ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(paths ? { paths } : {}),
-  };
+  return mapDetectResult(
+    raw,
+    ModelCategory.AudioTagging,
+    AUDIO_TAGGING_DETECT_PATH_KEYS,
+    { isStreaming: false }
+  );
 }

@@ -166,6 +166,8 @@ The decode path uses FFmpeg plus a WAV fast path internally. `source` is a `File
 | Android `contentUri` with ParcelFileDescriptor | Opened via `/proc/self/fd/N` (seekable). |
 | Android `contentUri` stream (no PFD) | Copied to a decode temp and deleted after decode (not `fileio_nofd`). |
 
+Frame counts convert to whole microseconds by flooring `frames × 1,000,000 / sampleRate`.
+
 When you only need **duration** and not PCM, use [`probeAudioFileDuration`](./audio-conversion.md#probeaudiofiledurationsource) from `react-native-sherpa-onnx/audio` instead of creating an offline buffer. To read **container format and codec** from file content before decode, use [`probeAudioFileContainer`](./audio-conversion.md#probeaudiofilecontainersource).
 
 Options:

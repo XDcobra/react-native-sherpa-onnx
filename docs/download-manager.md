@@ -507,7 +507,7 @@ buildSourceFetchContext(sourceId: string, provider: SourceProvider, options?): S
 sourceFetch(url: string, ctx: SourceFetchContext, options?: SourceFetchOptions): Promise<SourceFetchResult>;
 ```
 
-`sourceFetch` applies `requestPolicy.timeoutMs` (default `DEFAULT_REQUEST_TIMEOUT_MS` = 30000 ms, `0` disables) and throws `DOWNLOAD_NETWORK_FAILED` on timeout. See [Request timeout](#request-timeout).
+`sourceFetch` applies `requestPolicy.timeoutMs` (default `DEFAULT_REQUEST_TIMEOUT_MS` = 30000 ms, `0` disables) and throws `DOWNLOAD_NETWORK_FAILED` on timeout. Aborting during a retry delay cancels it immediately and returns `DOWNLOAD_CANCELLED`. See [Request timeout](#request-timeout).
 
 ### `resolveHuggingFaceRepoDigests(repo, options?)`
 
@@ -805,7 +805,7 @@ function purgeAll(options?: {
 }): Promise<PurgeAllResult>;
 ```
 
-Deletes complete and incomplete artifacts across all categories/sources.
+Deletes complete and incomplete artifacts across the sources on disk, including source folders with no installed models. Protected model keys are skipped.
 
 ### `getProtectedKeys()`
 
@@ -851,7 +851,7 @@ Sets parallel download limit for multi-asset folder layouts.
 function checkDiskSpace(requiredBytes: number): Promise<ValidationResult>;
 ```
 
-Checks available storage with safety buffer.
+Checks free space on the app documents volume, where the SDK stores downloads, with a 20% buffer. If the filesystem query fails, the check assumes zero available bytes. Insufficient space returns `DOWNLOAD_DISK_SPACE_INSUFFICIENT`.
 
 ### `getStorageBasePath()`
 

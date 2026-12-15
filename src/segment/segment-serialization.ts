@@ -18,6 +18,9 @@ function parseTextSegment(raw: Record<string, unknown>): TextSegment {
     createdAtMs: Number(raw.createdAtMs ?? 0),
     segmentIndex: Number(raw.segmentIndex ?? 0),
     text: String(raw.text ?? ''),
+    ...(typeof raw.textTruncated === 'boolean'
+      ? { textTruncated: raw.textTruncated }
+      : {}),
     utf16Length: Number(raw.utf16Length ?? 0),
     ...(Array.isArray(raw.tokens) ? { tokens: raw.tokens.map(String) } : {}),
     ...(Array.isArray(raw.timestampsUs)
@@ -27,6 +30,8 @@ function parseTextSegment(raw: Record<string, unknown>): TextSegment {
       ? { startTimeUs: raw.startTimeUs }
       : {}),
     ...(typeof raw.lang === 'string' ? { lang: raw.lang } : {}),
+    ...(typeof raw.emotion === 'string' ? { emotion: raw.emotion } : {}),
+    ...(typeof raw.event === 'string' ? { event: raw.event } : {}),
     ...(isRecord(raw.meta) ? { meta: raw.meta } : {}),
   };
 }
@@ -85,7 +90,7 @@ export function segmentFromJson(raw: unknown): Segment {
 
 export function segmentToJson(segment: Segment): Segment {
   validateSegment(segment);
-  return segment;
+  return segmentFromJson(JSON.parse(JSON.stringify(segment)));
 }
 
 export function segmentLinkFromJson(raw: unknown): SegmentLink {

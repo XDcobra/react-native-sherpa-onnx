@@ -72,7 +72,7 @@ describe('detectPathKeys vs native PATH_TABLE', () => {
   }
 });
 
-describe('detect facades use the one picker', () => {
+describe('detect facades use the shared mapper or picker', () => {
   const facades = [
     'alignment/index.ts',
     'alignment/resolveAlignmentOnnxPath.ts',
@@ -90,15 +90,23 @@ describe('detect facades use the one picker', () => {
     'vad/engine.ts',
   ];
   for (const file of facades) {
-    it(`${file} picks through pickDetectPaths`, () => {
+    it(`${file} picks through shared detect code`, () => {
       const text = readFileSync(join(ROOT, 'src', file), 'utf8');
-      expect(text).toContain('pickDetectPaths(');
+      expect(text).toMatch(/\b(?:mapDetectResult|pickDetectPaths)\(/);
       expect(text).not.toMatch(/\bpathFromRaw\b|\breadNonEmptyPath\b/);
       expect(text).not.toContain('readNonEmptyDetectPathsMap');
       // No hand-built key list: a path read by key from the native map.
       expect(text).not.toMatch(/raw\.paths\??\.\w+/);
     });
   }
+
+  it('the shared mapper uses the one picker', () => {
+    const text = readFileSync(
+      join(ROOT, 'src/detect/mapDetectResult.ts'),
+      'utf8'
+    );
+    expect(text).toContain('pickDetectPaths(raw.paths, pathKeys)');
+  });
 
   it('the public path types are derived from the arrays', () => {
     const text = readFileSync(join(ROOT, 'src/types/modelDetect.ts'), 'utf8');

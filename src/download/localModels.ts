@@ -65,7 +65,9 @@ async function resolveInstalledSourceId(
   return defaultSourceId;
 }
 
-async function listSourceDirs(category: ModelCategory): Promise<string[]> {
+export async function listSourceDirs(
+  category: ModelCategory
+): Promise<string[]> {
   const sourcesRoot = `${getModelsBaseDir(category)}/sources`;
   if (!(await exists(sourcesRoot))) {
     return [];
