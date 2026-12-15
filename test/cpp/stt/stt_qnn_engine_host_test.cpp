@@ -10,6 +10,8 @@
 #include "sherpa-onnx-model-detect.h"
 #include "ort/CoreMlConfig.h"
 #include "ort/QnnRuntime.h"
+#include "../ort/qnn_runtime_test_utils.h"
+#include "sherpa-onnx-qnn-binary-info.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -124,6 +126,53 @@ sherpa_onnx::HostFacts Snapdragon() {
 }
 
 }  // namespace
+
+TEST(SttQnnEngine, PreparedLibrariesReachBinaryInspectionPrecheckAndRecognizer) {
+  QnnHost h;
+  sherpa_onnx_test::ScopedQnnRuntime runtime;
+  sherpa_onnx::SetHostFactsForTesting(Snapdragon());
+  const auto prepared = sherpa_onnx::PrepareQnnRuntime(runtime.Install(h.dir));
+  ASSERT_TRUE(prepared.ok) << prepared.message;
+  sherpaonnx::SttInitializeResult result;
+  const auto seen = CaptureCustom("sense_voice", QnnSet(h, sherpaonnx::SttModelKind::kSenseVoice), "qnn", &result);
+  ASSERT_EQ(seen.size(), 1u) << result.providerReport;
+  const auto& q = seen.front().model_config.sense_voice.qnn_config;
+  EXPECT_EQ(q.backend_lib, (fs::canonical(h.dir) / "libQnnHtp.so").string());
+  EXPECT_EQ(q.system_lib, (fs::canonical(h.dir) / "libQnnSystem.so").string());
+}
+
+TEST(SttQnnEngine, ConcurrentPrepareDuringBinaryInfoReadReportsSelectionChangeAndRetries) {
+  QnnHost h;
+  sherpa_onnx_test::ScopedQnnRuntime runtime;
+  const auto binary = h.Binary("model.bin");
+  runtime.PrepareBeforeNextPin(runtime.Install(h.dir));
+  const auto stale = sherpaonnx::model_detect::ReadQnnBinaryInfo(binary);
+  ASSERT_TRUE(runtime.prepared.ok) << runtime.prepared.message;
+  EXPECT_EQ(stale.status, "library_missing");
+  EXPECT_EQ(stale.detail.find("qnn_selection_changed:"), 0u);
+  const auto retry = sherpaonnx::model_detect::ReadQnnBinaryInfo(binary);
+  EXPECT_EQ(retry.status, "ok") << retry.detail;
+  EXPECT_EQ(retry.socModelId, 57u);
+}
+
+TEST(SttQnnEngine, ConcurrentPrepareDuringCreateRefusesStaleAttemptAndRetriesWithBothPaths) {
+  QnnHost h;
+  sherpa_onnx_test::ScopedQnnRuntime runtime;
+  sherpa_onnx::SetHostFactsForTesting(Snapdragon());
+  const auto paths = QnnSet(h, sherpaonnx::SttModelKind::kSenseVoice);
+  const auto options = runtime.Install(h.dir);
+  runtime.PrepareBeforeNextPin(options);
+  sherpaonnx::SttInitializeResult result;
+  EXPECT_TRUE(CaptureCustom("sense_voice", paths, "qnn", &result).empty());
+  ASSERT_TRUE(runtime.prepared.ok) << runtime.prepared.message;
+  EXPECT_NE(result.providerReport.find("runtime_missing"), std::string::npos) << result.providerReport;
+  EXPECT_NE(result.providerReport.find("qnn_selection_changed:"), std::string::npos) << result.providerReport;
+  const auto seen = CaptureCustom("sense_voice", paths, "qnn", &result);
+  ASSERT_EQ(seen.size(), 1u) << result.providerReport;
+  const auto& q = seen.front().model_config.sense_voice.qnn_config;
+  EXPECT_EQ(q.backend_lib, options.lib_dir + "/libQnnHtp.so");
+  EXPECT_EQ(q.system_lib, options.lib_dir + "/libQnnSystem.so");
+}
 
 TEST(SttQnnEngine, EveryFamilyGetsItsQnnConfigInSherpaOrder) {
   using K = sherpaonnx::SttModelKind;

@@ -3,14 +3,18 @@
 #include <dlfcn.h>
 #include <atomic>
 #include <cctype>
+#include <limits.h>
 #include <optional>
 #include <stdint.h>
 #include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <cstdio>
 #include <map>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ort/CoreMlConfig.h"
@@ -65,6 +69,16 @@ std::string JsonString(const std::string& s) {
 // later request of the same name instead of opening the library a second time.
 std::mutex g_lib_mutex;
 std::map<std::string, void*> g_libs;
+
+// Selection and dlopen share the lock. Even a single pin (including binary inspection
+// before prepare) is irreversible, so the other library must come from the same set.
+std::string g_lib_dir;
+// Only real preparation updates this. Simulation may select new libraries in the meantime.
+std::string g_adsp_skel_dir;
+std::string g_backend_name = kQnnBackendLibrary;
+std::string g_system_name = kQnnSystemLibrary;
+bool g_pinned = false;
+std::atomic<bool> g_prepared{false};
 
 // Qnn_SocModel_t ids of QnnTypes.h (QAIRT 2.40 and 2.43.1); HTP generation per upstream
 // scripts/qnn/device_info.py. The QNN_QAIRT_HEADERS block at the end checks the ids.
@@ -199,8 +213,6 @@ std::string SimulationStage() {
 }
 
 std::mutex g_probe_mutex;
-// getenv/setenv of ADSP_LIBRARY_PATH are one read-modify-write: not interleaved with each other.
-std::mutex g_env_mutex;
 
 QnnRuntimeProbe Fail(const char* reason, const std::string& message) {
   QnnRuntimeProbe p;
@@ -229,12 +241,12 @@ const char* PlatformJsonName(HostPlatform p) {
   }
 }
 
-}  // namespace
-
-void* PinQnnLibrary(const std::string& name, std::string* error) {
-  std::lock_guard<std::mutex> lock(g_lib_mutex);
+void* PinLocked(const std::string& name, std::string* error) {
   auto it = g_libs.find(name);
-  if (it != g_libs.end()) return it->second;
+  if (it != g_libs.end()) {
+    g_pinned = true;
+    return it->second;
+  }
   void* handle = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
   if (!handle) {
     if (error) {
@@ -243,38 +255,51 @@ void* PinQnnLibrary(const std::string& name, std::string* error) {
     }
     return nullptr;  // not cached: the app may add the library later
   }
+  g_pinned = true;
   g_libs[name] = handle;
   return handle;
 }
 
-namespace {
-std::mutex g_names_mutex;
-std::string g_backend_name;
-std::string g_system_name;
-std::atomic<bool> g_prepared{false};
 }  // namespace
 
+void* PinQnnLibrary(const std::string& name, std::string* error) {
+#ifdef QNN_STUB_LIB
+  if (auto hook = std::exchange(beforeQnnPinForTesting, nullptr)) hook();
+#endif
+  std::lock_guard<std::mutex> lock(g_lib_mutex);
+  // A caller may have read a name just before prepare selected a directory.
+  if (!g_lib_dir.empty() && name != g_backend_name && name != g_system_name) {
+    if (error) *error = kQnnSelectionChanged;
+    return nullptr;
+  }
+  return PinLocked(name, error);
+}
+
 std::string QnnBackendLibrary() {
-  std::lock_guard<std::mutex> lock(g_names_mutex);
-  return g_backend_name.empty() ? kQnnBackendLibrary : g_backend_name;
+  std::lock_guard<std::mutex> lock(g_lib_mutex);
+  return g_backend_name;
 }
 
 std::string QnnSystemLibrary() {
-  std::lock_guard<std::mutex> lock(g_names_mutex);
-  return g_system_name.empty() ? kQnnSystemLibrary : g_system_name;
+  std::lock_guard<std::mutex> lock(g_lib_mutex);
+  return g_system_name;
 }
 
 void SetQnnLibrariesForTesting(const std::string& backend, const std::string& system) {
-  std::lock_guard<std::mutex> lock(g_names_mutex);
-  g_backend_name = backend;
-  g_system_name = system;
+  std::lock_guard<std::mutex> lock(g_lib_mutex);
+  g_lib_dir.clear();
+  g_adsp_skel_dir.clear();
+  g_backend_name = backend.empty() ? kQnnBackendLibrary : backend;
+  g_system_name = system.empty() ? kQnnSystemLibrary : system;
+  g_pinned = false;
+  g_prepared.store(false);
 }
 
 bool PinQnnEngineLibraries(std::string* error) {
   for (const std::string& name : {QnnBackendLibrary(), QnnSystemLibrary()}) {
     std::string e;
     if (!PinQnnLibrary(name, &e)) {
-      if (error) *error = name + " cannot be loaded: " + e;
+      if (error) *error = e == kQnnSelectionChanged ? e : name + " cannot be loaded: " + e;
       return false;
     }
   }
@@ -402,15 +427,18 @@ QnnRuntimeProbe ProbeQnnRuntime(const QnnRuntimeOptions& options) {
 
   std::lock_guard<std::mutex> lock(g_probe_mutex);
   std::string error;
-  void* lib = PinQnnLibrary(options.backend_library, &error);
-  if (!lib) return Fail("library_missing", options.backend_library + " cannot be loaded: " + error);
+  const std::string name = options.backend_library.empty() ? QnnBackendLibrary() : options.backend_library;
+  void* lib = PinQnnLibrary(name, &error);
+  if (!lib) {
+    return Fail("library_missing", error == kQnnSelectionChanged ? error : name + " cannot be loaded: " + error);
+  }
 
   dlerror();  // clear a stale error: the one read below belongs to this lookup
   auto get_providers = reinterpret_cast<GetProvidersFn>(dlsym(lib, "QnnInterface_getProviders"));
   if (!get_providers) {
     const char* e = dlerror();
-    return Fail("symbol_missing", options.backend_library + " has no QnnInterface_getProviders" +
-                                      (e ? std::string(" (") + e + ")" : std::string()));
+    return Fail("symbol_missing", name + " has no QnnInterface_getProviders" +
+                                    (e ? std::string(" (") + e + ")" : std::string()));
   }
 
   const InterfaceProvider** providers = nullptr;
@@ -472,14 +500,59 @@ std::vector<std::string> SplitEntries(const std::string& s) {
   }
   return out;
 }
+
+bool ValidDirectoryPath(const std::string& dir) {
+  return !dir.empty() && dir.front() == '/' && dir.find_first_of(";\r\n") == std::string::npos &&
+         dir.find('\0') == std::string::npos && (dir + "/").find("/../") == std::string::npos;
+}
+
+// Called under g_lib_mutex. A pinned image stays mapped if its directory disappears.
+bool ResolveDirectory(std::string* dir) {
+  if (dir->empty()) return true;
+  if (!ValidDirectoryPath(*dir)) return false;
+  while (dir->size() > 1 && dir->back() == '/') dir->pop_back();
+  if (g_pinned && *dir == g_lib_dir) return true;
+  struct stat st {};
+  char resolved[PATH_MAX];
+  if (stat(dir->c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || access(dir->c_str(), X_OK) != 0 ||
+      !realpath(dir->c_str(), resolved)) {
+    return false;
+  }
+  *dir = resolved;
+  // A symlink target can itself contain an ADSP_LIBRARY_PATH separator.
+  return ValidDirectoryPath(*dir);
+}
+
+// Bind mounts can expose the same app directory under different realpath strings.
+// Keep the original library paths when the OS confirms both names identify the same directory.
+bool SameDirectory(const std::string& a, const std::string& b) {
+  if (a.empty() || b.empty() || a.front() != '/' || b.front() != '/') return false;
+  if (a == b) return true;
+  struct stat left {}, right {};
+  return stat(a.c_str(), &left) == 0 && S_ISDIR(left.st_mode) && stat(b.c_str(), &right) == 0 &&
+         left.st_dev == right.st_dev && left.st_ino == right.st_ino;
+}
 }  // namespace
 
 std::string ComposeAdspLibraryPath(const std::string& skel_dir, const std::string& native_library_dir,
-                                   const char* existing) {
-  std::vector<std::string> old_entries = SplitEntries(existing ? existing : "");
-  if (old_entries.empty()) {
-    old_entries = {"/odm/lib/rfsa/adsp", "/vendor/lib/rfsa/adsp", "/system/lib/rfsa/adsp",
-                   "/system/vendor/lib/rfsa/adsp", "/dsp"};
+                                   const char* existing, bool skel_first, const std::string& previous_skel) {
+  std::vector<std::string> entries = SplitEntries(existing ? existing : "");
+  if (entries.empty()) {
+    entries = {"/odm/lib/rfsa/adsp", "/vendor/lib/rfsa/adsp", "/system/lib/rfsa/adsp",
+               "/system/vendor/lib/rfsa/adsp", "/dsp"};
+  }
+  // Promote the selected Skel once, removing stale entries and aliases. A Skel-only
+  // call keeps the position of an existing entry.
+  std::vector<std::string> old_entries;
+  bool found_skel = false;
+  for (const std::string& entry : entries) {
+    if (skel_first && entry == previous_skel) continue;
+    if (SameDirectory(entry, skel_dir)) {
+      if (!skel_first && !found_skel) old_entries.push_back(skel_dir);
+      found_skel = true;
+    } else {
+      old_entries.push_back(entry);
+    }
   }
   std::vector<std::string> out;
   auto add = [&](const std::string& dir) {
@@ -493,7 +566,7 @@ std::string ComposeAdspLibraryPath(const std::string& skel_dir, const std::strin
     out.push_back(dir);
   };
   add(skel_dir);
-  add(native_library_dir);
+  if (!SameDirectory(native_library_dir, skel_dir)) add(native_library_dir);
   out.insert(out.end(), old_entries.begin(), old_entries.end());
   std::string joined;
   for (const std::string& e : out) {
@@ -506,6 +579,51 @@ std::string ComposeAdspLibraryPath(const std::string& skel_dir, const std::strin
 QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options) {
   QnnPrepareResult r;
   const std::string sim = SimulationStage();
+  std::lock_guard<std::mutex> lock(g_lib_mutex);
+  std::string dir = options.lib_dir.empty() ? g_lib_dir : options.lib_dir;
+  std::string skel = options.skel_dir;
+  if (!ResolveDirectory(&dir) || !ResolveDirectory(&skel)) {
+    r.reason = "invalid_request";
+    r.message = "libDir and skelDir must be searchable absolute directories without traversal";
+    return r;
+  }
+  if (SameDirectory(dir, g_lib_dir)) dir = g_lib_dir;
+  if (g_pinned && dir != g_lib_dir) {
+    r.reason = "invalid_request";
+    r.message = "Only one QNN library set can be loaded per process";
+    return r;
+  }
+
+  // Construct both paths before publishing either, including for a simulated prepare.
+  const bool selecting = dir != g_lib_dir;
+  std::string backend, system;
+  if (selecting) {
+    const std::string prefix = dir == "/" ? dir : dir + "/";
+    backend = prefix + kQnnBackendLibrary;
+    system = prefix + kQnnSystemLibrary;
+  }
+  if (sim.empty()) {
+    if (skel.empty() || SameDirectory(skel, dir)) skel = dir;
+    const char* existing = getenv("ADSP_LIBRARY_PATH");
+    r.adsp_library_path = ComposeAdspLibraryPath(skel, options.native_library_dir, existing,
+                                                !dir.empty(), g_adsp_skel_dir);
+    if ((!existing || r.adsp_library_path != existing) &&
+        setenv("ADSP_LIBRARY_PATH", r.adsp_library_path.c_str(), 1) != 0) {
+      r.adsp_library_path.clear();
+      r.reason = "adsp_path_failed";
+      r.message = "ADSP_LIBRARY_PATH could not be set";
+      return r;
+    }
+    g_adsp_skel_dir.swap(skel);
+    LogInfo("QNN: ADSP_LIBRARY_PATH=%s", r.adsp_library_path);
+  }
+
+  // A failed load keeps the selected paths. Only an actual pin makes them immutable.
+  if (selecting) {
+    g_lib_dir.swap(dir);
+    g_backend_name.swap(backend);
+    g_system_name.swap(system);
+  }
   if (!sim.empty()) {
     r.simulated = true;
     r.ok = !IsPrepareFailure(sim);
@@ -518,31 +636,18 @@ QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options) {
     return r;
   }
 
-  std::string path;
-  {
-    std::lock_guard<std::mutex> lock(g_env_mutex);
-    path = ComposeAdspLibraryPath(options.skel_dir, options.native_library_dir, getenv("ADSP_LIBRARY_PATH"));
-    if (setenv("ADSP_LIBRARY_PATH", path.c_str(), 1) != 0) {
-      r.reason = "adsp_path_failed";
-      r.message = "ADSP_LIBRARY_PATH could not be set";
-      return r;
-    }
-  }
-  r.adsp_library_path = path;
-  LogInfo("QNN: ADSP_LIBRARY_PATH=%s", path);
-
   std::string error;
-  r.backend_loaded = PinQnnLibrary(options.backend_library, &error) != nullptr;
+  r.backend_loaded = PinLocked(g_backend_name, &error) != nullptr;
   std::string system_error;
-  r.system_loaded = PinQnnLibrary(options.system_library, &system_error) != nullptr;
+  r.system_loaded = PinLocked(g_system_name, &system_error) != nullptr;
   if (!r.backend_loaded) {
     r.reason = "library_missing";
-    r.message = options.backend_library + " cannot be loaded: " + error;
+    r.message = g_backend_name + " cannot be loaded: " + error;
     return r;
   }
   if (!r.system_loaded) {
     r.reason = "system_library_missing";
-    r.message = options.system_library + " cannot be loaded: " + system_error;
+    r.message = g_system_name + " cannot be loaded: " + system_error;
     return r;
   }
   r.ok = true;

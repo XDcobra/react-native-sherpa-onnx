@@ -19,6 +19,7 @@ const SOURCES = [
   'ios/detect',
   'src/download/catalogHints.ts',
   'src/download/catalogDetectCategories.ts',
+  'src/download/qnnRelease.ts',
 ];
 
 function files(path: string): string[] {
@@ -44,9 +45,8 @@ function digest(): string {
 }
 
 const EXPECTED = {
-  revision: 15,
-  // The removed metadata lookup branch was unreachable with the supported ORT builds.
-  digest: '6430b631cb4409465c3f7de855370f7438a36fe2b8084aa0252bc0659df17707',
+  revision: 16,
+  digest: '1d337140be6f8fd824c6b07ae20b9644f2566fba0d8a34a5ffe7379f1e4544cb',
 };
 
 describe('catalog derivation revision', () => {

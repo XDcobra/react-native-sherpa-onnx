@@ -6,7 +6,7 @@ import {
 import {
   deleteModel,
   listDownloadedModels,
-  listSourceDirs,
+  listInstalledSourceIds,
 } from './localModels';
 import {
   deleteIncompleteExtraction,
@@ -63,7 +63,23 @@ export async function purgeAll(opts?: {
         makeModelOperationKey(ModelCategory.LanguageId, modelId, sourceId)
       ));
 
-  for (const category of categories) {
+  let qnnFailure: { error: unknown } | undefined;
+
+  async function runPhase(run: (category: ModelCategory) => Promise<void>) {
+    for (const category of categories) {
+      if (category !== ModelCategory.Qnn) {
+        await run(category);
+      } else if (!qnnFailure) {
+        try {
+          await run(category);
+        } catch (error) {
+          qnnFailure = { error };
+        }
+      }
+    }
+  }
+
+  await runPhase(async (category) => {
     const downloaded = await listDownloadedModels(category);
 
     for (const model of downloaded) {
@@ -76,11 +92,10 @@ export async function purgeAll(opts?: {
       await deleteModel(category, model.id, sourceId);
       result.deletedComplete += 1;
     }
-  }
+  });
 
-  for (const category of categories) {
-    for (const dir of await listSourceDirs(category)) {
-      const sourceId = dir.replace(/\/+$/, '').split('/').pop();
+  await runPhase(async (category) => {
+    for (const sourceId of await listInstalledSourceIds(category)) {
       if (
         !sourceId ||
         sanitizeSourceId(sourceId) !== sourceId ||
@@ -111,6 +126,9 @@ export async function purgeAll(opts?: {
           state.modelId,
           effectiveSourceId
         );
+        if (category === ModelCategory.Qnn) {
+          await deleteModel(category, state.modelId, effectiveSourceId);
+        }
         result.deletedIncompleteDownloads += 1;
       }
       const extractions = await getIncompleteExtractions(category, {
@@ -149,10 +167,14 @@ export async function purgeAll(opts?: {
           // non-fatal
         }
 
+        if (category === ModelCategory.Qnn) {
+          await deleteModel(category, extraction.modelId, effectiveSourceId);
+        }
         result.deletedIncompleteExtractions += 1;
       }
     }
-  }
+  });
 
+  if (qnnFailure) throw qnnFailure.error;
   return result;
 }

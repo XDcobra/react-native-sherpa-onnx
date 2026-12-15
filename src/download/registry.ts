@@ -1,6 +1,6 @@
 import { readTextFileOrNull, writeTextFile } from '../fileio/textFile';
 import { CATALOG_DERIVATION_REVISION } from './catalogDerivation';
-import { rederiveCatalogFields } from './catalogHints';
+import { deriveQnnRelease, rederiveCatalogFields } from './catalogHints';
 import { CACHE_TTL_MINUTES } from './constants';
 import { emitModelsListUpdated } from './downloadEvents';
 import { filterLanguageIdWhisperModels } from './languageIdWhisper';
@@ -100,7 +100,7 @@ function toModelMeta(
     return null;
   }
 
-  return {
+  return deriveQnnRelease(sourceModel.category, {
     id: sourceModel.id,
     displayName: sourceModel.displayName,
     sourceId,
@@ -116,7 +116,7 @@ function toModelMeta(
     isStreaming: sourceModel.isStreaming,
     supportsQnn: sourceModel.supportsQnn,
     isHardwareSpecificUnsupported: sourceModel.isHardwareSpecificUnsupported,
-  };
+  });
 }
 
 function toRequestPolicy(options?: RefreshModelsOptions): RequestPolicy {

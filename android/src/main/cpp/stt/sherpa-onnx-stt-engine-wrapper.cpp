@@ -134,13 +134,12 @@ bool CreateOfflineRecognizer(sherpa_onnx::cxx::OfflineRecognizerConfig& config, 
             [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
                 config.model_config.provider = step.engine_provider;
                 const bool qnnAttempt = qnnSet && step.engine_provider == "qnn";
-                if (qnnSet) {
-                    // Per attempt: the config object is reused across attempts.
-                    SetQnnHtpPerfMode(kind, qnnAttempt && sherpa_onnx::QnnEngineOptionsOf(step).htp_perf_mode,
+                if (qnnAttempt) {
+                    if (!sherpa_onnx::PinQnnEngineLibraries(error)) return false;
+                    // Read both library names only after the pre-check has pinned the set.
+                    ApplyQnnModelConfig(kind, qnn, &config.model_config);
+                    SetQnnHtpPerfMode(kind, sherpa_onnx::QnnEngineOptionsOf(step).htp_perf_mode,
                                       &config.model_config);
-                }
-                if (qnnAttempt && !sherpa_onnx::PinQnnEngineLibraries(error)) {
-                    return false;
                 }
                 SHERPAONNX_STT_CAPTURE_CONFIG(config);
                 SHERPAONNX_INJECT_OOM("stt", kInit);
@@ -237,8 +236,6 @@ SttInitializeResult SttWrapper::createFromPaths(SttModelKind kind, const SttMode
         LOGE("%s", result.error.c_str());
         return result;
     }
-    // QNN context binaries: the family's qnn_config; the ONNX slots stay empty.
-    ApplyQnnModelConfig(kind, paths.qnn, &config.model_config);
 
     pImpl->qwen3_hotwords_csv.clear();
     if (kind == SttModelKind::kQwen3Asr && opts.qwen3Asr &&

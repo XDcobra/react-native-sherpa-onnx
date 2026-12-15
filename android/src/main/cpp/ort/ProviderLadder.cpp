@@ -147,6 +147,7 @@ PrecheckResult PrecheckQnn(const ProviderSpec& spec, const EngineTraits& engine,
   const QnnTargetFacts target = engine.model.qnn_target ? engine.model.qnn_target() : QnnTargetFacts{};
   if (target.status == "library_missing" || target.status == "symbol_missing" ||
       target.status == "no_provider") {
+    if (target.detail == kQnnSelectionChanged) return Unavailable("runtime_missing", target.detail);
     return Unavailable("runtime_missing", "The QNN runtime is not usable in this app (" + QnnSystemLibrary() +
                                               ": " + target.detail + ")");
   }
@@ -169,6 +170,7 @@ PrecheckResult PrecheckQnn(const ProviderSpec& spec, const EngineTraits& engine,
   }
   std::string load_error;
   if (!PinQnnLibrary(QnnBackendLibrary(), &load_error)) {
+    if (load_error == kQnnSelectionChanged) return Unavailable("runtime_missing", load_error);
     return Unavailable("runtime_missing",
                        "The QNN runtime is not usable in this app (" + QnnBackendLibrary() + ": " + load_error + ")");
   }

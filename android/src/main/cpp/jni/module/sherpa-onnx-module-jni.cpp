@@ -12,6 +12,7 @@
 #include <string>
 #include <optional>
 
+#include "jni/jni_native_guard.h"
 #include "jni/jni_utf8.h"
 #include "ort/ProviderProbe.h"
 #include "ort/QnnRuntime.h"
@@ -106,18 +107,30 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeProvider(
 // Probe: {"ok","reason","message"?,"buildId"?,"simulated"}.
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_SherpaOnnxModule_nativeProbeQnnRuntime(JNIEnv* env, jobject /* this */) {
-  return sherpaonnx::NewJStringUtf8(env, sherpa_onnx::ProbeQnnRuntime().ToJson());
+  jstring result = nullptr;
+  sherpaonnx::JniGuardNativeRun(env, "probeQnnRuntime", [&] {
+    result = sherpaonnx::NewJStringUtf8(env, sherpa_onnx::ProbeQnnRuntime().ToJson());
+  });
+  return result;
 }
 
 // Prepare: sets ADSP_LIBRARY_PATH (skelDir and the app's native library dir first) and loads the
 // QNN libraries for the rest of the process.
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_SherpaOnnxModule_nativePrepareQnnRuntime(
-    JNIEnv* env, jobject /* this */, jstring j_skel_dir, jstring j_native_library_dir) {
-  sherpa_onnx::QnnPrepareOptions options;
-  if (auto v = sherpaonnx::OptionalJStringToUtf8(env, j_skel_dir)) options.skel_dir = *v;
-  if (auto v = sherpaonnx::OptionalJStringToUtf8(env, j_native_library_dir)) options.native_library_dir = *v;
-  return sherpaonnx::NewJStringUtf8(env, sherpa_onnx::PrepareQnnRuntime(options).ToJson());
+    JNIEnv* env, jobject /* this */, jstring j_skel_dir, jstring j_lib_dir, jstring j_native_library_dir) {
+  jstring result = nullptr;
+  sherpaonnx::JniGuardNativeRun(env, "prepareQnnRuntime", [&] {
+    sherpa_onnx::QnnPrepareOptions options;
+    options.lib_dir = sherpaonnx::JStringToUtf8(env, j_lib_dir);
+    if (env->ExceptionCheck()) return;
+    options.skel_dir = sherpaonnx::JStringToUtf8(env, j_skel_dir);
+    if (env->ExceptionCheck()) return;
+    options.native_library_dir = sherpaonnx::JStringToUtf8(env, j_native_library_dir);
+    if (env->ExceptionCheck()) return;
+    result = sherpaonnx::NewJStringUtf8(env, sherpa_onnx::PrepareQnnRuntime(options).ToJson());
+  });
+  return result;
 }
 
 // Debug-only QNN simulation of the device facts and of the two calls above ("" clears):

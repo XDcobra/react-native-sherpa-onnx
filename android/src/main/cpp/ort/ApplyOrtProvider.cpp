@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ort/OrtProviderLog.h"
+#include "ort/QnnRuntime.h"
 
 #if defined(__has_include)
 #if __has_include(<onnxruntime/core/session/onnxruntime_c_api.h>)
@@ -516,7 +517,20 @@ bool AppendQnnForProbe(const OrtApi* api, OrtSessionOptions* options, const OrtP
       api->ReleaseStatus(s);
     }
   }
-  return AppendWithKeys(api, options, "QNN", attempt.ep_options, error);
+  if (QnnBackendLibrary() == kQnnBackendLibrary) {
+    return AppendWithKeys(api, options, "QNN", attempt.ep_options, error);
+  }
+  // ORT also locates libQnnSystem.so relative to backend_path. backend_type
+  // would select a bare name and is mutually exclusive with backend_path.
+  if (!PinQnnEngineLibraries(error)) return false;
+  const std::string backend = QnnBackendLibrary();
+  OrtOptionMap keys = attempt.ep_options;
+  const auto path = keys.emplace("backend_path", backend).first;
+  if (keys.count("backend_type") || path->second != backend) {
+    *error = "QNN provider options conflict with the prepared runtime in " + backend;
+    return false;
+  }
+  return AppendWithKeys(api, options, "QNN", keys, error);
 }
 
 int LogOrtSessionPlacement(const OrtApi* api, const OrtSession* session,

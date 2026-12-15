@@ -33,6 +33,7 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.alignment.facade.SherpaOnnxAlignmentHelper
 import com.sherpaonnx.archive.core.SherpaOnnxExtractionNotificationHelper
 import com.sherpaonnx.archive.facade.SherpaOnnxArchiveHelper
+import com.sherpaonnx.download.QnnStorage
 import com.sherpaonnx.assets.facade.SherpaOnnxAssetHelper
 import com.sherpaonnx.download.ForegroundDownloader
 import com.sherpaonnx.audiotagging.facade.SherpaOnnxAudioTaggingHelper
@@ -71,6 +72,19 @@ import org.json.JSONObject
 class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   NativeSherpaOnnxSpec(reactContext) {
 
+  override fun getTypedExportedConstants(): Map<String, Any> =
+    mapOf("noBackupDir" to QnnStorage.noBackupDir(reactApplicationContext.noBackupFilesDir).absolutePath)
+
+  override fun renameQnnStorageEntry(relativePath: String, promise: Promise) {
+    runDetect(promise, "DOWNLOAD_QNN_STORAGE_RENAME_FAILED") {
+      QnnStorage.renameEntry(
+        reactApplicationContext.filesDir,
+        reactApplicationContext.noBackupFilesDir,
+        relativePath,
+      )
+      promise.resolve(null)
+    }
+  }
 
   private val memoryPressureMonitor =
     com.sherpaonnx.memory.MemoryPressureMonitor(reactContext)
@@ -699,17 +713,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * app's native library directory, then the system entries) and the Qualcomm libraries kept
    * loaded. The device is not judged here (JS does that first). A missing library is a result.
    */
-  override fun prepareQnnRuntime(skelDir: String?, promise: Promise) {
-    val skel = try {
-      com.sherpaonnx.provider.QnnRuntime.skelDirOrNull(skelDir)
-    } catch (e: IllegalArgumentException) {
-      promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
-      return
-    }
+  override fun prepareQnnRuntime(skelDir: String?, libDir: String?, promise: Promise) {
     runDetect(promise, "PROVIDER_QNN_RUNTIME_FAILED") {
       try {
-        val json = nativePrepareQnnRuntime(skel, reactApplicationContext.applicationInfo.nativeLibraryDir)
-        promise.resolve(qnnRuntimeResultToMap(com.sherpaonnx.provider.QnnRuntime.parse(json)))
+        val json = nativePrepareQnnRuntime(
+          com.sherpaonnx.provider.QnnRuntime.directoryOrNull("skelDir", skelDir),
+          com.sherpaonnx.provider.QnnRuntime.directoryOrNull("libDir", libDir),
+          reactApplicationContext.applicationInfo.nativeLibraryDir,
+        )
+        promise.resolve(qnnRuntimeResultToMap(com.sherpaonnx.provider.QnnRuntime.parsePrepare(json)))
+      } catch (e: IllegalArgumentException) {
+        promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
       } catch (e: Exception) {
         android.util.Log.e(NAME, "prepareQnnRuntime failed", e)
         promise.reject("PROVIDER_QNN_RUNTIME_FAILED", "Failed to prepare the QNN runtime: ${e.message}", e)
@@ -9576,7 +9590,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     private external fun nativeProbeQnnRuntime(): String
 
     @JvmStatic
-    private external fun nativePrepareQnnRuntime(skelDir: String?, nativeLibraryDir: String?): String
+    private external fun nativePrepareQnnRuntime(skelDir: String?, libDir: String?, nativeLibraryDir: String?): String
 
     @JvmStatic
     private external fun nativeSetQnnSimulation(spec: String): String

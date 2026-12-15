@@ -1,4 +1,5 @@
 import { sdkError } from '../sdkError';
+import type { QnnRelease } from './qnnRelease';
 import { DOWNLOAD_ERROR_CODES, type DownloadErrorCode } from './sources/errors';
 import type { SourceAssetEntry, SourceAssetLayout } from './sources/types';
 
@@ -63,6 +64,8 @@ export type ModelMeta = {
   isStreaming?: boolean;
   /** QNN binary ASR pack (ModelCategory.Qnn only). */
   supportsQnn?: boolean;
+  /** Target stated by the QNN archive name. The create pre-check verifies the files. */
+  qnnRelease?: QnnRelease;
   /** RKNN/Ascend/CANN etc.; excluded from generic STT catalog surfaces. */
   isHardwareSpecificUnsupported?: boolean;
 };

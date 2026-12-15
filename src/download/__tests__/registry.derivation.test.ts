@@ -79,6 +79,7 @@ beforeEach(() => {
   mockFiles.clear();
   jest.clearAllMocks();
   clearMemoryCacheForCategory(ModelCategory.Stt);
+  clearMemoryCacheForCategory(ModelCategory.Qnn);
   mockDetect.mockImplementation(async (inputs: unknown[]) =>
     inputs.map(() => ({
       matched: true,
@@ -93,6 +94,34 @@ beforeEach(() => {
 });
 
 describe('catalog cache derivation revision', () => {
+  it('adds a QNN release hint to an old cache even when native detect fails', async () => {
+    const cachePath = getCachePath(ModelCategory.Qnn, SOURCE);
+    const id = 'sherpa-onnx-qnn-SM8450-binary-5-seconds-model';
+    mockFiles.set(
+      cachePath,
+      JSON.stringify({
+        lastUpdated: STAMP,
+        derivationRevision: CATALOG_DERIVATION_REVISION - 1,
+        models: [
+          { ...entry(id), category: ModelCategory.Qnn, supportsQnn: true },
+        ],
+      })
+    );
+    mockDetect.mockRejectedValueOnce(new Error('native detect unavailable'));
+
+    const [model] = await listModels(ModelCategory.Qnn, { source: SOURCE });
+    expect(model?.qnnRelease).toEqual({
+      soc: 'SM8450',
+      windowSec: 5,
+      streaming: false,
+      stem: 'model',
+    });
+    await flush();
+    expect(JSON.parse(mockFiles.get(cachePath)!).models[0].qnnRelease).toEqual(
+      model?.qnnRelease
+    );
+  });
+
   it('derives a cache without a revision once and writes it back', async () => {
     writeCache();
     const [model] = await listModels(ModelCategory.Stt, { source: SOURCE });

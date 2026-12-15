@@ -10,7 +10,6 @@ import {
   exists,
   mkdir,
   moveFile,
-  readDir,
   readFile,
   stat,
   writeFile,
@@ -46,11 +45,14 @@ import {
   getArchivePath,
   getDownloadStatePath,
   getModelDir,
+  getModelSourceDir,
   getReadyMarkerPath,
-  getSourceModelsBaseDir,
   ACTIVE_TEMP_DIR_TOKEN,
   getTempModelDir,
+  listSourceStorageNames,
+  rebaseStoredModelPath,
 } from './paths';
+import { ensureQnnStorage } from './qnnStorage';
 import { resolveSourceIdForCategory } from './sourceResolution';
 import { runPostDownloadProcessing } from './postDownloadProcessing';
 import { getArchiveBytes } from './modelBytes';
@@ -424,6 +426,7 @@ async function downloadModelOnce(
     throw createAbortError();
   }
 
+  await ensureQnnStorage(category);
   const model = await getModelById(category, id, {
     source: requestedSourceId,
   });
@@ -450,7 +453,7 @@ async function downloadModelOnce(
     );
   }
 
-  const baseDir = getSourceModelsBaseDir(category, sourceId);
+  const baseDir = getModelSourceDir(category, id, sourceId);
   await mkdir(baseDir);
 
   const downloadPath = getArchivePath(
@@ -844,7 +847,7 @@ function scopedDownloadPath(
   state: DownloadStateFile & { archivePath?: string }
 ): string {
   const saved = state.downloadPath ?? state.archivePath;
-  const prefix = getSourceModelsBaseDir(category, sourceId) + '/';
+  const prefix = getModelSourceDir(category, modelId, sourceId) + '/';
   const isLocalFile = (path: string) =>
     path.startsWith(prefix) &&
     path
@@ -854,7 +857,10 @@ function scopedDownloadPath(
         (part) =>
           part !== '' && part !== '.' && part !== '..' && !part.includes('\\')
       );
-  if (typeof saved === 'string' && isLocalFile(saved)) return saved;
+  if (typeof saved === 'string') {
+    const path = rebaseStoredModelPath(category, modelId, sourceId, saved);
+    if (isLocalFile(path)) return path;
+  }
 
   const archive = getArchivePath(
     category,
@@ -876,16 +882,9 @@ async function listDownloadStateModelIds(
   category: ModelCategory,
   sourceId: string
 ): Promise<string[]> {
-  const baseDir = getSourceModelsBaseDir(category, sourceId);
-  if (!(await exists(baseDir))) {
-    return [];
-  }
-
-  const entries = await readDir(baseDir);
   const ids: string[] = [];
 
-  for (const entry of entries) {
-    const name = entry.name;
+  for (const name of await listSourceStorageNames(category, sourceId)) {
     if (
       !name.startsWith(DOWNLOAD_STATE_PREFIX) ||
       !name.endsWith(DOWNLOAD_STATE_SUFFIX)
@@ -913,6 +912,7 @@ export async function getIncompleteDownloads(
   category: ModelCategory,
   options?: { source?: string | 'default' }
 ): Promise<IncompleteDownload[]> {
+  await ensureQnnStorage(category);
   const statesByModelId = new Map<string, InterruptedDownload>();
 
   const sourceId = resolveSourceIdForCategory(category, options?.source);
@@ -1060,6 +1060,7 @@ export async function resumeDownload(
     throw createAbortError();
   }
 
+  await ensureQnnStorage(category);
   const failed = await readFailedDownload(category, id, sourceId);
   if (failed?.retryFrom === 'finish') {
     return finishInstallFromKept(failed, opts);
@@ -1124,6 +1125,7 @@ export async function deleteIncompleteDownload(
   id: string,
   source = 'default'
 ): Promise<void> {
+  await ensureQnnStorage(category);
   const sourceId = resolveSourceIdForCategory(category, source);
   const taskId = makeDownloadTaskId(category, id, sourceId);
 

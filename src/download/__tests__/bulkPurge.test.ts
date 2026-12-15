@@ -13,6 +13,9 @@ import { makeModelOperationKey } from '../activeModelOperations';
 import { removeFileTree } from '../removeFileTree';
 import { ModelCategory } from '../types';
 
+jest.mock('../../NativeSherpaOnnx', () => ({
+  getConstants: () => ({ noBackupDir: '/protected/sherpa-onnx' }),
+}));
 jest.mock('../removeFileTree', () => ({ removeFileTree: jest.fn() }));
 jest.mock('../downloadTask', () => ({
   deleteIncompleteDownload: jest.fn(),

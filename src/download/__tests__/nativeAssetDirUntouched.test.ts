@@ -146,6 +146,7 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
 jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
+    getConstants: () => ({ noBackupDir: '/protected/sherpa-onnx' }),
     // The SDK's one delete (never follows links); a missing path is fine, like mockRemove.
     removeFileTree: jest.fn(async (p: string) => mockRemove(p)),
   },

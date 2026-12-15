@@ -143,8 +143,7 @@ static bool applyOnlineModelPathsToConfig(
       error = "Streaming STT " + modelType + " has no QNN path (QNN streaming models are transducers)";
       return false;
     }
-    // The ONNX slots stay empty: sherpa-onnx selects its QNN implementation by the context binaries.
-    ApplyQnnModelConfig(kind, qnn, &config.model_config);
+    // Leave the ONNX slots empty. The QNN attempt fills the context binary config.
     return true;
   }
   if (modelType == "transducer") {
@@ -248,14 +247,12 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
         config.model_config.provider = step.engine_provider;
         const bool qnnAttempt = qnnSet && step.engine_provider == "qnn";
-        if (qnnSet) {
-          // Per attempt: the config object is reused across attempts.
-          SetQnnHtpPerfMode(onlineKind,
-                            qnnAttempt && sherpa_onnx::QnnEngineOptionsOf(step).htp_perf_mode,
+        if (qnnAttempt) {
+          if (!sherpa_onnx::PinQnnEngineLibraries(error)) return false;
+          // Read both library names only after the pre-check has pinned the set.
+          ApplyQnnModelConfig(onlineKind, qnn, &config.model_config);
+          SetQnnHtpPerfMode(onlineKind, sherpa_onnx::QnnEngineOptionsOf(step).htp_perf_mode,
                             &config.model_config);
-        }
-        if (qnnAttempt && !sherpa_onnx::PinQnnEngineLibraries(error)) {
-          return false;
         }
         SHERPAONNX_STT_CAPTURE_ONLINE_CONFIG(config, encoderChunkFrames);
         SHERPAONNX_INJECT_OOM("stt", kInit);

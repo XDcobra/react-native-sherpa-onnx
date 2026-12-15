@@ -9,7 +9,7 @@
 // and, unlike sherpa-onnx's own QNN code, reports every failure as a value: it never exits.
 //
 // The Qualcomm libraries are not part of this SDK (licence). The app ships them; the SDK loads
-// them by name (libQnnHtp.so, libQnnSystem.so) and keeps them loaded for the rest of the process:
+// them by name or absolute path and keeps them loaded for the rest of the process:
 // sherpa-onnx's QnnBackend dlcloses its own handle, and the libraries register thread-exit
 // destructors that crash when the image is unmapped (same reason as ort/AcceleratorProbe.h).
 //
@@ -27,6 +27,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#ifdef QNN_STUB_LIB
+#include <functional>
+#endif
 #include <string>
 #include <string_view>
 
@@ -35,20 +38,29 @@ namespace sherpa_onnx {
 struct HostFacts;
 
 // The library names every QNN user of the SDK loads (the prepare call, the probe, the binary-info
-// reader and the engines' qnn_config): the app ships them, the SDK never names a path.
+// reader and the engines' qnn_config). Prepare can select an app directory for both.
 inline constexpr const char* kQnnBackendLibrary = "libQnnHtp.so";
 inline constexpr const char* kQnnSystemLibrary = "libQnnSystem.so";
 
-// The one loader of the QNN libraries: dlopen by name once, keep the handle for the rest of the
+// Keep existing public reasons, but distinguish a stale name from a loader failure.
+inline constexpr const char* kQnnSelectionChanged =
+    "qnn_selection_changed: QNN preparation changed the library selection. Retry after preparation finishes.";
+
+#ifdef QNN_STUB_LIB
+// Host tests can pause a consumer after it reads the name and before it takes the pin lock.
+inline thread_local std::function<void()> beforeQnnPinForTesting;
+#endif
+
+// The one loader of the QNN libraries: dlopen once, keep the handle for the rest of the
 // process (never dlclosed; see above). A failure is not cached (the app may add the library later)
 // and `error` gets dlerror(). Thread safe.
 void* PinQnnLibrary(const std::string& name, std::string* error);
 
 // The names the engines and the binary-info reader load: kQnnBackendLibrary / kQnnSystemLibrary,
-// or what a host test set (stubs). The engines' qnn_config takes exactly these.
+// or their absolute paths in the directory selected by PrepareQnnRuntime.
 std::string QnnBackendLibrary();
 std::string QnnSystemLibrary();
-// Test hook: "" restores a default.
+// Test hook: reset the process selection and prepared flag. "" restores a default.
 void SetQnnLibrariesForTesting(const std::string& backend, const std::string& system);
 
 // Pins both QNN libraries for an engine about to be created with them (sherpa-onnx dlcloses its
@@ -107,8 +119,8 @@ struct QnnRuntimeProbe {
 };
 
 struct QnnRuntimeOptions {
-  // dlopen name or path of the HTP backend library.
-  std::string backend_library = kQnnBackendLibrary;
+  // Host test override. By default use the process selection.
+  std::string backend_library;
 };
 
 // getProviders -> backendCreate -> deviceCreate -> backendGetBuildId, then everything is freed
@@ -120,14 +132,15 @@ struct QnnPrepareOptions {
   std::string skel_dir;
   // The app's native library directory (ApplicationInfo.nativeLibraryDir); may be empty.
   std::string native_library_dir;
-  std::string backend_library = kQnnBackendLibrary;
-  std::string system_library = kQnnSystemLibrary;
+  // App directory for both libraries. Also the default skel_dir. Empty reuses the
+  // process selection (initially the two bare names).
+  std::string lib_dir;
 };
 
 struct QnnPrepareResult {
   // The backend library is loaded and ADSP_LIBRARY_PATH is set.
   bool ok = false;
-  // ok | library_missing | system_library_missing | adsp_path_failed
+  // ok | library_missing | system_library_missing | adsp_path_failed | invalid_request
   std::string reason;
   std::string message;
   // ADSP_LIBRARY_PATH as it is now.
@@ -141,9 +154,10 @@ struct QnnPrepareResult {
 
 // The value of ADSP_LIBRARY_PATH: skel_dir and native_library_dir first (each once, if not empty
 // and not already in it), then the existing value; the standard Android DSP directories when the
-// existing value is empty. ';' separated.
+// existing value is empty. skel_first moves an existing Skel entry to the front.
 std::string ComposeAdspLibraryPath(const std::string& skel_dir, const std::string& native_library_dir,
-                                   const char* existing);
+                                   const char* existing, bool skel_first = false,
+                                   const std::string& previous_skel = {});
 
 // Sets ADSP_LIBRARY_PATH (idempotent: an entry already present is not added again) and loads the
 // QNN libraries for the rest of the process. A missing library is a result, not an error

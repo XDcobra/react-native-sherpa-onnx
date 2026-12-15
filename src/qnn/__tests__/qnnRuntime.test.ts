@@ -63,7 +63,7 @@ describe('on a device that is not an eligible Qualcomm phone', () => {
 
   it('prepare is a no-op with a clear status', async () => {
     native.getQnnDeviceFacts!.mockResolvedValue(unisoc);
-    const r = await prepareQnnRuntime({ skelDir: '/data/skel' });
+    const r = await prepareQnnRuntime({ libDir: '/data/qnn' });
     expect(r).toMatchObject({
       ok: false,
       reason: 'not_qualcomm',
@@ -87,6 +87,11 @@ describe('on a device that is not an eligible Qualcomm phone', () => {
       simulated: false,
     });
     expect(await probeQnnRuntime()).toMatchObject({ reason: 'platform' });
+    expect(await prepareQnnRuntime({ libDir: '/data/qnn' })).toMatchObject({
+      ok: false,
+      reason: 'platform',
+    });
+    expect(native.prepareQnnRuntime).not.toHaveBeenCalled();
   });
 });
 
@@ -138,7 +143,7 @@ describe('on an eligible Snapdragon', () => {
       simulated: false,
     });
     const r = await prepareQnnRuntime({ skelDir: ' /data/skel ' });
-    expect(native.prepareQnnRuntime).toHaveBeenCalledWith('/data/skel');
+    expect(native.prepareQnnRuntime).toHaveBeenCalledWith('/data/skel', null);
     expect(r).toMatchObject({
       ok: true,
       adspLibraryPath: '/data/skel;/dsp',
@@ -153,7 +158,7 @@ describe('on an eligible Snapdragon', () => {
       simulated: false,
     });
     const r = await prepareQnnRuntime();
-    expect(native.prepareQnnRuntime).toHaveBeenCalledWith(null);
+    expect(native.prepareQnnRuntime).toHaveBeenCalledWith(null, null);
     expect(r).toMatchObject({
       ok: false,
       reason: 'library_missing',
@@ -161,14 +166,61 @@ describe('on an eligible Snapdragon', () => {
     });
   });
 
-  it('prepare refuses a bad skel directory before any native call', async () => {
-    for (const skelDir of ['rel/dir', '/a;/b', '/a\n/b', 5 as never]) {
-      await expect(prepareQnnRuntime({ skelDir })).rejects.toMatchObject({
-        code: 'PROVIDER_INVALID_REQUEST',
-      });
-    }
-    expect(native.prepareQnnRuntime).not.toHaveBeenCalled();
+  it('passes the runtime directory separately from an optional Skel override', async () => {
+    native.prepareQnnRuntime!.mockResolvedValue({
+      ok: true,
+      reason: 'ok',
+      backendLoaded: true,
+      systemLoaded: true,
+      adspLibraryPath: '/data/qnn;/dsp',
+    });
+    const r = await prepareQnnRuntime({ libDir: ' /data/qnn ' });
+    expect(native.prepareQnnRuntime).toHaveBeenCalledWith(null, '/data/qnn');
+    expect(r.adspLibraryPath).toBe('/data/qnn;/dsp');
+    await prepareQnnRuntime({ libDir: '/data/qnn', skelDir: ' /data/dsp ' });
+    expect(native.prepareQnnRuntime).toHaveBeenLastCalledWith(
+      '/data/dsp',
+      '/data/qnn'
+    );
   });
+
+  it('preserves a native rejection when a library set is already loaded', async () => {
+    native.prepareQnnRuntime!.mockRejectedValueOnce({
+      code: 'PROVIDER_INVALID_REQUEST',
+    });
+    await expect(prepareQnnRuntime({ libDir: '/other' })).rejects.toMatchObject(
+      {
+        code: 'PROVIDER_INVALID_REQUEST',
+      }
+    );
+  });
+
+  it.each(['libDir', 'skelDir'])(
+    'rejects invalid %s before device lookup',
+    async (key) => {
+      for (const value of [
+        '',
+        '  ',
+        'rel/dir',
+        '/a;/b',
+        '/a\n/b',
+        '/a\r',
+        '/a\0/b',
+        '/a/../b',
+        '/a/.. ',
+        5,
+        null,
+      ]) {
+        await expect(prepareQnnRuntime({ [key]: value })).rejects.toMatchObject(
+          {
+            code: 'PROVIDER_INVALID_REQUEST',
+          }
+        );
+      }
+      expect(native.getQnnDeviceFacts).not.toHaveBeenCalled();
+      expect(native.prepareQnnRuntime).not.toHaveBeenCalled();
+    }
+  );
 
   it('marks a simulated answer', async () => {
     native.probeQnnRuntime!.mockResolvedValue({
