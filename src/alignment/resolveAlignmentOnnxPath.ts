@@ -14,6 +14,10 @@ import {
 } from './romanization';
 import type { AlignmentAccurateModelConfig } from './types';
 import { sdkError } from '../sdkError';
+import {
+  ALIGNMENT_DETECT_PATH_KEYS,
+  pickDetectPaths,
+} from '../detect/detectPathKeys';
 
 export interface AlignmentResolvedModelPaths {
   modelPath: string;
@@ -98,8 +102,8 @@ export async function resolveAlignmentOnnxPath(
     'auto',
     model.quantization ?? null
   );
-  const onnxPath =
-    typeof det.paths?.model === 'string' ? det.paths.model.trim() : '';
+  const detPaths = pickDetectPaths(det.paths, ALIGNMENT_DETECT_PATH_KEYS);
+  const onnxPath = detPaths?.model ?? '';
   if (!det.success || !onnxPath) {
     const err =
       typeof det.error === 'string' && det.error.trim().length > 0
@@ -107,8 +111,7 @@ export async function resolveAlignmentOnnxPath(
         : 'Alignment model detection failed: no ONNX path.';
     throw sdkError('ALIGNMENT_MODEL_LOAD_FAILED', `${err}`);
   }
-  const vocabPath =
-    typeof det.paths?.vocab === 'string' ? det.paths.vocab.trim() : '';
+  const vocabPath = detPaths?.vocab ?? '';
   const profileHint = modelDir;
   const profile = await profileWithVocabRomanizer(profileHint, vocabPath);
   return {

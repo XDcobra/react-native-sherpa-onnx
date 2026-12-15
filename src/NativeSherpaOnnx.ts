@@ -389,26 +389,7 @@ export type OcrDetectNativeResult = {
   modelType?: string;
   family?: string;
   detectedModels?: Array<{ type: string; modelDir: string }>;
-  paths?: {
-    det?: string;
-    rec?: string;
-    cls?: string;
-    rec_dict?: string;
-    /** `ocr_manifest.json` — doctr and doc_vlm. */
-    manifest?: string;
-    vision_encoder?: string;
-    vision_encoder_data?: string;
-    embed_tokens?: string;
-    embed_tokens_data?: string;
-    embedding?: string;
-    embedding_data?: string;
-    decoder?: string;
-    decoder_data?: string;
-    tokenizer?: string;
-    patch_embed?: string;
-    patch_embed_data?: string;
-    pos_embed?: string;
-  };
+  paths?: Object;
   detectionSources?: string[];
   /** Curated / heuristic language rows from native detect. */
   languages?: NativePublicLanguageRow[];
@@ -2348,10 +2329,7 @@ export interface Spec extends TurboModule {
     error?: string;
     detectedModels: Array<{ type: string; modelDir: string }>;
     modelType?: string;
-    paths?: {
-      model?: string;
-      vocab?: string;
-    };
+    paths?: Object;
     /** Raw heuristic language tags from folder name (catalog). */
     languages?: NativePublicLanguageRow[];
     /** fp16, int8, int8-quantized, unknown — from name heuristics. */
@@ -2472,11 +2450,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      model?: string;
-      enrollModel?: string;
-      chunkModel?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
@@ -2496,11 +2470,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      vocals?: string;
-      accompaniment?: string;
-      model?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
@@ -2521,9 +2491,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      model?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
@@ -2544,10 +2512,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      model?: string;
-      metadata?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
@@ -2568,10 +2533,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      encoder?: string;
-      decoder?: string;
-    };
+    paths?: Object;
   }>;
 
   /** Online keyword spotting transducer model detection. */
@@ -2589,13 +2551,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      encoder?: string;
-      decoder?: string;
-      joiner?: string;
-      tokens?: string;
-      keywords?: string;
-    };
+    paths?: Object;
   }>;
 
   /** Offline audio tagging model detection (zipformer / CED + labels CSV). */
@@ -2613,10 +2569,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      model?: string;
-      labels?: string;
-    };
+    paths?: Object;
   }>;
 
   /** Initialize an offline audio tagging engine instance. */
@@ -3080,9 +3033,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      model?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
@@ -3103,11 +3054,7 @@ export interface Spec extends TurboModule {
     languages?: NativePublicLanguageRow[];
     quantization?: string;
     detectionSources?: string[];
-    paths?: {
-      ct_transformer?: string;
-      cnn_bilstm?: string;
-      bpe_vocab?: string;
-    };
+    paths?: Object;
   }>;
 
   /**
