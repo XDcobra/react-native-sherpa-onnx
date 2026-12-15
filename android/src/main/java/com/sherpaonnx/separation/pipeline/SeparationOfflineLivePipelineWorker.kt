@@ -4,6 +4,7 @@ import android.util.Log
 import com.sherpaonnx.audio.pipeline.LiveAppendOrigin
 import com.sherpaonnx.audio.pipeline.LiveAudioPipelineWriter
 import com.sherpaonnx.audio.pipeline.LiveEntry
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.separation.core.SeparationErrorCodes
@@ -29,6 +30,9 @@ internal class SeparationOfflineLivePipelineWorker(
   override val outOfMemoryCode = SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY
   override val failureCode = SeparationErrorCodes.SEPARATION_FAILED
   override val featureName = "source separation"
+
+  override fun isEngineGone(e: Throwable) =
+    e is NativeCodedException && e.code == SeparationErrorCodes.SEPARATION_INSTANCE_NOT_FOUND
 
   private val outputs = LiveOutputs(
     StartCodesId.Separation,

@@ -34,29 +34,7 @@ using OnlineLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineEnhancementWrapp
 
 using sherpaonnx::kEnhancementCodes;
 
-bool PutInt(JNIEnv* env, jobject map, jmethodID putId, const char* key,
-            jint value) {
-  jclass intClass = env->FindClass("java/lang/Integer");
-  if (!intClass) return false;
-  jmethodID valueOf =
-      env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-  if (!valueOf) {
-    env->DeleteLocalRef(intClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, value);
-  env->DeleteLocalRef(intClass);
-  if (!boxed) return false;
-  jstring jkey = env->NewStringUTF(key);
-  if (!jkey) {
-    env->DeleteLocalRef(boxed);
-    return false;
-  }
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
+using sherpaonnx::PutInt;
 
 template <class Engine>
 sherpaonnx::SoEngineLease<Engine> AcquireOrThrow(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& registry,

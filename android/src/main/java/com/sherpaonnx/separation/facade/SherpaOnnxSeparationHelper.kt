@@ -1,6 +1,5 @@
 package com.sherpaonnx.separation.facade
 
-import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.detect.DetectPaths
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
@@ -22,8 +21,7 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
-import com.sherpaonnx.lifecycle.ActivePipelineStop
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
@@ -36,12 +34,12 @@ import com.sherpaonnx.livePipeline.claimInput
 import com.sherpaonnx.livePipeline.liveAudioInput
 import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
-import com.sherpaonnx.separation.config.SeparationInitOptionsParser
+import com.facebook.react.bridge.ReadableType
+import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.separation.core.SeparationErrorCodes
 import com.sherpaonnx.separation.core.SeparationProgressCallback
 import com.sherpaonnx.separation.pipeline.SeparationOfflineLivePipelineWorker
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 internal class SherpaOnnxSeparationHelper(
   private val context: ReactApplicationContext,
@@ -52,63 +50,16 @@ internal class SherpaOnnxSeparationHelper(
     quantization: String?
   ) -> HashMap<String, Any>?,
 ) {
-  private val activeLivePipelineByInstance = ConcurrentHashMap<String, String>()
-  private val activeInstanceIds = ConcurrentHashMap.newKeySet<String>()
-
-  private fun separationGateKey(instanceId: String): String = "sep:$instanceId"
-
   /**
-   * Stops the live pipeline of the instance and waits for it. False when it still runs after the
-   * wait: a start that replaces it is rejected, never run next to it on the same engine.
+   * The offline live pipeline of each instance (busy policy of its start; stopped by the
+   * registry's quiesce step before a re-init or a destroy releases the engine).
    */
-  private fun stopActiveLivePipeline(instanceId: String): Boolean =
-    ActivePipelineStop.stopForReplace(
-      instanceId = instanceId,
-      activeByInstance = activeLivePipelineByInstance,
-    )
+  private val livePipelines = InstancePipelines()
 
-  private fun processSeparationGated(
-    instanceId: String,
-    samples: FloatArray,
-    sampleRate: Int,
-  ): Array<FloatArray>? {
-    val gateKey = separationGateKey(instanceId)
-    if (!NativeInstanceGate.beginUse(gateKey)) return null
-    return try {
-      nativeProcessSeparation(instanceId, samples, sampleRate)
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
-    }
-  }
-
-  private fun processSeparationFromBufferGated(
-    instanceId: String,
-    bufferId: String,
-    progressCallback: SeparationProgressCallback?,
-  ): Array<FloatArray>? {
-    val gateKey = separationGateKey(instanceId)
-    if (!NativeInstanceGate.beginUse(gateKey)) return null
-    return try {
-      nativeProcessSeparationFromBuffer(instanceId, bufferId, progressCallback)
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
-    }
-  }
-
+  /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
-    for (id in activeLivePipelineByInstance.keys.toList()) {
-      stopActiveLivePipeline(id)
-    }
-    val ids = activeInstanceIds.toList()
-    activeInstanceIds.clear()
-    for (id in ids) {
-      NativeInstanceGate.releaseWhenIdle(separationGateKey(id)) {
-        try {
-          nativeReleaseSeparation(id)
-        } catch (_: Exception) {
-        }
-      }
-    }
+    livePipelines.stopAll()
+    nativeShutdownAll()
   }
 
   fun detectSeparationModel(
@@ -142,72 +93,29 @@ internal class SherpaOnnxSeparationHelper(
     }
   }
 
+  /**
+   * A converter only: the shared C++ checks the id, resolves the options
+   * (separation/sherpa-onnx-separation-init.h: envelope, rows, kind, detect or validate), re-inits
+   * the id in the engine registry and names the code of a failure (the separation code row).
+   */
   fun initializeSeparation(
     instanceId: String,
     options: ReadableMap,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    val parsed = SeparationInitOptionsParser.parse(options)
-    if (parsed == null) {
-      promise.reject(
-        SeparationErrorCodes.SEPARATION_INIT_FAILED,
-        if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
-          "custom init requires initMode, modelType, and modelPaths"
-        } else {
-          "auto init requires modelDir"
-        },
-      )
-      return
-    }
+    val optionMap = typedOptionMap(options)
+    val modelPaths = options
+      .takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
+      ?.getMap("modelPaths")
+      ?.let { typedOptionMap(it) }
     try {
-      val numThreads = parsed.numThreads.toInt().coerceAtLeast(1)
-      val result = if (parsed.initMode == "custom") {
-        val modelTypeStr = parsed.modelType.trim()
-        if (isAutoModelType(modelTypeStr)) {
-          promise.reject(
-            SeparationErrorCodes.SEPARATION_INIT_FAILED,
-            "modelType is required for initMode custom",
-          )
-          return
-        }
-        val paths = parsed.modelPaths
-        if (paths.isNullOrEmpty()) {
-          promise.reject(
-            SeparationErrorCodes.SEPARATION_INIT_FAILED,
-            "modelPaths is required for initMode custom",
-          )
-          return
-        }
-        nativeInitializeSeparationCustom(
-          instanceId,
-          modelTypeStr,
-          pathsToHashMap(paths),
-          numThreads,
-          parsed.provider,
-          parsed.debug,
-        )
-      } else {
-        val modelDir = parsed.modelDir
-        if (modelDir.isNullOrBlank()) {
-          promise.reject(
-            SeparationErrorCodes.SEPARATION_INIT_FAILED,
-            "modelDir is required for initMode auto",
-          )
-          return
-        }
-        nativeInitializeSeparationAuto(
-          instanceId,
-          modelDir,
-          parsed.modelType,
-          numThreads,
-          parsed.provider,
-          parsed.debug,
-        )
-      }
+      @Suppress("UNCHECKED_CAST")
+      val result = nativeInitialize(
+        instanceId,
+        optionMap,
+        modelPaths,
+        Runnable { livePipelines.stopActive(instanceId) },
+      ) as? HashMap<String, Any>
       if (result == null) {
         promise.reject(
           SeparationErrorCodes.SEPARATION_INIT_FAILED,
@@ -215,31 +123,21 @@ internal class SherpaOnnxSeparationHelper(
         )
         return
       }
-      val success = result["success"] as? Boolean ?: false
-      if (!success) {
-        val error = result["error"] as? String
-        Log.e(
-          SeparationErrorCodes.TAG,
-          "initializeSeparation failed: instanceId=$instanceId error=$error",
+      if (result["success"] as? Boolean != true) {
+        val message = (result["error"] as? String)?.takeIf { it.isNotBlank() } ?: "Failed to initialize separation"
+        Log.e(SeparationErrorCodes.TAG, "initializeSeparation failed: instanceId=$instanceId error=$message")
+        ProviderErrors.rejectInitFailure(
+          promise,
+          result["code"] as? String ?: SeparationErrorCodes.SEPARATION_INIT_FAILED,
+          message,
+          ProviderErrors.reportOf(result),
         )
-        val message = error?.takeIf { it.isNotBlank() } ?: "Failed to initialize separation"
-        if (NativeFailures.isOutOfMemory(result)) {
-          promise.reject(
-            SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY,
-            OfflineOomError.initMessage("separation", message),
-          )
-          return
-        }
-        ProviderErrors.rejectInit(promise, result, SeparationErrorCodes.SEPARATION_INIT_FAILED, message)
         return
       }
-      val sampleRate = result["sampleRate"] as? Int ?: 0
-      val numStems = result["numStems"] as? Int ?: 0
       Log.i(
         SeparationErrorCodes.TAG,
-        "initializeSeparation ok: instanceId=$instanceId sampleRate=$sampleRate numStems=$numStems",
+        "initializeSeparation ok: instanceId=$instanceId sampleRate=${result["sampleRate"]} numStems=${result["numStems"]}",
       )
-      activeInstanceIds.add(instanceId)
       promise.resolve(initResultToWritable(result))
     } catch (e: Exception) {
       Log.e(SeparationErrorCodes.TAG, "Failed to initialize separation", e)
@@ -280,17 +178,11 @@ internal class SherpaOnnxSeparationHelper(
     operationId: String?,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-
-    val expectedStems = nativeGetSeparationNumStems(instanceId)
-    if (expectedStems <= 0) {
-      promise.reject(
-        SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT,
-        "Separation instance not found: $instanceId",
-      )
+    // The instance first (blank id, no usable engine: coded), then the arguments.
+    val expectedStems = try {
+      nativeGetSeparationNumStems(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
     if (audioOutBufferIds.size() != expectedStems) {
@@ -359,10 +251,14 @@ internal class SherpaOnnxSeparationHelper(
         SeparationErrorCodes.TAG,
         "separateOfflineAudioBuffers: bufferId=$audioInBufferId numSamples=${audioInEntry.numSamples}",
       )
-      val stems = processSeparationFromBufferGated(
+      // The run holds a native lease on the engine from the buffer read to the stems; the model
+      // rate the stems come back at is read under the same lease.
+      val stemRate = IntArray(1)
+      val stems = nativeProcessSeparationFromBuffer(
         instanceId,
         audioInBufferId,
         if (operationId.isNullOrEmpty()) null else makeOfflineProgressCallback(instanceId, operationId),
+        stemRate,
       )
       if (stems == null || stems.size != expectedStems) {
         Log.e(
@@ -382,7 +278,7 @@ internal class SherpaOnnxSeparationHelper(
       )
       // The stems come back at the model's output rate (the engine resamples the input), whatever
       // rate the caller created the empty output buffers with: label them with the model rate.
-      val stemSampleRate = nativeGetSeparationSampleRate(instanceId)
+      val stemSampleRate = stemRate[0]
       for (i in 0 until expectedStems) {
         val stemSamples = stems[i]
         val outId = audioOutBufferIds.getString(i) ?: continue
@@ -431,48 +327,32 @@ internal class SherpaOnnxSeparationHelper(
   }
 
   fun getSampleRate(instanceId: String, promise: Promise) {
-    if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT, "instanceId is required")
-      return
+    try {
+      promise.resolve(nativeGetSeparationSampleRate(instanceId))
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     }
-    val sampleRate = nativeGetSeparationSampleRate(instanceId)
-    if (sampleRate <= 0) {
-      promise.reject(
-        SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT,
-        "Separation instance not found: $instanceId",
-      )
-      return
-    }
-    promise.resolve(sampleRate)
   }
 
   fun getNumStems(instanceId: String, promise: Promise) {
-    if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT, "instanceId is required")
-      return
+    try {
+      promise.resolve(nativeGetSeparationNumStems(instanceId))
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     }
-    val numStems = nativeGetSeparationNumStems(instanceId)
-    if (numStems <= 0) {
-      promise.reject(
-        SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT,
-        "Separation instance not found: $instanceId",
-      )
-      return
-    }
-    promise.resolve(numStems)
   }
 
   fun destroySeparation(instanceId: String, promise: Promise) {
-    if (instanceId.isBlank()) {
-      promise.reject(SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT, "instanceId is required")
-      return
+    try {
+      // Deferred-free: native drops the id at once (no new use), runs the pipeline stop and
+      // releases the engine when its last running use ends. Never waits, never busy.
+      nativeUnload(instanceId, Runnable { livePipelines.stopActive(instanceId) })
+      promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+    } catch (e: Exception) {
+      promise.reject(SeparationErrorCodes.SEPARATION_DESTROY_FAILED, "Failed to release resources", e)
     }
-    stopActiveLivePipeline(instanceId)
-    activeInstanceIds.remove(instanceId)
-    NativeInstanceGate.releaseWhenIdle(separationGateKey(instanceId)) {
-      nativeReleaseSeparation(instanceId)
-    }
-    promise.resolve(null)
   }
 
   fun startSeparationOfflineLivePipeline(
@@ -483,14 +363,8 @@ internal class SherpaOnnxSeparationHelper(
     promise: Promise,
   ) {
     try {
+      // The instance first: a blank id or an id without a usable engine is a coded failure.
       val expectedStems = nativeGetSeparationNumStems(instanceId)
-      if (expectedStems <= 0) {
-        promise.reject(
-          SeparationErrorCodes.SEPARATION_INVALID_ARGUMENT,
-          "Separation instance not found: $instanceId",
-        )
-        return
-      }
 
       if (!audioInLiveBufferId.startsWith("live_")) {
         promise.reject(
@@ -556,7 +430,7 @@ internal class SherpaOnnxSeparationHelper(
       val ids = arrayOf(audioInLiveBufferId, segmentLiveBufferId, *audioOutIds.toTypedArray())
       promise.withLiveStart(spec, ids) { lease ->
         val pipelineId = "live_offline_sep_${UUID.randomUUID()}"
-        if (!stopActiveLivePipeline(instanceId)) {
+        if (!livePipelines.stopActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.
           promise.reject(
             "SEPARATION_PIPELINE_ALREADY_RUNNING",
@@ -572,27 +446,25 @@ internal class SherpaOnnxSeparationHelper(
             liveSegmentEntry = SegmentPipelineRegistry.liveHandle(segmentLiveBufferId),
             audio = lease.liveAudioInput(0, audioInLiveBufferId),
           ),
+          // One native lease per segment: a re-init or destroy of the instance stops this pipeline
+          // first (the registry's quiesce step) and waits for the call that runs.
           processSeparation = { samples, sampleRate ->
-            processSeparationGated(instanceId, samples, sampleRate)
+            nativeProcessSeparation(instanceId, samples, sampleRate)
           },
           audioOutputEntries = audioOutIds.mapIndexed { i, outId ->
             PipelineAudioRegistry.liveHandle(outId, lease.sampleRate(2 + i))
           },
           stemSampleRate = nativeGetSeparationSampleRate(instanceId),
         )
-        activeLivePipelineByInstance[instanceId] = pipelineId
-        try {
-          StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
-            activeLivePipelineByInstance.remove(instanceId, pipelineId)
-            StreamingPipelineEvents.emitCompleted(context, completion)
-          }
-        } catch (e: Throwable) {
-          // A worker that did not start leaves no active pipeline behind for the instance.
-          activeLivePipelineByInstance.remove(instanceId, pipelineId)
-          throw e
+        StreamingPipelineRegistry.registerAndStart(worker, onStarted = { lease.claimInput(0) }) { completion ->
+          livePipelines.clear(instanceId, pipelineId)
+          StreamingPipelineEvents.emitCompleted(context, completion)
         }
+        livePipelines.track(instanceId, pipelineId)
         promise.resolve(WritableNativeMap().apply { putString("pipelineId", pipelineId) })
       }
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: OutOfMemoryError) {
       Log.e(SeparationErrorCodes.TAG, "OOM Separation live overload failed", e)
       promise.reject(
@@ -610,14 +482,6 @@ internal class SherpaOnnxSeparationHelper(
     } catch (e: Exception) {
       promise.reject(SeparationErrorCodes.SEPARATION_FAILED, e.message ?: "live offline separation failed", e)
     }
-  }
-
-  private fun pathsToHashMap(paths: Map<String, String>): HashMap<String, String> {
-    val map = HashMap<String, String>(paths.size)
-    for ((key, value) in paths) {
-      map[key] = value
-    }
-    return map
   }
 
   private fun initResultToWritable(result: HashMap<String, Any>): WritableMap {
@@ -716,26 +580,25 @@ internal class SherpaOnnxSeparationHelper(
         },
       )
 
+    /**
+     * The whole init in one native call: `options` is the caller's option map as typed values
+     * (initMode, modelDir, modelType, quantization and the option rows; no defaults here),
+     * `modelPaths` the custom path map. The native side resolves everything first (a failure
+     * leaves the old engine untouched), then re-inits the id in the engine registry and runs
+     * `quiesce` (stop the live pipeline of the id) before it waits for the uses of the old engine
+     * to end. Returns success with the model facts, or `code` (the separation code row of the
+     * shared C++) and `error`, with the provider fields either way.
+     */
     @JvmStatic
-    private external fun nativeInitializeSeparationAuto(
+    private external fun nativeInitialize(
       instanceId: String,
-      modelDir: String,
-      modelType: String,
-      numThreads: Int,
-      provider: String?,
-      debug: Boolean,
+      options: HashMap<String, Any>,
+      modelPaths: HashMap<String, Any>?,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
 
-    @JvmStatic
-    private external fun nativeInitializeSeparationCustom(
-      instanceId: String,
-      modelType: String,
-      modelPaths: HashMap<String, String>,
-      numThreads: Int,
-      provider: String?,
-      debug: Boolean,
-    ): HashMap<String, Any>?
-
+    // Every call below holds a native lease on the engine for its duration and throws a coded
+    // SEPARATION_INVALID_ARGUMENT / SEPARATION_INSTANCE_NOT_FOUND when the id has no usable engine.
     @JvmStatic
     private external fun nativeProcessSeparation(
       instanceId: String,
@@ -743,11 +606,13 @@ internal class SherpaOnnxSeparationHelper(
       sampleRate: Int,
     ): Array<FloatArray>?
 
+    /** The whole offline run under one lease; `outSampleRate[0]` gets the rate of the returned stems. */
     @JvmStatic
     private external fun nativeProcessSeparationFromBuffer(
       instanceId: String,
       bufferId: String,
       progressCallback: SeparationProgressCallback?,
+      outSampleRate: IntArray,
     ): Array<FloatArray>?
 
     @JvmStatic
@@ -756,7 +621,11 @@ internal class SherpaOnnxSeparationHelper(
     @JvmStatic
     private external fun nativeGetSeparationNumStems(instanceId: String): Int
 
+    /** Destroy (an unknown id is a no-op); runs `quiesce` once no new use can start; throws coded. */
     @JvmStatic
-    private external fun nativeReleaseSeparation(instanceId: String)
+    private external fun nativeUnload(instanceId: String, quiesce: Runnable)
+
+    @JvmStatic
+    private external fun nativeShutdownAll()
   }
 }
