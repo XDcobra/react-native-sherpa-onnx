@@ -693,17 +693,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * app's native library directory, then the system entries) and the Qualcomm libraries kept
    * loaded. The device is not judged here (JS does that first). A missing library is a result.
    */
-  override fun prepareQnnRuntime(skelDir: String?, promise: Promise) {
-    val skel = try {
-      com.sherpaonnx.provider.QnnRuntime.skelDirOrNull(skelDir)
-    } catch (e: IllegalArgumentException) {
-      promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
-      return
-    }
+  override fun prepareQnnRuntime(skelDir: String?, libDir: String?, promise: Promise) {
     runDetect(promise, "PROVIDER_QNN_RUNTIME_FAILED") {
       try {
-        val json = nativePrepareQnnRuntime(skel, reactApplicationContext.applicationInfo.nativeLibraryDir)
-        promise.resolve(qnnRuntimeResultToMap(com.sherpaonnx.provider.QnnRuntime.parse(json)))
+        val json = nativePrepareQnnRuntime(
+          com.sherpaonnx.provider.QnnRuntime.directoryOrNull("skelDir", skelDir),
+          com.sherpaonnx.provider.QnnRuntime.directoryOrNull("libDir", libDir),
+          reactApplicationContext.applicationInfo.nativeLibraryDir,
+        )
+        promise.resolve(qnnRuntimeResultToMap(com.sherpaonnx.provider.QnnRuntime.parsePrepare(json)))
+      } catch (e: IllegalArgumentException) {
+        promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
       } catch (e: Exception) {
         android.util.Log.e(NAME, "prepareQnnRuntime failed", e)
         promise.reject("PROVIDER_QNN_RUNTIME_FAILED", "Failed to prepare the QNN runtime: ${e.message}", e)
@@ -9735,7 +9735,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     private external fun nativeProbeQnnRuntime(): String
 
     @JvmStatic
-    private external fun nativePrepareQnnRuntime(skelDir: String?, nativeLibraryDir: String?): String
+    private external fun nativePrepareQnnRuntime(skelDir: String?, libDir: String?, nativeLibraryDir: String?): String
 
     @JvmStatic
     private external fun nativeSetQnnSimulation(spec: String): String

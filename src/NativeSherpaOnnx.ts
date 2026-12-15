@@ -3754,11 +3754,13 @@ export interface Spec extends TurboModule {
   getDebugQnnSimulation(): Promise<string>;
 
   /**
-   * Prepares the process for the QNN runtime: sets ADSP_LIBRARY_PATH (the app's `skelDir`, the
-   * app's native library directory, then the system entries) and keeps the Qualcomm libraries
-   * loaded. Android only; the device is judged in JS first.
+   * Sets ADSP_LIBRARY_PATH and keeps the QNN libraries loaded from `libDir` or by name.
+   * Android only. JS checks device eligibility first.
    */
-  prepareQnnRuntime(skelDir: string | null): Promise<{
+  prepareQnnRuntime(
+    skelDir: string | null,
+    libDir: string | null
+  ): Promise<{
     ok: boolean;
     reason: string;
     message?: string;

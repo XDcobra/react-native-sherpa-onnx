@@ -81,17 +81,22 @@ object QnnRuntime {
     )
   }
 
-  /**
-   * The skel directory an app passes: absolute, no `;` (the ADSP_LIBRARY_PATH separator), no line
-   * break. `null` or blank is no directory.
-   */
-  fun skelDirOrNull(skelDir: String?): String? {
-    val d = skelDir?.trim().orEmpty()
-    if (d.isEmpty()) return null
-    require(d.startsWith("/")) { "skelDir must be an absolute path" }
-    require(!d.contains(';') && !d.contains('\n') && !d.contains('\r')) {
-      "skelDir must not contain ';' or a line break"
+  /** Native request errors reject the promise. Load failures remain ordinary results. */
+  fun parsePrepare(json: String?): Result {
+    val result = parse(json)
+    require(result.reason != "invalid_request") { result.message ?: "Invalid QNN runtime directory" }
+    return result
+  }
+
+  /** Check syntax before JNI. Native preparation checks directory access even in simulation. */
+  fun directoryOrNull(key: String, value: String?): String? {
+    val dir = value?.trim() ?: return null
+    require(dir.startsWith("/") && ".." !in dir.split('/')) {
+      "$key must be an absolute directory without traversal"
     }
-    return d
+    require(value.none { it == ';' || it == '\n' || it == '\r' || it == '\u0000' }) {
+      "$key must not contain ';', NUL or a line break"
+    }
+    return dir
   }
 }

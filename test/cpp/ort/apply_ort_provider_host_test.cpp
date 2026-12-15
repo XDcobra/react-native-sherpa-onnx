@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "ort/ApplyOrtProvider.h"
+#include "ort/QnnRuntime.h"
 
 #include <onnxruntime/core/session/onnxruntime_c_api.h>
 
@@ -62,6 +63,39 @@ TEST(ApplyOrtProvider, CpuEmptyAndUnknownDoNotThrow) {
   EXPECT_NO_THROW(sherpa_onnx::ApplyOrtProvider(api, nullptr, "nnapi"));
 
   api->ReleaseSessionOptions(opts);
+}
+
+TEST(ApplyOrtProvider, QnnProbeUsesTheSelectedBackendAndRefusesConflictingKeys) {
+  using namespace sherpa_onnx;
+  OrtApi api{};
+  OrtOptionMap received;
+  // The fake API uses the opaque options pointer to capture exactly what ORT would receive.
+  auto* options = reinterpret_cast<OrtSessionOptions*>(&received);
+  api.SessionOptionsAppendExecutionProvider =
+      [](OrtSessionOptions* options, const char* provider, const char* const* keys,
+         const char* const* values, size_t count) noexcept -> OrtStatus* {
+    EXPECT_STREQ(provider, "QNN");
+    auto& out = *reinterpret_cast<OrtOptionMap*>(options);
+    for (size_t i = 0; i < count; ++i) out[keys[i]] = values[i];
+    return nullptr;
+  };
+  OrtProviderAttempt attempt;
+  attempt.provider = "qnn";
+  attempt.ep_options["htp_performance_mode"] = "balanced";
+  std::string error;
+  EXPECT_TRUE(AppendQnnForProbe(&api, options, attempt, &error));
+  EXPECT_EQ(received, attempt.ep_options);
+  SetQnnLibrariesForTesting(QNN_STUB_LIB, QNN_STUB_LIB);
+  EXPECT_TRUE(AppendQnnForProbe(&api, options, attempt, &error)) << error;
+  EXPECT_EQ(received.at("backend_path"), QNN_STUB_LIB);
+  EXPECT_EQ(received.at("htp_performance_mode"), "balanced");
+  received.clear();
+  attempt.ep_options["backend_path"] = kQnnBackendLibrary;
+  EXPECT_FALSE(AppendQnnForProbe(&api, options, attempt, &error));
+  attempt.ep_options = {{"backend_type", "htp"}};
+  EXPECT_FALSE(AppendQnnForProbe(&api, options, attempt, &error));
+  EXPECT_TRUE(received.empty());
+  SetQnnLibrariesForTesting("", "");
 }
 
 TEST(ApplyOrtProvider, WrongPlatformDoesNotThrow) {

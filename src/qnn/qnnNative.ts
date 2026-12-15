@@ -92,9 +92,13 @@ export type QnnPrepareStatus = {
 
 export type QnnPrepareOptions = {
   /**
+   * Absolute directory containing libQnnHtp.so, libQnnSystem.so and the matching HTP Stub.
+   * Omit to use the app's native libraries or reuse a directory selected earlier in this process.
+   */
+  libDir?: string;
+  /**
    * Absolute directory with the DSP libraries (`libQnnHtpV<nn>Skel.so`) your app extracted or
-   * ships. Added in front of `ADSP_LIBRARY_PATH`. Without it only the app's native library
-   * directory and the system entries are searched.
+   * ships. Searched first in `ADSP_LIBRARY_PATH`. Defaults to `libDir` when supplied.
    */
   skelDir?: string;
 };
@@ -132,15 +136,33 @@ export async function probeQnnRuntime(): Promise<QnnRuntimeStatus> {
   };
 }
 
+function runtimeDirectory(
+  key: keyof QnnPrepareOptions,
+  value: string | undefined
+): string | null {
+  if (value === undefined) return null;
+  const dir = typeof value === 'string' ? value.trim() : '';
+  if (
+    !dir.startsWith('/') ||
+    dir.split('/').includes('..') ||
+    /[;\r\n\0]/.test(value)
+  ) {
+    throw sdkError(
+      'PROVIDER_INVALID_REQUEST',
+      `${key} must be an absolute directory without '..' segments, ';', NUL or line breaks.`
+    );
+  }
+  return dir;
+}
+
 /**
- * Prepares the process for the QNN runtime, once: sets `ADSP_LIBRARY_PATH` (your `skelDir`, the
- * app's native library directory, then the system entries; a path already in it is not added
- * again) and loads `libQnnHtp.so` and `libQnnSystem.so`, which then stay loaded. Call it before
- * `probeQnnRuntime` or any QNN engine. On a device that is not an eligible Qualcomm phone it does
- * nothing and answers the device reason. A missing library is `ok: false`,
- * `reason: 'library_missing'`, not an error.
+ * Sets `ADSP_LIBRARY_PATH` and keeps `libQnnHtp.so` and `libQnnSystem.so` loaded for the process.
+ * Call this before inspecting QNN packs, probing the runtime or creating a QNN engine.
+ * Ineligible devices return their device reason without loading libraries. Missing libraries
+ * return `ok: false` with `library_missing` or `system_library_missing`.
  *
- * @throws {Error} `PROVIDER_INVALID_REQUEST` - `skelDir` is not an absolute path without `;` or a line break.
+ * @throws {Error} `PROVIDER_INVALID_REQUEST` - invalid or inaccessible directory, or an attempt to
+ * switch library sets after a QNN library has loaded.
  * @throws {Error} `PROVIDER_QNN_DEVICE_INFO_FAILED` - the device check failed or the native side
  * answered a device reason this SDK does not know (see `getQnnDeviceInfo`).
  * @throws {Error} `PROVIDER_QNN_RUNTIME_FAILED` - the native call failed.
@@ -148,19 +170,8 @@ export async function probeQnnRuntime(): Promise<QnnRuntimeStatus> {
 export async function prepareQnnRuntime(
   options?: QnnPrepareOptions
 ): Promise<QnnPrepareStatus> {
-  const skelDir = options?.skelDir;
-  if (skelDir !== undefined) {
-    if (
-      typeof skelDir !== 'string' ||
-      !skelDir.trim().startsWith('/') ||
-      /[;\r\n]/.test(skelDir)
-    ) {
-      throw sdkError(
-        'PROVIDER_INVALID_REQUEST',
-        "skelDir must be an absolute path without ';' or a line break."
-      );
-    }
-  }
+  const libDir = runtimeDirectory('libDir', options?.libDir);
+  const skelDir = runtimeDirectory('skelDir', options?.skelDir);
   const info = await getQnnDeviceInfo();
   if (!info.eligible) {
     return {
@@ -173,7 +184,7 @@ export async function prepareQnnRuntime(
       systemLoaded: false,
     };
   }
-  const r = await SherpaOnnx.prepareQnnRuntime(skelDir?.trim() ?? null);
+  const r = await SherpaOnnx.prepareQnnRuntime(skelDir, libDir);
   return {
     ok: r.ok === true,
     reason: r.reason as QnnRuntimeReason,
