@@ -98,7 +98,7 @@ import {
   finalizeLiveSegmentBuffer,
   releasePipelineSegmentBuffer,
 } from 'react-native-sherpa-onnx/segmentbuffer';
-import { createKws } from 'react-native-sherpa-onnx/kws';
+import { createKws, detectKwsModel } from 'react-native-sherpa-onnx/kws';
 import { createTts, detectTtsModel } from 'react-native-sherpa-onnx/tts';
 import {
   createStreamingStt,
@@ -7628,6 +7628,96 @@ async function streamingDiarizationInitChecks(): Promise<CaseResult[]> {
 }
 
 /**
+ * The keyword spotting init rules on the bundled keyword pack: every option (a negative
+ * keywordsScore passes through), the invalid ones (a non-whole count, a non-finite score), a missing
+ * model path, the re-init rules (an init of an existing id is a re-init now, not a rejected
+ * duplicate), a destroy and a re-init during a running pipeline (the worker ends `stopped`).
+ */
+async function kwsInitChecks(): Promise<CaseResult[]> {
+  const source = getBundledModelFileSource(
+    'sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20'
+  );
+  const detected = async () => (await detectKwsModel(source)).paths;
+  const cases = await moduleInitChecks({
+    prefix: 'kws',
+    codePrefix: 'KWS',
+    create: (extra) =>
+      createKws({
+        modelSource: source,
+        ...extra,
+      } as Parameters<typeof createKws>[0]),
+    use: async (native, id) => {
+      try {
+        // The instance is checked before the buffers: an unusable engine answers the instance code.
+        await native.startKwsPipeline(
+          id,
+          'live_init_check_unknown',
+          'txt_live_init_check_unknown',
+          undefined,
+          undefined
+        );
+      } catch (e) {
+        const code = codeOf(e);
+        if (
+          code === 'KWS_INSTANCE_NOT_FOUND' ||
+          code === 'KWS_INVALID_ARGUMENT'
+        ) {
+          throw e;
+        }
+      }
+    },
+    nativeInit: async (native, id, extra, modelPath) => {
+      const paths = (await detected()) ?? {};
+      return native.initializeKws(id, {
+        encoder: modelPath,
+        decoder: paths.decoder,
+        joiner: paths.joiner,
+        tokens: paths.tokens,
+        keywords: paths.keywords,
+        ...extra,
+      });
+    },
+    modelPath: async () => (await detected())?.encoder,
+    options: [
+      ['keywords_score', { keywordsScore: 2.5 }],
+      ['keywords_score_negative_passes_through', { keywordsScore: -0.5 }],
+      ['keywords_threshold', { keywordsThreshold: 0.1 }],
+      ['num_trailing_blanks', { numTrailingBlanks: 1 }],
+      ['num_trailing_blanks_zero', { numTrailingBlanks: 0 }],
+      ['max_active_paths', { maxActivePaths: 8 }],
+      ['num_threads', { numThreads: 2 }],
+      ['provider_cpu', { provider: 'cpu' }],
+      ['debug', { debug: true }],
+      ['num_threads_below_one_is_the_default', { numThreads: 0 }],
+      ['max_active_paths_below_one_is_the_default', { maxActivePaths: 0 }],
+    ],
+    invalid: [
+      ['num_trailing_blanks_not_whole', { numTrailingBlanks: 1.5 }],
+      ['max_active_paths_not_whole', { maxActivePaths: 2.5 }],
+      ['num_threads_not_whole', { numThreads: 1.5 }],
+      ['keywords_score_infinity', { keywordsScore: Number.POSITIVE_INFINITY }],
+    ],
+    quantization: { quantization: 'fp16' },
+    liveStarter: 'kws',
+  });
+  // A native init without a model path is an invalid option (no hidden fallback).
+  const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+  const missing = await native
+    .initializeKws('kws_init_check_missing_path', { numThreads: 1 })
+    .then(
+      () => 'resolved',
+      (e: unknown) => codeOf(e)
+    );
+  await native.destroyKws('kws_init_check_missing_path').catch(() => undefined);
+  cases.push({
+    name: 'kws_init_missing_model_path_rejects',
+    ok: missing === 'KWS_INVALID_ARGUMENT',
+    got: missing,
+  });
+  return cases;
+}
+
+/**
  * The speaker embedding init rules (extractor of a speaker identification engine) on the bundled
  * titanet pack, then the manager rules: a dimension that is not a whole number of at least 1
  * rejects, a manager id never created or destroyed is `SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND`.
@@ -9314,6 +9404,23 @@ export async function runReleaseChecks(): Promise<void> {
       // The shared audio tagging init: defaults, every option, invalid values, quantization, the topK echo and both re-init rules.
       await step('audio_tagging_init', async () => {
         cases.push(...(await audioTaggingInitChecks()));
+      });
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
+    if (only === 'kws_init') {
+      // The shared keyword spotting init: defaults, every option, invalid values, quantization, re-init rules and the stopped worker.
+      await step('kws_init', async () => {
+        cases.push(...(await kwsInitChecks()));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
