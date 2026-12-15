@@ -6,6 +6,7 @@ typedef void (^SherpaOnnxOdrProgressHandler)(NSDictionary *state);
 
 /**
  * On-Demand Resources (ODR) for shipped model archives.
+ * Synchronous queries and diagnostics run on the main queue. Promise methods enqueue there.
  * Tag names are app-defined (often aligned with Android PAD pack names).
  */
 @interface SherpaOnnxOdrDelivery : NSObject

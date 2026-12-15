@@ -1,6 +1,7 @@
 package com.sherpaonnx.fileio
 
 import com.sherpaonnx.cancel.NativeCancel
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -11,6 +12,28 @@ import java.io.OutputStream
 internal object FileIOStreamCopy {
 
   private const val BUFFER_SIZE = 65536 // 64 KB
+
+  /** Arm cleanup only after a successful open has created or truncated the file. */
+  fun copyToFile(file: File, fileKey: (File) -> Any?, copy: (OutputStream) -> Long): Long {
+    val output = file.outputStream()
+    var openedKey: Any? = null
+    try {
+      return output.use {
+        openedKey = fileKey(file)
+        copy(it)
+      }
+    } catch (failure: Throwable) {
+      try {
+        // A concurrent rename may have replaced the partial file.
+        if (openedKey != null && openedKey == fileKey(file) && file.isFile && !file.delete()) {
+          failure.addSuppressed(java.io.IOException("Cannot remove incomplete copy: $file"))
+        }
+      } catch (cleanup: Exception) {
+        failure.addSuppressed(cleanup)
+      }
+      throw failure
+    }
+  }
 
   /**
    * Copy from [input] to [output] with progress and cancellation.
@@ -30,11 +53,13 @@ internal object FileIOStreamCopy {
     val buffer = ByteArray(BUFFER_SIZE)
     var totalTransferred = 0L
 
-    var bytesRead = input.read(buffer)
-    while (bytesRead > 0) {
+    while (true) {
+      val bytesRead = input.read(buffer)
       if (cancelLease?.isCancelled == true) {
         throw FileIOException(FileIOErrorCodes.CANCELLED, "Operation cancelled")
       }
+      if (bytesRead < 0) break
+      if (bytesRead == 0) throw FileIOException(FileIOErrorCodes.READ_FAILED, "Source made no progress")
       output.write(buffer, 0, bytesRead)
       totalTransferred += bytesRead
 
@@ -44,8 +69,6 @@ internal object FileIOStreamCopy {
         } else 0
         cb(totalTransferred, totalBytes, percent)
       }
-
-      bytesRead = input.read(buffer)
     }
     output.flush()
     return totalTransferred

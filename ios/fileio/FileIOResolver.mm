@@ -6,6 +6,7 @@
 #include <string>
 
 #include "PaFileIdentity.h"
+#include "PathInside.h"
 
 // Error code constants
 NSString * const kFIOErrInvalidArgument       = @"FILEIO_INVALID_ARGUMENT";
@@ -252,15 +253,40 @@ static NSString *resolveAppBaseDir(NSString *base, NSString * _Nullable * _Nulla
   return nil;
 }
 
+// Resolving symlinks on the full string alone misses an existing symlinked
+// parent when the destination (or several of its parents) does not yet exist.
+static NSString *canonicalAppPath(NSString *path) {
+  NSString *prefix = path.stringByStandardizingPath;
+  NSString *suffix = @"";
+  char resolved[PATH_MAX];
+  while (prefix.length > 0) {
+    const char *name = prefix.fileSystemRepresentation;
+    if (!name) return nil;
+    if (realpath(name, resolved)) {
+      NSString *dir = [[NSFileManager defaultManager]
+          stringWithFileSystemRepresentation:resolved length:strlen(resolved)];
+      return suffix.length ? [dir stringByAppendingPathComponent:suffix] : dir;
+    }
+    // Only a missing component can be appended later. Reject dangling links.
+    if (errno != ENOENT || [prefix isEqualToString:@"/"]) return nil;
+    struct stat info;
+    if (lstat(name, &info) == 0 || errno != ENOENT) return nil;
+    suffix = [prefix.lastPathComponent stringByAppendingPathComponent:suffix];
+    prefix = prefix.stringByDeletingLastPathComponent;
+  }
+  return nil;
+}
+
 static NSString *resolveAppPath(NSString *base, NSString *relativePath, NSString * _Nullable * _Nullable errCode, NSString * _Nullable * _Nullable errMsg) {
   NSString *baseDir = resolveAppBaseDir(base, errCode, errMsg);
   if (!baseDir) return nil;
 
   NSString *fullPath = [baseDir stringByAppendingPathComponent:relativePath];
-  NSString *canonical = [fullPath stringByStandardizingPath];
-  NSString *canonicalBase = [baseDir stringByStandardizingPath];
-
-  if (![canonical hasPrefix:canonicalBase]) {
+  NSString *canonical = canonicalAppPath(fullPath);
+  NSString *canonicalBase = canonicalAppPath(baseDir);
+  const char *root = canonicalBase.fileSystemRepresentation;
+  const char *file = canonical.fileSystemRepresentation;
+  if (!root || !file || !sherpaonnx::PathInside(root, file)) {
     if (errCode) *errCode = kFIOErrPathTraversalBlocked;
     if (errMsg) *errMsg = @"Path escapes base directory";
     return nil;

@@ -3,6 +3,8 @@ package com.sherpaonnx.fileio
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.system.ErrnoException
+import android.system.Os
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.facebook.react.bridge.Arguments
@@ -15,6 +17,7 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.cancel.NativeCancel
 import java.io.File
 import java.io.FileInputStream
+import java.io.InputStream
 import java.io.OutputStream
 
 /**
@@ -32,6 +35,12 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
 
   fun isNofdCachePath(path: String): Boolean = resolver.isNofdCachePath(path)
 
+  private fun fileKey(file: File): Pair<Long, Long>? = try {
+    Os.stat(file.path).let { it.st_dev to it.st_ino }
+  } catch (_: ErrnoException) {
+    null
+  }
+
   /**
    * Copies the source; blocks until it is done, so call it from a background thread. The caller
    * registers the operation ([cancelLease], taken on the calling thread before the work is queued,
@@ -47,84 +56,63 @@ internal class FileIOHelper(private val context: ReactApplicationContext) {
     promise: Promise,
   ) {
     try {
-      val readHandle = resolver.resolveSource(source)
-      val writeHandle = resolver.resolveDestination(
-        destination = destination,
-        overwrite = overwrite,
-        createParentDirectories = createParentDirectories,
-      )
-
-      readHandle.use { rh ->
-        writeHandle.use { wh ->
-          fun copyFromReadHandleToOutput(output: OutputStream): Long {
-            return when (rh) {
-              is FileIOResolver.ReadHandle.FilePath -> {
-                val totalBytes = rh.file.length()
-                FileInputStream(rh.file).use { input ->
-                  FileIOStreamCopy.copy(
-                    input,
-                    output,
-                    totalBytes,
-                    cancelLease,
-                  ) { transferred, total, percent ->
-                    emitProgress(operationId, transferred, total, percent)
-                  }
-                }
-              }
-              is FileIOResolver.ReadHandle.FileDescriptor -> {
-                val totalBytes = rh.length ?: 0L
-                FileInputStream(rh.pfd.fileDescriptor).use { input ->
-                  FileIOStreamCopy.copy(
-                    input,
-                    output,
-                    totalBytes,
-                    cancelLease,
-                  ) { transferred, total, percent ->
-                    emitProgress(operationId, transferred, total, percent)
-                  }
-                }
-              }
-              is FileIOResolver.ReadHandle.Stream -> {
-                val totalBytes = rh.length ?: 0L
-                FileIOStreamCopy.copy(
-                  rh.inputStream,
-                  output,
-                  totalBytes,
-                  cancelLease,
-                ) { transferred, total, percent ->
-                  emitProgress(operationId, transferred, total, percent)
-                }
-              }
-            }
-          }
-
-          val bytesCopied: Long
-          val outputKind: String
-          val outputPath: String
-
-          when (wh) {
-            is FileIOResolver.WriteHandle.FilePath -> {
-              outputKind = "fs"
-              outputPath = wh.file.absolutePath
-              wh.prepareForOverwrite()
-              wh.file.outputStream().use { output ->
-                bytesCopied = copyFromReadHandleToOutput(output)
-              }
-            }
-            is FileIOResolver.WriteHandle.Stream -> {
-              outputKind = "contentUri"
-              outputPath = wh.resultUri.toString()
-              bytesCopied = copyFromReadHandleToOutput(wh.outputStream)
-            }
-          }
-
-          val result = Arguments.createMap().apply {
-            putDouble("bytesCopied", bytesCopied.toDouble())
-            putString("outputKind", outputKind)
-            putString("outputPath", outputPath)
-          }
-          promise.resolve(result)
+      resolver.resolveSource(source).use { rh ->
+        if (cancelLease.isCancelled) {
+          throw FileIOException(FileIOErrorCodes.CANCELLED, "Operation cancelled")
         }
+        val wh = resolver.resolveDestination(destination, overwrite, createParentDirectories)
+
+        fun copyTo(output: OutputStream): Long {
+          fun transfer(input: InputStream, totalBytes: Long): Long =
+            FileIOStreamCopy.copy(input, output, totalBytes, cancelLease) { transferred, total, percent ->
+              emitProgress(operationId, transferred, total, percent)
+            }
+
+          return when (rh) {
+            is FileIOResolver.ReadHandle.FilePath ->
+              FileInputStream(rh.file).use { transfer(it, rh.file.length()) }
+            is FileIOResolver.ReadHandle.FileDescriptor ->
+              FileInputStream(rh.pfd.fileDescriptor).use { transfer(it, rh.length ?: 0L) }
+            is FileIOResolver.ReadHandle.Stream -> transfer(rh.inputStream, rh.length ?: 0L)
+          }
+        }
+
+        val bytesCopied: Long
+        val outputKind: String
+        val outputPath: String
+        when (wh) {
+          is FileIOResolver.WriteHandle.FilePath -> {
+            outputKind = "fs"
+            outputPath = wh.file.absolutePath
+            val destinationKey = fileKey(wh.file)
+            if (destinationKey != null && rh is FileIOResolver.ReadHandle.FilePath &&
+              fileKey(rh.file) == destinationKey
+            ) {
+              throw FileIOException(FileIOErrorCodes.INVALID_ARGUMENT, "Source and destination are the same file")
+            }
+            wh.prepareForOverwrite()
+            bytesCopied = FileIOStreamCopy.copyToFile(wh.file, ::fileKey, ::copyTo)
+          }
+          is FileIOResolver.WriteHandle.Stream -> {
+            outputKind = "contentUri"
+            outputPath = wh.resultUri.toString()
+            try {
+              bytesCopied = wh.use { copyTo(it.outputStream) }
+            } catch (failure: Throwable) {
+              if (destination.getString("kind") == "contentTree") {
+                resolver.deleteCreatedDocument(wh.resultUri)
+              }
+              throw failure
+            }
+          }
+        }
+
+        val result = Arguments.createMap().apply {
+          putDouble("bytesCopied", bytesCopied.toDouble())
+          putString("outputKind", outputKind)
+          putString("outputPath", outputPath)
+        }
+        promise.resolve(result)
       }
     } catch (e: FileIOException) {
       promise.reject(e.code, e.message, e)

@@ -21,7 +21,7 @@ private const val LOG_TAG = "SherpaOnnxFileIO"
  * All file I/O operations go through this to avoid duplicated URI/path logic.
  */
 internal class FileIOResolver(private val context: ReactApplicationContext) {
-  private val noFdCache = NoFdCache(context)
+  private val noFdCache = NoFdCache(context.cacheDir) { Log.i(LOG_TAG, it) }
 
   /** Stamped with the installed APK so a cache from an older build is never served. */
   private val apkAssetCache by lazy {
@@ -176,7 +176,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
           null
         } ?: throw FileIOException(FileIOErrorCodes.RESOLVE_FAILED, "Cannot resolve PAD pack: $packName")
 
-        val file = File(assetPackPath, path)
+        val file = resolveInside(File(assetPackPath), path)
         if (!file.exists()) throw FileIOException(FileIOErrorCodes.NOT_FOUND, "PAD asset not found: ${file.absolutePath}")
         ReadHandle.FilePath(file)
       }
@@ -294,6 +294,15 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
     }
   }
 
+  /** Only for the new document returned by createDocumentInDirectory, never an arbitrary URI. */
+  fun deleteCreatedDocument(uri: Uri) {
+    try {
+      android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)
+    } catch (e: Exception) {
+      Log.w(LOG_TAG, "Cannot remove incomplete document", e)
+    }
+  }
+
   fun resolveDestination(
     destination: ReadableMap,
     overwrite: Boolean = true,
@@ -369,10 +378,11 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
 
         // SAF tree document: always OutputStream. Audio encode uses a temp file then copies (see SherpaOnnxModule).
         val outputStream = try {
-          resolver.openOutputStream(docUri, "w")
+          checkNotNull(resolver.openOutputStream(docUri, "w")) { "Output stream is null for created document" }
         } catch (e: Exception) {
+          deleteCreatedDocument(docUri)
           throw FileIOException(FileIOErrorCodes.WRITE_FAILED, "Cannot open output stream for created document", e)
-        } ?: throw FileIOException(FileIOErrorCodes.WRITE_FAILED, "Output stream is null for created document")
+        }
         WriteHandle.Stream(outputStream, docUri)
       }
 
@@ -431,13 +441,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
     cacheRoot.mkdirs()
     val key = sha256Hex(demuxCacheIdentity(source))
     val ext = extensionHint(source)
-    val outFile = File(cacheRoot, key + ext).canonicalFile
-    if (!outFile.path.startsWith(cacheRoot.path)) {
-      throw FileIOException(
-        FileIOErrorCodes.PATH_TRAVERSAL_BLOCKED,
-        "nofd cache path escapes cache root",
-      )
-    }
+    val outFile = resolveInside(cacheRoot, key + ext)
     val knownLen = handle.length?.takeIf { it > 0L }
     if (outFile.exists() && outFile.isFile && outFile.length() > 0L) {
       if (knownLen == null || outFile.length() == knownLen) {
@@ -449,7 +453,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
         "nofd cache stale path=${outFile.absolutePath} size=${outFile.length()} expected=$knownLen — recopy",
       )
     }
-    val tmpFile = File(cacheRoot, "$key.tmp")
+    val tmpFile = File.createTempFile(key, ".tmp", cacheRoot)
     Log.i(LOG_TAG, "nofd copy -> ${outFile.absolutePath}")
     try {
       tmpFile.outputStream().use { out ->
@@ -548,11 +552,7 @@ internal class FileIOResolver(private val context: ReactApplicationContext) {
       )
       else -> throw FileIOException(FileIOErrorCodes.UNSUPPORTED_LOCATION_KIND, "Unknown AppBaseDir: $base")
     }
-    val resolved = File(baseDir, relativePath).canonicalFile
-    if (!resolved.path.startsWith(baseDir.canonicalPath)) {
-      throw FileIOException(FileIOErrorCodes.PATH_TRAVERSAL_BLOCKED, "Path escapes base directory")
-    }
-    return resolved
+    return resolveInside(baseDir, relativePath)
   }
 
   /**

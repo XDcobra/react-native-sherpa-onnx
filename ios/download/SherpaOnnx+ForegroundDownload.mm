@@ -7,8 +7,22 @@
 
 static const NSTimeInterval kConnectTimeout = 30.0;
 static const NSTimeInterval kReadTimeout = 120.0;
-static const NSUInteger kBufferSize = 64 * 1024;
 static const NSTimeInterval kProgressMinInterval = 0.2;
+
+// A restarted task has no previous response length. Only a complete
+// unsatisfied byte range can establish it, never the length of the 416 body.
+static int64_t UnsatisfiedRangeLength(NSString *header)
+{
+  NSString *range = [header stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+  if (![range.lowercaseString hasPrefix:@"bytes */"]) return -1;
+  int64_t length = 0;
+  for (NSUInteger i = [@"bytes */" length]; i < range.length; ++i) {
+    int digit = [range characterAtIndex:i] - '0';
+    if (digit < 0 || digit > 9 || length > (INT64_MAX - digit) / 10) return -1;
+    length = length * 10 + digit;
+  }
+  return length;
+}
 
 @interface SherpaForegroundDownloadState : NSObject <NSURLSessionDataDelegate>
 @property (nonatomic, copy) NSString *downloadId;
@@ -19,13 +33,11 @@ static const NSTimeInterval kProgressMinInterval = 0.2;
 @property (atomic, assign) BOOL paused;
 @property (nonatomic, assign) int64_t bytesDownloaded;
 @property (nonatomic, assign) int64_t bytesTotal;
-@property (nonatomic, assign) NSInteger sessionToken;
 @property (nonatomic, assign) BOOL hasReportedBegin;
 @property (nonatomic, weak) SherpaOnnx *eventModule;
 @property (nonatomic, strong) NSURLSession *session;
 @property (nonatomic, strong) NSURLSessionDataTask *task;
 @property (nonatomic, strong) NSFileHandle *fileHandle;
-@property (nonatomic, assign) BOOL appendMode;
 @property (nonatomic, assign) NSTimeInterval lastProgressEmit;
 @end
 
@@ -39,9 +51,7 @@ static const NSTimeInterval kProgressMinInterval = 0.2;
     _paused = NO;
     _bytesDownloaded = 0;
     _bytesTotal = -1;
-    _sessionToken = 0;
     _hasReportedBegin = NO;
-    _appendMode = NO;
     _lastProgressEmit = 0;
   }
   return self;
@@ -49,13 +59,12 @@ static const NSTimeInterval kProgressMinInterval = 0.2;
 
 - (void)invalidateSession
 {
-  _sessionToken += 1;
   [_task cancel];
   _task = nil;
   [_session invalidateAndCancel];
   _session = nil;
   @try {
-    [_fileHandle closeFile];
+    [_fileHandle closeAndReturnError:nil];
   } @catch (__unused NSException *e) {
   }
   _fileHandle = nil;
@@ -107,8 +116,12 @@ static const NSTimeInterval kProgressMinInterval = 0.2;
                                  }];
 }
 
+// Delegate callbacks and bridge operations share the serial download queue.
+// Always invalidate and remove state, even if the event module was released.
 - (void)emitError:(NSString *)message code:(int)code
 {
+  [self invalidateSession];
+  [SherpaOnnx removeForegroundDownloadState:self.downloadId];
   if (!_eventModule) {
     return;
   }
@@ -120,6 +133,46 @@ static const NSTimeInterval kProgressMinInterval = 0.2;
                                  }];
 }
 
+- (void)finishDownload
+{
+  NSError *error = nil;
+  if (_fileHandle && ![_fileHandle closeAndReturnError:&error]) {
+    _fileHandle = nil;
+    [self emitError:error.localizedDescription ?: @"Close failed" code:-1];
+    return;
+  }
+  _fileHandle = nil;
+  if (_bytesDownloaded <= 0 || (_bytesTotal >= 0 && _bytesDownloaded != _bytesTotal)) {
+    [self emitError:@"Downloaded size does not match expected length" code:-1];
+    return;
+  }
+
+  [_session finishTasksAndInvalidate];
+  _session = nil;
+  _task = nil;
+  [SherpaOnnx removeForegroundDownloadState:self.downloadId];
+  [self emitComplete];
+}
+
+- (BOOL)openDestination
+{
+  NSFileManager *fm = [NSFileManager defaultManager];
+  if (_bytesDownloaded == 0 && ![fm fileExistsAtPath:self.destination] &&
+      ![fm createFileAtPath:self.destination contents:nil attributes:nil]) {
+    return NO;
+  }
+  _fileHandle = [NSFileHandle fileHandleForWritingAtPath:self.destination];
+  if (!_fileHandle) {
+    return NO;
+  }
+  if (_bytesDownloaded == 0) {
+    return [_fileHandle truncateAtOffset:0 error:nil];
+  }
+  unsigned long long offset = 0;
+  return [_fileHandle seekToEndReturningOffset:&offset error:nil] &&
+         offset == (unsigned long long)_bytesDownloaded;
+}
+
 #pragma mark - NSURLSessionDataDelegate
 
 - (void)URLSession:(NSURLSession *)session
@@ -127,144 +180,105 @@ static const NSTimeInterval kProgressMinInterval = 0.2;
     didReceiveResponse:(NSURLResponse *)response
      completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler
 {
-  (void)session;
-  NSInteger token = _sessionToken;
-  if (self.cancelled || self.paused) {
+  if (session != _session || dataTask != _task || self.cancelled || self.paused) {
     completionHandler(NSURLSessionResponseCancel);
     return;
   }
 
+  if (![response isKindOfClass:[NSHTTPURLResponse class]]) {
+    completionHandler(NSURLSessionResponseCancel);
+    [self emitError:@"Expected an HTTP response" code:-1];
+    return;
+  }
   NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
   NSInteger status = http.statusCode;
-  int64_t startByte = _bytesDownloaded;
-
   if (status == 200) {
-    _bytesTotal = response.expectedContentLength > 0 ? response.expectedContentLength : -1;
-    if (startByte > 0) {
+    if (_bytesDownloaded > 0) {
       RCTLogWarn(@"[ForegroundDownload] Server returned 200 instead of 206; restarting %@",
                  self.downloadId);
-      _bytesDownloaded = 0;
-      _appendMode = NO;
-      [[NSFileManager defaultManager] removeItemAtPath:self.destination error:nil];
-      @try {
-        [_fileHandle closeFile];
-      } @catch (__unused NSException *e) {
-      }
-      _fileHandle = [NSFileHandle fileHandleForWritingAtPath:self.destination];
-      if (_fileHandle) {
-        [_fileHandle truncateFileAtOffset:0];
-      }
-    } else {
-      _appendMode = NO;
-      if (!_fileHandle) {
-        [[NSFileManager defaultManager] createFileAtPath:self.destination contents:nil attributes:nil];
-        _fileHandle = [NSFileHandle fileHandleForWritingAtPath:self.destination];
-      }
     }
-    [self emitBegin];
-    completionHandler(NSURLSessionResponseAllow);
-    return;
-  }
-
-  if (status == 206) {
-    NSString *contentRange = http.allHeaderFields[@"Content-Range"];
-    if ([contentRange isKindOfClass:[NSString class]]) {
-      NSRange slash = [contentRange rangeOfString:@"/"];
-      if (slash.location != NSNotFound) {
-        NSString *totalPart = [contentRange substringFromIndex:slash.location + 1];
-        _bytesTotal = [totalPart longLongValue];
-      }
-    }
-    if (_bytesTotal <= 0 && response.expectedContentLength > 0) {
-      _bytesTotal = startByte + response.expectedContentLength;
-    }
-    _appendMode = startByte > 0;
-    if (!_fileHandle) {
-      if (![[NSFileManager defaultManager] fileExistsAtPath:self.destination]) {
-        [[NSFileManager defaultManager] createFileAtPath:self.destination contents:nil attributes:nil];
-      }
-      _fileHandle = [NSFileHandle fileHandleForWritingAtPath:self.destination];
-      if (_appendMode && _fileHandle) {
-        [_fileHandle seekToEndOfFile];
-      }
-    }
-    [self emitBegin];
-    completionHandler(NSURLSessionResponseAllow);
-    return;
-  }
-
-  if (status == 416) {
-    NSDictionary *attrs =
-      [[NSFileManager defaultManager] attributesOfItemAtPath:self.destination error:nil];
-    unsigned long long fileLen = [attrs fileSize];
-    if (_bytesTotal > 0 && fileLen >= (unsigned long long)_bytesTotal) {
-      _bytesDownloaded = (int64_t)fileLen;
+    _bytesDownloaded = 0;
+    _bytesTotal = response.expectedContentLength;
+  } else if (status == 206) {
+    NSString *contentRange = [http valueForHTTPHeaderField:@"Content-Range"];
+    NSScanner *range = [NSScanner scannerWithString:contentRange ?: @""];
+    range.caseSensitive = NO;
+    long long offset = 0;
+    if (![range scanString:@"bytes" intoString:nil] || ![range scanLongLong:&offset] ||
+        offset != _bytesDownloaded || ![range scanString:@"-" intoString:nil]) {
       completionHandler(NSURLSessionResponseCancel);
-      dispatch_async(dispatch_get_main_queue(), ^{
-        [self emitComplete];
-        [SherpaOnnx removeForegroundDownloadState:self.downloadId];
-      });
+      [self emitError:@"Unexpected download range" code:206];
       return;
     }
-    [self emitError:@"Range not satisfiable" code:416];
+    int64_t total = [[contentRange componentsSeparatedByString:@"/"].lastObject longLongValue];
+    if (total > 0) {
+      _bytesTotal = total;
+    } else if (response.expectedContentLength > 0 &&
+               response.expectedContentLength <= INT64_MAX - _bytesDownloaded) {
+      _bytesTotal = _bytesDownloaded + response.expectedContentLength;
+    }
+  } else if (status == 416) {
+    NSDictionary *attrs =
+      [[NSFileManager defaultManager] attributesOfItemAtPath:self.destination error:nil];
     completionHandler(NSURLSessionResponseCancel);
+    int64_t total = UnsatisfiedRangeLength([http valueForHTTPHeaderField:@"Content-Range"]);
+    if (total > 0 && [attrs.fileType isEqualToString:NSFileTypeRegular] &&
+        [attrs fileSize] == (unsigned long long)total) {
+      _bytesTotal = total;
+      _bytesDownloaded = total;
+      [self finishDownload];
+    } else {
+      [self emitError:@"Range not satisfiable" code:416];
+    }
+    return;
+  } else {
+    completionHandler(NSURLSessionResponseCancel);
+    [self emitError:[NSString stringWithFormat:@"HTTP %ld", (long)status] code:(int)status];
     return;
   }
 
-  [self emitError:[NSString stringWithFormat:@"HTTP %ld", (long)status] code:(int)status];
-  completionHandler(NSURLSessionResponseCancel);
+  if (![self openDestination]) {
+    completionHandler(NSURLSessionResponseCancel);
+    [self emitError:@"Cannot open download destination" code:-1];
+    return;
+  }
+  [self emitBegin];
+  completionHandler(NSURLSessionResponseAllow);
 }
 
 - (void)URLSession:(NSURLSession *)session
           dataTask:(NSURLSessionDataTask *)dataTask
     didReceiveData:(NSData *)data
 {
-  (void)session;
-  (void)dataTask;
-  if (self.cancelled || self.paused) {
+  if (session != _session || dataTask != _task || self.cancelled || self.paused) {
     return;
   }
-  if (!_fileHandle) {
-    return;
-  }
+  NSError *error = nil;
   @try {
-    [_fileHandle writeData:data];
-    _bytesDownloaded += (int64_t)data.length;
-    [self maybeEmitProgress];
-  } @catch (NSException *e) {
-    [self emitError:e.reason ?: @"Write failed" code:-1];
-    [self invalidateSession];
+    if (![_fileHandle writeData:data error:&error]) {
+      [self emitError:error.localizedDescription ?: @"Write failed" code:-1];
+      return;
+    }
+  } @catch (NSException *exception) {
+    [self emitError:exception.reason ?: @"Write failed" code:-1];
+    return;
   }
+  _bytesDownloaded += (int64_t)data.length;
+  [self maybeEmitProgress];
 }
 
 - (void)URLSession:(NSURLSession *)session
               task:(NSURLSessionTask *)task
 didCompleteWithError:(NSError *)error
 {
-  (void)session;
-  (void)task;
-  if (self.paused && !error) {
-    return;
-  }
-  if (self.cancelled) {
+  if (session != _session || task != _task || self.paused || self.cancelled) {
     return;
   }
   if (error) {
-    if (error.code == NSURLErrorCancelled && self.paused) {
-      return;
-    }
-    if (error.code != NSURLErrorCancelled) {
-      [self emitError:error.localizedDescription ?: @"Download failed" code:(int)error.code];
-    }
+    [self emitError:error.localizedDescription ?: @"Download failed" code:(int)error.code];
     return;
   }
-  @try {
-    [_fileHandle closeFile];
-  } @catch (__unused NSException *e) {
-  }
-  _fileHandle = nil;
-  [self emitComplete];
-  [SherpaOnnx removeForegroundDownloadState:self.downloadId];
+  [self finishDownload];
 }
 
 @end
@@ -288,9 +302,8 @@ static dispatch_queue_t gForegroundDownloadQueue;
   if (!downloadId) {
     return;
   }
-  dispatch_sync(gForegroundDownloadQueue, ^{
-    [gForegroundDownloads removeObjectForKey:downloadId];
-  });
+  dispatch_assert_queue(gForegroundDownloadQueue);
+  [gForegroundDownloads removeObjectForKey:downloadId];
 }
 
 - (NSDictionary<NSString *, NSString *> *)normalizedForegroundHeaders:
@@ -367,6 +380,11 @@ static dispatch_queue_t gForegroundDownloadQueue;
   });
 }
 
+- (NSURLSessionConfiguration *)so_foregroundDownloadConfiguration
+{
+  return [NSURLSessionConfiguration defaultSessionConfiguration];
+}
+
 - (void)runForegroundDownload:(SherpaForegroundDownloadState *)state
 {
   NSMutableURLRequest *request =
@@ -387,14 +405,16 @@ static dispatch_queue_t gForegroundDownloadQueue;
         forHTTPHeaderField:@"Range"];
   }
 
-  NSURLSessionConfiguration *config =
-    [NSURLSessionConfiguration defaultSessionConfiguration];
+  NSURLSessionConfiguration *config = [self so_foregroundDownloadConfiguration];
   config.timeoutIntervalForRequest = kConnectTimeout;
   config.timeoutIntervalForResource = kReadTimeout * 10;
 
+  NSOperationQueue *callbacks = [NSOperationQueue new];
+  callbacks.maxConcurrentOperationCount = 1;
+  callbacks.underlyingQueue = gForegroundDownloadQueue;
   state.session = [NSURLSession sessionWithConfiguration:config
                                                 delegate:state
-                                           delegateQueue:nil];
+                                           delegateQueue:callbacks];
   state.task = [state.session dataTaskWithRequest:request];
   [state.task resume];
 }
@@ -411,14 +431,11 @@ static dispatch_queue_t gForegroundDownloadQueue;
       return;
     }
     state.paused = YES;
-    state.sessionToken += 1;
     [state invalidateSession];
-  // Sync bytes from disk after pause
-    if ([[NSFileManager defaultManager] fileExistsAtPath:state.destination]) {
-      NSDictionary *attrs =
-        [[NSFileManager defaultManager] attributesOfItemAtPath:state.destination error:nil];
-      state.bytesDownloaded = (int64_t)[attrs fileSize];
-    }
+    // Sync bytes from disk after pause
+    NSDictionary *attrs =
+      [[NSFileManager defaultManager] attributesOfItemAtPath:state.destination error:nil];
+    state.bytesDownloaded = (int64_t)[attrs fileSize];
     resolve(@YES);
   });
 }
@@ -434,13 +451,15 @@ static dispatch_queue_t gForegroundDownloadQueue;
       resolve(@NO);
       return;
     }
+    if (!state.paused) {
+      resolve(@YES);
+      return;
+    }
     state.paused = NO;
     state.eventModule = self;
-    if ([[NSFileManager defaultManager] fileExistsAtPath:state.destination]) {
-      NSDictionary *attrs =
-        [[NSFileManager defaultManager] attributesOfItemAtPath:state.destination error:nil];
-      state.bytesDownloaded = (int64_t)[attrs fileSize];
-    }
+    NSDictionary *attrs =
+      [[NSFileManager defaultManager] attributesOfItemAtPath:state.destination error:nil];
+    state.bytesDownloaded = (int64_t)[attrs fileSize];
     [self runForegroundDownload:state];
     resolve(@YES);
   });
@@ -458,7 +477,6 @@ static dispatch_queue_t gForegroundDownloadQueue;
       return;
     }
     state.cancelled = YES;
-    state.sessionToken += 1;
     [state invalidateSession];
     [gForegroundDownloads removeObjectForKey:downloadId];
     resolve(@YES);

@@ -8,8 +8,9 @@
 #import "FileIOResolver.h"
 #import "FileIOStreamCopy.h"
 #include <memory>
-#include <string>
+#include <sys/stat.h>
 #include "SoCancel.h"
+#include "SoObjC.h"
 #import <React/RCTLog.h>
 #import <React/RCTUtils.h>
 #import <UIKit/UIKit.h>
@@ -68,11 +69,19 @@ createParentDirectories:(BOOL)createParentDirectories
           reject:(RCTPromiseRejectBlock)reject
 {
   // Registered here, before the work is queued; the block owns the registration (common/SoCancel.h).
-  auto cancelScope = std::make_shared<sherpaonnx::cancel::ScopedCancel>(
-      std::string([operationId UTF8String]), sherpaonnx::cancel::Early::kIgnore);
+  std::shared_ptr<sherpaonnx::cancel::ScopedCancel> cancelScope;
+  @try {
+    cancelScope = std::make_shared<sherpaonnx::cancel::ScopedCancel>(
+        Utf8FromNSString(operationId), sherpaonnx::cancel::Early::kIgnore);
+  } @catch (NSException *exception) {
+    reject(kFIOErrResolveError, exception.reason, nil);
+    return;
+  } @catch (...) {
+    reject(kFIOErrResolveError, @"Cannot register file copy", nil);
+    return;
+  }
 
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-    (void)cancelScope;  // held for the whole copy
     NSString *errCode = nil, *errMsg = nil;
 
     FileIOReadHandle *rh = [FileIOResolver resolveSource:source error:&errCode message:&errMsg];
@@ -95,43 +104,40 @@ createParentDirectories:(BOOL)createParentDirectories
       [weakSelf emitFileIOProgress:operationId bytesTransferred:bytesTransferred totalBytes:totalBytes percent:percent];
     };
 
-    if (![wh prepareForOverwriteWithError:&errCode message:&errMsg]) {
+    int64_t bytesCopied = -1;
+    @try {
+      struct stat input, output;
+      if (cancelScope->IsCancelled()) {
+        errCode = kFIOErrCancelled;
+        errMsg = @"Operation cancelled";
+      } else if (rh.isFilePath && wh.isFilePath &&
+                 stat(rh.filePath.fileSystemRepresentation, &input) == 0 &&
+                 stat(wh.filePath.fileSystemRepresentation, &output) == 0 &&
+                 input.st_dev == output.st_dev && input.st_ino == output.st_ino) {
+        errCode = kFIOErrInvalidArgument;
+        errMsg = @"Source and destination are the same file";
+      } else if ([wh prepareForOverwriteWithError:&errCode message:&errMsg]) {
+        // Both copy paths clean up failed writes before security-scoped access ends.
+        if (rh.isFilePath) {
+          bytesCopied = [FileIOStreamCopy copyFromPath:rh.filePath toPath:wh.filePath
+                                           operationId:operationId onProgress:progressBlock
+                                                 error:&errCode message:&errMsg];
+        } else {
+          bytesCopied = [FileIOStreamCopy copyFromStream:rh.stream totalBytes:MAX(rh.length, 0)
+                                                  toPath:wh.filePath operationId:operationId
+                                              onProgress:progressBlock error:&errCode message:&errMsg];
+        }
+      }
+    } @catch (NSException *exception) {
+      errCode = kFIOErrWriteError;
+      errMsg = exception.reason;
+    } @catch (...) {
+      errCode = kFIOErrWriteError;
+      errMsg = @"Copy failed";
+    } @finally {
       [rh cleanup];
       [wh cleanup];
-      reject(errCode, errMsg, nil);
-      return;
     }
-
-    int64_t bytesCopied = -1;
-    NSString *outputKind = nil;
-    NSString *outputPath = nil;
-
-    if (rh.isFilePath && wh.isFilePath) {
-      outputKind = @"fs";
-      outputPath = wh.resultPath;
-      bytesCopied = [FileIOStreamCopy copyFromPath:rh.filePath toPath:wh.filePath
-                                       operationId:operationId onProgress:progressBlock
-                                             error:&errCode message:&errMsg];
-    } else if (rh.isFilePath && !wh.isFilePath) {
-      // Read from file, write to stream — on iOS all destinations resolve to file paths
-      // so this case shouldn't occur, but handle gracefully
-      outputKind = @"fs";
-      outputPath = wh.resultPath;
-      bytesCopied = [FileIOStreamCopy copyFromPath:rh.filePath toPath:wh.filePath
-                                       operationId:operationId onProgress:progressBlock
-                                             error:&errCode message:&errMsg];
-    } else {
-      // Stream source (shouldn't happen on iOS, but be safe)
-      outputKind = @"fs";
-      outputPath = wh.resultPath;
-      int64_t totalBytes = rh.length >= 0 ? rh.length : 0;
-      bytesCopied = [FileIOStreamCopy copyFromStream:rh.stream totalBytes:totalBytes
-                                              toPath:wh.filePath operationId:operationId
-                                          onProgress:progressBlock error:&errCode message:&errMsg];
-    }
-
-    [rh cleanup];
-    [wh cleanup];
 
     if (bytesCopied < 0) {
       reject(errCode ?: kFIOErrReadError, errMsg ?: @"Copy failed", nil);
@@ -140,8 +146,8 @@ createParentDirectories:(BOOL)createParentDirectories
 
     resolve(@{
       @"bytesCopied": @((double)bytesCopied),
-      @"outputKind": outputKind,
-      @"outputPath": outputPath,
+      @"outputKind": @"fs",
+      @"outputPath": wh.resultPath,
     });
   });
 }
@@ -327,7 +333,15 @@ createParentDirectories:(BOOL)createParentDirectories
              resolve:(RCTPromiseResolveBlock)resolve
               reject:(RCTPromiseRejectBlock)reject
 {
-  sherpaonnx::cancel::Cancel(std::string([operationId UTF8String]));
+  @try {
+    sherpaonnx::cancel::Cancel(Utf8FromNSString(operationId));
+  } @catch (NSException *exception) {
+    reject(kFIOErrResolveError, exception.reason, nil);
+    return;
+  } @catch (...) {
+    reject(kFIOErrResolveError, @"Cannot cancel file operation", nil);
+    return;
+  }
   resolve(nil);
 }
 

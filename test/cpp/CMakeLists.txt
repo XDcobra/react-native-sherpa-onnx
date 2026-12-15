@@ -601,6 +601,13 @@ set_tests_properties(speaker_embedding_core_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
+add_executable(path_inside_test "${CMAKE_CURRENT_SOURCE_DIR}/common/path_inside_test.cpp")
+target_include_directories(path_inside_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(path_inside_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} Threads::Threads)
+add_test(NAME path_inside_test COMMAND $<TARGET_FILE:path_inside_test>)
+
 # The one cancel registry (common/SoCancel.h, header-only).
 add_executable(so_cancel_test "${CMAKE_CURRENT_SOURCE_DIR}/common/so_cancel_test.cpp")
 target_include_directories(so_cancel_test PRIVATE
@@ -733,6 +740,21 @@ else()
 endif()
 if(APPLE)
   enable_language(OBJCXX)
+  # Foundation-only bridge tests. The download uses a local NSURLProtocol,
+  # and the ODR service (unavailable on macOS) is replaced by a request double.
+  add_executable(foreground_download_test download/foreground_download_test.mm)
+  target_include_directories(foreground_download_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/download/stubs" "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/download")
+  target_compile_options(foreground_download_test PRIVATE -fobjc-arc)
+  target_link_libraries(foreground_download_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} "-framework Foundation")
+  add_test(NAME foreground_download_test COMMAND $<TARGET_FILE:foreground_download_test>)
+
+  add_executable(odr_delivery_test assets/odr_delivery_test.mm)
+  target_include_directories(odr_delivery_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/assets/core")
+  target_compile_options(odr_delivery_test PRIVATE -fobjc-arc)
+  target_link_libraries(odr_delivery_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} "-framework Foundation")
+  add_test(NAME odr_delivery_test COMMAND $<TARGET_FILE:odr_delivery_test>)
+
   add_executable(so_value_objc_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/so_value/so_value_objc_host_test.mm"
     ${LIVE_EVENT_BUILDER_SOURCES})
