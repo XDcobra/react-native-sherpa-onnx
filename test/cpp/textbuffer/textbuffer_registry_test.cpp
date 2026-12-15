@@ -699,6 +699,83 @@ TEST_F(TextRegistryFixture, PartialEmit_PassesUtf16LengthNotFullString) {
   txt_set_partial_emit_fn(nullptr);
 }
 
+// The one interval gate of pipelineLiveTextPartial lives in txt_dispatch_pipeline_live_text_partial
+// (both platforms): inside partialEventMinIntervalMs only the first partial of a buffer is
+// delivered, interval 0 delivers all, and each buffer has its own clock.
+namespace {
+int g_partial_calls = 0;
+std::vector<std::string> g_partial_buffers;
+void CountPartial(const std::string &bufferId, const char *, int, int64_t) {
+  g_partial_calls += 1;
+  g_partial_buffers.push_back(bufferId);
+}
+}  // namespace
+
+TEST_F(TextRegistryFixture, PartialThrottle_BurstWithinIntervalEmitsOnce) {
+  g_partial_calls = 0;
+  txt_set_partial_emit_fn(&CountPartial);
+  std::string id;
+  std::string err;
+  ASSERT_TRUE(txt_create_live(1024, 100, true, 50, "off", "", true, 0, &id, &err)) << err;
+  auto live = txt_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  ASSERT_TRUE(txt_live_write_partial(live, "a", &err)) << err;
+  ASSERT_TRUE(txt_live_append_text(live, "b", &err)) << err;
+  ASSERT_TRUE(txt_live_append_text(live, "c", &err)) << err;
+  EXPECT_EQ(g_partial_calls, 1);
+  std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  ASSERT_TRUE(txt_live_append_text(live, "d", &err)) << err;
+  EXPECT_EQ(g_partial_calls, 2);
+  txt_set_partial_emit_fn(nullptr);
+}
+
+TEST_F(TextRegistryFixture, PartialThrottle_ZeroIntervalEmitsEveryWrite) {
+  g_partial_calls = 0;
+  txt_set_partial_emit_fn(&CountPartial);
+  std::string id;
+  std::string err;
+  ASSERT_TRUE(txt_create_live(1024, 100, true, 0, "off", "", true, 0, &id, &err)) << err;
+  auto live = txt_get_live_entry(id);
+  ASSERT_NE(live, nullptr);
+  for (int i = 0; i < 5; ++i) ASSERT_TRUE(txt_live_append_text(live, "x", &err)) << err;
+  EXPECT_EQ(g_partial_calls, 5);
+  txt_set_partial_emit_fn(nullptr);
+}
+
+TEST_F(TextRegistryFixture, PartialThrottle_IsPerBufferAndNeverForABufferWithoutEmitPartialEvents) {
+  g_partial_calls = 0;
+  g_partial_buffers.clear();
+  txt_set_partial_emit_fn(&CountPartial);
+  std::string a, b, silent;
+  std::string err;
+  ASSERT_TRUE(txt_create_live(1024, 100, true, 1000, "off", "", true, 0, &a, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, true, 1000, "off", "", true, 0, &b, &err)) << err;
+  ASSERT_TRUE(txt_create_live(1024, 100, false, 0, "off", "", true, 0, &silent, &err)) << err;
+  ASSERT_TRUE(txt_live_append_text(txt_get_live_entry(a), "x", &err)) << err;
+  ASSERT_TRUE(txt_live_append_text(txt_get_live_entry(b), "x", &err)) << err;
+  ASSERT_TRUE(txt_live_append_text(txt_get_live_entry(a), "y", &err)) << err;
+  ASSERT_TRUE(txt_live_append_text(txt_get_live_entry(silent), "x", &err)) << err;
+  EXPECT_EQ(g_partial_calls, 2);
+  ASSERT_EQ(g_partial_buffers.size(), 2u);
+  EXPECT_EQ(g_partial_buffers[0], a);
+  EXPECT_EQ(g_partial_buffers[1], b);
+  txt_set_partial_emit_fn(nullptr);
+}
+
+TEST_F(TextRegistryFixture, PartialThrottle_ReleaseForgetsTheClock) {
+  g_partial_calls = 0;
+  txt_set_partial_emit_fn(&CountPartial);
+  // The throttle state of a released buffer is gone: the same id (a registry never reuses one, a
+  // direct dispatch can) starts a fresh interval.
+  txt_dispatch_pipeline_live_text_partial("buf", "append", 1, 1, 1000);
+  txt_dispatch_pipeline_live_text_partial("buf", "append", 2, 2, 1000);
+  EXPECT_EQ(g_partial_calls, 1);
+  txt_forget_partial_throttle("buf");
+  txt_dispatch_pipeline_live_text_partial("buf", "append", 3, 3, 1000);
+  EXPECT_EQ(g_partial_calls, 2);
+  txt_set_partial_emit_fn(nullptr);
+}
+
 // Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (B — spool lossless).
 TEST_F(TextRegistryFixture, Spool_WriteFinalizeFullIfSpooled) {
   std::string id;

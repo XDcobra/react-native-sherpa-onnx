@@ -19,6 +19,7 @@
 
 #include "SoValue.h"
 #include "jni/jni_so_value.h"
+#include "live_event_samples.h"
 #include "so_value_snapshot.h"
 
 namespace {
@@ -266,6 +267,22 @@ TEST(JniSoValue, StructureEqualsTheSharedSnapshot) {
         << sample.first;
     // Every local ref is released but the result's own: nothing leaks, nothing is deleted twice.
     EXPECT_EQ(vm.HeldLocalRefs(), out != nullptr ? 1 : 0) << sample.first;
+  }
+}
+
+// The live event payloads (common/events) through the Android converter: the structure equals the
+// frozen JS wire, the same lines the iOS converter and the builders are held to.
+TEST(JniSoValue, LiveEventPayloadsEqualTheirFrozenWire) {
+  const auto goldens = events_test::Goldens();
+  ASSERT_FALSE(goldens.empty());
+  for (const auto& sample : events_test::EventSamples()) {
+    FakeVm vm;
+    bool ok = false;
+    jobject out = sherpaonnx::SoValueToJObject(vm.env(), sample.second, &ok);
+    ASSERT_TRUE(ok) << sample.first;
+    auto it = goldens.find(sample.first);
+    ASSERT_NE(it, goldens.end()) << sample.first;
+    EXPECT_EQ(FakeVm::Snapshot(reinterpret_cast<Obj*>(out)), it->second) << sample.first;
   }
 }
 
