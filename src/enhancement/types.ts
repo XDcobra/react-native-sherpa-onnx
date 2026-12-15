@@ -77,6 +77,7 @@ export function voiceSampleFromInitOptions(
 }
 
 export type EnhancementInitializeOptionsShared = {
+  /** Inference threads (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -84,6 +85,7 @@ export type EnhancementInitializeOptionsShared = {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
+  /** Native debug logging. Default: false */
   debug?: boolean;
 };
 

@@ -9,7 +9,19 @@ import type { EnhancementConcreteModelType } from './types';
 export const EnhancementErrorCode = {
   /** A method was called after `destroy()`. */
   DESTROYED: 'ENHANCEMENT_DESTROYED',
+  /** A blank instance id, an init option that is not usable, or a malformed input. */
   INVALID_ARGUMENT: 'ENHANCEMENT_INVALID_ARGUMENT',
+  /**
+   * No usable engine for the instance id: never initialized, destroyed, or its re-init failed
+   * (the id stays registered without an engine until an init succeeds or it is destroyed).
+   */
+  INSTANCE_NOT_FOUND: 'ENHANCEMENT_INSTANCE_NOT_FOUND',
+  /**
+   * An init of the same instance id already runs, or a running use of its engine did not end
+   * within the wait of a re-init: nothing was released or loaded, the engine is still usable. A
+   * destroy is never busy.
+   */
+  INSTANCE_BUSY: 'ENHANCEMENT_INSTANCE_BUSY',
   BUFFER_NOT_FOUND: 'ENHANCEMENT_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'ENHANCEMENT_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_RECORDING: 'ENHANCEMENT_BUFFER_NOT_RECORDING',
@@ -39,6 +51,7 @@ export const EnhancementErrorCode = {
    */
   OUT_OF_MEMORY: 'ENHANCEMENT_OUT_OF_MEMORY',
   BUFFER_EMPTY: 'ENHANCEMENT_BUFFER_EMPTY',
+  /** The native release failed unexpectedly (a destroy never waits and is never busy). */
   DESTROY_FAILED: 'ENHANCEMENT_DESTROY_FAILED',
   DETECT_FAILED: 'ENHANCEMENT_DETECT_FAILED',
   FAILED: 'ENHANCEMENT_FAILED',
