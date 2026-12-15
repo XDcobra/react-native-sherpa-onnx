@@ -45,7 +45,7 @@ enum class SoInitRowKind {
   kNonNegativeFloat,  // finite float >= 0 (thresholds)
   kFloat,             // finite float, negative values kept (scores)
   kRangedFloat,       // finite float inside [min, max] (min exclusive on request); outside is out of range
-  kSecondsFromMs,     // ms in, seconds out; negative (and 0 with zeroIsUnset) -> default
+  kSecondsFromMs,     // ms in, seconds out; negative (and 0 with zeroIsUnset) -> default, or invalid with negativeIsInvalid
   kBool,
   kText,              // trimmed; blank -> default
 };
@@ -65,6 +65,8 @@ struct SoInitRow {
   const char* defaultText;
   /** kSecondsFromMs: a value of 0 ms takes the default (the engine has no "off" for it). */
   bool zeroIsUnset;
+  /** kSecondsFromMs: a negative value is an invalid option (not the default). */
+  bool negativeIsInvalid;
   /** Set: the default depends on the context (ApplyDeferredDefaults); kCount rows only. */
   int32_t (*defaultIntOf)(const Ctx&);
   /** kRangedFloat: the accepted range; `minExclusive` makes the lower bound itself invalid. */
@@ -138,6 +140,12 @@ struct SoInitRows {
     r.f32 = field;
     r.defaultFloat = defaultSeconds;
     r.zeroIsUnset = zeroIsUnset;
+    return r;
+  }
+  /** A duration in ms (stored in seconds): unset takes the default, a negative value is an invalid option. */
+  static constexpr Row NonNegativeSecondsFromMs(const char* key, float Config::* field, float defaultSeconds) {
+    Row r = SecondsFromMs(key, field, defaultSeconds, /*zeroIsUnset=*/false);
+    r.negativeIsInvalid = true;
     return r;
   }
   static constexpr Row Bool(const char* key, bool Config::* field, bool dflt) {
@@ -219,7 +227,7 @@ SoInitError ReadInitRows(const SoInitRow<Config, Ctx> (&rows)[N], const OptionMa
       case SoInitRowKind::kSecondsFromMs: {
         std::string message;
         if (!so_init::SecondsOr(row.key, r.num(row.key), row.defaultFloat, row.zeroIsUnset, &(config->*row.f32),
-                                &message)) {
+                                &message, row.negativeIsInvalid)) {
           return SoInitError::Invalid(row.key, message);
         }
         break;

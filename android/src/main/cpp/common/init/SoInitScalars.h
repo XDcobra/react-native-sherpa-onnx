@@ -80,10 +80,14 @@ inline bool NonNegativeFloatOr(const char* key, const std::optional<double>& v, 
   return FloatOr(key, v, fallback, out, error);
 }
 
-/** Rule time in ms -> seconds: unset, negative (and 0 when `zeroIsUnset`) gives `fallback`; not finite is an error. */
+/**
+ * Rule time in ms -> seconds: unset, negative (and 0 when `zeroIsUnset`) gives `fallback`; not finite
+ * is an error. With `negativeIsInvalid` a negative value is an error too (the engine has no meaning
+ * for it: it is never silently replaced by the default).
+ */
 inline bool SecondsOr(const char* key, const std::optional<double>& ms, float fallback, bool zeroIsUnset,
-                      float* out, std::string* error) {
-  if (ms.has_value() && !option_rule::CheckNumber(key, *ms, /*whole=*/false, /*nonNegative=*/false, error)) {
+                      float* out, std::string* error, bool negativeIsInvalid = false) {
+  if (ms.has_value() && !option_rule::CheckNumber(key, *ms, /*whole=*/false, /*nonNegative=*/negativeIsInvalid, error)) {
     return false;
   }
   if (!ms.has_value() || *ms < 0.0 || (zeroIsUnset && *ms == 0.0)) {

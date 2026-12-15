@@ -303,12 +303,14 @@ struct SignedConfig {
   float score = 0.f;
   float trailing = 0.f;
   float utterance = 0.f;
+  float hold = 0.f;
 };
 using SignedRows = SoInitRows<SignedConfig, int>;
 constexpr SignedRows::Row kSignedRows[] = {
     SignedRows::Float("score", &SignedConfig::score, 1.5f),
     SignedRows::SecondsFromMs("trailingMs", &SignedConfig::trailing, 2.4f, /*zeroIsUnset=*/true),
     SignedRows::SecondsFromMs("utteranceMs", &SignedConfig::utterance, 0.f, /*zeroIsUnset=*/false),
+    SignedRows::NonNegativeSecondsFromMs("holdMs", &SignedConfig::hold, 0.5f),
 };
 }  // namespace
 
@@ -351,6 +353,21 @@ TEST(InitOptionTable, SecondsFromMsRowConvertsOnceAndTakesTheDefaultWhereUnset) 
   EXPECT_EQ(e.message, "option 'utteranceMs' is outside the float range");
   e = ReadInitRows(kSignedRows, Opts({{"utteranceMs", S("x")}}), &c, &deferred);
   EXPECT_EQ(e.message, "option 'utteranceMs' must be a number");
+}
+
+TEST(InitOptionTable, NonNegativeSecondsFromMsRowRejectsANegativeValueInsteadOfTakingTheDefault) {
+  SignedConfig c;
+  SoInitDeferred deferred = 0;
+  ASSERT_FALSE(ReadInitRows(kSignedRows, {}, &c, &deferred).failed());
+  EXPECT_FLOAT_EQ(c.hold, 0.5f);
+  ASSERT_FALSE(ReadInitRows(kSignedRows, Opts({{"holdMs", N(0)}}), &c, &deferred).failed());
+  EXPECT_FLOAT_EQ(c.hold, 0.f);  // 0 is a real value
+  ASSERT_FALSE(ReadInitRows(kSignedRows, Opts({{"holdMs", N(250)}}), &c, &deferred).failed());
+  EXPECT_FLOAT_EQ(c.hold, 0.25f);
+  const SoInitError e = ReadInitRows(kSignedRows, Opts({{"holdMs", N(-1)}}), &c, &deferred);
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.key, "holdMs");
+  EXPECT_EQ(e.message, "option 'holdMs' must not be negative");
 }
 
 // ---- error kinds, codes, instance ids ------------------------------------------------------------
