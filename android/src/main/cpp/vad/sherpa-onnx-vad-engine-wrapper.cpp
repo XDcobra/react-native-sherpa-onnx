@@ -125,7 +125,7 @@ class VadEngineWrapper::Impl {
     }
 
     const float bufferSec = config.bufferSizeSeconds;
-    const auto ladder = sherpa_onnx::RunProviderLadder(
+    auto ladder = sherpa_onnx::RunProviderLadder(
         requestedProvider_, "vad",
         [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
           modelConfig.provider = step.engine_provider.c_str();
@@ -151,6 +151,7 @@ class VadEngineWrapper::Impl {
       VAD_LOGE("init fail: %s", out.error.c_str());
       return out;
     }
+    out.providerAttempts = std::move(ladder.attempts);
     executionProvider_ = ladder.execution_provider;
     out.executionProvider = executionProvider_;
 

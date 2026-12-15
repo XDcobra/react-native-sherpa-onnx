@@ -5,6 +5,7 @@ import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
+import com.sherpaonnx.bridge.JniWritables
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -32,6 +33,8 @@ import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.vad.core.VadErrorCodes
+import com.sherpaonnx.vad.core.VadOfflineResult
+import com.sherpaonnx.vad.core.vadInitPayload
 import com.sherpaonnx.vad.core.VadInstanceConfig
 import com.sherpaonnx.vad.core.toSegmentSample
 import com.sherpaonnx.vad.core.VadRuntime
@@ -95,7 +98,7 @@ class SherpaOnnxVadHelper internal constructor(
     @JvmStatic
     private external fun nativeAcceptWaveform(instanceId: String, samples: FloatArray)
 
-    /** The whole offline run under one lease: { chunks, sampleRate, segments }. */
+    /** The whole offline run under one lease: stats plus sampleRate and segments. */
     @JvmStatic
     private external fun nativeRunOffline(instanceId: String, bufferId: String): HashMap<String, Any>?
 
@@ -274,7 +277,11 @@ class SherpaOnnxVadHelper internal constructor(
       )
       return
     }
-    promise.resolve(Arguments.createMap().apply { ProviderErrors.putExecutionProvider(this, result) })
+    try {
+      promise.resolve(JniWritables.soValueMap(vadInitPayload(result), VadErrorCodes.INTERNAL_ERROR))
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+    }
   }
 
   fun startVadPipeline(instanceId: String, audioInBufferId: String, segmentOutBufferId: String, options: ReadableMap?, promise: Promise) {
@@ -429,14 +436,7 @@ class SherpaOnnxVadHelper internal constructor(
     if (offlineOut != null) {
       offlineOut.populate(records)
     }
-    val out = Arguments.createMap().apply {
-      putDouble("chunksProcessed", stats.chunksProcessed.toDouble())
-      putDouble("unitsRead", stats.unitsRead.toDouble())
-      putDouble("unitsWritten", stats.segmentCount.toDouble())
-      putDouble("segmentCount", stats.segmentCount.toDouble())
-      putDouble("speechDurationUs", stats.speechDurationUs.toDouble())
-    }
-    promise.resolve(out)
+    promise.resolve(stats)
   }
 
   private fun offlineOomMessage(detail: String?): String {
@@ -444,27 +444,21 @@ class SherpaOnnxVadHelper internal constructor(
     return if (detail.isNullOrBlank()) base else "$base ($detail)"
   }
 
-  private data class OfflineInferenceStats(
-    val chunksProcessed: Int,
-    val segmentCount: Int,
-    val speechDurationUs: Long,
-    /** The samples the native run read (the buffer's own count, answered by the acquire). */
-    val unitsRead: Int,
-  )
-
   /** iOS-aligned offline path, one native call under one lease: reset → windows → flush → pop. */
   private fun runAcceptFlushPopSegmentation(
     instanceId: String,
     sourceAudioBufferId: String,
     liveOut: com.sherpaonnx.segment.pipeline.LiveSegmentEntry?,
     records: MutableList<SegmentRecord>,
-  ): OfflineInferenceStats {
+  ): com.facebook.react.bridge.WritableMap {
     // The instance and the buffer fail coded (NativeCodedException); only a failed engine run is left.
     val run = nativeRunOffline(instanceId, sourceAudioBufferId)
       ?: throw IllegalStateException("VAD failed to read the offline audio buffer: $sourceAudioBufferId")
-    val sampleRate = (run["sampleRate"] as Number).toInt()
-    val segments = segmentsOf(run["segments"] as? List<*>)
-    var speechDurationUs = 0L
+    val result = VadOfflineResult(run)
+    val sampleRate = result.sampleRate
+    val segments = segmentsOf(result.segments)
+    check(segments.size == (result.stats["segmentCount"] as Number).toInt()) { "Incomplete native VAD result" }
+    val stats = JniWritables.soValueMap(result.stats, VadErrorCodes.INTERNAL_ERROR)
     for (segment in segments) {
       appendSegmentRecord(
         records,
@@ -475,14 +469,8 @@ class SherpaOnnxVadHelper internal constructor(
         segment.endSample.toSegmentSample(),
         1.0,
       )
-      speechDurationUs += segment.durationUs
     }
-    return OfflineInferenceStats(
-      chunksProcessed = (run["chunks"] as Number).toInt(),
-      segmentCount = segments.size,
-      speechDurationUs = speechDurationUs,
-      unitsRead = (run["frameCount"] as Number).toInt(),
-    )
+    return stats
   }
 
   private fun appendSegmentRecord(
