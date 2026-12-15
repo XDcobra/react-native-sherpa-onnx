@@ -1,6 +1,5 @@
 package com.sherpaonnx.audiotagging.facade
 
-import com.sherpaonnx.detect.isAutoModelType
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
@@ -9,103 +8,44 @@ import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
-import com.sherpaonnx.audiotagging.config.AudioTaggingInitOptionsParser
 import com.sherpaonnx.audiotagging.core.AudioTaggingErrorCodes
-import com.sherpaonnx.audiotagging.core.AudioTaggingInstance
-import com.sherpaonnx.audiotagging.core.AudioTaggingModelConfigFactory
 import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
-import com.sherpaonnx.detect.ModelPathValidationNative
+import com.sherpaonnx.bridge.typedOptionMap
+import com.facebook.react.bridge.ReadableType
+import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
-import com.sherpaonnx.lifecycle.ActivePipelineStop
-import com.sherpaonnx.lifecycle.NativeInstanceGate
-import java.util.concurrent.ConcurrentHashMap
-import com.sherpaonnx.lifecycle.InstanceSerialRunner
 
-internal class SherpaOnnxAudioTaggingHelper(
-  private val nativeDetectAudioTaggingModel: (
-    modelDir: String?,
-    assetName: String?,
-    modelType: String,
-    quantization: String?
-  ) -> HashMap<String, Any>?,
-) {
-  private sealed class ResolveResult {
-    data class Ok(val modelType: String, val paths: Map<String, String>) : ResolveResult()
-    data class Err(val code: String, val message: String) : ResolveResult()
-  }
-
-  private val runner = InstanceSerialRunner("sherpa-audio-tagging")
-  private val instances = ConcurrentHashMap<String, AudioTaggingInstance>()
-  private val activeLivePipelineByInstance = ConcurrentHashMap<String, String>()
-
-  fun getInstance(instanceId: String): AudioTaggingInstance? = instances[instanceId]
-
-  fun hasInstance(instanceId: String): Boolean =
-    instances.containsKey(instanceId) && nativeHasInstance(instanceId)
-
-  fun trackLivePipeline(instanceId: String, pipelineId: String) {
-    activeLivePipelineByInstance[instanceId] = pipelineId
-  }
-
-  fun clearLivePipeline(instanceId: String, pipelineId: String) {
-    activeLivePipelineByInstance.remove(instanceId, pipelineId)
-  }
-
+internal class SherpaOnnxAudioTaggingHelper {
   /**
-   * Stops the live pipeline of the instance and waits for it. False when it still runs after the
-   * wait: a start that replaces it is rejected, never run next to it on the same engine.
+   * The offline live pipeline of each instance (busy policy of its start; stopped by the
+   * registry's quiesce step before a re-init or a destroy releases the engine).
    */
-  fun stopActiveLivePipeline(instanceId: String): Boolean =
-    ActivePipelineStop.stopForReplace(
-      instanceId = instanceId,
-      activeByInstance = activeLivePipelineByInstance,
-    )
+  internal val livePipelines = InstancePipelines()
 
+  /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
-    for (id in activeLivePipelineByInstance.keys.toList()) {
-      stopActiveLivePipeline(id)
-    }
-    runner.shutdownNow()
-    for ((id, instance) in instances) {
-      releaseTaggerSafely(instance, where = "shutdown:$id")
-    }
-    instances.clear()
+    livePipelines.stopAll()
     nativeShutdownAll()
   }
 
-  private fun releaseTaggerSafely(inst: AudioTaggingInstance, where: String) {
-    val gateKey = inst.gateKey()
-    val inFlight = NativeInstanceGate.inFlight(gateKey)
-    if (inFlight > 0) {
-      Log.w(
-        AudioTaggingErrorCodes.TAG,
-        "UNLOAD_DURING_COMPUTE where=$where instanceId=${inst.instanceId} " +
-          "gateKey=$gateKey inFlight=$inFlight",
-      )
-    }
-    val released = NativeInstanceGate.releaseWhenIdle(gateKey) {
-      try {
-        nativeUnload(inst.instanceId)
-      } catch (e: Exception) {
-        Log.w(
-          AudioTaggingErrorCodes.TAG,
-          "unload.releaseError where=$where instanceId=${inst.instanceId} msg=${e.message}",
-        )
-      }
-    }
-    Log.d(
-      AudioTaggingErrorCodes.TAG,
-      "unload.releaseWhenIdle where=$where instanceId=${inst.instanceId} " +
-        "nativeReleased=$released inFlightWas=$inFlight",
-    )
+  /**
+   * The instance first: throws [NativeCodedException] (`AUDIO_TAGGING_INVALID_ARGUMENT` for a blank
+   * id, `AUDIO_TAGGING_INSTANCE_NOT_FOUND` for an id without a usable engine). Returns the default
+   * topK the engine resolved at its init (the native side owns it).
+   */
+  internal fun checkInstance(instanceId: String): Int {
+    @Suppress("UNCHECKED_CAST")
+    val info = nativeInstanceInfo(instanceId) as? HashMap<String, Any>
+      ?: throw IllegalStateException("nativeInstanceInfo returned null")
+    return (info["defaultTopK"] as? Number)?.toInt() ?: throw IllegalStateException("defaultTopK missing")
   }
 
   /**
-   * Compute without acquiring [NativeInstanceGate] — caller must already hold the gate
-   * (live pipeline worker).
+   * Compute for a live pipeline segment: one native lease per call, so a re-init or destroy of the
+   * instance stops the pipeline first (the registry's quiesce step) and waits for the call that runs.
    */
   internal fun computeForLive(
     instanceId: String,
@@ -121,6 +61,7 @@ internal class SherpaOnnxAudioTaggingHelper(
       ProviderErrors.throwIfProviderFailure(raw)
       val err = raw["error"] as? String ?: "compute failed"
       NativeFailures.throwIfOutOfMemory(raw, err)
+      (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
       throw IllegalStateException(err)
     }
     @Suppress("UNCHECKED_CAST")
@@ -142,138 +83,60 @@ internal class SherpaOnnxAudioTaggingHelper(
     return out
   }
 
+  /**
+   * A converter only: the shared C++ checks the id, resolves the options
+   * (audio_tagging/sherpa-onnx-audio-tagging-init.h: envelope, rows, kind, detect with the
+   * quantization or validate), re-inits the id in the engine registry and names the code of a
+   * failure (the audio tagging code row).
+   */
   fun initializeAudioTagging(
     instanceId: String,
     options: ReadableMap,
     promise: Promise,
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(AudioTaggingErrorCodes.INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    val parsed = AudioTaggingInitOptionsParser.parse(options)
-    if (parsed == null) {
+    val optionMap = typedOptionMap(options)
+    val modelPaths = options
+      .takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
+      ?.getMap("modelPaths")
+      ?.let { typedOptionMap(it) }
+    try {
+      @Suppress("UNCHECKED_CAST")
+      val result = nativeInitialize(
+        instanceId,
+        optionMap,
+        modelPaths,
+        Runnable { livePipelines.stopActive(instanceId) },
+      ) as? HashMap<String, Any>
+      if (result == null) {
+        promise.reject(AudioTaggingErrorCodes.INIT_FAILED, "Audio tagging initialization returned null")
+        return
+      }
+      if (result["success"] as? Boolean != true) {
+        val message =
+          (result["error"] as? String)?.takeIf { it.isNotBlank() } ?: "Failed to initialize audio tagging"
+        Log.e(AudioTaggingErrorCodes.TAG, "initializeAudioTagging failed: instanceId=$instanceId error=$message")
+        ProviderErrors.rejectInitFailure(
+          promise,
+          result["code"] as? String ?: AudioTaggingErrorCodes.INIT_FAILED,
+          message,
+          ProviderErrors.reportOf(result),
+        )
+        return
+      }
+      val out = Arguments.createMap()
+      out.putBoolean("success", true)
+      (result["modelType"] as? String)?.let { out.putString("modelType", it) }
+      (result["topK"] as? Number)?.let { out.putInt("topK", it.toInt()) }
+      ProviderErrors.putExecutionProvider(out, result)
+      promise.resolve(out)
+    } catch (e: Exception) {
+      Log.e(AudioTaggingErrorCodes.TAG, "Failed to initialize audio tagging", e)
       promise.reject(
         AudioTaggingErrorCodes.INIT_FAILED,
-        if (options.hasKey("initMode") && options.getString("initMode") == "custom") {
-          "custom init requires initMode, modelType, and modelPaths"
-        } else {
-          "auto init requires modelDir"
-        },
-      )
-      return
-    }
-
-    runner.run("audioTagging:$instanceId") {
-      try {
-        when (val resolved = if (parsed.initMode == "custom") {
-          resolveCustom(parsed)
-        } else {
-          resolveAuto(parsed)
-        }) {
-          is ResolveResult.Err -> {
-            promise.reject(resolved.code, resolved.message)
-            return@run
-          }
-          is ResolveResult.Ok -> {
-            instances.remove(instanceId)?.let { old ->
-              releaseTaggerSafely(old, where = "reinit:$instanceId")
-            }
-
-            val modelPath = resolved.paths["model"].orEmpty()
-            val labelsPath = resolved.paths["labels"].orEmpty()
-            Log.d(
-              AudioTaggingErrorCodes.TAG,
-              "init branch=${parsed.initMode} instanceId=$instanceId modelType=${resolved.modelType} " +
-                "topK=${parsed.topK} model=$modelPath labels=$labelsPath",
-            )
-
-            @Suppress("UNCHECKED_CAST")
-            val raw = nativeInitialize(
-              instanceId,
-              resolved.modelType,
-              modelPath,
-              labelsPath,
-              parsed.topK,
-              parsed.numThreads,
-              parsed.provider ?: "cpu",
-              parsed.debug,
-            ) as? HashMap<String, Any>
-            val success = raw?.get("success") as? Boolean ?: false
-            if (!success) {
-              val err = raw?.get("error") as? String ?: "Failed to initialize audio tagging"
-              NativeFailures.throwIfOutOfMemory(raw, err)
-              ProviderErrors.rejectInit(promise, raw, AudioTaggingErrorCodes.INIT_FAILED, err)
-              return@run
-            }
-
-            instances[instanceId] =
-              AudioTaggingInstance(instanceId = instanceId, defaultTopK = parsed.topK)
-
-            val result = Arguments.createMap()
-            result.putBoolean("success", true)
-            result.putString("modelType", resolved.modelType)
-            ProviderErrors.putExecutionProvider(result, raw)
-            promise.resolve(result)
-          }
-        }
-      } catch (e: OutOfMemoryError) {
-        Log.e(AudioTaggingErrorCodes.TAG, "OOM initializing audio tagging", e)
-        promise.reject(
-          AudioTaggingErrorCodes.OUT_OF_MEMORY,
-          OfflineOomError.initMessage("audio-tagging"),
-          e,
-        )
-      } catch (e: NativeOutOfMemoryException) {
-        Log.e(AudioTaggingErrorCodes.TAG, "OOM initializing audio tagging (native): ${e.message}", e)
-        promise.reject(
-          AudioTaggingErrorCodes.OUT_OF_MEMORY,
-          OfflineOomError.initMessage("audio-tagging", e.message),
-          e,
-        )
-      } catch (e: Exception) {
-        Log.e(AudioTaggingErrorCodes.TAG, "Failed to initialize audio tagging", e)
-        promise.reject(
-          AudioTaggingErrorCodes.INIT_FAILED,
-          "Failed to initialize audio tagging: ${e.message}",
-          e,
-        )
-      }
-    }
-  }
-
-  private fun resolveCustom(parsed: AudioTaggingInitOptionsParser.Parsed): ResolveResult {
-    // Same input rule as the native parser (trim, case-insensitive); the native validation below
-    // rejects types it does not know.
-    val modelTypeStr = parsed.modelType.trim().lowercase()
-    if (isAutoModelType(modelTypeStr)) {
-      return ResolveResult.Err(
-        AudioTaggingErrorCodes.INIT_FAILED,
-        "custom init requires a concrete modelType (ced|zipformer)",
+        "Failed to initialize audio tagging: ${e.message}",
+        e,
       )
     }
-    val pathStrings = parsed.modelPaths.orEmpty()
-    ModelPathValidationNative.validate("audiotagging", modelTypeStr, pathStrings)?.let { errorMsg ->
-      return ResolveResult.Err(AudioTaggingErrorCodes.INIT_FAILED, errorMsg)
-    }
-    return ResolveResult.Ok(modelTypeStr, pathStrings)
-  }
-
-  private fun resolveAuto(parsed: AudioTaggingInitOptionsParser.Parsed): ResolveResult {
-    val modelDir = parsed.modelDir.orEmpty()
-    val result = nativeDetectAudioTaggingModel(
-      modelDir,
-      null,
-      parsed.modelType,
-      parsed.quantization,
-    )
-    if (result == null || result["success"] as? Boolean != true) {
-      val reason = result?.get("error") as? String ?: "Failed to detect audio tagging model"
-      return ResolveResult.Err(AudioTaggingErrorCodes.INIT_FAILED, reason)
-    }
-    val modelTypeStr = AudioTaggingModelConfigFactory.extractModelType(result)
-    val paths = AudioTaggingModelConfigFactory.extractPaths(result)
-    return ResolveResult.Ok(modelTypeStr, paths)
   }
 
   fun tagAudioOffline(
@@ -284,12 +147,11 @@ internal class SherpaOnnxAudioTaggingHelper(
     endSample: Double?,
     promise: Promise,
   ) {
-    val instance = instances[instanceId]
-    if (instance == null || !nativeHasInstance(instanceId)) {
-      promise.reject(
-        AudioTaggingErrorCodes.NOT_INITIALIZED,
-        "Audio tagging instance not found: $instanceId",
-      )
+    // The instance first (blank id, no usable engine: coded), then the arguments.
+    val defaultTopK = try {
+      checkInstance(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
 
@@ -320,9 +182,9 @@ internal class SherpaOnnxAudioTaggingHelper(
       return
     }
 
-    val effectiveTopK = (topK?.toInt() ?: instance.defaultTopK).coerceAtLeast(1)
+    val effectiveTopK = (topK?.toInt() ?: defaultTopK).coerceAtLeast(1)
 
-    runner.run("audioTagging:$instanceId") {
+    run {
       try {
         val t0 = SystemClock.uptimeMillis()
         val sampleRate = audioEntry.sampleRate
@@ -362,39 +224,27 @@ internal class SherpaOnnxAudioTaggingHelper(
             "sampleRate=$sampleRate numSamples=$frameCount topK=$effectiveTopK",
         )
 
-        val gateKey = instance.gateKey()
-        if (!NativeInstanceGate.beginUse(gateKey)) {
-          promise.reject(
-            AudioTaggingErrorCodes.NOT_INITIALIZED,
-            "Audio tagging instance released: $instanceId",
-          )
-          return@run
+        // One native lease for the whole buffer read and compute call (coded failure when the engine is gone).
+        @Suppress("UNCHECKED_CAST")
+        val raw = nativeComputeFromBuffer(
+          instanceId,
+          audioBufferId,
+          start,
+          end,
+          effectiveTopK,
+        )
+          as? HashMap<String, Any>
+          ?: throw IllegalStateException("nativeCompute returned null")
+        val success = raw["success"] as? Boolean ?: false
+        if (!success) {
+          ProviderErrors.throwIfProviderFailure(raw)
+          val err = raw["error"] as? String ?: "compute failed"
+          NativeFailures.throwIfOutOfMemory(raw, err)
+          (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
+          throw IllegalStateException(err)
         }
-
-        val events: List<Map<String, Any>>
-        try {
-          @Suppress("UNCHECKED_CAST")
-          val raw = nativeComputeFromBuffer(
-            instanceId,
-            audioBufferId,
-            start,
-            end,
-            effectiveTopK,
-          )
-            as? HashMap<String, Any>
-            ?: throw IllegalStateException("nativeCompute returned null")
-          val success = raw["success"] as? Boolean ?: false
-          if (!success) {
-            ProviderErrors.throwIfProviderFailure(raw)
-            val err = raw["error"] as? String ?: "compute failed"
-            NativeFailures.throwIfOutOfMemory(raw, err)
-            throw IllegalStateException(err)
-          }
-          @Suppress("UNCHECKED_CAST")
-          events = mapEvents(raw["events"] as? List<*>)
-        } finally {
-          NativeInstanceGate.endUse(gateKey)
-        }
+        @Suppress("UNCHECKED_CAST")
+        val events = mapEvents(raw["events"] as? List<*>)
 
         val elapsedMs = (SystemClock.uptimeMillis() - t0).toDouble()
         Log.d(
@@ -447,19 +297,15 @@ internal class SherpaOnnxAudioTaggingHelper(
   }
 
   fun destroyAudioTagging(instanceId: String, promise: Promise) {
-    if (instanceId.isBlank()) {
+    try {
+      // Deferred-free: native drops the id at once (no new use), runs the pipeline stop and
+      // releases the engine when its last running use ends. Never waits, never busy.
+      nativeUnload(instanceId, Runnable { livePipelines.stopActive(instanceId) })
       promise.resolve(null)
-      return
-    }
-    runner.run("audioTagging:$instanceId") {
-      stopActiveLivePipeline(instanceId)
-      val old = instances.remove(instanceId)
-      if (old != null) {
-        releaseTaggerSafely(old, where = "unload:$instanceId")
-      } else {
-        nativeUnload(instanceId)
-      }
-      promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+    } catch (e: Exception) {
+      promise.reject(AudioTaggingErrorCodes.DESTROY_FAILED, "Failed to release resources", e)
     }
   }
 
@@ -467,13 +313,9 @@ internal class SherpaOnnxAudioTaggingHelper(
     @JvmStatic
     private external fun nativeInitialize(
       instanceId: String,
-      modelType: String,
-      modelPath: String,
-      labelsPath: String,
-      topK: Int,
-      numThreads: Int,
-      provider: String,
-      debug: Boolean,
+      options: HashMap<String, Any>,
+      modelPaths: HashMap<String, Any>?,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
 
     @JvmStatic
@@ -494,13 +336,10 @@ internal class SherpaOnnxAudioTaggingHelper(
     ): HashMap<String, Any>?
 
     @JvmStatic
-    private external fun nativeDefaultTopK(instanceId: String): Int
+    private external fun nativeInstanceInfo(instanceId: String): HashMap<String, Any>?
 
     @JvmStatic
-    private external fun nativeHasInstance(instanceId: String): Boolean
-
-    @JvmStatic
-    private external fun nativeUnload(instanceId: String)
+    private external fun nativeUnload(instanceId: String, quiesce: Runnable)
 
     @JvmStatic
     private external fun nativeShutdownAll()

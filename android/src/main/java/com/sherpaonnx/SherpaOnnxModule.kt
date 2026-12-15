@@ -256,11 +256,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       languageIdHelper,
       NAME,
     )
-  private val audioTaggingHelper = SherpaOnnxAudioTaggingHelper(
-    { modelDir, assetName, modelType, quantization ->
-      Companion.nativeDetectAudioTaggingModel(modelDir, assetName, modelType, quantization)
-    }
-  )
+  private val audioTaggingHelper = SherpaOnnxAudioTaggingHelper()
   private val audioTaggingLivePipelineHelper =
     SherpaOnnxAudioTaggingLivePipelineHelper(
       reactApplicationContext,

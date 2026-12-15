@@ -4,9 +4,8 @@ import com.sherpaonnx.segment.pipeline.SegmentRecord
 import android.os.SystemClock
 import android.util.Log
 import com.sherpaonnx.audiotagging.core.AudioTaggingErrorCodes
-import com.sherpaonnx.audiotagging.core.AudioTaggingInstance
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.audiotagging.facade.SherpaOnnxAudioTaggingHelper
-import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
@@ -28,7 +27,7 @@ internal class AudioTaggingOfflineLivePipelineWorker(
   private val audioInputRef: AudioInput,
   private val audioInBufferId: String,
   private val audioTaggingHelper: SherpaOnnxAudioTaggingHelper,
-  private val taggingInstance: AudioTaggingInstance,
+  private val instanceId: String,
   private val topK: Int,
   private val textOutputEntry: LiveTextEntry,
   private val segmentsOutEntry: LiveSegmentEntry?,
@@ -39,13 +38,11 @@ internal class AudioTaggingOfflineLivePipelineWorker(
   textInput = null,
 ) {
 
-  private val gateKey = taggingInstance.gateKey()
-
   init {
     Log.d(
       TAG,
       "worker.created pipelineId=$pipelineId audioIn=$audioInBufferId " +
-        "instanceId=${taggingInstance.instanceId} topK=$topK " +
+        "instanceId=${instanceId} topK=$topK " +
         "segOut=${segmentsOutEntry?.bufferId ?: "-"}",
     )
   }
@@ -53,6 +50,9 @@ internal class AudioTaggingOfflineLivePipelineWorker(
   override val outOfMemoryCode = AudioTaggingErrorCodes.OUT_OF_MEMORY
   override val failureCode = AudioTaggingErrorCodes.TAG_FAILED
   override val featureName = "audio tagging"
+
+  override fun isEngineGone(e: Throwable) =
+    e is NativeCodedException && e.code == AudioTaggingErrorCodes.INSTANCE_NOT_FOUND
 
   private val outputs = LiveOutputs(
     StartCodesId.AudioTagging,
@@ -96,20 +96,11 @@ internal class AudioTaggingOfflineLivePipelineWorker(
       return
     }
 
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      Log.w(
-        TAG,
-        "live.skipReleased pipelineId=$pipelineId instanceId=${taggingInstance.instanceId} " +
-          "start=${speech.startSample} end=${speech.endSample}",
-      )
-      return
-    }
-
     val events: List<Map<String, Any>>
     val t0 = SystemClock.uptimeMillis()
     try {
       events = audioTaggingHelper.computeForLive(
-        taggingInstance.instanceId,
+        instanceId,
         samples,
         speech.sampleRate,
         topK,
@@ -125,7 +116,6 @@ internal class AudioTaggingOfflineLivePipelineWorker(
         TAG,
         "live.computeLeave pipelineId=$pipelineId elapsedMs=${SystemClock.uptimeMillis() - t0}",
       )
-      NativeInstanceGate.endUse(gateKey)
     }
 
     if (events.isEmpty()) {

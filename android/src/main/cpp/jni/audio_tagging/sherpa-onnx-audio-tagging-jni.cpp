@@ -1,5 +1,8 @@
+#include "sherpa-onnx-audio-tagging-init.h"
 #include "sherpa-onnx-audio-tagging-wrapper.h"
 #include "sherpa-onnx-detect-jni-common.h"
+#include "init/SoEngineRegistry.h"
+#include "jni/jni_engine_registry.h"
 #include "jni/jni_native_guard.h"
 #include "jni/offline_pcm_view.h"
 
@@ -7,10 +10,8 @@
 #include <jni.h>
 
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 #include "jni/jni_common.h"
 #include "jni/jni_utf8.h"
@@ -24,9 +25,16 @@ using sherpaonnx::CopyFloatArray;
 
 namespace {
 
-std::mutex g_at_mutex;
-std::unordered_map<std::string, std::shared_ptr<sherpaonnx::AudioTaggingWrapper>>
-    g_at;
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every entry point below
+// holds a lease while it touches the engine.
+sherpaonnx::SoEngineRegistry<sherpaonnx::AudioTaggingWrapper> g_audio_tagging;
+using AtLease = sherpaonnx::SoEngineLease<sherpaonnx::AudioTaggingWrapper>;
+
+using sherpaonnx::kAudioTaggingCodes;
+
+AtLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
+  return sherpaonnx::JniAcquireOrThrow(env, g_audio_tagging, kAudioTaggingCodes, "audio tagging", instanceId);
+}
 
 jobject NewArrayList(JNIEnv* env, jmethodID* outAdd) {
   jclass listClass = env->FindClass("java/util/ArrayList");
@@ -93,85 +101,9 @@ bool PutDouble(JNIEnv* env, jobject map, jmethodID putId, const char* key,
   return true;
 }
 
-std::shared_ptr<sherpaonnx::AudioTaggingWrapper> Lookup(const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_at_mutex);
-  auto it = g_at.find(id);
-  if (it == g_at.end() || !it->second) return nullptr;
-  return it->second;
-}
-
-}  // namespace
-
-extern "C" {
-
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeInitialize(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring modelType,
-    jstring modelPath, jstring labelsPath, jint topK, jint numThreads,
-    jstring provider, jboolean debug) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  const std::string type = sherpaonnx::JStringToUtf8(env, modelType);
-  const std::string model = sherpaonnx::JStringToUtf8(env, modelPath);
-  const std::string labels = sherpaonnx::JStringToUtf8(env, labelsPath);
-  const std::string prov = sherpaonnx::JStringToUtf8(env, provider);
-
-  sherpaonnx::AudioTaggingInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_at_mutex);
-    g_at.erase(id);
-    auto inst = std::make_shared<sherpaonnx::AudioTaggingWrapper>();
-    result = inst->initialize(type, model, labels, topK > 0 ? topK : 5,
-                              numThreads > 0 ? numThreads : 1,
-                              prov.empty() ? "cpu" : prov, debug == JNI_TRUE);
-    if (!result.success) {
-      LOGE("nativeInitialize failed id=%s: %s", id.c_str(), result.error.c_str());
-    } else {
-      g_at[id] = std::move(inst);
-      LOGI("nativeInitialize ok id=%s type=%s", id.c_str(), type.c_str());
-    }
-  }
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  return map;
-}
-
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompute(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
-    jint sampleRate, jint topK) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto inst = Lookup(id);
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
-  if (!inst) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error",
-                          "Audio tagging instance not found");
-    sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "AUDIO_TAGGING_NOT_INITIALIZED");
-    return map;
-  }
-
-  const auto pcm = CopyFloatArray(env, samples);
-  std::optional<int32_t> topKOpt;
-  if (topK > 0) {
-    topKOpt = topK;
-  }
-  const auto result = inst->compute(pcm.data(), static_cast<int32_t>(pcm.size()),
-                                    sampleRate, topKOpt);
-
+/** The result map of a tag call: success, error and codes, the events and the engine's default topK. */
+void PutTagResult(JNIEnv* env, jobject map, jmethodID mapPut, const sherpaonnx::AudioTaggingComputeResult& result,
+                  int32_t defaultTopK) {
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
@@ -203,7 +135,70 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
     env->DeleteLocalRef(list);
   }
 
+  PutInt(env, map, mapPut, "defaultTopK", defaultTopK);
+}
+
+}  // namespace
+
+extern "C" {
+
+// One call for the whole init (jni/jni_engine_registry.h): the options are resolved first (a
+// failure leaves the old engine untouched), then the registry re-inits the id and `quiesce.run()`
+// stops the live pipeline. Returns success with the model facts (the model type and the resolved
+// default topK), or `code` (the audio tagging code row) and `error`, with the provider fields
+// either way.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeInitialize(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject modelPaths, jobject quiesce) {
+  using Config = sherpaonnx::AudioTaggingEngineConfig;
+  using Result = sherpaonnx::AudioTaggingInitializeResult;
+  return sherpaonnx::JniInitializeEngine<Config, Result>(
+      env, g_audio_tagging, kAudioTaggingCodes, "audio tagging", AT_JNI_TAG, instanceId, options, modelPaths,
+      quiesce, sherpaonnx::ResolveAudioTaggingInit,
+      [](sherpaonnx::AudioTaggingWrapper& engine, const Config& config) { return engine.initialize(config); },
+      [](const Result& r) { return sherpaonnx::AudioTaggingLoadError(r); },
+      [](JNIEnv* e, jobject map, jmethodID put, const Config& config, const Result&) {
+        sherpaonnx::PutString(e, map, put, "modelType", config.modelType);
+        PutInt(e, map, put, "topK", config.topK);
+        sherpaonnx::JniPutDetectedModels(e, map, put, config.detectedModels);
+      });
+}
+
+// The instance first: throws coded AUDIO_TAGGING_INVALID_ARGUMENT / AUDIO_TAGGING_INSTANCE_NOT_FOUND
+// when the id has no usable engine, so the check and the answer are one call. Returns the facts a
+// bridge needs of the engine (the resolved default topK), read under the lease.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeInstanceInfo(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  AtLease inst = AcquireOrThrow(env, instanceId);
+  if (!inst) return nullptr;
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
   PutInt(env, map, mapPut, "defaultTopK", inst->defaultTopK());
+  return map;
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompute(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
+    jint sampleRate, jint topK) {
+  // The instance first (blank id, no usable engine: coded), under a lease for the whole call.
+  AtLease inst = AcquireOrThrow(env, instanceId);
+  if (!inst) return nullptr;
+
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+
+  const auto pcm = CopyFloatArray(env, samples);
+  std::optional<int32_t> topKOpt;
+  if (topK > 0) {
+    topKOpt = topK;
+  }
+  const auto result = inst->compute(pcm.data(), static_cast<int32_t>(pcm.size()),
+                                    sampleRate, topKOpt);
+  PutTagResult(env, map, mapPut, result, inst->defaultTopK());
   return map;
 }
 
@@ -211,21 +206,14 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeComputeFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId,
     jint startSample, jint endSampleExclusive, jint topK) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto inst = Lookup(id);
+  // The instance first (blank id, no usable engine: coded), under a lease for the whole run: the
+  // buffer read and the compute call.
+  AtLease inst = AcquireOrThrow(env, instanceId);
+  if (!inst) return nullptr;
 
   jmethodID mapPut = nullptr;
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
-
-  if (!inst) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error",
-                          "Audio tagging instance not found");
-    sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          "AUDIO_TAGGING_NOT_INITIALIZED");
-    return map;
-  }
 
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
@@ -240,93 +228,25 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   const auto result = inst->compute(view.count > 0 ? view.data : nullptr,
                                     static_cast<int32_t>(view.count),
                                     view.sampleRate, topKOpt);
-
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (!result.success) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode",
-                          result.outOfMemory ? std::string("AUDIO_TAGGING_OUT_OF_MEMORY")
-                          : result.errorCode.empty() ? std::string("AUDIO_TAGGING_TAG_FAILED")
-                                                     : result.errorCode);
-    if (result.outOfMemory) {
-      sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-    }
-  }
-
-  jmethodID listAdd = nullptr;
-  jobject list = NewArrayList(env, &listAdd);
-  if (list) {
-    for (const auto& ev : result.events) {
-      jmethodID eventPut = nullptr;
-      jobject eventMap = NewHashMap(env, &eventPut);
-      if (!eventMap) continue;
-      sherpaonnx::PutString(env, eventMap, eventPut, "name", ev.name);
-      PutInt(env, eventMap, eventPut, "index", ev.index);
-      PutDouble(env, eventMap, eventPut, "prob", static_cast<jdouble>(ev.prob));
-      env->CallBooleanMethod(list, listAdd, eventMap);
-      env->DeleteLocalRef(eventMap);
-    }
-    jstring key = env->NewStringUTF("events");
-    env->CallObjectMethod(map, mapPut, key, list);
-    env->DeleteLocalRef(key);
-    env->DeleteLocalRef(list);
-  }
-
-  PutInt(env, map, mapPut, "defaultTopK", inst->defaultTopK());
+  PutTagResult(env, map, mapPut, result, inst->defaultTopK());
   return map;
 }
 
-JNIEXPORT jint JNICALL
-Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeDefaultTopK(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  auto inst = Lookup(id);
-  if (!inst) return 5;
-  return inst->defaultTopK();
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeHasInstance(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  return Lookup(id) != nullptr ? JNI_TRUE : JNI_FALSE;
-}
-
+// Destroy, deferred-free: the id is gone at once (a new use is AUDIO_TAGGING_INSTANCE_NOT_FOUND),
+// `quiesce.run()` stops its live pipeline, and the engine is released when its last running use
+// ends (at once when none runs). Never waits, never busy.
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeUnload(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  std::shared_ptr<sherpaonnx::AudioTaggingWrapper> removed;
-  {
-    std::lock_guard<std::mutex> lock(g_at_mutex);
-    auto it = g_at.find(id);
-    if (it != g_at.end()) {
-      removed = std::move(it->second);
-      g_at.erase(it);
-    }
-  }
-  if (removed) {
-    removed->release();
-    LOGI("nativeUnload id=%s", id.c_str());
-  }
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
+  sherpaonnx::JniUnloadEngine(env, g_audio_tagging, kAudioTaggingCodes, "audio tagging", AT_JNI_TAG, instanceId,
+                              quiesce);
 }
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  std::unordered_map<std::string,
-                     std::shared_ptr<sherpaonnx::AudioTaggingWrapper>>
-      all;
-  {
-    std::lock_guard<std::mutex> lock(g_at_mutex);
-    all.swap(g_at);
-  }
-  for (auto& kv : all) {
-    if (kv.second) {
-      kv.second->release();
-    }
-  }
-  LOGI("nativeShutdownAll count=%zu", all.size());
+  const size_t removed = g_audio_tagging.removeAll();
+  LOGI("nativeShutdownAll removed=%zu", removed);
 }
 
 }  // extern "C"
