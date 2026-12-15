@@ -1,3 +1,7 @@
+import {
+  assertInitBridgeShape,
+  VAD_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import { sdkError } from '../sdkError';
 import type {
   VadAutoInitializeOptions,
@@ -116,7 +120,7 @@ function appendSharedInitBridgeFields(
   };
 }
 
-export async function buildVadInitBridgeOptions(
+async function buildVadInitBridgeOptionsUnchecked(
   options: VadInitializeOptions
 ): Promise<VadInitBridgeOptions> {
   const sharedFields = appendSharedInitBridgeFields(
@@ -151,4 +155,15 @@ export async function buildVadInitBridgeOptions(
       : {}),
     ...sharedFields,
   };
+}
+
+export async function buildVadInitBridgeOptions(
+  ...args: Parameters<typeof buildVadInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildVadInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildVadInitBridgeOptionsUnchecked(...args),
+    VAD_INIT_SHAPE,
+    'VAD_INVALID_ARGUMENT',
+    'VAD init'
+  );
 }

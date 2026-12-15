@@ -1,3 +1,7 @@
+import {
+  assertInitBridgeShape,
+  TTS_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import type {
   TtsInitializeOptions,
   TtsModelType,
@@ -160,7 +164,7 @@ function appendTtsScalarBridgeFields(
 
 export type { TtsInitBridgeOptions };
 
-export async function buildTtsInitBridgeOptions(
+async function buildTtsInitBridgeOptionsUnchecked(
   options: TtsInitializeOptions
 ): Promise<TtsInitBridgeOptions> {
   const flat = flattenTtsModelOptionsForNative(
@@ -201,6 +205,17 @@ export async function buildTtsInitBridgeOptions(
     ...(lexicon !== undefined ? { lexicon } : {}),
     ...scalarFields,
   };
+}
+
+export async function buildTtsInitBridgeOptions(
+  ...args: Parameters<typeof buildTtsInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildTtsInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildTtsInitBridgeOptionsUnchecked(...args),
+    TTS_INIT_SHAPE,
+    'TTS_INVALID_ARGUMENT',
+    'TTS init'
+  );
 }
 
 export function expandTtsUpdateOptions(opts: TtsUpdateOptions): {

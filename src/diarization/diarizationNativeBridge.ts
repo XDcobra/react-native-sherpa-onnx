@@ -2,6 +2,10 @@
  * Resolve FileSource paths for diarization init bridge options.
  */
 
+import {
+  assertInitBridgeShape,
+  DIARIZATION_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import { encodeProviderRequest } from '../provider';
 import type { DiarizationInitializeOptions } from './types';
 import type { DiarizationInitBridgeOptions } from '../NativeSherpaOnnx';
@@ -37,7 +41,7 @@ async function resolveModelFilePath(
   return resolved;
 }
 
-export async function buildDiarizationInitBridgeOptions(
+async function buildDiarizationInitBridgeOptionsUnchecked(
   options: DiarizationInitializeOptions
 ): Promise<DiarizationInitBridgeOptions> {
   const segmentationModel = await resolveModelFilePath(
@@ -83,4 +87,15 @@ export async function buildDiarizationInitBridgeOptions(
       : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
   };
+}
+
+export async function buildDiarizationInitBridgeOptions(
+  ...args: Parameters<typeof buildDiarizationInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildDiarizationInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildDiarizationInitBridgeOptionsUnchecked(...args),
+    DIARIZATION_INIT_SHAPE,
+    'DIARIZATION_INVALID_ARGUMENT',
+    'diarization init'
+  );
 }

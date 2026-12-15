@@ -1,3 +1,8 @@
+import {
+  assertInitBridgeShape,
+  STREAMING_STT_INIT_SHAPE,
+  STT_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import type {
   SttAutoInitializeOptions,
   SttCustomInitializeOptions,
@@ -81,7 +86,7 @@ async function resolveSharedFilePaths(
   };
 }
 
-export async function buildSttInitBridgeOptions(
+async function buildSttInitBridgeOptionsUnchecked(
   options: SttInitializeOptions
 ): Promise<SttInitBridgeOptions> {
   const sharedPaths = await resolveSharedFilePaths(options);
@@ -116,10 +121,21 @@ export async function buildSttInitBridgeOptions(
   };
 }
 
+export async function buildSttInitBridgeOptions(
+  ...args: Parameters<typeof buildSttInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildSttInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildSttInitBridgeOptionsUnchecked(...args),
+    STT_INIT_SHAPE,
+    'STT_INVALID_ARGUMENT',
+    'STT init'
+  );
+}
+
 /**
  * Build bridge options for `initializeStreamingStt` (auto or custom init).
  */
-export async function buildStreamingSttInitBridgeOptions(
+async function buildStreamingSttInitBridgeOptionsUnchecked(
   options: StreamingSttInitializeOptions,
   resolvedModelType: string
 ): Promise<StreamingSttInitBridgeOptions> {
@@ -149,6 +165,17 @@ export async function buildStreamingSttInitBridgeOptions(
     modelType: resolvedModelType,
     ...shared,
   };
+}
+
+export async function buildStreamingSttInitBridgeOptions(
+  ...args: Parameters<typeof buildStreamingSttInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildStreamingSttInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildStreamingSttInitBridgeOptionsUnchecked(...args),
+    STREAMING_STT_INIT_SHAPE,
+    'STT_INVALID_ARGUMENT',
+    'streaming STT init'
+  );
 }
 
 function appendStreamingInitBridgeFields(

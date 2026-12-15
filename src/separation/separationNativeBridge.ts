@@ -1,3 +1,7 @@
+import {
+  assertInitBridgeShape,
+  SEPARATION_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import type {
   SeparationAutoInitializeOptions,
   SeparationCustomInitializeOptions,
@@ -27,7 +31,7 @@ function appendSharedInitBridgeFields(
   };
 }
 
-export async function buildSeparationInitBridgeOptions(
+async function buildSeparationInitBridgeOptionsUnchecked(
   options: SeparationInitializeOptions
 ): Promise<SeparationInitBridgeOptions> {
   const sharedFields = appendSharedInitBridgeFields(options);
@@ -57,4 +61,15 @@ export async function buildSeparationInitBridgeOptions(
       : {}),
     ...sharedFields,
   };
+}
+
+export async function buildSeparationInitBridgeOptions(
+  ...args: Parameters<typeof buildSeparationInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildSeparationInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildSeparationInitBridgeOptionsUnchecked(...args),
+    SEPARATION_INIT_SHAPE,
+    'SEPARATION_INVALID_ARGUMENT',
+    'separation init'
+  );
 }

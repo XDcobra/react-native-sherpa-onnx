@@ -1,3 +1,7 @@
+import {
+  assertInitBridgeShape,
+  AUDIO_TAGGING_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import type {
   AudioTaggingAutoInitializeOptions,
   AudioTaggingCustomInitializeOptions,
@@ -28,7 +32,7 @@ function appendSharedInitBridgeFields(
   };
 }
 
-export async function buildAudioTaggingInitBridgeOptions(
+async function buildAudioTaggingInitBridgeOptionsUnchecked(
   options: AudioTaggingInitializeOptions
 ): Promise<AudioTaggingInitBridgeOptions> {
   const sharedFields = appendSharedInitBridgeFields(options);
@@ -58,4 +62,15 @@ export async function buildAudioTaggingInitBridgeOptions(
       : {}),
     ...sharedFields,
   };
+}
+
+export async function buildAudioTaggingInitBridgeOptions(
+  ...args: Parameters<typeof buildAudioTaggingInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildAudioTaggingInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildAudioTaggingInitBridgeOptionsUnchecked(...args),
+    AUDIO_TAGGING_INIT_SHAPE,
+    'AUDIO_TAGGING_INVALID_ARGUMENT',
+    'audio tagging init'
+  );
 }

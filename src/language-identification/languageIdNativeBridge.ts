@@ -1,3 +1,7 @@
+import {
+  assertInitBridgeShape,
+  LANGUAGE_ID_INIT_SHAPE,
+} from '../nativeBridge/initShapes';
 import type { LanguageIdInitBridgeOptions } from '../NativeSherpaOnnx';
 import { encodeProviderRequest, sdkInitError } from '../provider';
 import type { LanguageIdInitializeOptions } from './types';
@@ -8,7 +12,7 @@ import { sdkError } from '../sdkError';
 
 export type { LanguageIdInitBridgeOptions };
 
-export async function buildLanguageIdInitBridgeOptions(
+async function buildLanguageIdInitBridgeOptionsUnchecked(
   options: LanguageIdInitializeOptions
 ): Promise<LanguageIdInitBridgeOptions> {
   const hasModelSource = options.modelSource != null;
@@ -86,4 +90,15 @@ export async function buildLanguageIdInitBridgeOptions(
       : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
   };
+}
+
+export async function buildLanguageIdInitBridgeOptions(
+  ...args: Parameters<typeof buildLanguageIdInitBridgeOptionsUnchecked>
+): ReturnType<typeof buildLanguageIdInitBridgeOptionsUnchecked> {
+  return assertInitBridgeShape(
+    await buildLanguageIdInitBridgeOptionsUnchecked(...args),
+    LANGUAGE_ID_INIT_SHAPE,
+    'LANGUAGE_ID_INVALID_ARGUMENT',
+    'language id init'
+  );
 }
