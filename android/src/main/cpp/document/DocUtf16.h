@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../common/Utf8.h"
 #include <string>
 
 namespace sherpa_onnx {
@@ -7,27 +8,7 @@ namespace document {
 
 /** UTF-16 code unit length of UTF-8 (matches JS String.length, including surrogates). */
 inline int Utf16LengthOfUtf8(const std::string& utf8) {
-  int n = 0;
-  for (size_t i = 0; i < utf8.size();) {
-    const unsigned char c = static_cast<unsigned char>(utf8[i]);
-    if (c < 0x80) {
-      i += 1;
-      n += 1;
-    } else if ((c >> 5) == 0x6) {
-      i += 2;
-      n += 1;
-    } else if ((c >> 4) == 0xE) {
-      i += 3;
-      n += 1;
-    } else if ((c >> 3) == 0x1E) {
-      i += 4;
-      n += 2;
-    } else {
-      i += 1;
-      n += 1;
-    }
-  }
-  return n;
+  return sherpaonnx::Utf16Length(utf8);
 }
 
 inline std::string TrimWs(const std::string& s) {

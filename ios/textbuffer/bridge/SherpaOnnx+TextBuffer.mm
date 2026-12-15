@@ -15,9 +15,11 @@
 #include "SoReject.h"
 #include "TextRegistry.h"
 #include "TxtJetsamCaps.h"
+#include "TxtString.h"
 #include "TxtMetaBridge.h"
 #import <React/RCTLog.h>
 #import "SoValueObjC.h"
+#include "SoObjC.h"
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -47,8 +49,15 @@ static void txtRejectError(RCTPromiseRejectBlock reject, const std::string &erro
     SoRejectCoded(so_coded_error_of(error, {"TEXT_"}, "TEXT_INTERNAL_ERROR", fallbackMessage), reject);
 }
 
-static void txtRejectWithStdException(RCTPromiseRejectBlock reject, const std::exception &e) {
-    txtRejectError(reject, e.what() ? e.what() : "", "Unknown text buffer error");
+// Called from the catch-all of a bridge operation. Preserve coded registry exceptions.
+static void txtRejectNativeException(RCTPromiseRejectBlock reject, NSString *fallback) {
+    try {
+        throw;
+    } catch (const std::exception &e) {
+        txtRejectError(reject, e.what() ? e.what() : "", "Unknown text buffer error");
+    } catch (...) {
+        reject(kTxtErrInternalError, fallback, nil);
+    }
 }
 
 /** Adds the listener that sends pipelineLiveTextSegmentAppended for each committed segment. */
@@ -64,12 +73,12 @@ static NSDictionary *txtSpatialSpanToDict(const TxtSpatialSpan &span) {
     NSMutableDictionary *map = [@{
         @"utf16Start": @(span.utf16Start),
         @"utf16End": @(span.utf16End),
-        @"level": [NSString stringWithUTF8String:span.level.c_str()] ?: @"line",
+        @"level": NSStringFromUtf8(span.level),
         @"sourceImageBufferId":
-            [NSString stringWithUTF8String:span.sourceImageBufferId.c_str()] ?: @"",
+            NSStringFromUtf8(span.sourceImageBufferId),
         @"frameIndex": @(span.frameIndex),
         @"quad": quad,
-        @"origin": [NSString stringWithUTF8String:span.origin.c_str()] ?: @"ocr",
+        @"origin": NSStringFromUtf8(span.origin),
     } mutableCopy];
     if (span.hasConfidence) map[@"confidence"] = @(span.confidence);
     if (span.hasPageNumber) map[@"pageNumber"] = @(span.pageNumber);
@@ -78,14 +87,14 @@ static NSDictionary *txtSpatialSpanToDict(const TxtSpatialSpan &span) {
     if (span.hasPageHeight) map[@"pageHeight"] = @(span.pageHeight);
     if (span.hasSectionIndex) map[@"sectionIndex"] = @(span.sectionIndex);
     if (!span.href.empty()) {
-        map[@"href"] = [NSString stringWithUTF8String:span.href.c_str()] ?: @"";
+        map[@"href"] = NSStringFromUtf8(span.href);
     }
     return map;
 }
 
 static NSDictionary *txtOfflineToDict(const TxtOfflineEntry &entry) {
     return @{
-        @"bufferId": [NSString stringWithUTF8String:entry.bufferId.c_str()],
+        @"bufferId": NSStringFromUtf8(entry.bufferId),
         @"kind": @"offlineTextBuffer",
         @"state": @"immutable",
         @"utf16Length": @(entry.utf16Length()),
@@ -122,19 +131,19 @@ static NSDictionary *txtLiveToDict(TxtLiveEntry &entry) {
         path = entry.spoolPath;
     }
     NSMutableDictionary *dict = [@{
-        @"bufferId": [NSString stringWithUTF8String:entry.bufferId.c_str()],
+        @"bufferId": NSStringFromUtf8(entry.bufferId),
         @"kind": @"liveTextBuffer",
-        @"state": [NSString stringWithUTF8String:stateValue.c_str()],
+        @"state": NSStringFromUtf8(stateValue),
         @"totalCharsWritten": @(totalChars),
         @"revision": @(entry.revision.load()),
         @"segmentCount": @(entry.segmentCount()),
-        @"spoolMode": [NSString stringWithUTF8String:spoolModeRaw.c_str()],
+        @"spoolMode": NSStringFromUtf8(spoolModeRaw),
         @"spoolEnabled": @(enabled),
         @"spoolReady": @(ready),
         @"spoolBytes": @(bytes),
     } mutableCopy];
     if (!path.empty()) {
-        dict[@"spoolPath"] = [NSString stringWithUTF8String:path.c_str()];
+        dict[@"spoolPath"] = NSStringFromUtf8(path);
     }
     return dict;
 }
@@ -157,15 +166,21 @@ static void txt_ios_partial_emit(
     @autoreleasepool {
         SherpaOnnx *bridge = g_txt_partial_event_module;
         if (bridge == nil) return;
-        const std::string idForDelivery = bufferId;
-        NSDictionary *body = SoValueToNSDictionary(sherpaonnx::events::BuildLiveTextPartialValue(
-            bufferId, source ? source : "unknown", utf16Length, revisionValue));
-        dispatch_async(dispatch_get_main_queue(), ^{
-            // Writers can enqueue out of order. Check at delivery on this serial queue.
-            if (bridge != g_txt_partial_event_module ||
-                !txt_claim_partial_delivery(idForDelivery, revisionValue)) return;
-            [bridge sendEventWithName:@"pipelineLiveTextPartial" body:body];
-        });
+        @try {
+            const std::string idForDelivery = bufferId;
+            NSDictionary *body = SoValueToNSDictionary(sherpaonnx::events::BuildLiveTextPartialValue(
+                bufferId, source ? source : "unknown", utf16Length, revisionValue));
+            dispatch_async(dispatch_get_main_queue(), ^{
+                // Writers can enqueue out of order. Check at delivery on this serial queue.
+                if (bridge != g_txt_partial_event_module ||
+                    !txt_claim_partial_delivery(idForDelivery, revisionValue)) return;
+                [bridge sendEventWithName:@"pipelineLiveTextPartial" body:body];
+            });
+        } @catch (NSException *exception) {
+            RCTLogError(@"Failed to send live text partial event: %@", exception.reason);
+        } @catch (...) {
+            RCTLogError(@"Failed to send live text partial event");
+        }
     }
 }
 
@@ -182,13 +197,19 @@ static void txt_emit_live_text_segment_event(
 ) {
     if (module == nil) return;
 
-    NSDictionary *body = SoValueToNSDictionary(sherpaonnx::events::BuildLiveTextSegmentAppendedValue(
-        liveBufferId ? std::string(liveBufferId.UTF8String ?: "") : std::string(), segment.source,
-        segment.segmentIndex, txt_utf16_length(segment.text), totalSegments));
+    @try {
+        NSDictionary *body = SoValueToNSDictionary(sherpaonnx::events::BuildLiveTextSegmentAppendedValue(
+            Utf8FromNSString(liveBufferId), segment.source,
+            segment.segmentIndex, txt_utf16_length(segment.text), totalSegments));
 
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [module sendEventWithName:@"pipelineLiveTextSegmentAppended" body:body];
-    });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [module sendEventWithName:@"pipelineLiveTextSegmentAppended" body:body];
+        });
+    } @catch (NSException *exception) {
+        RCTLogError(@"Failed to send live text segment event: %@", exception.reason);
+    } @catch (...) {
+        RCTLogError(@"Failed to send live text segment event");
+    }
 }
 
 // ==================== TurboModule Methods ====================
@@ -196,7 +217,7 @@ static void txt_emit_live_text_segment_event(
 static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLiveEntry> &entry) {
     __weak SherpaOnnx *weakSelf = module;
     std::weak_ptr<TxtLiveEntry> weakEntry = entry;
-    NSString *liveBufferId = SoNSString(entry->bufferId.c_str(), @"");
+    NSString *liveBufferId = NSStringFromUtf8(entry->bufferId);
     entry->addCommitListener([weakSelf, weakEntry, liveBufferId](const TextSegment &segment) {
         SherpaOnnx *strongSelf = weakSelf;
         if (strongSelf == nil) return;
@@ -225,6 +246,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         resolve(txtOfflineToDict(*entry));
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -233,9 +256,9 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                                 resolve:(RCTPromiseResolveBlock)resolve
                                  reject:(RCTPromiseRejectBlock)reject
 {
-    try {
-        std::string liveId = [liveBufferId UTF8String] ?: "";
-        std::string modeStr = mode ? [mode UTF8String] : "fullIfSpooled";
+    @try {
+        std::string liveId = Utf8FromNSString(liveBufferId);
+        std::string modeStr = mode ? Utf8FromNSString(mode) : "fullIfSpooled";
         // Shared create (same as Android): TEXT_BUFFER_NOT_FOUND, TEXT_INVALID_ARGUMENT for an
         // unknown mode, TEXT_SPOOL_* for a spool that cannot be read.
         std::string bufferId;
@@ -249,10 +272,10 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
             return;
         }
         resolve(txtOfflineToDict(*entry));
-    } catch (const std::exception &e) {
-        txtRejectWithStdException(reject, e);
-    } catch (...) {
-        reject(kTxtErrInternalError, @"Unknown createOfflineTextBufferFromLive error", nil);
+    } @catch (NSException *exception) {
+        reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unknown createOfflineTextBufferFromLive error");
     }
 }
 
@@ -271,19 +294,19 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         std::string event;
         if (options != nil) {
             if ([options[@"lang"] isKindOfClass:[NSString class]]) {
-                lang = [options[@"lang"] UTF8String] ?: "";
+                lang = Utf8FromNSString(options[@"lang"]);
             }
             if ([options[@"emotion"] isKindOfClass:[NSString class]]) {
-                emotion = [options[@"emotion"] UTF8String] ?: "";
+                emotion = Utf8FromNSString(options[@"emotion"]);
             }
             if ([options[@"event"] isKindOfClass:[NSString class]]) {
-                event = [options[@"event"] UTF8String] ?: "";
+                event = Utf8FromNSString(options[@"event"]);
             }
         }
         std::string bufferId;
         std::string err;
         std::shared_ptr<TxtOfflineEntry> entry;
-        if (txt_create_offline_from_text([text UTF8String] ?: "", lang, emotion, event, &bufferId, &err)) {
+        if (txt_create_offline_from_text(Utf8FromNSString(text), lang, emotion, event, &bufferId, &err)) {
             entry = txt_get_offline_entry(bufferId);
         }
         if (!entry) {
@@ -293,6 +316,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         resolve(txtOfflineToDict(*entry));
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -308,8 +333,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
             return;
         }
 
-        const std::string bid = [bufferId UTF8String] ?: "";
-        const std::string t = text != nil ? ([text UTF8String] ?: "") : "";
+        const std::string bid = Utf8FromNSString(bufferId);
+        const std::string t = Utf8FromNSString(text);
         std::string lang;
         std::string emotion;
         std::string event;
@@ -320,7 +345,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
             if ([options[@"tokens"] isKindOfClass:[NSArray class]]) {
                 for (id token in (NSArray *)options[@"tokens"]) {
                     tokens.push_back([token isKindOfClass:[NSString class]]
-                                         ? std::string([(NSString *)token UTF8String] ?: "")
+                                         ? Utf8FromNSString((NSString *)token)
                                          : std::string());
                 }
             }
@@ -336,13 +361,13 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                 }
             }
             if ([options[@"lang"] isKindOfClass:[NSString class]]) {
-                lang = [options[@"lang"] UTF8String] ?: "";
+                lang = Utf8FromNSString(options[@"lang"]);
             }
             if ([options[@"emotion"] isKindOfClass:[NSString class]]) {
-                emotion = [options[@"emotion"] UTF8String] ?: "";
+                emotion = Utf8FromNSString(options[@"emotion"]);
             }
             if ([options[@"event"] isKindOfClass:[NSString class]]) {
-                event = [options[@"event"] UTF8String] ?: "";
+                event = Utf8FromNSString(options[@"event"]);
             }
         }
 
@@ -359,7 +384,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
               &error
             )) {
             // The populate fails only for a missing or an already populated buffer.
-            NSString *message = SoNSString(error.c_str(), @"Failed to populate offline text buffer");
+            NSString *message = error.empty() ? @"Failed to populate offline text buffer" : NSStringFromUtf8(error);
             reject(txt_get_offline_entry(bid) ? kTxtErrAlreadyPopulated : kTxtErrBufferNotFound, message, nil);
             return;
         }
@@ -367,6 +392,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         resolve(nil);
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -374,7 +401,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                       resolve:(RCTPromiseResolveBlock)resolve
                        reject:(RCTPromiseRejectBlock)reject
 {
-    try {
+    @try {
         int windowMaxChars = 65536;
         int maxSegments = 4096;
         bool emitPartialEvents = false;
@@ -401,14 +428,14 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         }
         // Checked by the shared create (TEXT_INVALID_ARGUMENT for an unknown mode, as on Android).
         if (NSString *rawMode = options.spoolingMode()) {
-            spoolingModeRaw = [rawMode UTF8String] ?: "";
+            spoolingModeRaw = Utf8FromNSString(rawMode);
         }
         if (auto spoolingThresholdBytesOpt = options.spoolingThresholdBytes()) {
             spoolingThresholdBytes = static_cast<int64_t>(spoolingThresholdBytesOpt.value());
         }
         if (NSString *path = options.spoolingPath()) {
             if (path.length > 0) {
-                spoolingPath = [path UTF8String] ?: "";
+                spoolingPath = Utf8FromNSString(path);
             }
         }
         if (auto spoolingTemporaryOpt = options.spoolingTemporary()) {
@@ -423,7 +450,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
             if (tmpDir == nil || tmpDir.length == 0) tmpDir = @"/tmp";
             NSString *fileName = [NSString stringWithFormat:@"txt_spool_%@.bin", [[NSUUID UUID] UUIDString]];
             NSString *joined = [tmpDir stringByAppendingPathComponent:fileName];
-            spoolingPath = [joined UTF8String] ?: "";
+            spoolingPath = Utf8FromNSString(joined);
         }
 
         // Shared create (same as Android): window, spool mode, path and threshold in one call;
@@ -442,10 +469,10 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         }
         txtBindSegmentEvents(self, entry);
         resolve(txtLiveToDict(*entry));
-    } catch (const std::exception &e) {
-        txtRejectWithStdException(reject, e);
-    } catch (...) {
-        reject(kTxtErrInternalError, @"Unknown createLiveTextBuffer error", nil);
+    } @catch (NSException *exception) {
+        reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unknown createLiveTextBuffer error");
     }
 }
 
@@ -453,13 +480,13 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                                  resolve:(RCTPromiseResolveBlock)resolve
                                   reject:(RCTPromiseRejectBlock)reject
 {
-    try {
-        std::string offId = [offlineBufferId UTF8String] ?: "";
+    @try {
+        std::string offId = Utf8FromNSString(offlineBufferId);
         NSString *tmpDir = NSTemporaryDirectory();
         if (tmpDir == nil || tmpDir.length == 0) tmpDir = @"/tmp";
         NSString *fileName = [NSString stringWithFormat:@"txt_spool_%@.bin", [[NSUUID UUID] UUIDString]];
         NSString *joined = [tmpDir stringByAppendingPathComponent:fileName];
-        std::string spoolPath = [joined UTF8String] ?: "";
+        std::string spoolPath = Utf8FromNSString(joined);
 
         std::string bufferId;
         std::string errCode;
@@ -467,10 +494,10 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         if (!txt_create_live_from_offline(offId, 65536, 4096, false, 0, "on", spoolPath, true,
                                           &bufferId, &errCode, &errMsg)) {
             // Carry the native code (TEXT_BUFFER_NOT_FOUND, TEXT_SPOOL_UNAVAILABLE, ...) through.
-            NSString *code = errCode.empty() ? kTxtErrInternalError : SoNSString(errCode.c_str(), kTxtErrInternalError);
+            NSString *code = errCode.empty() ? kTxtErrInternalError : NSStringFromUtf8(errCode);
             NSString *msg = errMsg.empty()
                 ? [NSString stringWithFormat:@"Failed to create live text buffer from %@", offlineBufferId]
-                : ([NSString stringWithUTF8String:errMsg.c_str()] ?: @"Failed to create live text buffer");
+                : (NSStringFromUtf8(errMsg));
             reject(code, msg, nil);
             return;
         }
@@ -482,10 +509,10 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         }
         txtBindSegmentEvents(self, entry);
         resolve(txtLiveToDict(*entry));
-    } catch (const std::exception &e) {
-        txtRejectWithStdException(reject, e);
-    } catch (...) {
-        reject(kTxtErrInternalError, @"Unknown createLiveTextBufferFromOffline error", nil);
+    } @catch (NSException *exception) {
+        reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unknown createLiveTextBufferFromOffline error");
     }
 }
 
@@ -493,18 +520,18 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                         resolve:(RCTPromiseResolveBlock)resolve
                          reject:(RCTPromiseRejectBlock)reject
 {
-    try {
+    @try {
         // Shared finalize (same as Android): TEXT_BUFFER_NOT_FOUND, TEXT_ALREADY_FINALIZED.
         std::string err;
-        if (!txt_finalize_live([liveBufferId UTF8String] ?: "", &err)) {
+        if (!txt_finalize_live(Utf8FromNSString(liveBufferId), &err)) {
             txtRejectError(reject, err, "Failed to finalize live text buffer");
             return;
         }
         resolve(nil);
-    } catch (const std::exception &e) {
-        txtRejectWithStdException(reject, e);
-    } catch (...) {
-        reject(kTxtErrInternalError, @"Unknown finalizeLiveTextBuffer error", nil);
+    } @catch (NSException *exception) {
+        reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unknown finalizeLiveTextBuffer error");
     }
 }
 
@@ -513,7 +540,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                             reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string bid = [bufferId UTF8String] ?: "";
+        std::string bid = Utf8FromNSString(bufferId);
 
         if (auto offline = txt_get_offline_entry(bid)) {
             resolve(txtOfflineToDict(*offline));
@@ -527,6 +554,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                [NSString stringWithFormat:@"Text buffer not found: %@", bufferId], nil);
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -534,15 +563,15 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                            resolve:(RCTPromiseResolveBlock)resolve
                             reject:(RCTPromiseRejectBlock)reject
 {
-    try {
-        std::string bid = [bufferId UTF8String] ?: "";
+    @try {
+        std::string bid = Utf8FromNSString(bufferId);
         // Shared release (same as Android); an unknown id is not an error.
         txt_release_buffer(bid);
         resolve(nil);
-    } catch (const std::exception &e) {
-        txtRejectWithStdException(reject, e);
-    } catch (...) {
-        reject(kTxtErrInternalError, @"Unknown releasePipelineTextBuffer error", nil);
+    } @catch (NSException *exception) {
+        reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unknown releasePipelineTextBuffer error");
     }
 }
 
@@ -555,7 +584,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                                 reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string bid = [bufferId UTF8String] ?: "";
+        std::string bid = Utf8FromNSString(bufferId);
         int s = (int)utf16Start;
         int m = (int)maxUtf16;
 
@@ -577,9 +606,11 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                    [NSString stringWithFormat:@"Offline text buffer not found: %@", bufferId], nil);
             return;
         }
-        resolve([NSString stringWithUTF8String:slice.c_str()] ?: @"");
+        resolve(TxtStringFromUtf8(slice));
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -590,7 +621,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                                  reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string bid = [bufferId UTF8String] ?: "";
+        std::string bid = Utf8FromNSString(bufferId);
         int s = (int)start;
         int m = (int)maxCount;
 
@@ -620,11 +651,13 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         int end = MIN(s + m, total);
         NSMutableArray *arr = [NSMutableArray arrayWithCapacity:(end - s)];
         for (int i = s; i < end; i++) {
-            [arr addObject:[NSString stringWithUTF8String:tokens[i].c_str()]];
+            [arr addObject:NSStringFromUtf8(tokens[i])];
         }
         resolve(arr);
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -635,7 +668,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                                      reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string bid = [bufferId UTF8String] ?: "";
+        std::string bid = Utf8FromNSString(bufferId);
         int s = (int)start;
         int m = (int)maxCount;
 
@@ -670,6 +703,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         resolve(arr);
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -680,7 +715,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                                     reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string bid = [bufferId UTF8String] ?: "";
+        std::string bid = Utf8FromNSString(bufferId);
         int s = (int)start;
         int m = (int)maxCount;
 
@@ -715,6 +750,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         resolve(arr);
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -725,7 +762,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                                        reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string bid = [bufferId UTF8String] ?: "";
+        std::string bid = Utf8FromNSString(bufferId);
         int s = (int)start;
         int m = (int)maxCount;
 
@@ -760,6 +797,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         resolve(arr);
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -768,7 +807,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                            reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string bid = [bufferId UTF8String] ?: "";
+        std::string bid = Utf8FromNSString(bufferId);
         std::lock_guard<std::mutex> lock(g_txt_mutex);
         auto it = g_txt_offline.find(bid);
         if (it == g_txt_offline.end()) {
@@ -776,9 +815,11 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                    [NSString stringWithFormat:@"Offline text buffer not found: %@", bufferId], nil);
             return;
         }
-        resolve([NSString stringWithUTF8String:it->second->lang.c_str()] ?: @"");
+        resolve(NSStringFromUtf8(it->second->lang));
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -787,7 +828,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                               reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string bid = [bufferId UTF8String] ?: "";
+        std::string bid = Utf8FromNSString(bufferId);
         std::lock_guard<std::mutex> lock(g_txt_mutex);
         auto it = g_txt_offline.find(bid);
         if (it == g_txt_offline.end()) {
@@ -795,9 +836,11 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                    [NSString stringWithFormat:@"Offline text buffer not found: %@", bufferId], nil);
             return;
         }
-        resolve([NSString stringWithUTF8String:it->second->emotion.c_str()] ?: @"");
+        resolve(NSStringFromUtf8(it->second->emotion));
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -806,7 +849,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                             reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string bid = [bufferId UTF8String] ?: "";
+        std::string bid = Utf8FromNSString(bufferId);
         std::lock_guard<std::mutex> lock(g_txt_mutex);
         auto it = g_txt_offline.find(bid);
         if (it == g_txt_offline.end()) {
@@ -814,9 +857,11 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                    [NSString stringWithFormat:@"Offline text buffer not found: %@", bufferId], nil);
             return;
         }
-        resolve([NSString stringWithUTF8String:it->second->event.c_str()] ?: @"");
+        resolve(NSStringFromUtf8(it->second->event));
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -829,7 +874,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                                 reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        std::string lid = [liveBufferId UTF8String] ?: "";
+        std::string lid = Utf8FromNSString(liveBufferId);
         int s = (int)utf16Start;
         int m = (int)maxUtf16;
 
@@ -845,9 +890,11 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                    [NSString stringWithFormat:@"Live text buffer not found: %@", liveBufferId], nil);
             return;
         }
-        resolve([NSString stringWithUTF8String:slice.c_str()] ?: @"");
+        resolve(TxtStringFromUtf8(slice));
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 
@@ -856,23 +903,18 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject
 {
-    try {
     @try {
         // Shared op (same as Android): TEXT_BUFFER_NOT_FOUND, TEXT_ALREADY_FINALIZED, TEXT_SPOOL_*.
         std::string err;
-        if (!txt_write_partial([liveBufferId UTF8String] ?: "", [text UTF8String] ?: "", &err)) {
+        if (!txt_write_partial(Utf8FromNSString(liveBufferId), Utf8FromNSString(text), &err)) {
             txtRejectError(reject, err, "writePartial failed");
             return;
         }
         resolve(nil);
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
-        return;
-    }
-    } catch (const std::exception &e) {
-        txtRejectWithStdException(reject, e);
-    } catch (...) {
-        reject(kTxtErrInternalError, @"Unknown setLiveTextBufferPartial error", nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unknown setLiveTextBufferPartial error");
     }
 }
 
@@ -881,23 +923,18 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject
 {
-    try {
     @try {
         // Shared op (same as Android): TEXT_BUFFER_NOT_FOUND, TEXT_ALREADY_FINALIZED, TEXT_SPOOL_*.
         std::string err;
-        if (!txt_append_text([liveBufferId UTF8String] ?: "", [text UTF8String] ?: "", &err)) {
+        if (!txt_append_text(Utf8FromNSString(liveBufferId), Utf8FromNSString(text), &err)) {
             txtRejectError(reject, err, "appendText failed");
             return;
         }
         resolve(nil);
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
-        return;
-    }
-    } catch (const std::exception &e) {
-        txtRejectWithStdException(reject, e);
-    } catch (...) {
-        reject(kTxtErrInternalError, @"Unknown appendLiveTextBufferPartial error", nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unknown appendLiveTextBufferPartial error");
     }
 }
 
@@ -909,17 +946,16 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                        resolve:(RCTPromiseResolveBlock)resolve
                         reject:(RCTPromiseRejectBlock)reject
 {
-    try {
     @try {
-        std::string lid = [liveBufferId UTF8String] ?: "";
-        std::string textStr = [text UTF8String] ?: "";
+        std::string lid = Utf8FromNSString(liveBufferId);
+        std::string textStr = Utf8FromNSString(text);
 
         std::vector<std::string> tokenVec;
         if (tokens != nil) {
             tokenVec.reserve(tokens.count);
             for (id obj in tokens) {
                 if ([obj isKindOfClass:[NSString class]]) {
-                    tokenVec.emplace_back([(NSString *)obj UTF8String] ?: "");
+                    tokenVec.emplace_back(Utf8FromNSString((NSString *)obj));
                 }
             }
         }
@@ -945,12 +981,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         resolve(@{ @"segmentIndex": @(segmentIndex) });
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
-        return;
-    }
-    } catch (const std::exception &e) {
-        txtRejectWithStdException(reject, e);
-    } catch (...) {
-        reject(kTxtErrInternalError, @"Unknown appendLiveTextSegment error", nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unknown appendLiveTextSegment error");
     }
 }
 
@@ -961,9 +993,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                            resolve:(RCTPromiseResolveBlock)resolve
                             reject:(RCTPromiseRejectBlock)reject
 {
-    try {
     @try {
-        std::string lid = [liveBufferId UTF8String] ?: "";
+        std::string lid = Utf8FromNSString(liveBufferId);
         int s = (int)startIndex;
         int m = (int)maxCount;
 
@@ -995,15 +1026,15 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         NSMutableArray *segmentArray = [NSMutableArray arrayWithCapacity:segments.size()];
         for (const auto &seg : segments) {
             NSMutableDictionary *segmentMap = [@{
-                @"text": [NSString stringWithUTF8String:seg.text.c_str()] ?: @"",
-                @"source": [NSString stringWithUTF8String:seg.source.c_str()] ?: @"unknown",
+                @"text": TxtStringFromUtf8(seg.text),
+                @"source": NSStringFromUtf8(seg.source),
                 @"segmentIndex": @(seg.segmentIndex),
             } mutableCopy];
 
             if (includeTokens) {
                 NSMutableArray *tokenArr = [NSMutableArray arrayWithCapacity:seg.tokens.size()];
                 for (const auto &tok : seg.tokens) {
-                    [tokenArr addObject:[NSString stringWithUTF8String:tok.c_str()] ?: @""];
+                    [tokenArr addObject:NSStringFromUtf8(tok)];
                 }
                 segmentMap[@"tokens"] = tokenArr;
             }
@@ -1032,12 +1063,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         resolve(@{ @"segments": segmentArray });
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
-        return;
-    }
-    } catch (const std::exception &e) {
-        reject(kTxtErrInternalError, [NSString stringWithUTF8String:e.what()], nil);
-    } catch (...) {
-        reject(kTxtErrInternalError, @"Unknown getLiveTextBufferSegments error", nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unknown getLiveTextBufferSegments error");
     }
 }
 
@@ -1046,7 +1073,7 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
                                reject:(RCTPromiseRejectBlock)reject
 {
     @try {
-        auto entry = txt_get_live_entry([liveBufferId UTF8String] ?: "");
+        auto entry = txt_get_live_entry(Utf8FromNSString(liveBufferId));
         if (!entry) {
             reject(kTxtErrBufferNotFound,
                    [NSString stringWithFormat:@"Live text buffer not found: %@", liveBufferId], nil);
@@ -1055,6 +1082,8 @@ static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLi
         resolve(@(entry->segmentCount()));
     } @catch (NSException *exception) {
         reject(kTxtErrInternalError, exception.reason, nil);
+    } @catch (...) {
+        txtRejectNativeException(reject, @"Unexpected native text buffer error");
     }
 }
 

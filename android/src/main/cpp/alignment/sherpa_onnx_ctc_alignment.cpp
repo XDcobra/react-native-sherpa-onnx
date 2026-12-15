@@ -34,11 +34,8 @@
 #include <utility>
 #include <vector>
 
-#if defined(__ANDROID__) || defined(__APPLE__)
-#include <xlocale.h>
-#elif defined(__linux__)
-#include <locale.h>
-#endif
+#include "AlignmentLocale.h"
+#include "../common/Utf8.h"
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -101,23 +98,9 @@ static const OrtApi* ResolveOrtApiForAlignment() {
 
 #endif  // SHERPA_ONNX_HAS_ORT_C_API
 
-static locale_t AcquireEnUsUtf8Locale() {
-  static locale_t loc = nullptr;
-  if (loc == nullptr) {
-    loc = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", static_cast<locale_t>(0));
-    if (loc == nullptr) {
-      loc = newlocale(LC_CTYPE_MASK, "C.UTF-8", static_cast<locale_t>(0));
-    }
-    if (loc == nullptr) {
-      loc = newlocale(LC_CTYPE_MASK, "C", static_cast<locale_t>(0));
-    }
-  }
-  return loc;
-}
-
 static char32_t UpperCodePointEnUs(char32_t cp) {
   locale_t L = AcquireEnUsUtf8Locale();
-  if (cp <= 0xFFFFu) {
+  if (L && cp <= 0xFFFFu) {
     wint_t w = towupper_l(static_cast<wint_t>(cp), L);
     if (w != static_cast<wint_t>(WEOF)) {
       return static_cast<char32_t>(w);
@@ -128,7 +111,7 @@ static char32_t UpperCodePointEnUs(char32_t cp) {
 
 static char32_t LowerCodePointEnUs(char32_t cp) {
   locale_t L = AcquireEnUsUtf8Locale();
-  if (cp <= 0xFFFFu) {
+  if (L && cp <= 0xFFFFu) {
     wint_t w = towlower_l(static_cast<wint_t>(cp), L);
     if (w != static_cast<wint_t>(WEOF)) {
       return static_cast<char32_t>(w);
@@ -170,75 +153,6 @@ static bool IsUnicodeWhitespace(char32_t c) {
   return false;
 }
 
-static bool Utf8DecodeOne(const std::string& s, size_t& i, char32_t& out) {
-  const unsigned char* p = reinterpret_cast<const unsigned char*>(s.data());
-  const size_t n = s.size();
-  if (i >= n) {
-    return false;
-  }
-  const unsigned char c0 = p[i];
-  if (c0 < 0x80u) {
-    out = c0;
-    i += 1;
-    return true;
-  }
-  if ((c0 & 0xE0u) == 0xC0u && i + 1 < n) {
-    const unsigned char c1 = p[i + 1];
-    if ((c1 & 0xC0u) != 0x80u) {
-      return false;
-    }
-    out = (static_cast<char32_t>(c0 & 0x1Fu) << 6) | static_cast<char32_t>(c1 & 0x3Fu);
-    i += 2;
-    return true;
-  }
-  if ((c0 & 0xF0u) == 0xE0u && i + 2 < n) {
-    const unsigned char c1 = p[i + 1];
-    const unsigned char c2 = p[i + 2];
-    if ((c1 & 0xC0u) != 0x80u || (c2 & 0xC0u) != 0x80u) {
-      return false;
-    }
-    out = (static_cast<char32_t>(c0 & 0x0Fu) << 12) | (static_cast<char32_t>(c1 & 0x3Fu) << 6) |
-          static_cast<char32_t>(c2 & 0x3Fu);
-    i += 3;
-    return true;
-  }
-  if ((c0 & 0xF8u) == 0xF0u && i + 3 < n) {
-    const unsigned char c1 = p[i + 1];
-    const unsigned char c2 = p[i + 2];
-    const unsigned char c3 = p[i + 3];
-    if ((c1 & 0xC0u) != 0x80u || (c2 & 0xC0u) != 0x80u || (c3 & 0xC0u) != 0x80u) {
-      return false;
-    }
-    out = (static_cast<char32_t>(c0 & 0x07u) << 18) | (static_cast<char32_t>(c1 & 0x3Fu) << 12) |
-          (static_cast<char32_t>(c2 & 0x3Fu) << 6) | static_cast<char32_t>(c3 & 0x3Fu);
-    i += 4;
-    return true;
-  }
-  return false;
-}
-
-static void Utf8Append(std::string& s, char32_t cp) {
-  if (cp < 0x80u) {
-    s.push_back(static_cast<char>(cp));
-    return;
-  }
-  if (cp < 0x800u) {
-    s.push_back(static_cast<char>(0xC0u | ((cp >> 6) & 0x1Fu)));
-    s.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
-    return;
-  }
-  if (cp < 0x10000u) {
-    s.push_back(static_cast<char>(0xE0u | ((cp >> 12) & 0x0Fu)));
-    s.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
-    s.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
-    return;
-  }
-  s.push_back(static_cast<char>(0xF0u | ((cp >> 18) & 0x07u)));
-  s.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
-  s.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
-  s.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
-}
-
 static std::string Utf8MapCase(
     const std::string& utf8,
     char32_t (*mapper)(char32_t)) {
@@ -247,10 +161,10 @@ static std::string Utf8MapCase(
   size_t i = 0;
   while (i < utf8.size()) {
     char32_t cp = 0;
-    if (!Utf8DecodeOne(utf8, i, cp)) {
+    if (!sherpaonnx::Utf8DecodeOne(utf8, i, cp)) {
       throw std::runtime_error("Invalid UTF-8 in alignment text");
     }
-    Utf8Append(out, mapper(cp));
+    sherpaonnx::Utf8Append(out, mapper(cp));
   }
   return out;
 }
@@ -318,7 +232,7 @@ static void ParseJsonEscape(const std::string& json, size_t& i, std::string& key
       } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
         cp = 0xFFFD;
       }
-      Utf8Append(key, static_cast<char32_t>(cp));
+      sherpaonnx::Utf8Append(key, static_cast<char32_t>(cp));
       return;
     }
     default: throw std::runtime_error("Vocabulary JSON: unknown escape");
@@ -656,7 +570,7 @@ BuiltTokens BuildTokens(
 
   while (idx < text_utf8.size()) {
     char32_t c = 0;
-    if (!Utf8DecodeOne(text_utf8, idx, c)) {
+    if (!sherpaonnx::Utf8DecodeOne(text_utf8, idx, c)) {
       throw std::runtime_error("Invalid UTF-8 in alignment text");
     }
     if (IsUnicodeWhitespace(c)) {
@@ -668,7 +582,7 @@ BuiltTokens BuildTokens(
       normalized = '\'';
     }
     std::string token;
-    Utf8Append(token, normalized);
+    sherpaonnx::Utf8Append(token, normalized);
 
     if (!in_word) {
       current_word += 1;

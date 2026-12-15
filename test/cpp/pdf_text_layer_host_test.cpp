@@ -1,3 +1,4 @@
+#include "common/Utf8.h"
 #include "PdfDocument.h"
 #include "PdfFeatureGuard.h"
 #include "PdfLazySession.h"
@@ -17,6 +18,19 @@
 #include <string>
 
 #include <gtest/gtest.h>
+
+TEST(PdfTextLayerHost, SurrogatesBecomeScalarsBeforeBuildingTextAndSpans) {
+  const uint32_t chars[] = {0xd800, 'A', 0xdc00, 0xd83d, 0xde00, 0x1f600, 0xdbff};
+  std::string text;
+  for (size_t i = 0; i < std::size(chars); ++i) {
+    const auto cp = sherpa_onnx::pdf::ReadPdfScalar(i, std::size(chars), [&](size_t j) {
+      return chars[j];
+    });
+    sherpaonnx::Utf8Append(text, cp);
+  }
+  EXPECT_EQ(text, "�A�😀😀�");
+  EXPECT_EQ(sherpaonnx::Utf16Length(text), 8);
+}
 
 namespace {
 

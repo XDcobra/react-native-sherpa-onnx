@@ -5,56 +5,17 @@
  * Operates on UTF-8 input strings.
  */
 
-#include <cstdint>
-#include <string>
+#include "../common/Utf8.h"
 
 inline int txt_utf16_length(const std::string &utf8) {
-  int units = 0;
-  const unsigned char *p = reinterpret_cast<const unsigned char *>(utf8.data());
-  const unsigned char *end = p + utf8.size();
-  while (p < end) {
-    unsigned char c = *p;
-    if (c < 0x80) {
-      ++p;
-      ++units;
-    } else if ((c >> 5) == 0x6) {
-      p += (p + 1 < end) ? 2 : 1;
-      ++units;
-    } else if ((c >> 4) == 0xE) {
-      // BMP or surrogate pair lead — UTF-8 3-byte is one UTF-16 unit if U+0000..U+FFFF
-      p += (p + 2 < end) ? 3 : 1;
-      ++units;
-    } else if ((c >> 3) == 0x1E) {
-      // Supplementary plane → surrogate pair (2 UTF-16 units)
-      p += (p + 3 < end) ? 4 : 1;
-      units += 2;
-    } else {
-      ++p;
-      ++units;
-    }
-  }
-  return units;
+  return sherpaonnx::Utf16Length(utf8);
 }
 
 inline void txt_utf16_advance(const unsigned char *p, const unsigned char *end, size_t *adv,
                               int *units) {
-  unsigned char c = *p;
-  if (c < 0x80) {
-    *adv = 1;
-    *units = 1;
-  } else if ((c >> 5) == 0x6) {
-    *adv = (p + 1 < end) ? 2 : 1;
-    *units = 1;
-  } else if ((c >> 4) == 0xE) {
-    *adv = (p + 2 < end) ? 3 : 1;
-    *units = 1;
-  } else if ((c >> 3) == 0x1E) {
-    *adv = (p + 3 < end) ? 4 : 1;
-    *units = 2;
-  } else {
-    *adv = 1;
-    *units = 1;
-  }
+  const std::string_view rest(reinterpret_cast<const char *>(p), end - p);
+  *adv = 0;
+  *units = sherpaonnx::Utf8DecodeLenient(rest, *adv) > 0xffff ? 2 : 1;
 }
 
 /** Return UTF-8 suffix that keeps the last maxUnits UTF-16 code units. */

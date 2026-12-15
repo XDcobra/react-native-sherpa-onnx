@@ -1,5 +1,6 @@
 package com.sherpaonnx.text.pipeline
 
+import com.sherpaonnx.common.SpoolingMode
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.textbuffer.LiveTextPartialDelivery
@@ -16,7 +17,7 @@ class LiveTextEntry(
   val bufferId: String,
   val windowMaxChars: Int = 65536,
   val maxSegments: Int = 4096,
-  private val spoolingMode: TextSpoolingMode = TextSpoolingMode.ON,
+  private val spoolingMode: SpoolingMode = SpoolingMode.ON,
   private val spoolPath: String? = null,
   private val spoolTemporary: Boolean = true,
   @Suppress("UNUSED_PARAMETER") private val spoolThresholdBytes: Long = 0,
@@ -58,8 +59,8 @@ class LiveTextEntry(
     map.putInt("revision", revision)
     map.putInt("segmentCount", segmentCount)
     map.putString("spoolMode", spoolingMode.rawValue())
-    map.putBoolean("spoolEnabled", spoolingMode != TextSpoolingMode.OFF)
-    map.putBoolean("spoolReady", spoolingMode != TextSpoolingMode.OFF)
+    map.putBoolean("spoolEnabled", spoolingMode != SpoolingMode.OFF)
+    map.putBoolean("spoolReady", spoolingMode != SpoolingMode.OFF)
     map.putDouble("spoolBytes", 0.0)
     spoolPath?.let { map.putString("spoolPath", it) }
     return map

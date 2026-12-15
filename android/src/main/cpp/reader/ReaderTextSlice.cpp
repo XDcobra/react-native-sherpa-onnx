@@ -15,29 +15,6 @@ bool Readable(const ReaderSnapshot& snap, int i) {
          !(b.flags & kBlockFurniture) && snap.BlockLength(i) > 0;
 }
 
-/** Byte offset of a UTF-16 offset in UTF-8 text. */
-size_t ByteAt(const std::string& s, int units) {
-  size_t byte = 0;
-  int u = 0;
-  while (byte < s.size() && u < units) {
-    const unsigned char c = static_cast<unsigned char>(s[byte]);
-    if (c >= 0xF0) {
-      byte += 4;
-      u += 2;
-    } else if (c >= 0xE0) {
-      byte += 3;
-      u += 1;
-    } else if (c >= 0xC0) {
-      byte += 2;
-      u += 1;
-    } else {
-      byte += 1;
-      u += 1;
-    }
-  }
-  return std::min(byte, s.size());
-}
-
 }  // namespace
 
 bool BuildTextSlice(const ReaderSnapshot& snap, int fromBlock, int fromOffset, int toBlock,
@@ -53,7 +30,10 @@ bool BuildTextSlice(const ReaderSnapshot& snap, int fromBlock, int fromOffset, i
     int offset = 0;
     if (i == fromBlock && fromOffset > 0) {
       offset = std::min(fromOffset, snap.BlockLength(i));
-      text.erase(0, ByteAt(text, offset));
+      sherpaonnx::Utf16Walker walk(text);
+      const size_t byte = walk.ByteAt(offset);
+      offset = walk.Utf16At(byte);
+      text.erase(0, byte);
       if (text.empty()) continue;
     }
     const int len = txt_utf16_length(text);

@@ -1,5 +1,6 @@
 package com.sherpaonnx.segment.pipeline
 
+import com.sherpaonnx.common.SpoolingMode
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
 import org.json.JSONObject
@@ -14,7 +15,7 @@ class LiveSegmentEntry(
   val bufferId: String,
   val sourceAudioBufferId: String? = null,
   private val maxSegments: Int = 4096,
-  private val spoolingMode: SegmentSpoolingMode = SegmentSpoolingMode.ON,
+  private val spoolingMode: SpoolingMode = SpoolingMode.ON,
   private val spoolPath: String? = null,
   private val spoolTemporary: Boolean = true,
   @Suppress("UNUSED_PARAMETER") private val spoolThresholdBytes: Long = 0,
@@ -243,8 +244,8 @@ class LiveSegmentEntry(
       map.putString("sourceAudioBufferId", sourceAudioBufferId)
     }
     map.putString("spoolMode", spoolingMode.rawValue())
-    map.putBoolean("spoolEnabled", spoolingMode != SegmentSpoolingMode.OFF)
-    map.putBoolean("spoolReady", spoolingMode != SegmentSpoolingMode.OFF)
+    map.putBoolean("spoolEnabled", spoolingMode != SpoolingMode.OFF)
+    map.putBoolean("spoolReady", spoolingMode != SpoolingMode.OFF)
     map.putDouble("spoolBytes", 0.0)
     if (!spoolPath.isNullOrEmpty()) {
       map.putString("spoolPath", spoolPath)

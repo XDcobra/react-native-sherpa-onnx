@@ -10,31 +10,14 @@
 #include "DocumentExtractor.h"
 #include "ImageRegistry.h"
 
-#include <mutex>
+#include "ImageRegistryInit.h"
+#include "SoObjC.h"
 #include <string>
 #include <vector>
 
-using sherpa_onnx::image::ImageRegistry;
-using sherpa_onnx::image::ImageThresholdPathType;
-using sherpa_onnx::image::ImageThresholdPlatform;
+using sherpa_onnx::image::EnsureImageRegistryInit;
 
 namespace {
-
-void EnsureImageRegistryInitForDoc() {
-  static std::once_flag once;
-  std::call_once(once, []() {
-    NSString *cache =
-        [NSTemporaryDirectory() stringByAppendingPathComponent:@"sherpa-image"];
-    [[NSFileManager defaultManager] createDirectoryAtPath:cache
-                              withIntermediateDirectories:YES
-                                               attributes:nil
-                                                    error:nil];
-    auto &reg = ImageRegistry::Instance();
-    reg.SetCacheDir([cache UTF8String]);
-    uint64_t ram = [[NSProcessInfo processInfo] physicalMemory];
-    reg.ConfigureThreshold(ImageThresholdPlatform::Ios, ram);
-  });
-}
 
 dispatch_queue_t DocQueue() {
   static dispatch_queue_t q;
@@ -64,6 +47,7 @@ RCT_EXPORT_METHOD(extractDocumentText : (NSDictionary *)source textOutBufferId :
   }
   __weak SherpaOnnx *weakSelf = self;
   dispatch_async(DocQueue(), ^{
+    @try {
     SherpaOnnx *strongSelf = weakSelf;
     if (!strongSelf) {
       reject(@"DOCUMENT_OPEN_FAILED", @"module released", nil);
@@ -161,12 +145,18 @@ RCT_EXPORT_METHOD(extractDocumentText : (NSDictionary *)source textOutBufferId :
       out[@"structure"] = SherpaDocStructureSummary(*result.structure);
     }
     resolve(out);
+    } @catch (NSException *exception) {
+      reject(@"DOCUMENT_OPEN_FAILED", exception.reason ?: @"Native operation failed", nil);
+    } @catch (...) {
+      reject(@"DOCUMENT_OPEN_FAILED", SoCaughtExceptionMessage(@"Unexpected native error"), nil);
+    }
   });
 }
 
 RCT_EXPORT_METHOD(detectDocumentFormat : (NSDictionary *)source resolve : (
                       RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject) {
   dispatch_async(DocQueue(), ^{
+    @try {
     NSString *ioErr = nil;
     NSString *ioMsg = nil;
     FileIOReadHandle *handle = [FileIOResolver resolveSource:source error:&ioErr message:&ioMsg];
@@ -193,6 +183,11 @@ RCT_EXPORT_METHOD(detectDocumentFormat : (NSDictionary *)source resolve : (
       return;
     }
     resolve(SherpaDocNS(format));
+    } @catch (NSException *exception) {
+      reject(@"DOCUMENT_OPEN_FAILED", exception.reason ?: @"Native operation failed", nil);
+    } @catch (...) {
+      reject(@"DOCUMENT_OPEN_FAILED", SoCaughtExceptionMessage(@"Unexpected native error"), nil);
+    }
   });
 }
 
@@ -201,12 +196,13 @@ RCT_EXPORT_METHOD(extractDocumentImages : (NSDictionary *)source options : (
                           resolve reject : (RCTPromiseRejectBlock)reject) {
   __weak SherpaOnnx *weakSelf = self;
   dispatch_async(DocQueue(), ^{
+    @try {
     SherpaOnnx *strongSelf = weakSelf;
     if (!strongSelf) {
       reject(@"DOCUMENT_OPEN_FAILED", @"module released", nil);
       return;
     }
-    EnsureImageRegistryInitForDoc();
+    EnsureImageRegistryInit();
     NSString *ioErr = nil;
     NSString *ioMsg = nil;
     FileIOReadHandle *handle =
@@ -303,6 +299,11 @@ RCT_EXPORT_METHOD(extractDocumentImages : (NSDictionary *)source options : (
       @"format" : [NSString stringWithUTF8String:result.format.c_str()] ?: @"",
       @"frameCount" : @(created.info.frameCount),
     });
+    } @catch (NSException *exception) {
+      reject(@"DOCUMENT_OPEN_FAILED", exception.reason ?: @"Native operation failed", nil);
+    } @catch (...) {
+      reject(@"DOCUMENT_OPEN_FAILED", SoCaughtExceptionMessage(@"Unexpected native error"), nil);
+    }
   });
 }
 

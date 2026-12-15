@@ -128,12 +128,6 @@ static std::vector<TtsModelKind> GetKindsFromDirNameTts(const std::string& model
     return out;
 }
 
-static void AppendUniqueDetectionSource(std::vector<DetectionSource>& out, DetectionSource s) {
-    if (std::find(out.begin(), out.end(), s) == out.end()) {
-        out.push_back(s);
-    }
-}
-
 /** The trimmed, lower-cased ONNX `model_type` metadata value; empty when absent or blank. */
 static std::string MetadataModelType(const std::unordered_map<std::string, std::string>& props) {
     auto it = props.find("model_type");

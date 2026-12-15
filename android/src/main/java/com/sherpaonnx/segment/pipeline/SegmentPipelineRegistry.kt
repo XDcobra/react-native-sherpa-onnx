@@ -1,5 +1,6 @@
 package com.sherpaonnx.segment.pipeline
 
+import com.sherpaonnx.common.SpoolingMode
 import com.sherpaonnx.SherpaOnnxNativeLoader
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -65,8 +66,8 @@ object SegmentPipelineRegistry {
         "Failed to create live segment buffer",
       )
     // The mode the native create took (its parser is the one parser of the mode string).
-    val mode = SegmentSpoolingMode.fromNative(SegmentBufferNative.nativeLiveSpoolingMode(id))
-    val effectivePath = if (mode == SegmentSpoolingMode.OFF) null else requestedPath
+    val mode = SpoolingMode.fromNative(SegmentBufferNative.nativeLiveSpoolingMode(id))
+    val effectivePath = if (mode == SpoolingMode.OFF) null else requestedPath
     val entry =
       LiveSegmentEntry(
         bufferId = id,

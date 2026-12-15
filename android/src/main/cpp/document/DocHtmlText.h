@@ -66,18 +66,8 @@ inline std::vector<TxtStyleRun> StyleRunsFromByteFlags(const std::string& text,
   if (flags.size() != text.size()) return runs;
   int u16 = 0;
   for (size_t i = 0; i < text.size();) {
-    const unsigned char c = static_cast<unsigned char>(text[i]);
-    size_t bytes = 1;
-    int units = 1;
-    if ((c >> 5) == 0x6) {
-      bytes = 2;
-    } else if ((c >> 4) == 0xE) {
-      bytes = 3;
-    } else if ((c >> 3) == 0x1E) {
-      bytes = 4;
-      units = 2;
-    }
     const uint32_t f = flags[i];
+    const int units = sherpaonnx::Utf8DecodeLenient(text, i) > 0xffff ? 2 : 1;
     if (f != 0) {
       if (!runs.empty() && runs.back().end == u16 && runs.back().flags == f) {
         runs.back().end += units;
@@ -86,7 +76,6 @@ inline std::vector<TxtStyleRun> StyleRunsFromByteFlags(const std::string& text,
       }
     }
     u16 += units;
-    i += bytes;
   }
   return runs;
 }

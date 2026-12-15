@@ -10,61 +10,50 @@
 #include "pdf/PdfFeatureGuard.h"
 #include "pdf/PdfLazySession.h"
 #include "pdf/PdfPageRasterizer.h"
-#include "jni/document/doc_structure_summary_jni.h"
+#include "document/DocStructureJsValue.h"
+#include "common/Utf8.h"
 #include "pdf/PdfTextLayerExtractor.h"
 #include "pdf/PdfTextPopulate.h"
 #include "pdf/PdfTypes.h"
-#include "jni/jni_common.h"
-
-using sherpaonnx::NewHashMap;
+#include "jni/jni_result.h"
 
 namespace {
 
-void PutString(JNIEnv* env, jobject map, jmethodID put, const char* key,
-               const std::string& value) {
-  jstring jkey = env->NewStringUTF(key);
-  jstring jval = sherpaonnx::NewJStringUtf8(env, value);
-  env->CallObjectMethod(map, put, jkey, jval);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(jval);
+using so::Value;
+
+bool ReadPages(JNIEnv* env, jintArray input, std::vector<int>* pages) {
+  if (!input) return true;
+  const jsize count = env->GetArrayLength(input);
+  if (env->ExceptionCheck()) return false;
+  pages->resize(static_cast<size_t>(count));
+  if (count) env->GetIntArrayRegion(input, 0, count, pages->data());
+  return !env->ExceptionCheck();
 }
 
-void PutInt(JNIEnv* env, jobject map, jmethodID put, const char* key, jint value) {
-  jclass intClass = env->FindClass("java/lang/Integer");
-  jmethodID valueOf =
-      env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-  jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, value);
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, put, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  env->DeleteLocalRef(intClass);
+Value Failure(const std::string& code, const std::string& message) {
+  auto out = Value::MakeMap();
+  out.Set("ok", Value::Bool(false));
+  if (!code.empty()) out.Set("errorCode", Value::String(code));
+  if (!message.empty()) out.Set("errorMessage", Value::String(message));
+  return out;
 }
 
-void PutLong(JNIEnv* env, jobject map, jmethodID put, const char* key,
-             jlong value) {
-  jclass longClass = env->FindClass("java/lang/Long");
-  jmethodID valueOf =
-      env->GetStaticMethodID(longClass, "valueOf", "(J)Ljava/lang/Long;");
-  jobject boxed = env->CallStaticObjectMethod(longClass, valueOf, value);
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, put, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  env->DeleteLocalRef(longClass);
-}
-
-void PutBool(JNIEnv* env, jobject map, jmethodID put, const char* key,
-             jboolean value) {
-  jclass boolClass = env->FindClass("java/lang/Boolean");
-  jmethodID valueOf =
-      env->GetStaticMethodID(boolClass, "valueOf", "(Z)Ljava/lang/Boolean;");
-  jobject boxed = env->CallStaticObjectMethod(boolClass, valueOf, value);
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, put, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  env->DeleteLocalRef(boolClass);
+Value RasterResult(const sherpa_onnx::image::ImageRegistry::CreateResult& created, int pages) {
+  if (!created.ok) {
+    return Failure(created.errorCode.empty() ? sherpa_onnx::pdf::kErrInternal : created.errorCode,
+                   created.errorMessage);
+  }
+  const auto& info = created.info;
+  auto out = Value::MakeMap();
+  out.Set("ok", Value::Bool(true));
+  out.Set("bufferId", Value::String(info.bufferId));
+  out.Set("kind", Value::String("offlineImageBuffer"));
+  out.Set("state", Value::String(sherpa_onnx::image::BufferStateName(info.state)));
+  out.Set("frameCount", Value::Int(info.frameCount));
+  out.Set("totalBytes", Value::Int(info.totalBytes));
+  out.Set("storageKind", Value::String(sherpa_onnx::image::StorageKindName(info.storageKind)));
+  out.Set("pageCount", Value::Int(pages));
+  return out;
 }
 
 }  // namespace
@@ -92,61 +81,35 @@ Java_com_sherpaonnx_pdf_PdfNative_nativeExtractTextLayer(
     jstring passwordOrNull,
     jstring layoutOrNull,
     jstring textOutBufferId) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  if (!map) return nullptr;
-
-  sherpa_onnx::pdf::ExtractOptions opts;
-  if (pagesOrNull != nullptr) {
-    const jsize pn = env->GetArrayLength(pagesOrNull);
-    opts.pages.resize(static_cast<size_t>(pn));
-    if (pn > 0) {
-      env->GetIntArrayRegion(pagesOrNull, 0, pn, opts.pages.data());
+  return sherpaonnx::JniResult(env, "PDF text extraction", [&] {
+    sherpa_onnx::pdf::ExtractOptions opts;
+    if (!ReadPages(env, pagesOrNull, &opts.pages)) return Value{};
+    opts.password = sherpaonnx::JStringToUtf8(env, passwordOrNull);
+    if (env->ExceptionCheck()) return Value{};
+    const auto layout = sherpaonnx::JStringToUtf8(env, layoutOrNull);
+    if (env->ExceptionCheck()) return Value{};
+    if (layout == "paragraphs") opts.layout = sherpa_onnx::pdf::PdfTextLayout::kParagraphs;
+    const auto path = sherpaonnx::JStringToUtf8(env, jpath);
+    if (env->ExceptionCheck()) return Value{};
+    const auto result = sherpa_onnx::pdf::ExtractPdfTextLayer(
+        sherpa_onnx::fileio::MakeSeekableSource(path, fd), opts);
+    if (!result.ok) return Failure(result.error_code, result.error_message);
+    const auto id = sherpaonnx::JStringToUtf8(env, textOutBufferId);
+    if (env->ExceptionCheck()) return Value{};
+    std::string error;
+    if (!sherpa_onnx::pdf::PopulateTextFromPdf(id, result, &error)) {
+      return Failure(sherpa_onnx::pdf::kErrInvalidArgument,
+                     error.empty() ? "Failed to populate text buffer" : error);
     }
-  }
-  opts.password = sherpaonnx::JStringToUtf8(env, passwordOrNull);
-  if (sherpaonnx::JStringToUtf8(env, layoutOrNull) == "paragraphs") {
-    opts.layout = sherpa_onnx::pdf::PdfTextLayout::kParagraphs;
-  }
-
-  const auto result = sherpa_onnx::pdf::ExtractPdfTextLayer(
-      sherpa_onnx::fileio::MakeSeekableSource(sherpaonnx::JStringToUtf8(env, jpath), fd),
-      opts);
-  if (!result.ok) {
-    PutBool(env, map, put, "ok", JNI_FALSE);
-    if (!result.error_code.empty()) PutString(env, map, put, "errorCode", result.error_code);
-    if (!result.error_message.empty()) {
-      PutString(env, map, put, "errorMessage", result.error_message);
-    }
-    return map;
-  }
-  std::string popErr;
-  if (!sherpa_onnx::pdf::PopulateTextFromPdf(sherpaonnx::JStringToUtf8(env, textOutBufferId), result,
-                                             &popErr)) {
-    PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", sherpa_onnx::pdf::kErrInvalidArgument);
-    PutString(env, map, put, "errorMessage",
-              popErr.empty() ? "Failed to populate text buffer" : popErr);
-    return map;
-  }
-  int utf16 = 0;
-  for (size_t i = 0; i < result.text.size(); ++i) {
-    const unsigned char c = static_cast<unsigned char>(result.text[i]);
-    if ((c & 0xC0u) != 0x80u) utf16 += c >= 0xF0 ? 2 : 1;
-  }
-  PutBool(env, map, put, "ok", JNI_TRUE);
-  PutInt(env, map, put, "pageCount", result.page_count);
-  PutInt(env, map, put, "pagesWithText", result.pages_with_text);
-  PutInt(env, map, put, "utf16Length", utf16);
-  PutInt(env, map, put, "spatialSpanCount", static_cast<jint>(result.spans.size()));
-  if (result.structure) {
-    jobject summary = sherpaonnx::NewStructureSummary(env, *result.structure);
-    jstring jkey = env->NewStringUTF("structure");
-    env->CallObjectMethod(map, put, jkey, summary);
-    env->DeleteLocalRef(jkey);
-    env->DeleteLocalRef(summary);
-  }
-  return map;
+    auto out = Value::MakeMap();
+    out.Set("ok", Value::Bool(true));
+    out.Set("pageCount", Value::Int(result.page_count));
+    out.Set("pagesWithText", Value::Int(result.pages_with_text));
+    out.Set("utf16Length", Value::Int(sherpaonnx::Utf16Length(result.text)));
+    out.Set("spatialSpanCount", Value::Int(result.spans.size()));
+    if (result.structure) out.Set("structure", sherpaonnx::BuildStructureSummary(*result.structure));
+    return out;
+  });
 }
 
 /**
@@ -169,118 +132,33 @@ Java_com_sherpaonnx_pdf_PdfNative_nativeRasterizePages(
     jstring strategyOrNull,
     jint hotFrames,
     jstring passwordOrNull) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  if (!map) return nullptr;
-
-  const auto src =
-      sherpa_onnx::fileio::MakeSeekableSource(sherpaonnx::JStringToUtf8(env, jpath), fd);
-
-  std::vector<int> pages;
-  if (pagesOrNull != nullptr) {
-    const jsize pn = env->GetArrayLength(pagesOrNull);
-    pages.resize(static_cast<size_t>(pn));
-    if (pn > 0) {
-      env->GetIntArrayRegion(pagesOrNull, 0, pn, pages.data());
+  return sherpaonnx::JniResult(env, "PDF rasterization", [&] {
+    const auto path = sherpaonnx::JStringToUtf8(env, jpath);
+    if (env->ExceptionCheck()) return Value{};
+    const auto src = sherpa_onnx::fileio::MakeSeekableSource(path, fd);
+    sherpa_onnx::pdf::RasterOptions opts;
+    if (!ReadPages(env, pagesOrNull, &opts.pages)) return Value{};
+    opts.dpi = dpi > 0 ? dpi : 144;
+    opts.max_side = maxSide;
+    opts.password = sherpaonnx::JStringToUtf8(env, passwordOrNull);
+    if (env->ExceptionCheck()) return Value{};
+    const auto strategy = sherpaonnx::JStringToUtf8(env, strategyOrNull);
+    if (env->ExceptionCheck()) return Value{};
+    auto& registry = sherpa_onnx::image::ImageRegistry::Instance();
+    if (strategy == "lazy-lru") {
+      std::string code, message;
+      auto session = sherpa_onnx::pdf::PdfLazySession::Open(
+          src, opts.dpi, maxSide, &code, &message, sherpa_onnx::pdf::PdfPasswordOrNull(opts.password));
+      if (!session) return Failure(code.empty() ? sherpa_onnx::pdf::kErrInternal : code, message);
+      const int count = session->page_count();
+      return RasterResult(registry.CreateLazyPdfSlots(std::move(session), opts.pages, hotFrames), count);
     }
-  }
-
-  const int useDpi = dpi > 0 ? dpi : 144;
-  const std::string password = sherpaonnx::JStringToUtf8(env, passwordOrNull);
-  bool lazy = false;
-  if (strategyOrNull != nullptr) {
-    lazy = sherpaonnx::JStringToUtf8(env, strategyOrNull) == "lazy-lru";
-  }
-
-  if (lazy) {
-    std::string err_code;
-    std::string err_msg;
-    auto session = sherpa_onnx::pdf::PdfLazySession::Open(
-        src, useDpi, maxSide, &err_code, &err_msg,
-        sherpa_onnx::pdf::PdfPasswordOrNull(password));
-    if (!session) {
-      PutBool(env, map, put, "ok", JNI_FALSE);
-      PutString(
-          env, map, put, "errorCode",
-          err_code.empty() ? sherpa_onnx::pdf::kErrInternal : err_code);
-      PutString(env, map, put, "errorMessage", err_msg);
-      return map;
-    }
-    const int page_count = session->page_count();
-    auto created =
-        sherpa_onnx::image::ImageRegistry::Instance().CreateLazyPdfSlots(
-            std::move(session), pages, hotFrames);
-    if (!created.ok) {
-      PutBool(env, map, put, "ok", JNI_FALSE);
-      PutString(
-          env, map, put, "errorCode",
-          created.errorCode.empty() ? sherpa_onnx::pdf::kErrInternal
-                                    : created.errorCode);
-      PutString(env, map, put, "errorMessage", created.errorMessage);
-      return map;
-    }
-    PutBool(env, map, put, "ok", JNI_TRUE);
-    PutString(env, map, put, "bufferId", created.info.bufferId);
-    PutString(env, map, put, "kind", "offlineImageBuffer");
-    PutString(
-        env, map, put, "state",
-        sherpa_onnx::image::BufferStateName(created.info.state));
-    PutInt(env, map, put, "frameCount", created.info.frameCount);
-    PutLong(env, map, put, "totalBytes", created.info.totalBytes);
-    PutString(
-        env, map, put, "storageKind",
-        sherpa_onnx::image::StorageKindName(created.info.storageKind));
-    PutInt(env, map, put, "pageCount", page_count);
-    return map;
-  }
-
-  sherpa_onnx::pdf::RasterOptions opts;
-  opts.dpi = useDpi;
-  opts.max_side = maxSide;
-  opts.pages = std::move(pages);
-  opts.password = password;
-
-  auto raster = sherpa_onnx::pdf::RasterizePdfPages(src, opts);
-  if (!raster.ok) {
-    PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", raster.error_code);
-    PutString(env, map, put, "errorMessage", raster.error_message);
-    return map;
-  }
-
-  auto created =
-      sherpa_onnx::image::ImageRegistry::Instance().CreateFromRgbFrames(
-          std::move(raster.frames),
-          sherpa_onnx::image::ImageThresholdPathType::FileOrigin);
-  if (!created.ok) {
-    PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(
-        env,
-        map,
-        put,
-        "errorCode",
-        created.errorCode.empty() ? sherpa_onnx::pdf::kErrInternal
-                                  : created.errorCode);
-    PutString(env, map, put, "errorMessage", created.errorMessage);
-    return map;
-  }
-
-  PutBool(env, map, put, "ok", JNI_TRUE);
-  PutString(env, map, put, "bufferId", created.info.bufferId);
-  PutString(env, map, put, "kind", "offlineImageBuffer");
-  PutString(
-      env, map, put, "state",
-      sherpa_onnx::image::BufferStateName(created.info.state));
-  PutInt(env, map, put, "frameCount", created.info.frameCount);
-  PutLong(env, map, put, "totalBytes", created.info.totalBytes);
-  PutString(
-      env,
-      map,
-      put,
-      "storageKind",
-      sherpa_onnx::image::StorageKindName(created.info.storageKind));
-  PutInt(env, map, put, "pageCount", raster.page_count);
-  return map;
+    auto raster = sherpa_onnx::pdf::RasterizePdfPages(src, opts);
+    if (!raster.ok) return Failure(raster.error_code, raster.error_message);
+    return RasterResult(registry.CreateFromRgbFrames(
+        std::move(raster.frames), sherpa_onnx::image::ImageThresholdPathType::FileOrigin),
+        raster.page_count);
+  });
 }
 
 }  // extern "C"

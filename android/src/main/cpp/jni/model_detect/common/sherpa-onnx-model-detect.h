@@ -4,6 +4,7 @@
 #include "sherpa-onnx-common.h"
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-model-kinds.inc.h"
+#include <algorithm>
 #include <optional>
 #include <map>
 #include <string>
@@ -42,6 +43,10 @@ enum class DetectionSource {
     /** Curated language catalog when folder/name heuristics returned no tags. */
     kCuratedCatalog,
 };
+
+inline void AppendUniqueDetectionSource(std::vector<DetectionSource>& out, DetectionSource source) {
+    if (std::find(out.begin(), out.end(), source) == out.end()) out.push_back(source);
+}
 
 /** Stable literals for JNI / NSDictionary / TypeScript (must match `DETECTION_SOURCES` in src/types/modelDetect.ts). */
 inline const char* DetectionSourceToLiteral(DetectionSource s) {

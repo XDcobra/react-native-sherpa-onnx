@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../common/Utf8.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -19,26 +20,9 @@ inline std::vector<CodePoint> DecodeUtf8(const std::string& s) {
   out.reserve(s.size());
   size_t i = 0;
   while (i < s.size()) {
-    const auto b0 = static_cast<unsigned char>(s[i]);
-    size_t len = 1;
-    uint32_t cp = 0xFFFD;
-    if (b0 < 0x80) {
-      cp = b0;
-    } else if ((b0 >> 5) == 0x6 && i + 1 < s.size()) {
-      len = 2;
-      cp = ((b0 & 0x1Fu) << 6) | (static_cast<unsigned char>(s[i + 1]) & 0x3Fu);
-    } else if ((b0 >> 4) == 0xE && i + 2 < s.size()) {
-      len = 3;
-      cp = ((b0 & 0x0Fu) << 12) | ((static_cast<unsigned char>(s[i + 1]) & 0x3Fu) << 6) |
-           (static_cast<unsigned char>(s[i + 2]) & 0x3Fu);
-    } else if ((b0 >> 3) == 0x1E && i + 3 < s.size()) {
-      len = 4;
-      cp = ((b0 & 0x07u) << 18) | ((static_cast<unsigned char>(s[i + 1]) & 0x3Fu) << 12) |
-           ((static_cast<unsigned char>(s[i + 2]) & 0x3Fu) << 6) |
-           (static_cast<unsigned char>(s[i + 3]) & 0x3Fu);
-    }
-    out.push_back({cp, i, len});
-    i += len;
+    const size_t start = i;
+    const auto cp = sherpaonnx::Utf8DecodeLenient(s, i);
+    out.push_back({cp, start, i - start});
   }
   return out;
 }

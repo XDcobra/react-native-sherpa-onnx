@@ -111,3 +111,4 @@ align_written {"outputSegmentBufferId"=s:"seg_off_1","segmentsWritten"=i:2}
 align_written_empty {"outputSegmentBufferId"=s:"seg_off_1","segmentsWritten"=i:0}
 align_segment {"granularity"=s:"word","text"=s:"one","timingMode"=s:"proportional"}
 align_vad {"granularity"=s:"sentence","text"=s:"A. B.","timingMode"=s:"vad","tokenMetadata"={"mappedUnitCount"=i:2,"mappingStrategy"=s:"vadMonotonicWeightDP","textUnitCount"=i:3,"unmappedVadAnchorCount"=i:1,"vadAnchorCount"=i:3}}
+document_structure {"blockCount"=i:1,"format"=s:"pdf","metadata"={"creator"=s:"Author","language"=s:"en","title"=s:"Title"},"sections"=[{"blockCount"=i:1,"firstBlock"=i:0,"href"=s:"","kind"=s:"text","label"=s:"iv","sectionIndex"=i:0,"title"=s:"Chapter","titleSource"=s:"heading","utf16End"=i:6,"utf16Start"=i:0}],"version"=i:1}

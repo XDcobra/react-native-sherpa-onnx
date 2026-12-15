@@ -1,5 +1,6 @@
 package com.sherpaonnx.segment.pipeline
 
+import com.sherpaonnx.common.SpoolingMode
 import com.sherpaonnx.NativeLibrarySupport
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -16,7 +17,7 @@ class LiveSegmentEntryCommitListenerTest {
     bufferId = "seg_live_test",
     sourceAudioBufferId = "audio_live_test",
     maxSegments = 32,
-    spoolingMode = SegmentSpoolingMode.OFF,
+    spoolingMode = SpoolingMode.OFF,
   )
 
   @Test

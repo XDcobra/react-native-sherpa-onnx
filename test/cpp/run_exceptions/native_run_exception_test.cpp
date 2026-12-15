@@ -30,7 +30,6 @@
 #include "ort/ProviderLadder.h"
 #include "SherpaOnnx+StreamingPipeline.h"
 #include "ort/OomInjection.h"
-#include "stt/sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "sherpa-onnx-slid-wrapper.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
@@ -188,37 +187,23 @@ TEST_F(NativeRunExceptionTest, GuardKeepsBadAllocTextForStringCallers) {
   EXPECT_TRUE(Contains(error, "Op failed:")) << error;
 }
 
-// ---- STT native guard -------------------------------------------------------
-
-TEST_F(NativeRunExceptionTest, SttGuardMapsBadAllocToOutOfMemory) {
-  sherpaonnx::SttNativeFailure failure;
-  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
-      &failure, [] { fake_engine::ThrowNow(Throw::kBadAlloc); }));
-  EXPECT_EQ(failure.code, sherpaonnx::kSttErrorOutOfMemory);
-  EXPECT_EQ(failure.code, "STT_OUT_OF_MEMORY");
-  EXPECT_TRUE(Contains(failure.message, "memory")) << failure.message;
+TEST_F(NativeRunExceptionTest, SttRecognitionLabelsOrdinaryFailures) {
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport("STT recognition", &failure, [] {
+    throw std::runtime_error("Decode failed");
+  }));
+  EXPECT_EQ(failure.message, "STT recognition failed: Decode failed");
+  EXPECT_TRUE(sherpaonnx::ProviderFailureCode(failure.message).empty());
 }
 
-TEST_F(NativeRunExceptionTest, SttGuardKeepsStdExceptionTextWithoutCode) {
-  sherpaonnx::SttNativeFailure failure;
-  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
-      &failure, [] { fake_engine::ThrowNow(Throw::kRuntimeError); }));
-  EXPECT_TRUE(failure.code.empty());
-  EXPECT_TRUE(Contains(failure.message, fake_engine::kRunMessage)) << failure.message;
-}
-
-TEST_F(NativeRunExceptionTest, SttGuardHandlesNonStdException) {
-  sherpaonnx::SttNativeFailure failure;
-  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
-      &failure, [] { fake_engine::ThrowNow(Throw::kNonStd); }));
-  EXPECT_TRUE(failure.code.empty());
-  EXPECT_FALSE(failure.message.empty());
-}
-
-TEST_F(NativeRunExceptionTest, SttGuardReportsSuccess) {
-  sherpaonnx::SttNativeFailure failure;
-  EXPECT_TRUE(sherpaonnx::GuardSttNativeRun(&failure, [] {}));
-  EXPECT_TRUE(failure.code.empty());
+TEST_F(NativeRunExceptionTest, SttRecognitionPreservesRunCodeAndProvider) {
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport("STT recognition", &failure, [] {
+    sherpa_onnx::RunEngine("STT", "nnapi", [] { throw std::runtime_error("Decode failed"); });
+  }));
+  EXPECT_FALSE(failure.outOfMemory);
+  EXPECT_EQ(sherpaonnx::ProviderFailureCode(failure.message), "STT_PROVIDER_FAILED");
+  EXPECT_EQ(sherpaonnx::ProviderFailureProvider(failure.message), "nnapi");
 }
 
 TEST_F(NativeRunExceptionTest, GuardReportsSuccess) {
@@ -247,6 +232,19 @@ sherpaonnx::PunctuationOnlineEngineConfig PunctOnline(const std::string& cnn, co
 }  // namespace
 
 // ---- offline punctuation (the reported crash) --------------------------------
+
+TEST_F(NativeRunExceptionTest, PunctuationPreservesNulAcrossCStringEngines) {
+  sherpaonnx::OfflinePunctuationWrapper offline;
+  sherpaonnx::OnlinePunctuationWrapper online;
+  ASSERT_TRUE(offline.initialize(PunctOffline("/m/ct.onnx", "cpu")).success);
+  ASSERT_TRUE(online.initialize(PunctOnline("/m/cnn.onnx", "/m/bpe.vocab", "cpu")).success);
+  const std::string input("\0a\0\0b\0", 6);
+  EXPECT_EQ(offline.addPunctuation(input).text, input);
+  EXPECT_EQ(online.addPunctuation(input, false).text, input);
+  EXPECT_EQ(online.addPunctuation(input, true).text, std::string("\0a\0\0b.\0", 7));
+  EXPECT_EQ(online.addPunctuation(std::string("a\0\0", 3), true).text, std::string("a.\0\0", 4));
+  EXPECT_EQ(S().liveResults, 0);
+}
 
 TEST_F(NativeRunExceptionTest, OfflinePunctuationRunErrorRejects) {
   sherpaonnx::OfflinePunctuationWrapper punct;
@@ -1591,10 +1589,10 @@ TEST_F(NativeRunExceptionTest, IsOutOfMemoryMatchesTypeOrText) {
 }
 
 TEST_F(NativeRunExceptionTest, SttGuardMapsAllocationFailureTextToOutOfMemory) {
-  sherpaonnx::SttNativeFailure failure;
-  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
-      &failure, [] { fake_engine::ThrowNow(Throw::kOrtBadAllocText); }));
-  EXPECT_EQ(failure.code, sherpaonnx::kSttErrorOutOfMemory);
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport(
+      "STT recognition", &failure, [] { fake_engine::ThrowNow(Throw::kOrtBadAllocText); }));
+  EXPECT_TRUE(failure.outOfMemory);
 }
 
 TEST_F(NativeRunExceptionTest, PunctuationOutOfMemoryFlag) {
@@ -1864,17 +1862,6 @@ TEST_F(NativeRunExceptionTest, GuardSurvivesAllocationFailureWhileReporting) {
   EXPECT_FALSE(ok);
   EXPECT_TRUE(failure.outOfMemory);
   EXPECT_FALSE(failure.message.empty());
-}
-
-TEST_F(NativeRunExceptionTest, SttGuardSurvivesAllocationFailureWhileReporting) {
-  sherpaonnx::SttNativeFailure failure;
-  g_failNewAfterThrow = true;
-  bool ok = true;
-  EXPECT_NO_THROW(ok = sherpaonnx::GuardSttNativeRun(
-                      &failure, [] { throw std::bad_alloc(); }));
-  g_failNewAfterThrow = false;
-  EXPECT_FALSE(ok);
-  EXPECT_EQ(failure.code, sherpaonnx::kSttErrorOutOfMemory);
 }
 
 TEST_F(NativeRunExceptionTest, NativeBadAllocCopiesWithoutAllocating) {

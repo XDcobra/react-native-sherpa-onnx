@@ -1,5 +1,6 @@
 package com.sherpaonnx.text.pipeline
 
+import com.sherpaonnx.common.SpoolingMode
 import com.sherpaonnx.SherpaOnnxNativeLoader
 import com.sherpaonnx.textbuffer.LiveTextPartialDelivery
 import java.io.File
@@ -95,8 +96,8 @@ object TextPipelineRegistry {
         )
       } ?: throw TextPipelineException(TextErrorCodes.INTERNAL_ERROR, "Failed to create live text buffer")
     // The mode the native create took (its parser is the one parser of the mode string).
-    val spoolingMode = TextSpoolingMode.fromNative(TextBufferNative.nativeLiveSpoolingMode(id))
-    val resolvedSpoolPath = if (spoolingMode == TextSpoolingMode.OFF) null else requestedSpoolPath
+    val spoolingMode = SpoolingMode.fromNative(TextBufferNative.nativeLiveSpoolingMode(id))
+    val resolvedSpoolPath = if (spoolingMode == SpoolingMode.OFF) null else requestedSpoolPath
     val entry =
       LiveTextEntry(
         bufferId = id,
@@ -113,7 +114,7 @@ object TextPipelineRegistry {
   }
 
   fun createLiveFromOffline(offlineBufferId: String): LiveTextEntry {
-    val spoolingMode = TextSpoolingMode.ON
+    val spoolingMode = SpoolingMode.ON
     val resolvedSpoolPath = defaultSpoolPath()
     // A failure throws with the native code (TEXT_BUFFER_NOT_FOUND, TEXT_SPOOL_*, ...).
     val id =
