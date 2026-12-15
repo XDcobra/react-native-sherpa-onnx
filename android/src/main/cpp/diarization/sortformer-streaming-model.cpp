@@ -655,7 +655,7 @@ Status SortformerStreamingModel::StreamingUpdate(const float* chunk_feat,
                                                  std::vector<float>& out_chunk_preds,
                                                  int32_t& out_chunk_len) {
   if (!IsInitialized()) {
-    return Status::Fail(kErrNotInitialized, "Model is not initialized");
+    return Status::Fail(kErrInstanceNotFound, "Model is not initialized");
   }
 
   const int32_t num_spk = info_.max_speakers;
@@ -828,7 +828,7 @@ Status SortformerStreamingModel::ProcessWindow(
     const float* window, size_t num_samples, int64_t sample_offset,
     std::vector<DiarizationSegment>& out_segments) {
   if (!IsInitialized()) {
-    return Status::Fail(kErrNotInitialized, "Model is not initialized");
+    return Status::Fail(kErrInstanceNotFound, "Model is not initialized");
   }
 
   const int32_t feed_size =
@@ -864,7 +864,7 @@ Status SortformerStreamingModel::Flush(
     const float* remaining, size_t num_samples, int64_t sample_offset,
     std::vector<DiarizationSegment>& out_segments) {
   if (!IsInitialized()) {
-    return Status::Fail(kErrNotInitialized, "Model is not initialized");
+    return Status::Fail(kErrInstanceNotFound, "Model is not initialized");
   }
 
   if (num_samples == 0 || remaining == nullptr) {

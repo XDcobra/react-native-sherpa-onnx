@@ -5,6 +5,7 @@
 
 #include "diarization-session.h"
 
+#include <cmath>
 #include <new>
 #include <string>
 #include <utility>
@@ -80,12 +81,7 @@ void DiarizationWrapper::cancel() {
   }
 }
 
-DiarizationInitializeResult DiarizationWrapper::initialize(
-    const std::string& segmentationModel, const std::string& embeddingModel,
-    float windowShiftRatio, int32_t numClusters, float threshold,
-    bool computeConfidence, float minDurationOn, float minDurationOff,
-    float minActiveRatio, int32_t numThreads, const std::optional<std::string>& provider,
-    bool debug) {
+DiarizationInitializeResult DiarizationWrapper::initialize(const DiarizationEngineConfig& resolved) {
   DiarizationInitializeResult result;
   if (!pImpl) {
     result.errorCode = diarization::kErrInternal;
@@ -93,19 +89,29 @@ DiarizationInitializeResult DiarizationWrapper::initialize(
     return result;
   }
 
+  // The config is resolved (ResolveDiarizationInit, or a caller that builds it itself): its
+  // invariants are checked, never clamped or detected again.
+  std::string invalid;
+  if (!DiarizationEngineConfigInvariants(resolved, &invalid)) {
+    result.errorCode = diarization::kErrInvalidArgument;
+    result.error = invalid;
+    result.invalidArgument = true;
+    return result;
+  }
+
   diarization::DiarizationInitConfig cfg;
-  cfg.segmentation_model = segmentationModel;
-  cfg.embedding_model = embeddingModel;
-  cfg.window_shift_ratio = windowShiftRatio;
-  cfg.num_clusters = numClusters;
-  cfg.threshold = threshold;
-  cfg.compute_confidence = computeConfidence;
-  cfg.min_duration_on = minDurationOn;
-  cfg.min_duration_off = minDurationOff;
-  cfg.min_active_ratio = minActiveRatio;
-  cfg.num_threads = numThreads;
-  cfg.provider = provider.value_or("cpu");
-  cfg.debug = debug;
+  cfg.segmentation_model = resolved.segmentationModel;
+  cfg.embedding_model = resolved.embeddingModel;
+  cfg.window_shift_ratio = resolved.windowShiftRatio;
+  cfg.num_clusters = resolved.numClusters;
+  cfg.threshold = resolved.threshold;
+  cfg.compute_confidence = resolved.computeConfidence;
+  cfg.min_duration_on = resolved.minDurationOn;
+  cfg.min_duration_off = resolved.minDurationOff;
+  cfg.min_active_ratio = resolved.minActiveRatio;
+  cfg.num_threads = resolved.numThreads;
+  cfg.provider = resolved.provider;
+  cfg.debug = resolved.debug;
 
   // Initialize reports its failures as a Status; an exception that escapes
   // (e.g. std::bad_alloc while loading) is reported the same way.
@@ -120,6 +126,10 @@ DiarizationInitializeResult DiarizationWrapper::initialize(
   result.success = st.ok;
   result.error = st.message;
   result.errorCode = st.code;
+  result.outOfMemory = !st.ok && st.code == diarization::kErrOutOfMemory;
+  result.invalidArgument = !st.ok && st.code == diarization::kErrInvalidArgument;
+  result.providerFailed = !st.ok && (st.code == diarization::kErrProviderFailed ||
+                                      st.code == "SPEAKER_EMBEDDING_PROVIDER_FAILED");
   result.providerReport = pImpl->session.providerReport();
   if (st.ok) {
     result.sampleRate = pImpl->session.sampleRate();
@@ -137,7 +147,7 @@ DiarizationProcessResult DiarizationWrapper::processMonoSamples(
     bool includeOverlap, const DiarizationProgressFn& onProgress) {
   if (!pImpl || !pImpl->session.isInitialized()) {
     DiarizationProcessResult out;
-    out.errorCode = diarization::kErrNotInitialized;
+    out.errorCode = diarization::kErrInstanceNotFound;
     out.error = "diarization not initialized";
     return out;
   }
@@ -204,7 +214,7 @@ DiarizationProcessResult DiarizationWrapper::recluster(int32_t numClusters,
                                                        bool computeConfidence) {
   if (!pImpl || !pImpl->session.isInitialized()) {
     DiarizationProcessResult out;
-    out.errorCode = diarization::kErrNotInitialized;
+    out.errorCode = diarization::kErrInstanceNotFound;
     out.error = "diarization not initialized";
     return out;
   }

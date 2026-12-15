@@ -147,7 +147,7 @@ ProcessResult DiarizationSession::Process(const float* mono_samples, int32_t num
   ProcessResult result;
   if (!initialized_) {
     result.status =
-        Status::Fail(kErrNotInitialized, "diarization session not initialized");
+        Status::Fail(kErrInstanceNotFound, "diarization session not initialized");
     return result;
   }
   clearCancel();
@@ -438,7 +438,7 @@ ProcessResult DiarizationSession::Recluster(int32_t num_clusters,
   ProcessResult result;
   if (!initialized_) {
     result.status =
-        Status::Fail(kErrNotInitialized, "diarization session not initialized");
+        Status::Fail(kErrInstanceNotFound, "diarization session not initialized");
     return result;
   }
   if (embedding_matrix_.rows <= 0) {

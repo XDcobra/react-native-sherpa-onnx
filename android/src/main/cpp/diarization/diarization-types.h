@@ -9,7 +9,7 @@
 
 namespace sherpaonnx::diarization {
 
-inline constexpr const char* kErrNotInitialized = "DIARIZATION_NOT_INITIALIZED";
+inline constexpr const char* kErrInstanceNotFound = "DIARIZATION_INSTANCE_NOT_FOUND";
 inline constexpr const char* kErrInvalidArgument = "DIARIZATION_INVALID_ARGUMENT";
 inline constexpr const char* kErrModelLoad = "DIARIZATION_MODEL_LOAD_FAILED";
 inline constexpr const char* kErrMetadata = "DIARIZATION_METADATA_READ_FAILED";

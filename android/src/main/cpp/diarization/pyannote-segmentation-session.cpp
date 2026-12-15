@@ -86,7 +86,7 @@ Status PyannoteSegmentationSession::ProcessMono(
   out->clear();
 
   if (!initialized_) {
-    return Status::Fail(kErrNotInitialized,
+    return Status::Fail(kErrInstanceNotFound,
                         "pyannote segmentation session not initialized");
   }
   if (samples == nullptr || n <= 0 || sample_rate <= 0) {

@@ -511,6 +511,10 @@ add_executable(diarization_core_test
   "${DIARIZATION_TEST_DIR}/sortformer_cache_test.cpp"
   "${DIARIZATION_TEST_DIR}/sortformer_pred_upsample_test.cpp"
   "${DIARIZATION_TEST_DIR}/diarization_provider_init_test.cpp"
+  # The shared diarization init (rows of the offline and the streaming engine, required paths).
+  "${DIARIZATION_TEST_DIR}/diarization_init_resolve_test.cpp"
+  "${DIARIZATION_CORE_DIR}/sherpa-onnx-diarization-offline-init.cpp"
+  "${DIARIZATION_CORE_DIR}/sherpa-onnx-diarization-streaming-init.cpp"
   "${DIARIZATION_CORE_DIR}/pyannote-segmentation-model.cpp"
   "${DIARIZATION_CORE_DIR}/powerset.cpp"
   "${DIARIZATION_CORE_DIR}/agglomerative-clustering.cpp"
@@ -532,6 +536,7 @@ target_include_directories(diarization_core_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
   "${DIARIZATION_CORE_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/speaker-embedding"
   "${_ORT_API_WRAPPER}"
   "${_ORT_HOST_INCLUDE}"

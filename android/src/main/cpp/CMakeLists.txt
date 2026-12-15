@@ -203,6 +203,8 @@ set(SOURCES
     diarization/diarization-session.cpp
     diarization/pyannote-segmentation-session.cpp
     diarization/sherpa-onnx-diarization-wrapper.cpp
+    diarization/sherpa-onnx-diarization-offline-init.cpp
+    diarization/sherpa-onnx-diarization-streaming-init.cpp
     diarization/sortformer-fbank.cpp
     diarization/sortformer-post-processor.cpp
     diarization/sortformer-streaming-model.cpp
