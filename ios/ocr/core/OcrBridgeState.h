@@ -30,8 +30,4 @@ struct OcrRunScope {
   sherpa_onnx::ocr::OcrRunPtr run;
 };
 
-inline std::string OcrInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
-
 #endif

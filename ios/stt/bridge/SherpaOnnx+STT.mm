@@ -44,6 +44,7 @@
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoObjC.h"
+#include "init/SoGuardedReinit.h"
 
 // ==================== Error Code Constants ====================
 // The init and instance codes (invalid option, init failed, out of memory, provider failed,
@@ -67,21 +68,11 @@ namespace {
 sherpaonnx::SoEngineRegistry<sherpaonnx::SttWrapper> g_stt_engines;
 using SttLease = sherpaonnx::SoEngineLease<sherpaonnx::SttWrapper>;
 
-std::string SttInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
-
-/** Rejects with the code of `error` (the STT code row of the shared C++). */
-void RejectStt(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
-  reject([NSString stringWithUTF8String:sherpaonnx::kSttCodes.codeFor(error.kind)],
-         [NSString stringWithUTF8String:error.message.c_str()], nil);
-}
-
 /** The lease of `iid`, or none after rejecting STT_INVALID_ARGUMENT / STT_INSTANCE_NOT_FOUND. */
 SttLease AcquireSttOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   SttLease lease = g_stt_engines.acquire(iid, &status);
-  if (!lease) RejectStt(reject, sherpaonnx::SoRegistryError(status, "STT", iid));
+  if (!lease) SoRejectInitError(reject, sherpaonnx::kSttCodes, sherpaonnx::SoRegistryError(status, "STT", iid));
   return lease;
 }
 }  // namespace
@@ -102,7 +93,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
                reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  const std::string iid = SttInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(invalid.kind), invalid.message, "");
     return;
@@ -112,38 +103,28 @@ SoInstancePipelines &SttOfflineLivePipelines() {
   // the public option names (the envelope plus the rows of stt/sherpa-onnx-stt-init.h, guarded by
   // jest against the codegen spec); an option the caller did not set is not in the map.
   sherpaonnx::OptionMap optionMap;
-  const auto putString = [&](const char *key, NSString *value) {
-    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
-  };
-  const auto putNumber = [&](const char *key, std::optional<double> value) {
-    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
-  };
-  putString("initMode", options.initMode());
-  putString("modelDir", options.modelDir());
-  putString("modelType", options.modelType());
-  putString("quantization", options.quantization());
-  if (const auto debug = options.debug(); debug.has_value()) {
-    optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
-  }
-  putNumber("hotwordsScore", options.hotwordsScore());
-  putNumber("numThreads", options.numThreads());
-  putString("provider", options.provider());
-  putNumber("dither", options.dither());
-  putString("hotwordsFile", options.hotwordsFile());
-  putString("ruleFsts", options.ruleFsts());
-  putString("ruleFars", options.ruleFars());
-  putString("modelingUnit", options.modelingUnit());
-  putString("bpeVocab", options.bpeVocab());
+  SoPut(optionMap, "initMode", options.initMode());
+  SoPut(optionMap, "modelDir", options.modelDir());
+  SoPut(optionMap, "modelType", options.modelType());
+  SoPut(optionMap, "quantization", options.quantization());
+  SoPut(optionMap, "debug", options.debug());
+  SoPut(optionMap, "hotwordsScore", options.hotwordsScore());
+  SoPut(optionMap, "numThreads", options.numThreads());
+  SoPut(optionMap, "provider", options.provider());
+  SoPut(optionMap, "dither", options.dither());
+  SoPut(optionMap, "hotwordsFile", options.hotwordsFile());
+  SoPut(optionMap, "ruleFsts", options.ruleFsts());
+  SoPut(optionMap, "ruleFars", options.ruleFars());
+  SoPut(optionMap, "modelingUnit", options.modelingUnit());
+  SoPut(optionMap, "bpeVocab", options.bpeVocab());
   const auto rejectInvalid = [&](const std::string &message) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
                             message, "");
   };
   sherpaonnx::OptionMap pathMap;
   std::string pathError;
-  id pathsRaw = options.modelPaths();
-  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
-      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &pathError)) {
-    rejectInvalid("modelPaths: " + pathError);
+  if (!SoModelPathsFromObject(options.modelPaths(), &pathMap, &pathError)) {
+    rejectInvalid(pathError);
     return;
   }
   // The model-specific blocks go through the shared typed parse (same as Android); an empty
@@ -181,14 +162,13 @@ SoInstancePipelines &SttOfflineLivePipelines() {
   sherpaonnx::SttInitializeResult load;
   if (!error.failed()) {
     @try {
-      const sherpaonnx::SoRegistryStatus status = g_stt_engines.reinit(
-          iid,
-          [&](sherpaonnx::SttWrapper &engine) {
+      error = sherpaonnx::SoReinitGuarded(
+        g_stt_engines, "STT", iid,
+        [&](sherpaonnx::SttWrapper &engine) {
             load = engine.initialize(config);
             return load.success;
           },
-          [&] { SttOfflineLivePipelines().stopActive(iid); });
-      error = sherpaonnx::SoRegistryError(status, "STT", iid, sherpaonnx::SttLoadError(load));
+        [&] { SttOfflineLivePipelines().stopActive(iid); }, [&] { return sherpaonnx::SttLoadError(load); });
     } @catch (NSException *exception) {
       error = sherpaonnx::SoInitError::Of(sherpaonnx::SoInitErrorKind::kLoad, "",
                                           std::string("Exception during initialization: ") +
@@ -305,7 +285,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
     // Leased here, on the module queue, in call order: a re-init or destroy that follows waits for
     // the config change (or answers busy), so the change below keeps its engine. Same per-instance
     // queue as transcribe, so a config change never overlaps a run.
-    SttLease lease = AcquireSttOrReject(SttInstanceIdOf(instanceId), reject);
+    SttLease lease = AcquireSttOrReject(InstanceIdOf(instanceId), reject);
     if (!lease) return;
     // The same scalar rules as the init rows (the shared ResolveSttSetConfig): invalid values
     // reject here, before anything is applied.
@@ -320,7 +300,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
         invalid = sherpaonnx::ResolveSttSetConfig(optionMap, &opts);
     }
     if (invalid.failed()) {
-        RejectStt(reject, invalid);
+        SoRejectInitError(reject, sherpaonnx::kSttCodes, invalid);
         return;
     }
     auto engine = std::make_shared<SttLease>(std::move(lease));
@@ -360,7 +340,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
 
   SherpaOnnxRunPipelineStart(@"stt", @"STT_TRANSCRIBE_FAILED", reject, ^{
     // The instance first (blank id, no usable engine), leased for the whole run of the pipeline.
-    const std::string instanceIdStr = SttInstanceIdOf(instanceId);
+    const std::string instanceIdStr = InstanceIdOf(instanceId);
     // Reserved before any lease: a destroy or re-create that runs from here on revokes the start,
     // so it can never miss the pipeline (common/SoStartReservations.h).
     auto reservation = SttOfflineLivePipelines().reserve(instanceIdStr);
@@ -422,7 +402,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
         if (!reservation.commit(pipelineId)) {
             // A destroy or re-create of the id ran since the start began and may have missed the worker.
             so_stop_pipeline_for_replace(pipelineId, worker);
-            RejectStt(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "STT", instanceIdStr));
+            SoRejectInitError(reject, sherpaonnx::kSttCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "STT", instanceIdStr));
             return;
         }
 
@@ -448,7 +428,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
            reject:(RCTPromiseRejectBlock)reject
 {
     SherpaOnnxRunModelLifecycle(@"stt", ^{
-    const std::string iid = SttInstanceIdOf(instanceId);
+    const std::string iid = InstanceIdOf(instanceId);
     @try {
         // Deferred-free: the id is gone at once (no new use), its live pipeline is stopped, and the
         // engine is released when its last running use ends. Never waits, never busy; an
@@ -460,7 +440,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
             resolve(nil);
             return;
         }
-        RejectStt(reject, sherpaonnx::SoRegistryError(status, "STT", iid));
+        SoRejectInitError(reject, sherpaonnx::kSttCodes, sherpaonnx::SoRegistryError(status, "STT", iid));
     } @catch (NSException *exception) {
         NSString *errorMsg = [NSString stringWithFormat:@"Exception during cleanup: %@", exception.reason];
         NSLog(@"%@", errorMsg);
@@ -484,7 +464,7 @@ SoInstancePipelines &SttOfflineLivePipelines() {
     // Leased here, on the module queue, in call order: a re-init or destroy that follows waits for
     // the run (or answers busy), so the run below, off the module queue, keeps its engine. The run
     // is one per instance at a time.
-    SttLease lease = AcquireSttOrReject(SttInstanceIdOf(instanceId), reject);
+    SttLease lease = AcquireSttOrReject(InstanceIdOf(instanceId), reject);
     if (!lease) return;
     std::string bufferIdStr = [bufferId UTF8String];
     std::string textOutIdStr = [textOutBufferId UTF8String];

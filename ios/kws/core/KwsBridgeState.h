@@ -26,8 +26,4 @@ inline SoInstancePipelines &KwsPipelines() {
   return pipelines;
 }
 
-inline std::string KwsInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
-
 #endif

@@ -25,27 +25,18 @@
 #include <thread>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "SoObjC.h"
 
 namespace {
 
 using OfflineLease = sherpaonnx::SoEngineLease<sherpaonnx::EnhancementWrapper>;
 using OnlineLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineEnhancementWrapper>;
 
-std::string EnhancementInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
-
-/** Rejects with the code of `error` (the enhancement code row of the shared C++). */
-void RejectEnhancement(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
-  reject([NSString stringWithUTF8String:sherpaonnx::kEnhancementCodes.codeFor(error.kind)],
-         [NSString stringWithUTF8String:error.message.c_str()], nil);
-}
-
 /** The lease of `iid` on the offline engine, or none after rejecting ENHANCEMENT_INVALID_ARGUMENT / ENHANCEMENT_INSTANCE_NOT_FOUND. */
 OfflineLease AcquireOfflineOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   OfflineLease lease = sherpaonnx::enhancement::bridge::g_enhancement_engines.acquire(iid, &status);
-  if (!lease) RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", iid));
+  if (!lease) SoRejectInitError(reject, sherpaonnx::kEnhancementCodes, sherpaonnx::SoRegistryError(status, "enhancement", iid));
   return lease;
 }
 
@@ -74,7 +65,7 @@ static NSString *const kOfflineEnhancementOomMessage =
   // The instance first (blank id, no usable engine: coded), then the buffers. Leased here, on the
   // module queue, in call order: a re-init that follows waits for the run (or answers busy), a
   // destroy resolves at once and the engine is released when the run ends.
-  OfflineLease lease = AcquireOfflineOrReject(EnhancementInstanceIdOf(instanceId), reject);
+  OfflineLease lease = AcquireOfflineOrReject(InstanceIdOf(instanceId), reject);
   if (!lease) return;
   if (audioInBufferId == nil || [audioInBufferId length] == 0) {
     reject(@"ENHANCEMENT_BUFFER_NOT_FOUND", @"audioInBufferId is required", nil);
@@ -169,7 +160,7 @@ static NSString *const kOfflineEnhancementOomMessage =
   // The instance first (blank id, no usable engine: coded): the offline engine of the id, else the
   // streaming one. Leased here, on the module queue, in call order: a re-init that follows waits for
   // the call, a destroy resolves at once and the engine is released when the call ends.
-  const std::string iid = EnhancementInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   auto offline = std::make_shared<OfflineLease>(
       sherpaonnx::enhancement::bridge::g_enhancement_engines.acquire(iid, &status));
@@ -178,7 +169,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     sherpaonnx::SoRegistryStatus onlineStatus = sherpaonnx::SoRegistryStatus::kOk;
     *online = sherpaonnx::enhancement::bridge::g_online_enhancement_engines.acquire(iid, &onlineStatus);
     if (!*online) {
-      RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", iid));
+      SoRejectInitError(reject, sherpaonnx::kEnhancementCodes, sherpaonnx::SoRegistryError(status, "enhancement", iid));
       return;
     }
   }
@@ -232,7 +223,7 @@ static NSString *const kOfflineEnhancementOomMessage =
                            reject:(RCTPromiseRejectBlock)reject
 {
   // The offline engine of the id, else the streaming one; coded when it is neither.
-  const std::string iid = EnhancementInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   OfflineLease offline = sherpaonnx::enhancement::bridge::g_enhancement_engines.acquire(iid, &status);
   if (offline) {
@@ -244,7 +235,7 @@ static NSString *const kOfflineEnhancementOomMessage =
     resolve(@(online->getSampleRate()));
     return;
   }
-  RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", iid));
+  SoRejectInitError(reject, sherpaonnx::kEnhancementCodes, sherpaonnx::SoRegistryError(status, "enhancement", iid));
 }
 
 - (void)destroyEnhancement:(NSString *)instanceId
@@ -255,11 +246,14 @@ static NSString *const kOfflineEnhancementOomMessage =
   // Deferred-free: the id is gone at once (a new use is ENHANCEMENT_INSTANCE_NOT_FOUND), the live
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is ENHANCEMENT_INVALID_ARGUMENT.
-  const std::string iid = EnhancementInstanceIdOf(instanceId);
-  const sherpaonnx::SoRegistryStatus status = sherpaonnx::enhancement::bridge::g_enhancement_engines.remove(
-      iid, [&] { sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines().stopActive(iid); });
+  const std::string iid = InstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"ENHANCEMENT_DESTROY_FAILED", sherpaonnx::enhancement::bridge::g_enhancement_engines, iid,
+                        [&] { sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines().stopActive(iid); }, &status)) {
+    return;
+  }
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
-    RejectEnhancement(reject, sherpaonnx::SoRegistryError(status, "enhancement", iid));
+    SoRejectInitError(reject, sherpaonnx::kEnhancementCodes, sherpaonnx::SoRegistryError(status, "enhancement", iid));
     return;
   }
   resolve(nil);
@@ -282,7 +276,7 @@ static NSString *const kOfflineEnhancementOomMessage =
   // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run
   // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
   // step) and the engine is released when it ended.
-  const std::string instanceIdStr = EnhancementInstanceIdOf(instanceId);
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
   // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
   // it can never miss the pipeline (common/SoStartReservations.h).
   auto reservation = sherpaonnx::enhancement::bridge::EnhancementOfflinePipelines().reserve(instanceIdStr);
@@ -341,7 +335,7 @@ static NSString *const kOfflineEnhancementOomMessage =
   if (!reservation.commit(pipelineId)) {
     // A destroy or re-init of the id ran since the start began and may have missed the worker.
     so_stop_pipeline_for_replace(pipelineId, worker);
-    RejectEnhancement(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "enhancement", instanceIdStr));
+    SoRejectInitError(reject, sherpaonnx::kEnhancementCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "enhancement", instanceIdStr));
     return;
   }
 

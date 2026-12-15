@@ -181,7 +181,7 @@ describe('online STT init defaults: TS docs equal the C++ defaults', () => {
       'android/src/main/cpp/jni/stt/sherpa-onnx-online-stt-jni.cpp'
     );
     const ios = read('ios/stt/bridge/SherpaOnnx+OnlineSTT.mm');
-    expect(ios).toContain('g_online_stt_engines.reinit(');
+    expect(ios).toMatch(/SoReinitGuarded\(\s*g_online_stt_engines,/);
     expect(ios).toContain('g_online_stt_engines.remove(');
     expect(jni).toContain('g_online_stt.reinit(');
     expect(jni).toContain('g_online_stt.remove(');

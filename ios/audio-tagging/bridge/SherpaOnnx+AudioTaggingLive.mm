@@ -20,6 +20,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include "SoObjC.h"
 
 @implementation SherpaOnnx (AudioTaggingLive)
 
@@ -43,15 +44,14 @@
   // step) and the engine is released when it ended.
   // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
   // it can never miss the pipeline (common/SoStartReservations.h).
-  const std::string instanceIdStr = AudioTaggingInstanceIdOf(instanceId);
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
   auto reservation = AudioTaggingLivePipelines().reserve(instanceIdStr);
   sherpaonnx::SoRegistryStatus atStatus = sherpaonnx::SoRegistryStatus::kOk;
   auto engine = AudioTaggingEngines().acquire(instanceIdStr, &atStatus);
   if (!engine) {
     const sherpaonnx::SoInitError error =
         sherpaonnx::SoRegistryError(atStatus, "audio tagging", instanceIdStr);
-    reject([NSString stringWithUTF8String:sherpaonnx::kAudioTaggingCodes.codeFor(error.kind)],
-           [NSString stringWithUTF8String:error.message.c_str()], nil);
+    SoRejectInitError(reject, sherpaonnx::kAudioTaggingCodes, error);
     return;
   }
 
@@ -127,8 +127,7 @@
       so_stop_pipeline_for_replace(pipelineId, worker);
       const sherpaonnx::SoInitError gone = sherpaonnx::SoRegistryError(
           sherpaonnx::SoRegistryStatus::kNotFound, "audio tagging", instanceIdStr);
-      reject([NSString stringWithUTF8String:sherpaonnx::kAudioTaggingCodes.codeFor(gone.kind)],
-             [NSString stringWithUTF8String:gone.message.c_str()], nil);
+      SoRejectInitError(reject, sherpaonnx::kAudioTaggingCodes, gone);
       return;
     }
 

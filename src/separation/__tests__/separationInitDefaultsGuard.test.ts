@@ -158,8 +158,8 @@ describe('separation init: the bridges only convert', () => {
   });
 
   it('every use goes through the native lease registry; no Kotlin gate, no Kotlin instance map', () => {
-    expect(ios).toContain('g_separation_engines.reinit(');
-    expect(ios).toContain('g_separation_engines.remove(');
+    expect(ios).toMatch(/SoReinitGuarded\(\s*g_separation_engines,/);
+    expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bg_separation_engines,/);
     expect(jni).toContain('JniInitializeEngine<');
     expect(jni).toContain('JniUnloadEngine(env, g_separation');
     expect(`${ios}\n${jni}`).not.toMatch(

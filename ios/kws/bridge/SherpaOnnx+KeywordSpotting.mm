@@ -25,22 +25,18 @@
 #include <optional>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "init/SoGuardedReinit.h"
+#include "SoObjC.h"
 
 namespace {
 
 using KwsLease = sherpaonnx::SoEngineLease<sherpaonnx::KwsEngineWrapper>;
 
-/** Rejects with the code of `error` (the KWS code row of the shared C++). */
-void RejectKws(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
-  reject([NSString stringWithUTF8String:sherpaonnx::kKwsCodes.codeFor(error.kind)],
-         [NSString stringWithUTF8String:error.message.c_str()], nil);
-}
-
 /** The lease of `iid`, or none after rejecting KWS_INVALID_ARGUMENT / KWS_INSTANCE_NOT_FOUND. */
 KwsLease AcquireKwsOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   KwsLease lease = KwsEngines().acquire(iid, &status);
-  if (!lease) RejectKws(reject, sherpaonnx::SoRegistryError(status, "keyword spotting", iid));
+  if (!lease) SoRejectInitError(reject, sherpaonnx::kKwsCodes, sherpaonnx::SoRegistryError(status, "keyword spotting", iid));
   return lease;
 }
 
@@ -82,7 +78,7 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
                            reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  const std::string iid = KwsInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kKwsCodes.codeFor(invalid.kind), invalid.message, "");
     return;
@@ -92,26 +88,18 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
   // the public option names (the rows of kws/sherpa-onnx-kws-init.h, guarded by jest against the
   // codegen spec); an option the caller did not set is not in the map.
   sherpaonnx::OptionMap optionMap;
-  const auto putString = [&](const char *key, NSString *value) {
-    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
-  };
-  const auto putNumber = [&](const char *key, std::optional<double> value) {
-    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
-  };
-  putString("encoder", options.encoder());
-  putString("decoder", options.decoder());
-  putString("joiner", options.joiner());
-  putString("tokens", options.tokens());
-  putString("keywords", options.keywords());
-  putNumber("keywordsScore", options.keywordsScore());
-  putNumber("keywordsThreshold", options.keywordsThreshold());
-  putNumber("numTrailingBlanks", options.numTrailingBlanks());
-  putNumber("maxActivePaths", options.maxActivePaths());
-  putNumber("numThreads", options.numThreads());
-  putString("provider", options.provider());
-  if (const auto debug = options.debug(); debug.has_value()) {
-    optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
-  }
+  SoPut(optionMap, "encoder", options.encoder());
+  SoPut(optionMap, "decoder", options.decoder());
+  SoPut(optionMap, "joiner", options.joiner());
+  SoPut(optionMap, "tokens", options.tokens());
+  SoPut(optionMap, "keywords", options.keywords());
+  SoPut(optionMap, "keywordsScore", options.keywordsScore());
+  SoPut(optionMap, "keywordsThreshold", options.keywordsThreshold());
+  SoPut(optionMap, "numTrailingBlanks", options.numTrailingBlanks());
+  SoPut(optionMap, "maxActivePaths", options.maxActivePaths());
+  SoPut(optionMap, "numThreads", options.numThreads());
+  SoPut(optionMap, "provider", options.provider());
+  SoPut(optionMap, "debug", options.debug());
 
   SherpaOnnxRunModelLifecycle(@"kws", ^{
   // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
@@ -120,16 +108,13 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
   sherpaonnx::SoInitError error = sherpaonnx::ResolveKwsInit(optionMap, {}, &config);
   sherpaonnx::KwsEngineInitResult load;
   if (!error.failed()) {
-    const sherpaonnx::SoRegistryStatus status = KwsEngines().reinit(
-        iid,
+    error = sherpaonnx::SoReinitGuarded(
+        KwsEngines(), "keyword spotting", iid,
         [&](sherpaonnx::KwsEngineWrapper &engine) {
           load = engine.initialize(config);
           return load.success;
         },
-        [&] { KwsPipelines().stopActive(iid); });
-    error = sherpaonnx::SoRegistryError(
-        status, "keyword spotting", iid,
-        sherpaonnx::KwsLoadError(load.outOfMemory, load.providerFailed, load.error));
+        [&] { KwsPipelines().stopActive(iid); }, [&] { return sherpaonnx::KwsLoadError(load.outOfMemory, load.providerFailed, load.error); });
   }
   if (error.failed()) {
     RCTLogWarn(@"[SherpaOnnx:kws] initializeKws failed: %s", error.message.c_str());
@@ -154,7 +139,7 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
                               reject:(RCTPromiseRejectBlock)reject
 {
   SherpaOnnxRunPipelineStart(@"kws", @"KWS_INTERNAL_ERROR", reject, ^{
-  const std::string instanceKey = KwsInstanceIdOf(instanceId);
+  const std::string instanceKey = InstanceIdOf(instanceId);
   // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so it
   // can never miss the pipeline (common/SoStartReservations.h).
   auto reservation = KwsPipelines().reserve(instanceKey);
@@ -180,7 +165,7 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
   // A rate of 0 must not turn into "any rate" in the check below.
   const int modelSampleRate = wrapper->getSampleRate();
   if (modelSampleRate <= 0) {
-    RejectKws(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "keyword spotting",
+    SoRejectInitError(reject, sherpaonnx::kKwsCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "keyword spotting",
                                                   instanceKey));
     return;
   }
@@ -261,7 +246,7 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
     if (!reservation.commit(worker->pipelineId)) {
       // A destroy or re-init of the id ran since the start began and may have missed the worker.
       so_stop_pipeline_for_replace(worker->pipelineId, worker);
-      RejectKws(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "keyword spotting",
+      SoRejectInitError(reject, sherpaonnx::kKwsCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "keyword spotting",
                                                     instanceKey));
       return;
     }
@@ -291,11 +276,14 @@ std::string NormalizeCreateStreamKeywords(const std::string &raw) {
   // Deferred-free: the id is gone at once (a new use is KWS_INSTANCE_NOT_FOUND), the streaming
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is KWS_INVALID_ARGUMENT.
-  const std::string iid = KwsInstanceIdOf(instanceId);
-  const sherpaonnx::SoRegistryStatus status =
-      KwsEngines().remove(iid, [&] { KwsPipelines().stopActive(iid); });
+  const std::string iid = InstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"KWS_DESTROY_FAILED", KwsEngines(), iid,
+                        [&] { KwsPipelines().stopActive(iid); }, &status)) {
+    return;
+  }
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
-    RejectKws(reject, sherpaonnx::SoRegistryError(status, "keyword spotting", iid));
+    SoRejectInitError(reject, sherpaonnx::kKwsCodes, sherpaonnx::SoRegistryError(status, "keyword spotting", iid));
     return;
   }
   RCTLogInfo(@"[SherpaOnnx:kws] unloaded instanceId=%@", instanceId);

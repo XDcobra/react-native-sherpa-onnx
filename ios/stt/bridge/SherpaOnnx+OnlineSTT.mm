@@ -34,22 +34,13 @@
 #include <unordered_map>
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoObjC.h"
+#include "init/SoGuardedReinit.h"
 
 namespace {
 // Instance id -> engine, with leases (common/init/SoEngineRegistry.h): a live pipeline holds one
 // for its run; a re-init or destroy of the id stops the pipeline and waits for the lease.
 sherpaonnx::SoEngineRegistry<sherpaonnx::OnlineSttWrapper> g_online_stt_engines;
 using OnlineSttLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlineSttWrapper>;
-
-std::string OnlineSttInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
-
-/** Rejects with the code of `error` (the STT code row of the shared C++). */
-void RejectOnlineStt(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
-  reject([NSString stringWithUTF8String:sherpaonnx::kSttCodes.codeFor(error.kind)],
-         [NSString stringWithUTF8String:error.message.c_str()], nil);
-}
 
 /** The live pipeline of each online STT instance and the start reservations (common/SoStartReservations.h). */
 SoInstancePipelines &OnlineSttPipelines() {
@@ -72,7 +63,7 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
                                 reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  const std::string iid = OnlineSttInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(invalid.kind), invalid.message, "");
     return;
@@ -82,49 +73,38 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
   // the public option names (the envelope plus the rows of stt/sherpa-onnx-online-stt-init.h,
   // guarded by jest against the codegen spec); an option the caller did not set is not in the map.
   sherpaonnx::OptionMap optionMap;
-  const auto putString = [&](const char *key, NSString *value) {
-    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
-  };
-  const auto putNumber = [&](const char *key, std::optional<double> value) {
-    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
-  };
-  const auto putBool = [&](const char *key, std::optional<bool> value) {
-    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Bool(*value);
-  };
-  putString("initMode", options.initMode());
-  putString("modelDir", options.modelDir());
-  putString("modelType", options.modelType());
-  putString("quantization", options.quantization());
-  putBool("enableEndpoint", options.enableEndpoint());
-  putString("decodingMethod", options.decodingMethod());
-  putNumber("maxActivePaths", options.maxActivePaths());
-  putString("hotwordsFile", options.hotwordsFile());
-  putNumber("hotwordsScore", options.hotwordsScore());
-  putString("modelingUnit", options.modelingUnit());
-  putString("bpeVocab", options.bpeVocab());
-  putNumber("numThreads", options.numThreads());
-  putString("provider", options.provider());
-  putString("ruleFsts", options.ruleFsts());
-  putString("ruleFars", options.ruleFars());
-  putNumber("dither", options.dither());
-  putNumber("blankPenalty", options.blankPenalty());
-  putBool("debug", options.debug());
-  putBool("rule1MustContainNonSilence", options.rule1MustContainNonSilence());
-  putNumber("rule1MinTrailingSilenceMs", options.rule1MinTrailingSilenceMs());
-  putNumber("rule1MinUtteranceLengthMs", options.rule1MinUtteranceLengthMs());
-  putBool("rule2MustContainNonSilence", options.rule2MustContainNonSilence());
-  putNumber("rule2MinTrailingSilenceMs", options.rule2MinTrailingSilenceMs());
-  putNumber("rule2MinUtteranceLengthMs", options.rule2MinUtteranceLengthMs());
-  putBool("rule3MustContainNonSilence", options.rule3MustContainNonSilence());
-  putNumber("rule3MinTrailingSilenceMs", options.rule3MinTrailingSilenceMs());
-  putNumber("rule3MinUtteranceLengthMs", options.rule3MinUtteranceLengthMs());
+  SoPut(optionMap, "initMode", options.initMode());
+  SoPut(optionMap, "modelDir", options.modelDir());
+  SoPut(optionMap, "modelType", options.modelType());
+  SoPut(optionMap, "quantization", options.quantization());
+  SoPut(optionMap, "enableEndpoint", options.enableEndpoint());
+  SoPut(optionMap, "decodingMethod", options.decodingMethod());
+  SoPut(optionMap, "maxActivePaths", options.maxActivePaths());
+  SoPut(optionMap, "hotwordsFile", options.hotwordsFile());
+  SoPut(optionMap, "hotwordsScore", options.hotwordsScore());
+  SoPut(optionMap, "modelingUnit", options.modelingUnit());
+  SoPut(optionMap, "bpeVocab", options.bpeVocab());
+  SoPut(optionMap, "numThreads", options.numThreads());
+  SoPut(optionMap, "provider", options.provider());
+  SoPut(optionMap, "ruleFsts", options.ruleFsts());
+  SoPut(optionMap, "ruleFars", options.ruleFars());
+  SoPut(optionMap, "dither", options.dither());
+  SoPut(optionMap, "blankPenalty", options.blankPenalty());
+  SoPut(optionMap, "debug", options.debug());
+  SoPut(optionMap, "rule1MustContainNonSilence", options.rule1MustContainNonSilence());
+  SoPut(optionMap, "rule1MinTrailingSilenceMs", options.rule1MinTrailingSilenceMs());
+  SoPut(optionMap, "rule1MinUtteranceLengthMs", options.rule1MinUtteranceLengthMs());
+  SoPut(optionMap, "rule2MustContainNonSilence", options.rule2MustContainNonSilence());
+  SoPut(optionMap, "rule2MinTrailingSilenceMs", options.rule2MinTrailingSilenceMs());
+  SoPut(optionMap, "rule2MinUtteranceLengthMs", options.rule2MinUtteranceLengthMs());
+  SoPut(optionMap, "rule3MustContainNonSilence", options.rule3MustContainNonSilence());
+  SoPut(optionMap, "rule3MinTrailingSilenceMs", options.rule3MinTrailingSilenceMs());
+  SoPut(optionMap, "rule3MinUtteranceLengthMs", options.rule3MinUtteranceLengthMs());
   sherpaonnx::OptionMap pathMap;
   std::string pathError;
-  id pathsRaw = options.modelPaths();
-  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
-      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &pathError)) {
+  if (!SoModelPathsFromObject(options.modelPaths(), &pathMap, &pathError)) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSttCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
-                            "modelPaths: " + pathError, "");
+                            pathError, "");
     return;
   }
 
@@ -136,14 +116,13 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
   sherpaonnx::OnlineSttInitResult load;
   if (!error.failed()) {
     @try {
-      const sherpaonnx::SoRegistryStatus status = g_online_stt_engines.reinit(
-          iid,
-          [&](sherpaonnx::OnlineSttWrapper &engine) {
+      error = sherpaonnx::SoReinitGuarded(
+        g_online_stt_engines, "STT", iid,
+        [&](sherpaonnx::OnlineSttWrapper &engine) {
             load = engine.initialize(config);
             return load.success;
           },
-          [&] { StopOnlineSttPipelineForInstance(iid); });
-      error = sherpaonnx::SoRegistryError(status, "STT", iid, sherpaonnx::OnlineSttLoadError(load));
+        [&] { StopOnlineSttPipelineForInstance(iid); }, [&] { return sherpaonnx::OnlineSttLoadError(load); });
     } @catch (NSException *exception) {
       error = sherpaonnx::SoInitError::Of(sherpaonnx::SoInitErrorKind::kLoad, "",
                                           std::string("Online STT init failed: ") +
@@ -171,14 +150,14 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
 {
   SherpaOnnxRunPipelineStart(@"streamingStt", @"PIPELINE_FAILED", reject, ^{
     // The instance first (blank id, no usable engine), leased for the whole run of the pipeline.
-    const std::string instanceKey = OnlineSttInstanceIdOf(instanceId);
+    const std::string instanceKey = InstanceIdOf(instanceId);
     // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
     // it can never miss the pipeline (common/SoStartReservations.h).
     auto reservation = OnlineSttPipelines().reserve(instanceKey);
     sherpaonnx::SoRegistryStatus leaseStatus = sherpaonnx::SoRegistryStatus::kOk;
     OnlineSttLease engine = g_online_stt_engines.acquire(instanceKey, &leaseStatus);
     if (!engine) {
-        RejectOnlineStt(reject, sherpaonnx::SoRegistryError(leaseStatus, "STT", instanceKey));
+        SoRejectInitError(reject, sherpaonnx::kSttCodes, sherpaonnx::SoRegistryError(leaseStatus, "STT", instanceKey));
         return;
     }
     if (audioInLiveBufferId == nil || [audioInLiveBufferId length] == 0) {
@@ -196,7 +175,7 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
     // A rate of 0 must not turn into "any rate" in the check below.
     const int modelSampleRate = engine->getSampleRate();
     if (modelSampleRate <= 0) {
-        RejectOnlineStt(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "STT", instanceKey));
+        SoRejectInitError(reject, sherpaonnx::kSttCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "STT", instanceKey));
         return;
     }
 
@@ -294,7 +273,7 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
             // A destroy or re-init of the id ran since the start began and may have missed the worker.
             so_stop_pipeline_for_replace(worker->pipelineId, worker);
             startedWorker = nullptr;
-            RejectOnlineStt(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "STT", instanceKey));
+            SoRejectInitError(reject, sherpaonnx::kSttCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "STT", instanceKey));
             return;
         }
 
@@ -314,7 +293,7 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
                  reject:(RCTPromiseRejectBlock)reject
 {
     SherpaOnnxRunModelLifecycle(@"streamingStt", ^{
-    const std::string key = OnlineSttInstanceIdOf(instanceId);
+    const std::string key = InstanceIdOf(instanceId);
     @try {
         // Deferred-free: the id is gone at once (no new use), its live pipeline is stopped, and the
         // engine is released when its last running use ends. Never waits, never busy; an
@@ -325,7 +304,7 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
             resolve(nil);
             return;
         }
-        RejectOnlineStt(reject, sherpaonnx::SoRegistryError(status, "STT", key));
+        SoRejectInitError(reject, sherpaonnx::kSttCodes, sherpaonnx::SoRegistryError(status, "STT", key));
     } @catch (NSException *exception) {
         reject(@"STT_DESTROY_FAILED", [NSString stringWithFormat:@"destroyStreamingStt failed: %@", exception.reason], nil);
     } @catch (...) {

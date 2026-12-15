@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include "SoObjC.h"
 
 @implementation SherpaOnnx (LanguageIdLive)
 
@@ -41,15 +42,14 @@
   // step) and the engine is released when it ended.
   // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
   // it can never miss the pipeline (common/SoStartReservations.h).
-  const std::string instanceIdStr = SlidInstanceIdOf(instanceId);
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
   auto reservation = SlidLivePipelines().reserve(instanceIdStr);
   sherpaonnx::SoRegistryStatus slidStatus = sherpaonnx::SoRegistryStatus::kOk;
   auto engine = SlidEngines().acquire(instanceIdStr, &slidStatus);
   if (!engine) {
     const sherpaonnx::SoInitError error =
         sherpaonnx::SoRegistryError(slidStatus, "language identification", instanceIdStr);
-    reject([NSString stringWithUTF8String:sherpaonnx::kLanguageIdCodes.codeFor(error.kind)],
-           [NSString stringWithUTF8String:error.message.c_str()], nil);
+    SoRejectInitError(reject, sherpaonnx::kLanguageIdCodes, error);
     return;
   }
 
@@ -118,8 +118,7 @@
       so_stop_pipeline_for_replace(pipelineId, worker);
       const sherpaonnx::SoInitError gone = sherpaonnx::SoRegistryError(
           sherpaonnx::SoRegistryStatus::kNotFound, "language identification", instanceIdStr);
-      reject([NSString stringWithUTF8String:sherpaonnx::kLanguageIdCodes.codeFor(gone.kind)],
-             [NSString stringWithUTF8String:gone.message.c_str()], nil);
+      SoRejectInitError(reject, sherpaonnx::kLanguageIdCodes, gone);
       return;
     }
 

@@ -26,8 +26,4 @@ inline SoInstancePipelines &AudioTaggingLivePipelines() {
   return pipelines;
 }
 
-inline std::string AudioTaggingInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
-
 #endif

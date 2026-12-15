@@ -214,8 +214,8 @@ describe('alignment init: the bridges only convert', () => {
   });
 
   it('every use goes through the native lease registry; destroy is deferred-free and never queued behind a run', () => {
-    expect(ios).toContain('AlignmentEngines().reinit(');
-    expect(ios).toContain('AlignmentEngines().remove(');
+    expect(ios).toMatch(/SoReinitGuarded\(\s*AlignmentEngines\(\),/);
+    expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bAlignmentEngines\(\),/);
     expect(ios).toContain('AlignmentEngines().acquire(');
     expect(ios).toContain('AlignmentEngines().removeAll(');
     expect(jni).toContain('JniInitializeEngine<');

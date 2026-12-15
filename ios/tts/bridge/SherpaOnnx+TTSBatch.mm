@@ -26,6 +26,7 @@
 #include <unordered_map>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "SoObjC.h"
 
 namespace {
 
@@ -99,7 +100,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
     // without an operationId has no cancel hook and finishes on its lease.
     std::shared_ptr<sherpaonnx::so_run::RunGuard> runGuard;
     if (!operationId.empty()) {
-        runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(sherpaonnx::TtsRuns(), TtsInstanceIdOf(instanceId));
+        runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(sherpaonnx::TtsRuns(), InstanceIdOf(instanceId));
     }
     dispatch_async(TtsSynthesisQueue(), ^{
         [self so_synthesizeTtsNow:instanceId
@@ -161,7 +162,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
 
     // 1. Resolve the TTS engine: one lease for the whole run (a re-init or destroy of the id waits
     // for it, or answers busy), so the engine is never released under the synthesis.
-    TtsLease engine = AcquireTtsOrReject(TtsInstanceIdOf(instanceId), reject);
+    TtsLease engine = AcquireTtsOrReject(InstanceIdOf(instanceId), reject);
     if (!engine) return;
     sherpaonnx::TtsWrapper *wrapper = engine.get();
 

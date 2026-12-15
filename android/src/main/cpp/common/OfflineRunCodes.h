@@ -83,6 +83,18 @@ inline constexpr const OfflineRunCodes *kTables[] = {
 static_assert(sizeof(kTables) / sizeof(kTables[0]) == static_cast<size_t>(OfflineRunId::Count),
               "one table per OfflineRunId");
 
+/** Every row has its three input codes: a null one would make a failure read as a success. */
+constexpr bool AllInputCodesSet() {
+  for (const OfflineRunCodes *row : kTables) {
+    if (row->bufferNotFound == nullptr || row->bufferKindMismatch == nullptr ||
+        row->bufferEmpty == nullptr) {
+      return false;
+    }
+  }
+  return true;
+}
+static_assert(AllInputCodesSet(), "every OfflineRunCodes row needs bufferNotFound, bufferKindMismatch, bufferEmpty");
+
 }  // namespace so_offline_run
 
 /** The table of `id`, or nullptr for an id out of range (a bridge passing an int). */
@@ -107,6 +119,15 @@ inline SoError Fail(BufFail fail, const char *code, std::string message, const s
   err.bufferRole = role;
   err.bufferKind = "offlineAudio";
   return err;
+}
+
+/**
+ * The code of a refused audio output. A module without an `outputNotEmpty` row (no audio output
+ * today) falls back to its kind-mismatch code: a failure must never carry a null code (SoError's
+ * bool is `code != nullptr`, so it would read as a success).
+ */
+inline const char *OutputRefusedCode(const OfflineRunCodes &codes) {
+  return codes.outputNotEmpty != nullptr ? codes.outputNotEmpty : codes.bufferKindMismatch;
 }
 
 /** A buffer that is not an offline audio buffer or does not exist (steps 2 and 3, by kind). */
@@ -234,13 +255,15 @@ inline SoError so_check_offline_audio_out(const OfflineRunCodes &codes, const st
     return so_offline_run_detail::Missing(codes, fail, bufferId, "output");
   }
   if (requireInMemory && entry->isMmapBacked()) {
-    return so_offline_run_detail::Fail(BufFail::OutputNotEmpty, codes.outputNotEmpty,
+    return so_offline_run_detail::Fail(BufFail::OutputNotEmpty,
+                                       so_offline_run_detail::OutputRefusedCode(codes),
                                        "Output buffer must be an in-memory offline buffer: " +
                                            bufferId,
                                        bufferId, "output");
   }
   if (entry->numSamples() != 0) {
-    return so_offline_run_detail::Fail(BufFail::OutputNotEmpty, codes.outputNotEmpty,
+    return so_offline_run_detail::Fail(BufFail::OutputNotEmpty,
+                                       so_offline_run_detail::OutputRefusedCode(codes),
                                        "Output offline audio buffer must be empty: " + bufferId,
                                        bufferId, "output");
   }

@@ -144,8 +144,8 @@ describe('kws init: the bridges only convert', () => {
   });
 
   it('every use goes through the native lease registry; no Kotlin gate, no Kotlin instance map', () => {
-    expect(ios).toContain('KwsEngines().reinit(');
-    expect(ios).toContain('KwsEngines().remove(');
+    expect(ios).toMatch(/SoReinitGuarded\(\s*KwsEngines\(\),/);
+    expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bKwsEngines\(\),/);
     expect(ios).toContain('KwsEngines().acquire(');
     expect(jni).toContain('JniInitializeEngine<');
     expect(jni).toContain('JniUnloadEngine(env, g_kws');

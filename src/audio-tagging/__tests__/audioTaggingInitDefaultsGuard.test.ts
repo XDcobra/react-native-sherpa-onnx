@@ -167,8 +167,8 @@ describe('audio tagging init: the bridges only convert', () => {
   });
 
   it('every use goes through the native lease registry; no Kotlin gate, no Kotlin instance map', () => {
-    expect(ios).toContain('AudioTaggingEngines().reinit(');
-    expect(ios).toContain('AudioTaggingEngines().remove(');
+    expect(ios).toMatch(/SoReinitGuarded\(\s*AudioTaggingEngines\(\),/);
+    expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bAudioTaggingEngines\(\),/);
     expect(iosLive).toContain('AudioTaggingEngines().acquire(');
     expect(jni).toContain('JniInitializeEngine<');
     expect(jni).toContain('JniUnloadEngine(env, g_audio_tagging');

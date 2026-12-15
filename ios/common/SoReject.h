@@ -13,6 +13,8 @@
 #import <React/RCTBridgeModule.h>
 
 #include "SoError.h"
+#include "init/SoGuardedReinit.h"
+#include "init/SoInitError.h"
 
 #include <string>
 
@@ -122,4 +124,34 @@ static inline void SoRejectCoded(const SoCodedError &error, RCTPromiseRejectBloc
   }
   reject(SoNSString(error.code().c_str(), @"PIPELINE_FAILED"),
          SoNSString(error.message(), @"Native error"), SoBufferErrorOf(error));
+}
+
+/**
+ * Rejects with the code of a failed init or instance lookup: the module's code row (`codes`,
+ * e.g. kKwsCodes) picks the code of `error.kind`, never a literal in a bridge. The message keeps all
+ * valid characters (see SoNSString).
+ */
+static inline void SoRejectInitError(RCTPromiseRejectBlock reject, const sherpaonnx::SoModuleCodes &codes,
+                                     const sherpaonnx::SoInitError &error) {
+  if (reject == nil) {
+    NSLog(@"[SherpaOnnx] %s: %s (no reject block, malformed call)", codes.codeFor(error.kind), error.message.c_str());
+    return;
+  }
+  reject(SoNSString(codes.codeFor(error.kind), @"PIPELINE_FAILED"), SoNSString(error.message.c_str(), @"Native error"),
+         nil);
+}
+
+/**
+ * `registry.remove(id, quiesce)` (destroy) for a bridge: YES with `*status`; NO after rejecting
+ * `failCode` (`<MOD>_DESTROY_FAILED`) when a release or the quiesce threw. No C++ exception leaves
+ * the lifecycle block.
+ */
+template <class Engine, class Quiesce>
+static inline BOOL SoRemoveOrReject(RCTPromiseRejectBlock reject, NSString *failCode,
+                                    sherpaonnx::SoEngineRegistry<Engine> &registry, const std::string &id,
+                                    Quiesce &&quiesce, sherpaonnx::SoRegistryStatus *status) {
+  sherpaonnx::NativeRunFailure failure;
+  if (sherpaonnx::SoRemoveGuarded(registry, id, std::forward<Quiesce>(quiesce), status, &failure)) return YES;
+  if (reject != nil) reject(failCode, SoNSString(failure.message.c_str(), @"destroy failed"), nil);
+  return NO;
 }

@@ -22,6 +22,8 @@
 #include <string>
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoObjC.h"
+#include "init/SoGuardedReinit.h"
+#include "SoReject.h"
 
 namespace {
 
@@ -60,8 +62,8 @@ NSDictionary *TtsInitResultDict(const sherpaonnx::TtsEngineConfig &config,
 sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx::TtsEngineConfig &config,
                                         bool stopPipeline, sherpaonnx::TtsInitializeResult *load,
                                         TtsLoadedInfo *info) {
-    const sherpaonnx::SoRegistryStatus status = g_tts_engines.reinit(
-        iid,
+    return sherpaonnx::SoReinitGuarded(
+        g_tts_engines, "TTS", iid,
         [&](sherpaonnx::TtsWrapper &engine) {
             *load = engine.initialize(config);
             if (load->success) {
@@ -75,8 +77,8 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
                 TtsLivePipelines().stopActive(iid);
                 sherpaonnx::TtsRuns().StopAll(iid);
             }
-        });
-    return sherpaonnx::SoRegistryError(status, "TTS", iid, sherpaonnx::TtsLoadError(*load));
+        },
+        [&] { return sherpaonnx::TtsLoadError(*load); });
 }
 
 }  // namespace
@@ -88,7 +90,7 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
-    const std::string iid = TtsInstanceIdOf(instanceId);
+    const std::string iid = InstanceIdOf(instanceId);
     if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
         SherpaRejectInitFailure(reject, sherpaonnx::kTtsCodes.codeFor(invalid.kind), invalid.message, "");
         return;
@@ -98,37 +100,27 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
     // the public option names (the envelope plus the rows of tts/sherpa-onnx-tts-init.h, guarded by
     // jest against the codegen spec); an option the caller did not set is not in the map.
     sherpaonnx::OptionMap optionMap;
-    const auto putString = [&](const char *key, NSString *value) {
-        if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
-    };
-    const auto putNumber = [&](const char *key, std::optional<double> value) {
-        if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
-    };
-    putString("initMode", options.initMode());
-    putString("modelDir", options.modelDir());
-    putString("modelType", options.modelType());
-    putString("quantization", options.quantization());
-    putNumber("numThreads", options.numThreads());
-    putString("provider", options.provider());
-    if (const auto debug = options.debug(); debug.has_value()) {
-        optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
-    }
-    putNumber("noiseScale", options.noiseScale());
-    putNumber("noiseScaleW", options.noiseScaleW());
-    putNumber("lengthScale", options.lengthScale());
-    putString("ruleFsts", options.ruleFsts());
-    putString("ruleFars", options.ruleFars());
-    putNumber("maxNumSentences", options.maxNumSentences());
-    putNumber("silenceScale", options.silenceScale());
-    putString("lexiconLanguageId", options.lexiconLanguageId());
-    putString("lexicon", options.lexicon());
+    SoPut(optionMap, "initMode", options.initMode());
+    SoPut(optionMap, "modelDir", options.modelDir());
+    SoPut(optionMap, "modelType", options.modelType());
+    SoPut(optionMap, "quantization", options.quantization());
+    SoPut(optionMap, "numThreads", options.numThreads());
+    SoPut(optionMap, "provider", options.provider());
+    SoPut(optionMap, "debug", options.debug());
+    SoPut(optionMap, "noiseScale", options.noiseScale());
+    SoPut(optionMap, "noiseScaleW", options.noiseScaleW());
+    SoPut(optionMap, "lengthScale", options.lengthScale());
+    SoPut(optionMap, "ruleFsts", options.ruleFsts());
+    SoPut(optionMap, "ruleFars", options.ruleFars());
+    SoPut(optionMap, "maxNumSentences", options.maxNumSentences());
+    SoPut(optionMap, "silenceScale", options.silenceScale());
+    SoPut(optionMap, "lexiconLanguageId", options.lexiconLanguageId());
+    SoPut(optionMap, "lexicon", options.lexicon());
     sherpaonnx::OptionMap pathMap;
     std::string pathError;
-    id pathsRaw = options.modelPaths();
-    if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
-        !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &pathError)) {
+    if (!SoModelPathsFromObject(options.modelPaths(), &pathMap, &pathError)) {
         SherpaRejectInitFailure(reject, sherpaonnx::kTtsCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
-                                "modelPaths: " + pathError, "");
+                                pathError, "");
         return;
     }
 
@@ -239,9 +231,9 @@ sherpaonnx::SoInitError ReinitTtsEngine(const std::string &iid, const sherpaonnx
            resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
-    const std::string iid = TtsInstanceIdOf(instanceId);
+    const std::string iid = InstanceIdOf(instanceId);
     if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
-        RejectTtsError(reject, invalid);
+        SoRejectInitError(reject, sherpaonnx::kTtsCodes, invalid);
         return;
     }
     // A key that is absent clears the option, NaN keeps the value the engine runs with, a number

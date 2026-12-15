@@ -26,8 +26,4 @@ inline SoInstancePipelines &SlidLivePipelines() {
   return pipelines;
 }
 
-inline std::string SlidInstanceIdOf(NSString *instanceId) {
-  return instanceId != nil ? std::string([instanceId UTF8String] ?: "") : std::string();
-}
-
 #endif

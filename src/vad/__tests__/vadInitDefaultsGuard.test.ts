@@ -151,8 +151,8 @@ describe('VAD init: the bridges only convert', () => {
 
   it('every use goes through the native lease registry; no Kotlin gate, no Kotlin instance map', () => {
     const jni = read('android/src/main/cpp/jni/vad/sherpa-onnx-vad-jni.cpp');
-    expect(ios).toContain('g_vad_engines.reinit(');
-    expect(ios).toContain('g_vad_engines.remove(');
+    expect(ios).toMatch(/SoReinitGuarded\(\s*g_vad_engines,/);
+    expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bg_vad_engines,/);
     expect(jni).toContain('g_vad.reinit(');
     expect(jni).toContain('g_vad.remove(');
     // No engine pointer is handed out without a lease.

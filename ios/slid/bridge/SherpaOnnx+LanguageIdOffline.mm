@@ -23,22 +23,18 @@
 #include <unordered_map>
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
+#include "init/SoGuardedReinit.h"
+#include "SoObjC.h"
 
 namespace {
 
 using LanguageIdLease = sherpaonnx::SoEngineLease<sherpaonnx::SpokenLanguageIdWrapper>;
 
-/** Rejects with the code of `error` (the language id code row of the shared C++). */
-void RejectLanguageId(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
-  reject([NSString stringWithUTF8String:sherpaonnx::kLanguageIdCodes.codeFor(error.kind)],
-         [NSString stringWithUTF8String:error.message.c_str()], nil);
-}
-
 /** The lease of `iid`, or none after rejecting LANGUAGE_ID_INVALID_ARGUMENT / LANGUAGE_ID_INSTANCE_NOT_FOUND. */
 LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   LanguageIdLease lease = SlidEngines().acquire(iid, &status);
-  if (!lease) RejectLanguageId(reject, sherpaonnx::SoRegistryError(status, "language identification", iid));
+  if (!lease) SoRejectInitError(reject, sherpaonnx::kLanguageIdCodes, sherpaonnx::SoRegistryError(status, "language identification", iid));
   return lease;
 }
 
@@ -52,7 +48,7 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
                       reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  const std::string iid = SlidInstanceIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kLanguageIdCodes.codeFor(invalid.kind), invalid.message, "");
     return;
@@ -62,29 +58,19 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
   // the public option names (the envelope plus the rows of slid/sherpa-onnx-language-id-init.h,
   // guarded by jest against the codegen spec); an option the caller did not set is not in the map.
   sherpaonnx::OptionMap optionMap;
-  const auto putString = [&](const char *key, NSString *value) {
-    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
-  };
-  const auto putNumber = [&](const char *key, std::optional<double> value) {
-    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
-  };
-  putString("initMode", options.initMode());
-  putString("modelDir", options.modelDir());
-  putString("modelType", options.modelType());
-  putString("quantization", options.quantization());
-  putNumber("tailPaddings", options.tailPaddings());
-  putNumber("numThreads", options.numThreads());
-  putString("provider", options.provider());
-  if (const auto debug = options.debug(); debug.has_value()) {
-    optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
-  }
+  SoPut(optionMap, "initMode", options.initMode());
+  SoPut(optionMap, "modelDir", options.modelDir());
+  SoPut(optionMap, "modelType", options.modelType());
+  SoPut(optionMap, "quantization", options.quantization());
+  SoPut(optionMap, "tailPaddings", options.tailPaddings());
+  SoPut(optionMap, "numThreads", options.numThreads());
+  SoPut(optionMap, "provider", options.provider());
+  SoPut(optionMap, "debug", options.debug());
   sherpaonnx::OptionMap pathMap;
   std::string pathError;
-  id pathsRaw = options.modelPaths();
-  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
-      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &pathError)) {
+  if (!SoModelPathsFromObject(options.modelPaths(), &pathMap, &pathError)) {
     SherpaRejectInitFailure(reject, sherpaonnx::kLanguageIdCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
-                            "modelPaths: " + pathError, "");
+                            pathError, "");
     return;
   }
 
@@ -95,14 +81,13 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
   sherpaonnx::SoInitError error = sherpaonnx::ResolveLanguageIdInit(optionMap, pathMap, &config);
   sherpaonnx::SlidInitializeResult load;
   if (!error.failed()) {
-    const sherpaonnx::SoRegistryStatus status = SlidEngines().reinit(
-        iid,
+    error = sherpaonnx::SoReinitGuarded(
+        SlidEngines(), "language identification", iid,
         [&](sherpaonnx::SpokenLanguageIdWrapper &engine) {
           load = engine.initialize(config);
           return load.success;
         },
-        [&] { SlidLivePipelines().stopActive(iid); });
-    error = sherpaonnx::SoRegistryError(status, "language identification", iid, sherpaonnx::LanguageIdLoadError(load));
+        [&] { SlidLivePipelines().stopActive(iid); }, [&] { return sherpaonnx::LanguageIdLoadError(load); });
   }
   if (error.failed()) {
     RCTLogWarn(@"[SherpaOnnxLanguageId] initializeLanguageId failed: %s", error.message.c_str());
@@ -127,7 +112,7 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
   // The instance first (blank id, no usable engine: coded), then the arguments. Leased here, on
   // the module queue, in call order: a re-init that follows waits for the run (or answers busy), a
   // destroy resolves at once and the engine is released when the run ends.
-  const std::string instanceIdStr = SlidInstanceIdOf(instanceId);
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
   LanguageIdLease lease = AcquireLanguageIdOrReject(instanceIdStr, reject);
   if (!lease) return;
   auto engine = std::make_shared<LanguageIdLease>(std::move(lease));
@@ -230,11 +215,14 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
   // Deferred-free: the id is gone at once (a new use is LANGUAGE_ID_INSTANCE_NOT_FOUND), the live
   // pipeline stops, and the engine is released when its last running use ends. Never waits, never
   // busy; an unknown id resolves, a blank id is LANGUAGE_ID_INVALID_ARGUMENT.
-  const std::string iid = SlidInstanceIdOf(instanceId);
-  const sherpaonnx::SoRegistryStatus status =
-      SlidEngines().remove(iid, [&] { SlidLivePipelines().stopActive(iid); });
+  const std::string iid = InstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"LANGUAGE_ID_DESTROY_FAILED", SlidEngines(), iid,
+                        [&] { SlidLivePipelines().stopActive(iid); }, &status)) {
+    return;
+  }
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
-    RejectLanguageId(reject, sherpaonnx::SoRegistryError(status, "language identification", iid));
+    SoRejectInitError(reject, sherpaonnx::kLanguageIdCodes, sherpaonnx::SoRegistryError(status, "language identification", iid));
     return;
   }
   resolve(nil);
@@ -250,7 +238,7 @@ LanguageIdLease AcquireLanguageIdOrReject(const std::string &iid, RCTPromiseReje
 {
   // The instance first (blank id, no usable engine: coded), then the arguments (leased here, on the
   // module queue, in call order; see identifyLanguageOffline).
-  const std::string instanceIdStr = SlidInstanceIdOf(instanceId);
+  const std::string instanceIdStr = InstanceIdOf(instanceId);
   LanguageIdLease lease = AcquireLanguageIdOrReject(instanceIdStr, reject);
   if (!lease) return;
   auto engine = std::make_shared<LanguageIdLease>(std::move(lease));

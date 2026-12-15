@@ -28,22 +28,12 @@
 #include <vector>
 #import "../../provider/SherpaProviderErrors.h"
 #include "SoObjC.h"
+#include "init/SoGuardedReinit.h"
 
 namespace {
 
 using ExtractorLease = sherpaonnx::SpeakerEmbeddingExtractorLease;
 using ManagerLease = sherpaonnx::SpeakerEmbeddingManagerLease;
-
-std::string SpeakerEmbeddingIdOf(NSString *id) {
-  return id != nil ? std::string([id UTF8String] ?: "") : std::string();
-}
-
-/** Rejects with the code of `error` in `codes` (the shared C++ code row of the extractor or the manager). */
-void RejectSpeakerEmbedding(RCTPromiseRejectBlock reject, const sherpaonnx::SoModuleCodes &codes,
-                            const sherpaonnx::SoInitError &error) {
-  reject([NSString stringWithUTF8String:codes.codeFor(error.kind)],
-         [NSString stringWithUTF8String:error.message.c_str()], nil);
-}
 
 /** Rejects a failed manager create like every other init: the code of the row, `userInfo.attempts` (empty here). */
 void RejectSpeakerEmbeddingManagerInit(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
@@ -55,7 +45,7 @@ ExtractorLease AcquireExtractorOrReject(const std::string &iid, RCTPromiseReject
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   ExtractorLease lease = sherpaonnx::SpeakerEmbeddingExtractors().acquire(iid, &status);
   if (!lease) {
-    RejectSpeakerEmbedding(reject, sherpaonnx::kSpeakerEmbeddingCodes,
+    SoRejectInitError(reject, sherpaonnx::kSpeakerEmbeddingCodes,
                            sherpaonnx::SoRegistryError(status, "speaker embedding extractor", iid));
   }
   return lease;
@@ -66,7 +56,7 @@ ManagerLease AcquireManagerOrReject(const std::string &mid, RCTPromiseRejectBloc
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
   ManagerLease lease = sherpaonnx::SpeakerEmbeddingManagers().acquire(mid, &status);
   if (!lease) {
-    RejectSpeakerEmbedding(reject, sherpaonnx::kSpeakerEmbeddingManagerCodes,
+    SoRejectInitError(reject, sherpaonnx::kSpeakerEmbeddingManagerCodes,
                            sherpaonnx::SoRegistryError(status, "speaker embedding manager", mid));
   }
   return lease;
@@ -118,7 +108,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                      reject:(RCTPromiseRejectBlock)reject
 {
   reject = SherpaInitReject(reject);
-  const std::string iid = SpeakerEmbeddingIdOf(instanceId);
+  const std::string iid = InstanceIdOf(instanceId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSpeakerEmbeddingCodes.codeFor(invalid.kind), invalid.message, "");
     return;
@@ -129,28 +119,18 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // speaker-embedding/sherpa-onnx-speaker-embedding-init.h, guarded by jest against the codegen
   // spec); an option the caller did not set is not in the map.
   sherpaonnx::OptionMap optionMap;
-  const auto putString = [&](const char *key, NSString *value) {
-    if (value != nil) optionMap[key] = sherpaonnx::OptionValue::String([value UTF8String]);
-  };
-  const auto putNumber = [&](const char *key, std::optional<double> value) {
-    if (value.has_value()) optionMap[key] = sherpaonnx::OptionValue::Number(*value);
-  };
-  putString("initMode", options.initMode());
-  putString("modelDir", options.modelDir());
-  putString("modelType", options.modelType());
-  putString("quantization", options.quantization());
-  putNumber("numThreads", options.numThreads());
-  putString("provider", options.provider());
-  if (const auto debug = options.debug(); debug.has_value()) {
-    optionMap["debug"] = sherpaonnx::OptionValue::Bool(*debug);
-  }
+  SoPut(optionMap, "initMode", options.initMode());
+  SoPut(optionMap, "modelDir", options.modelDir());
+  SoPut(optionMap, "modelType", options.modelType());
+  SoPut(optionMap, "quantization", options.quantization());
+  SoPut(optionMap, "numThreads", options.numThreads());
+  SoPut(optionMap, "provider", options.provider());
+  SoPut(optionMap, "debug", options.debug());
   sherpaonnx::OptionMap pathMap;
   std::string pathError;
-  id pathsRaw = options.modelPaths();
-  if ([pathsRaw isKindOfClass:[NSDictionary class]] &&
-      !SoOptionMapFromDictionary((NSDictionary *)pathsRaw, &pathMap, &pathError)) {
+  if (!SoModelPathsFromObject(options.modelPaths(), &pathMap, &pathError)) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSpeakerEmbeddingCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
-                            "modelPaths: " + pathError, "");
+                            pathError, "");
     return;
   }
 
@@ -161,8 +141,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   sherpaonnx::SoInitError error = sherpaonnx::ResolveSpeakerEmbeddingInit(optionMap, pathMap, &config);
   sherpaonnx::SpeakerEmbeddingInitializeResult load;
   if (!error.failed()) {
-    const sherpaonnx::SoRegistryStatus status = sherpaonnx::SpeakerEmbeddingExtractors().reinit(
-        iid,
+    error = sherpaonnx::SoReinitGuarded(
+        sherpaonnx::SpeakerEmbeddingExtractors(), "speaker embedding extractor", iid,
         [&](sherpaonnx::SpeakerEmbeddingExtractorWrapper &engine) {
           load = engine.initialize(config);
           return load.success;
@@ -170,9 +150,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
         [&] {
           sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().stopActive(iid);
           sherpaonnx::SpeakerEmbeddingRuns().StopAll(iid);
-        });
-    error = sherpaonnx::SoRegistryError(status, "speaker embedding extractor", iid,
-                                        sherpaonnx::SpeakerEmbeddingLoadError(load));
+        }, [&] { return sherpaonnx::SpeakerEmbeddingLoadError(load); });
   }
   if (error.failed()) {
     SherpaRejectInitFailure(reject, sherpaonnx::kSpeakerEmbeddingCodes.codeFor(error.kind), error.message,
@@ -207,9 +185,9 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   std::shared_ptr<sherpaonnx::so_run::RunGuard> runGuard;
   if (operationId != nil && [operationId length] > 0) {
     runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(sherpaonnx::SpeakerEmbeddingRuns(),
-                                                              SpeakerEmbeddingIdOf(instanceId));
+                                                              InstanceIdOf(instanceId));
   }
-  ExtractorLease extractorLease = AcquireExtractorOrReject(SpeakerEmbeddingIdOf(instanceId), reject);
+  ExtractorLease extractorLease = AcquireExtractorOrReject(InstanceIdOf(instanceId), reject);
   if (!extractorLease) return;
   auto extractorRef = std::make_shared<ExtractorLease>(std::move(extractorLease));
   if (audioBufferId == nil || [audioBufferId length] == 0) {
@@ -320,15 +298,15 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   std::shared_ptr<sherpaonnx::so_run::RunGuard> runGuard;
   if (operationId != nil && [operationId length] > 0) {
     runGuard = std::make_shared<sherpaonnx::so_run::RunGuard>(sherpaonnx::SpeakerEmbeddingRuns(),
-                                                              SpeakerEmbeddingIdOf(instanceId));
+                                                              InstanceIdOf(instanceId));
   }
-  ExtractorLease extractorLease = AcquireExtractorOrReject(SpeakerEmbeddingIdOf(instanceId), reject);
+  ExtractorLease extractorLease = AcquireExtractorOrReject(InstanceIdOf(instanceId), reject);
   if (!extractorLease) return;
   auto extractorRef = std::make_shared<ExtractorLease>(std::move(extractorLease));
   // The manager is only checked here (a blank or unknown id answers before any work); its lease is
   // taken around the one manager call below, never across the compute.
-  if (!AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject)) return;
-  const std::string managerIdStr = SpeakerEmbeddingIdOf(managerId);
+  if (!AcquireManagerOrReject(InstanceIdOf(managerId), reject)) return;
+  const std::string managerIdStr = InstanceIdOf(managerId);
   if (audioBufferId == nil || [audioBufferId length] == 0) {
     reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"audioBufferId is required", nil);
     return;
@@ -425,13 +403,13 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // The instance first (blank id, no usable engine: coded). Leased here, on the module queue, in
   // call order: a re-init that follows waits for the call (or answers busy), a destroy resolves at
   // once and the engine is released when the call ends.
-  ExtractorLease extractorLease = AcquireExtractorOrReject(SpeakerEmbeddingIdOf(instanceId), reject);
+  ExtractorLease extractorLease = AcquireExtractorOrReject(InstanceIdOf(instanceId), reject);
   if (!extractorLease) return;
   auto extractorRef = std::make_shared<ExtractorLease>(std::move(extractorLease));
   // The manager is only checked here (a blank or unknown id answers before any work); its lease is
   // taken around the one manager call below, never across the compute.
-  if (!AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject)) return;
-  const std::string managerIdStr = SpeakerEmbeddingIdOf(managerId);
+  if (!AcquireManagerOrReject(InstanceIdOf(managerId), reject)) return;
+  const std::string managerIdStr = InstanceIdOf(managerId);
   if (name == nil || [name length] == 0) {
     reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is required", nil);
     return;
@@ -525,13 +503,13 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // The instance first (blank id, no usable engine: coded). Leased here, on the module queue, in
   // call order: a re-init that follows waits for the call (or answers busy), a destroy resolves at
   // once and the engine is released when the call ends.
-  ExtractorLease extractorLease = AcquireExtractorOrReject(SpeakerEmbeddingIdOf(instanceId), reject);
+  ExtractorLease extractorLease = AcquireExtractorOrReject(InstanceIdOf(instanceId), reject);
   if (!extractorLease) return;
   auto extractorRef = std::make_shared<ExtractorLease>(std::move(extractorLease));
   // The manager is only checked here (a blank or unknown id answers before any work); its lease is
   // taken around the one manager call below, never across the compute.
-  if (!AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject)) return;
-  const std::string managerIdStr = SpeakerEmbeddingIdOf(managerId);
+  if (!AcquireManagerOrReject(InstanceIdOf(managerId), reject)) return;
+  const std::string managerIdStr = InstanceIdOf(managerId);
   if (name == nil || [name length] == 0) {
     reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is required", nil);
     return;
@@ -702,13 +680,13 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // The instance first (blank id, no usable engine: coded). Leased here, on the module queue, in
   // call order: a re-init that follows waits for the call (or answers busy), a destroy resolves at
   // once and the engine is released when the call ends.
-  ExtractorLease extractorLease = AcquireExtractorOrReject(SpeakerEmbeddingIdOf(instanceId), reject);
+  ExtractorLease extractorLease = AcquireExtractorOrReject(InstanceIdOf(instanceId), reject);
   if (!extractorLease) return;
   auto extractorRef = std::make_shared<ExtractorLease>(std::move(extractorLease));
   // The manager is only checked here (a blank or unknown id answers before any work); its lease is
   // taken around the one manager call below, never across the compute.
-  if (!AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject)) return;
-  const std::string managerIdStr = SpeakerEmbeddingIdOf(managerId);
+  if (!AcquireManagerOrReject(InstanceIdOf(managerId), reject)) return;
+  const std::string managerIdStr = InstanceIdOf(managerId);
   if (audioInId == nil || [audioInId length] == 0) {
     reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"audioInId is required", nil);
     return;
@@ -905,14 +883,17 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // speaker identification live pipeline stops, and the engine is released when its last running
   // use ends. Never waits, never busy; an unknown id resolves, a blank id is
   // SPEAKER_EMBEDDING_INVALID_ARGUMENT.
-  const std::string iid = SpeakerEmbeddingIdOf(instanceId);
-  const sherpaonnx::SoRegistryStatus status = sherpaonnx::SpeakerEmbeddingExtractors().remove(
-      iid, [&] {
+  const std::string iid = InstanceIdOf(instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"SPEAKER_EMBEDDING_DESTROY_FAILED", sherpaonnx::SpeakerEmbeddingExtractors(), iid,
+                        [&] {
         sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationPipelines().stopActive(iid);
         sherpaonnx::SpeakerEmbeddingRuns().StopAll(iid);
-      });
+      }, &status)) {
+    return;
+  }
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
-    RejectSpeakerEmbedding(reject, sherpaonnx::kSpeakerEmbeddingCodes,
+    SoRejectInitError(reject, sherpaonnx::kSpeakerEmbeddingCodes,
                            sherpaonnx::SoRegistryError(status, "speaker embedding extractor", iid));
     return;
   }
@@ -926,7 +907,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                               resolve:(RCTPromiseResolveBlock)resolve
                                reject:(RCTPromiseRejectBlock)reject
 {
-  const std::string mid = SpeakerEmbeddingIdOf(managerId);
+  const std::string mid = InstanceIdOf(managerId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(mid); invalid.failed()) {
     RejectSpeakerEmbeddingManagerInit(reject, invalid);
     return;
@@ -940,15 +921,13 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   sherpaonnx::SoInitError error = sherpaonnx::ResolveSpeakerEmbeddingManagerInit(optionMap, {}, &config);
   sherpaonnx::SpeakerEmbeddingManagerLoadResult load;
   if (!error.failed()) {
-    const sherpaonnx::SoRegistryStatus status = sherpaonnx::SpeakerEmbeddingManagers().reinit(
-        mid,
+    error = sherpaonnx::SoReinitGuarded(
+        sherpaonnx::SpeakerEmbeddingManagers(), "speaker embedding manager", mid,
         [&](sherpaonnx::SpeakerEmbeddingManagerWrapper &engine) {
           load = sherpaonnx::LoadSpeakerEmbeddingManager(engine, config);
           return load.success;
         },
-        [&] { sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationStopForManager(mid); });
-    error = sherpaonnx::SoRegistryError(status, "speaker embedding manager", mid,
-                                        sherpaonnx::SpeakerEmbeddingManagerLoadError(load));
+        [&] { sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationStopForManager(mid); }, [&] { return sherpaonnx::SpeakerEmbeddingManagerLoadError(load); });
   }
   if (error.failed()) {
     RejectSpeakerEmbeddingManagerInit(reject, error);
@@ -965,7 +944,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                            resolve:(RCTPromiseResolveBlock)resolve
                             reject:(RCTPromiseRejectBlock)reject
 {
-  ManagerLease manager = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
+  ManagerLease manager = AcquireManagerOrReject(InstanceIdOf(managerId), reject);
   if (!manager) return;
   if (name == nil) {
     reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is required", nil);
@@ -982,7 +961,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                               resolve:(RCTPromiseResolveBlock)resolve
                                reject:(RCTPromiseRejectBlock)reject
 {
-  ManagerLease manager = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
+  ManagerLease manager = AcquireManagerOrReject(InstanceIdOf(managerId), reject);
   if (!manager) return;
   if (name == nil) {
     reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is required", nil);
@@ -998,7 +977,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
-  ManagerLease manager = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
+  ManagerLease manager = AcquireManagerOrReject(InstanceIdOf(managerId), reject);
   if (!manager) return;
   auto emb = NSArrayToFloatVector(embedding);
   std::string name = manager->search(emb, static_cast<float>(threshold));
@@ -1014,7 +993,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                              resolve:(RCTPromiseResolveBlock)resolve
                               reject:(RCTPromiseRejectBlock)reject
 {
-  ManagerLease manager = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
+  ManagerLease manager = AcquireManagerOrReject(InstanceIdOf(managerId), reject);
   if (!manager) return;
   if (name == nil) {
     reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is required", nil);
@@ -1030,7 +1009,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                 resolve:(RCTPromiseResolveBlock)resolve
                                  reject:(RCTPromiseRejectBlock)reject
 {
-  ManagerLease manager = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
+  ManagerLease manager = AcquireManagerOrReject(InstanceIdOf(managerId), reject);
   if (!manager) return;
   if (name == nil) {
     reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is required", nil);
@@ -1044,7 +1023,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                    resolve:(RCTPromiseResolveBlock)resolve
                                     reject:(RCTPromiseRejectBlock)reject
 {
-  ManagerLease manager = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
+  ManagerLease manager = AcquireManagerOrReject(InstanceIdOf(managerId), reject);
   if (!manager) return;
   resolve(@(manager->numSpeakers()));
 }
@@ -1053,7 +1032,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                        resolve:(RCTPromiseResolveBlock)resolve
                                         reject:(RCTPromiseRejectBlock)reject
 {
-  ManagerLease manager = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
+  ManagerLease manager = AcquireManagerOrReject(InstanceIdOf(managerId), reject);
   if (!manager) return;
   auto names = manager->allSpeakers();
   NSMutableArray *arr = [NSMutableArray arrayWithCapacity:names.size()];
@@ -1068,7 +1047,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                     resolve:(RCTPromiseResolveBlock)resolve
                                      reject:(RCTPromiseRejectBlock)reject
 {
-  ManagerLease manager = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
+  ManagerLease manager = AcquireManagerOrReject(InstanceIdOf(managerId), reject);
   if (!manager) return;
   if (name == nil || [name length] == 0) {
     reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is empty", nil);
@@ -1090,11 +1069,14 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   // Deferred-free like an extractor: the id is gone at once, the speaker identification live
   // pipelines that label with it stop, and the engine is released when its last running use ends.
   // Never waits, never busy; an unknown id resolves, a blank id is SPEAKER_EMBEDDING_INVALID_ARGUMENT.
-  const std::string mid = SpeakerEmbeddingIdOf(managerId);
-  const sherpaonnx::SoRegistryStatus status = sherpaonnx::SpeakerEmbeddingManagers().remove(
-      mid, [&] { sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationStopForManager(mid); });
+  const std::string mid = InstanceIdOf(managerId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  if (!SoRemoveOrReject(reject, @"SPEAKER_EMBEDDING_DESTROY_FAILED", sherpaonnx::SpeakerEmbeddingManagers(), mid,
+                        [&] { sherpaonnx::speaker_embedding::bridge::SpeakerIdentificationStopForManager(mid); }, &status)) {
+    return;
+  }
   if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
-    RejectSpeakerEmbedding(reject, sherpaonnx::kSpeakerEmbeddingManagerCodes,
+    SoRejectInitError(reject, sherpaonnx::kSpeakerEmbeddingManagerCodes,
                            sherpaonnx::SoRegistryError(status, "speaker embedding manager", mid));
     return;
   }

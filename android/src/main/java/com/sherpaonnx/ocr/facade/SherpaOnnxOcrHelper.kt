@@ -219,11 +219,14 @@ class SherpaOnnxOcrHelper(
   /**
    * Frees the handle of a recognize that never started (the module shut down while it was queued, or
    * it was never queued). A recognize that a quiesce or cancel already rejected is left alone.
+   * Returns true when it was already rejected (its promise is settled); false when this call freed
+   * the handle and the caller still has to settle the promise.
    */
-  fun dropRecognize(pending: PendingRecognize) {
-    if (!pending.claim()) return
+  fun dropRecognize(pending: PendingRecognize): Boolean {
+    if (!pending.claim()) return true
     pendingRecognizes.remove(pending)
     OcrNative.nativeEndRecognize(pending.handle)
+    return false
   }
 
   fun ocrRecognize(

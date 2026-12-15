@@ -14,7 +14,9 @@
 #import <Foundation/Foundation.h>
 
 #include "OptionMap.h"
+#include "SoObjC.h"
 
+#include <optional>
 #include <string>
 
 static inline bool SoOptionMapFromDictionary(NSDictionary *dict, sherpaonnx::OptionMap *out,
@@ -43,4 +45,34 @@ static inline bool SoOptionMapFromDictionary(NSDictionary *dict, sherpaonnx::Opt
     }
   }
   return true;
+}
+
+/**
+ * The codegen options struct of an init only lives for the duration of the call, so each bridge
+ * copies its fields into an owned OptionMap with these: a field the caller did not set (nil / no
+ * value) is not put, so the shared Resolve takes its default. The keys are the public option names.
+ */
+static inline void SoPut(sherpaonnx::OptionMap &map, const char *key, NSString *value) {
+  if (value != nil) map[key] = sherpaonnx::OptionValue::String(Utf8FromNSString(value));
+}
+
+static inline void SoPut(sherpaonnx::OptionMap &map, const char *key, std::optional<double> value) {
+  if (value.has_value()) map[key] = sherpaonnx::OptionValue::Number(*value);
+}
+
+static inline void SoPut(sherpaonnx::OptionMap &map, const char *key, std::optional<bool> value) {
+  if (value.has_value()) map[key] = sherpaonnx::OptionValue::Bool(*value);
+}
+
+/**
+ * The `modelPaths` option (an NSDictionary or nil/absent) as an OptionMap. False with `*error`
+ * ("modelPaths: ...") when it holds a non-string key; the bridge rejects with the module's
+ * invalid-argument code.
+ */
+static inline bool SoModelPathsFromObject(id raw, sherpaonnx::OptionMap *out, std::string *error) {
+  if (![raw isKindOfClass:[NSDictionary class]]) return true;
+  std::string detail;
+  if (SoOptionMapFromDictionary((NSDictionary *)raw, out, &detail)) return true;
+  if (error) *error = "modelPaths: " + detail;
+  return false;
 }

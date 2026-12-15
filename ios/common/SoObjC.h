@@ -61,6 +61,9 @@ static inline std::string Utf8FromNSString(NSString *value) {
   return sherpaonnx::Utf16ToUtf8Lenient(units.data(), units.size());
 }
 
+/** The instance id of a bridge call: nil gives "" (which every entry point rejects as a blank id). */
+static inline std::string InstanceIdOf(NSString *instanceId) { return Utf8FromNSString(instanceId); }
+
 /** nil or empty -> nullopt, else the UTF-8 bytes (never crashes on a lone surrogate). */
 static inline std::optional<std::string> OptionalUtf8String(NSString *value) {
   if (value == nil || [value length] == 0) {

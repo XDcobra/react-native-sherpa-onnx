@@ -13,6 +13,7 @@
 #include "TextRegistry.h"
 #include "SegmentRegistry.h"
 #include "PaLiveEntry.h"
+#include "SoObjC.h"
 
 @interface SherpaOnnx (TTSOnlineInternal)
 - (void)so_createPcmPlayer:(NSString *)playerId
@@ -73,8 +74,8 @@
     // without a usable engine is a coded failure of the shared registry).
     // Reserved before any lease: a destroy or re-create that runs from here on revokes the start,
     // so it can never miss the pipeline (common/SoStartReservations.h).
-    auto reservation = TtsLivePipelines().reserve(TtsInstanceIdOf(instanceId));
-    TtsLease engine = AcquireTtsOrReject(TtsInstanceIdOf(instanceId), reject);
+    auto reservation = TtsLivePipelines().reserve(InstanceIdOf(instanceId));
+    TtsLease engine = AcquireTtsOrReject(InstanceIdOf(instanceId), reject);
     if (!engine) return;
     if (!textInLiveBufferId || [textInLiveBufferId length] == 0) {
         reject(@"TTS_BUFFER_NOT_FOUND", @"Input live text buffer id is required", nil);
@@ -205,7 +206,7 @@
         if (!reservation.commit(pipelineId)) {
             // A destroy or re-create of the id ran since the start began and may have missed the worker.
             so_stop_pipeline_for_replace(pipelineId, worker);
-            RejectTtsError(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "TTS", instanceKey));
+            SoRejectInitError(reject, sherpaonnx::kTtsCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "TTS", instanceKey));
             return;
         }
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] ?: @"" });

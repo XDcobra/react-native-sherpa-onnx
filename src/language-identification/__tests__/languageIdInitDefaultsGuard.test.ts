@@ -157,8 +157,8 @@ describe('language id init: the bridges only convert', () => {
   });
 
   it('every use goes through the native lease registry; no Kotlin gate, no Kotlin instance map', () => {
-    expect(ios).toContain('SlidEngines().reinit(');
-    expect(ios).toContain('SlidEngines().remove(');
+    expect(ios).toMatch(/SoReinitGuarded\(\s*SlidEngines\(\),/);
+    expect(ios).toMatch(/SoRemoveOrReject\([^;]*?\bSlidEngines\(\),/);
     expect(iosLive).toContain('SlidEngines().acquire(');
     expect(jni).toContain('JniInitializeEngine<');
     expect(jni).toContain('JniUnloadEngine(env, g_slid');
