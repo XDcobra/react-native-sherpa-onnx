@@ -27,8 +27,7 @@ export interface AlignmentInitBridge {
  * quantization included) and the custom path validation are the shared native resolve
  * (`ResolveAlignmentInit`), so an alignment engine is checked the same on both platforms.
  * @throws {Error} `ALIGNMENT_MODEL_MISSING` — `modelSource` resolved to an empty directory.
- * @throws {Error} `ALIGNMENT_MODEL_LOAD_FAILED` — the custom `model` path resolved to nothing.
- * @throws {Error} `ALIGNMENT_INVALID_ARGUMENT` — a value has the wrong type, or `provider` is not a valid request.
+ * @throws {Error} `ALIGNMENT_INVALID_ARGUMENT` — the custom `model` path resolved to nothing, a value has the wrong type, or `provider` is not a valid request.
  */
 async function buildAlignmentInitBridgeUnchecked(
   model: AlignmentAccurateModelConfig
@@ -50,7 +49,7 @@ async function buildAlignmentInitBridgeUnchecked(
     const modelPath = paths.model?.trim() ?? '';
     if (!modelPath) {
       throw sdkError(
-        AlignmentErrorCode.MODEL_LOAD_FAILED,
+        AlignmentErrorCode.INVALID_ARGUMENT,
         'Custom alignment model path is missing after validation.'
       );
     }

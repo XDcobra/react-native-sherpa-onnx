@@ -351,10 +351,10 @@ let alignmentInstanceCounter = 0;
  * attempt failed and the last one was not cpu; `error.userInfo` `{ provider, phase: 'init',
  * attempts }`), `ALIGNMENT_INIT_FAILED` (`error.userInfo.attempts`) or `ALIGNMENT_OUT_OF_MEMORY`
  * (`error.userInfo.attempts`).
- * @throws {Error} `ALIGNMENT_INVALID_ARGUMENT` — `options` is malformed, or `model.numThreads` (a whole number >= 1) / `model.provider` is not usable.
+ * @throws {Error} `ALIGNMENT_INVALID_ARGUMENT` — `options` is malformed, or `model.numThreads` (a whole number) / `model.provider` is not usable.
  * @throws {Error} `ALIGNMENT_MODEL_PATH_INVALID` — `model.modelSource` or `model.customConfig` is invalid.
  * @throws {Error} `ALIGNMENT_MODEL_MISSING` — `model.modelSource` resolved to an empty directory.
- * @throws {Error} `ALIGNMENT_MODEL_LOAD_FAILED` — the model folder holds no usable alignment model.
+ * @throws {Error} `ALIGNMENT_INIT_FAILED` — the model folder holds no usable alignment model.
  * @throws {Error} `ALIGNMENT_PROVIDER_FAILED` — see above.
  * @throws {Error} `ALIGNMENT_INIT_FAILED` — the model could not be created.
  * @throws {Error} `ALIGNMENT_OUT_OF_MEMORY` — the process ran out of memory creating the model.
@@ -387,7 +387,7 @@ export async function createAlignment(
   );
   // The pack profile (romanizer) comes from the model folder / file name and the vocabulary the
   // native init detected: one detection, in the init.
-  const hasModel = bridge !== undefined;
+  const hasModel = initResult.hasModel;
   const profile: AlignmentModelProfile | undefined = bridge
     ? await profileWithVocabRomanizer(
         bridge.profileHint,
