@@ -41,7 +41,15 @@ SoInitError SoReinitGuarded(SoEngineRegistry<Engine>& registry, const std::strin
       })) {
     return SoInitErrorOfFailure(failure);
   }
-  return SoRegistryError(status, module, id, loadError());
+  SoInitError error;
+  try {
+    // Only a failed load has a module error to report; nothing may throw past the boundary.
+    error = SoRegistryError(status, module, id,
+                            status == SoRegistryStatus::kLoadFailed ? SoInitError(loadError()) : SoInitError());
+  } catch (...) {
+    error = SoInitError::Of(SoInitErrorKind::kLoad, "", module + " engine load failed");
+  }
+  return error;
 }
 
 /**
