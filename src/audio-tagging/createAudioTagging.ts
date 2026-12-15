@@ -176,7 +176,7 @@ export async function createAudioTagging(
       null
     );
 
-    return normalizeAudioTaggingNativeResult(res, topK ?? 5);
+    return normalizeAudioTaggingNativeResult(res);
   };
 
   return {

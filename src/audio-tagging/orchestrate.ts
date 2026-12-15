@@ -16,7 +16,9 @@ import {
   resolveOfflineSegmentBufferId,
 } from '../segmentbuffer';
 import type { SegmentMeta } from '../segmentbuffer/types';
+import { sdkError } from '../sdkError';
 import {
+  AudioTaggingErrorCode,
   DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY,
   type AudioTaggingEvent,
   type AudioTaggingResult,
@@ -49,9 +51,13 @@ export function spanDurationUs(span: SegmentMeta): number {
   return 0;
 }
 
+/**
+ * The native result of one tag call. `topK` is the effective top-K the engine used (the call's own
+ * or the engine default, read under the compute lease): the native layer always reports it, so a
+ * result without it is a broken native answer, never papered over with a guessed number.
+ */
 export function normalizeAudioTaggingNativeResult(
-  res: AudioTaggingProcessNativeResult | null | undefined,
-  fallbackTopK: number
+  res: AudioTaggingProcessNativeResult | null | undefined
 ): AudioTaggingResult {
   const events: AudioTaggingEvent[] = [];
   const raw = res?.events;
@@ -70,6 +76,12 @@ export function normalizeAudioTaggingNativeResult(
       events.push({ name, index, prob });
     }
   }
+  if (typeof res?.topK !== 'number') {
+    throw sdkError(
+      AudioTaggingErrorCode.TAG_FAILED,
+      'The native audio tagging result carries no effective topK'
+    );
+  }
   const primary = events.length > 0 ? events[0] : undefined;
   return {
     events,
@@ -79,7 +91,7 @@ export function normalizeAudioTaggingNativeResult(
         ? Math.round(res.audioDurationUs)
         : 0,
     elapsedMs: typeof res?.elapsedMs === 'number' ? res.elapsedMs : 0,
-    topK: typeof res?.topK === 'number' ? res.topK : fallbackTopK,
+    topK: res.topK,
   };
 }
 
@@ -108,7 +120,6 @@ export async function runOfflineAudioTaggingSegmentation(
     options?.topK !== undefined && Number.isFinite(options.topK)
       ? options.topK
       : null;
-  const fallbackTopK = topK ?? 5;
   const signal = options?.signal;
 
   throwIfOrchestrationAborted(signal);
@@ -161,7 +172,7 @@ export async function runOfflineAudioTaggingSegmentation(
         span.startSample,
         span.endSample
       );
-      const result = normalizeAudioTaggingNativeResult(nativeRes, fallbackTopK);
+      const result = normalizeAudioTaggingNativeResult(nativeRes);
 
       const event: AudioTaggingSegmentEvent = {
         segmentIndex: i,

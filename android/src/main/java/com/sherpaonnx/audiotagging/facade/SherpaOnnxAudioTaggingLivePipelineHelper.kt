@@ -66,7 +66,7 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
   ) {
     try {
       // The instance first: a blank id or an id without a usable engine is a coded failure.
-      val defaultTopK = audioTaggingHelper.checkInstance(instanceId)
+      audioTaggingHelper.checkInstance(instanceId)
 
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
@@ -105,7 +105,8 @@ internal class SherpaOnnxAudioTaggingLivePipelineHelper(
           } else {
             null
           }
-        val effectiveTopK = (topKOverride ?: defaultTopK).coerceAtLeast(1)
+        // 0 = the start sets none: native takes the engine default under each compute lease.
+        val effectiveTopK = topKOverride?.coerceAtLeast(1) ?: 0
 
         if (!livePipelines.replaceActive(instanceId)) {
           // The old pipeline still runs after the wait: do not run a second one on the same engine.

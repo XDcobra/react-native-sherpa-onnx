@@ -101,9 +101,12 @@ bool PutDouble(JNIEnv* env, jobject map, jmethodID putId, const char* key,
   return true;
 }
 
-/** The result map of a tag call: success, error and codes, the events and the engine's default topK. */
+/**
+ * The result map of a tag call: success, error and codes, the events and the effective topK (the
+ * call's own, or the engine default when the call passed none), read under the compute lease.
+ */
 void PutTagResult(JNIEnv* env, jobject map, jmethodID mapPut, const sherpaonnx::AudioTaggingComputeResult& result,
-                  int32_t defaultTopK) {
+                  int32_t effectiveTopK) {
   sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
   sherpaonnx::PutString(env, map, mapPut, "error", result.error);
   if (!result.success) {
@@ -135,7 +138,7 @@ void PutTagResult(JNIEnv* env, jobject map, jmethodID mapPut, const sherpaonnx::
     env->DeleteLocalRef(list);
   }
 
-  PutInt(env, map, mapPut, "defaultTopK", defaultTopK);
+  PutInt(env, map, mapPut, "topK", effectiveTopK);
 }
 
 }  // namespace
@@ -165,18 +168,12 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeIniti
 }
 
 // The instance first: throws coded AUDIO_TAGGING_INVALID_ARGUMENT / AUDIO_TAGGING_INSTANCE_NOT_FOUND
-// when the id has no usable engine, so the check and the answer are one call. Returns the facts a
-// bridge needs of the engine (the resolved default topK), read under the lease.
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeInstanceInfo(
+// when the id has no usable engine, so the check and the answer are one call. It reports no engine
+// facts: the effective topK comes with every compute result, read under that call's own lease.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCheckInstance(
     JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  AtLease inst = AcquireOrThrow(env, instanceId);
-  if (!inst) return nullptr;
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  PutInt(env, map, mapPut, "defaultTopK", inst->defaultTopK());
-  return map;
+  AcquireOrThrow(env, instanceId);
 }
 
 JNIEXPORT jobject JNICALL
@@ -198,7 +195,7 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   }
   const auto result = inst->compute(pcm.data(), static_cast<int32_t>(pcm.size()),
                                     sampleRate, topKOpt);
-  PutTagResult(env, map, mapPut, result, inst->defaultTopK());
+  PutTagResult(env, map, mapPut, result, topKOpt.value_or(inst->defaultTopK()));
   return map;
 }
 
@@ -215,20 +212,28 @@ Java_com_sherpaonnx_audiotagging_facade_SherpaOnnxAudioTaggingHelper_nativeCompu
   jobject map = NewHashMap(env, &mapPut);
   if (!map) return nullptr;
 
+  std::optional<int32_t> topKOpt;
+  if (topK > 0) {
+    topKOpt = topK;
+  }
+  if (startSample >= 0 && endSampleExclusive <= startSample) {
+    // An empty slice: no events, the effective topK under this lease like any other call.
+    sherpaonnx::AudioTaggingComputeResult empty;
+    empty.success = true;
+    PutTagResult(env, map, mapPut, empty, topKOpt.value_or(inst->defaultTopK()));
+    return map;
+  }
+
   PaOfflineSampleView view;
   // The coded failure of the buffer itself (missing, file changed, bad range).
   if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kAudioTagging, bufferId, startSample, endSampleExclusive, &view)) {
     return nullptr;
   }
 
-  std::optional<int32_t> topKOpt;
-  if (topK > 0) {
-    topKOpt = topK;
-  }
   const auto result = inst->compute(view.count > 0 ? view.data : nullptr,
                                     static_cast<int32_t>(view.count),
                                     view.sampleRate, topKOpt);
-  PutTagResult(env, map, mapPut, result, inst->defaultTopK());
+  PutTagResult(env, map, mapPut, result, topKOpt.value_or(inst->defaultTopK()));
   return map;
 }
 

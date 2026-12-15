@@ -33,14 +33,11 @@ internal class SherpaOnnxAudioTaggingHelper {
 
   /**
    * The instance first: throws [NativeCodedException] (`AUDIO_TAGGING_INVALID_ARGUMENT` for a blank
-   * id, `AUDIO_TAGGING_INSTANCE_NOT_FOUND` for an id without a usable engine). Returns the default
-   * topK the engine resolved at its init (the native side owns it).
+   * id, `AUDIO_TAGGING_INSTANCE_NOT_FOUND` for an id without a usable engine). The effective topK is
+   * never read here: every compute result carries it, read under that call's own lease.
    */
-  internal fun checkInstance(instanceId: String): Int {
-    @Suppress("UNCHECKED_CAST")
-    val info = nativeInstanceInfo(instanceId) as? HashMap<String, Any>
-      ?: throw IllegalStateException("nativeInstanceInfo returned null")
-    return (info["defaultTopK"] as? Number)?.toInt() ?: throw IllegalStateException("defaultTopK missing")
+  internal fun checkInstance(instanceId: String) {
+    nativeCheckInstance(instanceId)
   }
 
   /**
@@ -148,7 +145,7 @@ internal class SherpaOnnxAudioTaggingHelper {
     promise: Promise,
   ) {
     // The instance first (blank id, no usable engine: coded), then the arguments.
-    val defaultTopK = try {
+    try {
       checkInstance(instanceId)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
@@ -182,7 +179,9 @@ internal class SherpaOnnxAudioTaggingHelper {
       return
     }
 
-    val effectiveTopK = (topK?.toInt() ?: defaultTopK).coerceAtLeast(1)
+    // 0 = the call sets none: native takes the engine default under the compute lease and echoes the
+    // effective topK in the result.
+    val requestedTopK = topK?.toInt()?.coerceAtLeast(1) ?: 0
 
     run {
       try {
@@ -200,15 +199,6 @@ internal class SherpaOnnxAudioTaggingHelper {
           val endRaw = kotlin.math.floor(endSample!!).toInt().coerceAtLeast(start)
           end = endRaw.coerceAtMost(audioEntry.numSamples)
           frameCount = (end - start).coerceAtLeast(0)
-          if (frameCount == 0) {
-            val result = Arguments.createMap()
-            result.putArray("events", Arguments.createArray())
-            result.putDouble("audioDurationUs", 0.0)
-            result.putDouble("elapsedMs", 0.0)
-            result.putInt("topK", effectiveTopK)
-            promise.resolve(result)
-            return@run
-          }
           Log.d(
             AudioTaggingErrorCodes.TAG,
             "tagOffline slice instanceId=$instanceId bufferId=$audioBufferId " +
@@ -221,7 +211,7 @@ internal class SherpaOnnxAudioTaggingHelper {
         Log.d(
           AudioTaggingErrorCodes.TAG,
           "tagOffline instanceId=$instanceId bufferId=$audioBufferId " +
-            "sampleRate=$sampleRate numSamples=$frameCount topK=$effectiveTopK",
+            "sampleRate=$sampleRate numSamples=$frameCount topK=$requestedTopK",
         )
 
         // One native lease for the whole buffer read and compute call (coded failure when the engine is gone).
@@ -231,7 +221,7 @@ internal class SherpaOnnxAudioTaggingHelper {
           audioBufferId,
           start,
           end,
-          effectiveTopK,
+          requestedTopK,
         )
           as? HashMap<String, Any>
           ?: throw IllegalStateException("nativeCompute returned null")
@@ -265,7 +255,7 @@ internal class SherpaOnnxAudioTaggingHelper {
         result.putArray("events", eventArray)
         result.putDouble("audioDurationUs", audioDurationUs.toDouble())
         result.putDouble("elapsedMs", elapsedMs)
-        result.putInt("topK", effectiveTopK)
+        result.putInt("topK", (raw["topK"] as? Number)?.toInt() ?: throw IllegalStateException("native result carries no topK"))
         promise.resolve(result)
       } catch (e: NativeCodedException) {
         // The audio buffer itself failed (missing, file changed in place, bad range).
@@ -336,7 +326,7 @@ internal class SherpaOnnxAudioTaggingHelper {
     ): HashMap<String, Any>?
 
     @JvmStatic
-    private external fun nativeInstanceInfo(instanceId: String): HashMap<String, Any>?
+    private external fun nativeCheckInstance(instanceId: String)
 
     @JvmStatic
     private external fun nativeUnload(instanceId: String, quiesce: Runnable)
