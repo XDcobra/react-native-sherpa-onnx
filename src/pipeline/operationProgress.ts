@@ -1,5 +1,6 @@
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import { sdkError } from '../sdkError';
+import { warnCallbackThrew } from '../utils/dispatchSafely';
 import type { SdkError } from '../sdkError';
 
 /**
@@ -53,8 +54,9 @@ export function reportProgress<T>(
   if (!onProgress) return;
   try {
     onProgress(progress);
-  } catch {
-    /* progress callbacks never fail the operation */
+  } catch (error) {
+    // Progress callbacks never fail the operation; a development build says so once per throw.
+    warnCallbackThrew('onProgress', error);
   }
 }
 
@@ -106,10 +108,6 @@ export type WithNativeOperationOptions<TProgress, TResult> = {
   cancel?: (operationId: string) => Promise<unknown> | void;
   /** The native call. Receives the operation id to pass to native code. */
   run: (operationId: string) => Promise<TResult>;
-  /** Default true: reject with the `AbortError` when `signal` is already aborted before `run`. */
-  throwIfAborted?: boolean;
-  /** Extra codes a native cancel rejects with, besides `cancelledCode`. */
-  nativeCancelCodes?: readonly string[];
   /**
    * When `signal` is aborted by the time `run` rejects, reject with the `AbortError` whatever
    * the native error was (for engines whose cancel surfaces as a generic failure).
@@ -135,7 +133,7 @@ export async function withNativeOperation<TProgress, TResult>(
   opts: WithNativeOperationOptions<TProgress, TResult>
 ): Promise<TResult> {
   const { signal, cancelledCode } = opts;
-  if (signal?.aborted && opts.throwIfAborted !== false) {
+  if (signal?.aborted) {
     throw sdkAbortError(cancelledCode);
   }
   const operationId = nextOperationId(opts.prefix);
@@ -166,7 +164,7 @@ export async function withNativeOperation<TProgress, TResult>(
     if (
       !isAbortError(err) &&
       typeof code === 'string' &&
-      (code === cancelledCode || opts.nativeCancelCodes?.includes(code))
+      code === cancelledCode
     ) {
       throw sdkAbortError(
         cancelledCode,

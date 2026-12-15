@@ -83,6 +83,20 @@ describe('cancelNativeOperation', () => {
   });
 });
 
+describe('reportProgress', () => {
+  it('ignores a throwing callback and warns in development', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { reportProgress } = require('../operationProgress');
+    expect(() =>
+      reportProgress(() => {
+        throw new Error('boom');
+      }, 1)
+    ).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+});
+
 describe('withNativeOperation', () => {
   const base = {
     prefix: 'op',
@@ -216,5 +230,49 @@ describe('withNativeOperation', () => {
       })
     ).rejects.toBe(boom);
     expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+
+  describe('abortedSignalWins', () => {
+    const generic = () =>
+      Object.assign(new Error('generic failure'), { code: 'OP_FAILED' });
+
+    it('turns a generic native failure into the AbortError once the signal is aborted', async () => {
+      const controller = new AbortController();
+      const err = await withNativeOperation({
+        ...base,
+        signal: controller.signal,
+        abortedSignalWins: true,
+        run: async () => {
+          controller.abort();
+          throw generic();
+        },
+      }).catch((e: unknown) => e);
+      expect(err).toMatchObject({ name: 'AbortError', code: 'OP_CANCELLED' });
+    });
+
+    it('keeps the native error when the signal is not aborted', async () => {
+      const err = await withNativeOperation({
+        ...base,
+        signal: new AbortController().signal,
+        abortedSignalWins: true,
+        run: async () => {
+          throw generic();
+        },
+      }).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: 'OP_FAILED' });
+    });
+
+    it('keeps the native error without the flag even when the signal is aborted', async () => {
+      const controller = new AbortController();
+      const err = await withNativeOperation({
+        ...base,
+        signal: controller.signal,
+        run: async () => {
+          controller.abort();
+          throw generic();
+        },
+      }).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: 'OP_FAILED' });
+    });
   });
 });
