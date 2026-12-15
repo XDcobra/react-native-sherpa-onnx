@@ -20,6 +20,7 @@ This index maps every user-facing guide to its canonical file. Internal and migr
 | [model-languages.md](./model-languages.md) | Language tables and hints for picker UI / `modelOptions` |
 | [model-licenses.md](./model-licenses.md) | Per-model licence data: `getModelLicenses()`, commercial use, obligations, credit |
 | [execution-providers.md](./execution-providers.md) | CPU, NNAPI, XNNPACK, Core ML, QNN |
+| [engine-lifecycle.md](./engine-lifecycle.md) | Engine init / re-init / destroy rules, busy and not-found codes, cancel at the quiesce step, Android queues and their documented exceptions |
 | [streaming-pipelines-overview.md](./streaming-pipelines-overview.md) | Shared streaming pipeline lifecycle — handles (`stop` / `flush` / …); **live overload vs true streaming** |
 | [native-diagnostics.md](./native-diagnostics.md) | Native crash ring buffer, signal-handler dumps (`SherpaNativeDiag`), snapshot API |
 

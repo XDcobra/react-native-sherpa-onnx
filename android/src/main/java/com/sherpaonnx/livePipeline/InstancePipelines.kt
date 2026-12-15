@@ -16,6 +16,10 @@ import java.util.concurrent.ConcurrentHashMap
  * registered (the rule of common/SoStartReservations.h): the quiesce of a destroy or re-init
  * ([stopActive]) revokes the reservations first, so a start that was on its way stops its own
  * worker instead of surviving the quiesce.
+ *
+ * This is the Kotlin twin of the C++ common/SoStartReservations.h (iOS only): Android live starts are
+ * Kotlin, and a C++ copy would add JNI round-trips to every start for no behaviour win. Parity:
+ * liveStartReservationOrder.test.ts and InstancePipelinesReservationTest (docs/engine-lifecycle.md).
  */
 internal class InstancePipelines {
   private val active = ConcurrentHashMap<String, String>()

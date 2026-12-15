@@ -8850,6 +8850,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  // The speaker embedding manager operations (create, add, remove, search, verify, queries,
+  // destroy) deliberately do not go through [instanceQueues]. A manager is a small named-speaker
+  // table: every call is short, holds its native lease only around the one table operation (never
+  // around an embedding compute) and settles at once. Queueing them under the extractor's key
+  // would make a search wait behind a running extraction; a key of their own would add a thread
+  // hop to calls that take microseconds. Order is kept by the JS side (each call is awaited) and
+  // the shared native registry (a destroy while an operation runs frees the manager when that
+  // operation ends). See docs/engine-lifecycle.md ("Documented queue exceptions").
   override fun createSpeakerEmbeddingManager(
     managerId: String,
     dim: Double,
