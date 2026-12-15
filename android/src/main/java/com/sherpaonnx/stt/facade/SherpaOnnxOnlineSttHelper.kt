@@ -12,7 +12,6 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.errors.NativeCodedException
-import com.sherpaonnx.events.LiveEvents
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.LiveBufKind
@@ -29,7 +28,6 @@ import com.sherpaonnx.livePipeline.withLiveStart
 import com.sherpaonnx.stt.pipeline.SttPipelineWorker
 import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.stt.core.SttPathResolver
-import com.sherpaonnx.text.pipeline.TextSegment
 import com.sherpaonnx.text.pipeline.TextPipelineRegistry
 import java.util.UUID
 
@@ -216,15 +214,6 @@ internal class SherpaOnnxOnlineSttHelper(
             input = lease.liveAudioInput(0, audioInLiveBufferId),
             outputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
             chunkSize = resolvedChunkSize,
-            onSegmentCommitted = { segment, totalSegments ->
-              LiveEvents.emitTextSegmentAppended(
-                context,
-                textOutLiveBufferId,
-                segment,
-                totalSegments,
-                onMainThread = false,
-              )
-            },
           )
 
           var workerStarted = false

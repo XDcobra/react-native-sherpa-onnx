@@ -15,7 +15,6 @@ import com.sherpaonnx.livePipeline.cursorDone
 import com.sherpaonnx.stt.core.SttErrorCodes
 import com.sherpaonnx.stt.facade.SherpaOnnxOnlineSttHelper
 import com.sherpaonnx.text.pipeline.LiveTextEntry
-import com.sherpaonnx.text.pipeline.TextSegment
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
@@ -41,9 +40,9 @@ class SttPipelineWorker internal constructor(
    * worker's thread closes it once it ran.
    */
   private val input: LiveAudioInput,
+  // The buffer commit listener emits the JS segment event for both endpoint and tail commits.
   private val outputEntry: LiveTextEntry,
   private val chunkSize: Int,
-  private val onSegmentCommitted: ((segment: TextSegment, totalSegments: Int) -> Unit)? = null,
 ) : StreamingPipelineWorker {
 
   companion object {
@@ -223,25 +222,13 @@ class SttPipelineWorker internal constructor(
               "__segmentSource" to "segmentation_engine",
               "__segmentCreatedAtMs" to createdAtMs,
             )
-            val segmentIndex = outputEntry.commitSegment(
+            outputEntry.commitSegment(
               text = result.text,
               tokens = result.tokens,
               timestampsUs = result.timestampsUs,
               startTimeUs = result.startTimeUs,
               source = "stt_stream",
               meta = segmentMeta,
-            )
-            onSegmentCommitted?.invoke(
-              TextSegment(
-                text = result.text,
-                tokens = result.tokens,
-                timestampsUs = result.timestampsUs,
-                startTimeUs = result.startTimeUs,
-                source = "stt_stream",
-                segmentIndex = segmentIndex,
-                meta = segmentMeta,
-              ),
-              outputEntry.segmentCount,
             )
             unitsWritten += result.text.length
             outputEntry.writePartial("")
@@ -381,25 +368,13 @@ class SttPipelineWorker internal constructor(
         "__segmentSource" to "segmentation_engine",
         "__segmentCreatedAtMs" to createdAtMs,
       )
-      val segmentIndex = outputEntry.commitSegment(
+      outputEntry.commitSegment(
         text = result.text,
         tokens = result.tokens,
         timestampsUs = result.timestampsUs,
         startTimeUs = result.startTimeUs,
         source = "stt_stream",
         meta = segmentMeta,
-      )
-      onSegmentCommitted?.invoke(
-        TextSegment(
-          text = result.text,
-          tokens = result.tokens,
-          timestampsUs = result.timestampsUs,
-          startTimeUs = result.startTimeUs,
-          source = "stt_stream",
-          segmentIndex = segmentIndex,
-          meta = segmentMeta,
-        ),
-        outputEntry.segmentCount,
       )
       unitsWritten += result.text.length
       outputEntry.writePartial("")
