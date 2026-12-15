@@ -129,6 +129,60 @@ Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeFromBuff
   return map;
 }
 
+// The label run of the offline segments: ONE lease for all spans (like iOS), so a destroy or re-init
+// never lands between two spans and a run never labels half of its spans on one engine and half on
+// another. `starts` / `ends` are the sample ranges (end exclusive); the result is a list with one
+// compute map per span, in order. A failed span ends the loop: its failure map is the last entry.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_slid_facade_SherpaOnnxLanguageIdHelper_nativeComputeSpansFromBuffer(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId, jintArray starts, jintArray ends) {
+  SlidLease inst = AcquireOrThrow(env, instanceId);
+  if (!inst) return nullptr;
+
+  const jsize count = starts != nullptr ? env->GetArrayLength(starts) : 0;
+  if (ends == nullptr || env->GetArrayLength(ends) != count) {
+    sherpaonnx::JniThrowCoded(env, kLanguageIdCodes.invalidArgument, "starts and ends must have the same length");
+    return nullptr;
+  }
+  std::vector<jint> startValues(static_cast<size_t>(count));
+  std::vector<jint> endValues(static_cast<size_t>(count));
+  if (count > 0) {
+    env->GetIntArrayRegion(starts, 0, count, startValues.data());
+    env->GetIntArrayRegion(ends, 0, count, endValues.data());
+  }
+
+  jclass listClass = env->FindClass("java/util/ArrayList");
+  if (!listClass) return nullptr;
+  jmethodID listInit = env->GetMethodID(listClass, "<init>", "()V");
+  jmethodID listAdd = env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z");
+  jobject list = env->NewObject(listClass, listInit);
+  env->DeleteLocalRef(listClass);
+  if (!list) return nullptr;
+
+  for (jsize i = 0; i < count; ++i) {
+    PaOfflineSampleView view;
+    // The coded failure of the buffer itself (missing, file changed, bad range).
+    if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kLanguageId, bufferId, startValues[i], endValues[i],
+                                       &view)) {
+      env->DeleteLocalRef(list);
+      return nullptr;
+    }
+    const auto result = inst->compute(view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
+                                      view.sampleRate);
+    jmethodID mapPut = nullptr;
+    jobject map = NewHashMap(env, &mapPut);
+    if (!map) {
+      env->DeleteLocalRef(list);
+      return nullptr;
+    }
+    PutComputeResult(env, map, mapPut, result);
+    env->CallBooleanMethod(list, listAdd, map);
+    env->DeleteLocalRef(map);
+    if (!result.success) break;
+  }
+  return list;
+}
+
 // Destroy, deferred-free: the id is gone at once (a new use is LANGUAGE_ID_INSTANCE_NOT_FOUND),
 // `quiesce.run()` stops its live pipeline, and the engine is released when its last running use
 // ends (at once when none runs). Never waits, never busy.

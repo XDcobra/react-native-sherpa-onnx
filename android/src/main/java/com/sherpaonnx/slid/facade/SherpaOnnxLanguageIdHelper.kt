@@ -156,6 +156,53 @@ internal class SherpaOnnxLanguageIdHelper {
     }
   }
 
+  /**
+   * The language of every span under ONE native lease (a destroy or re-init never lands between two
+   * spans). A failed span throws like [computeLang]; the earlier spans' languages are dropped.
+   */
+  private fun computeLangs(
+    instanceId: String,
+    bufferId: String,
+    starts: IntArray,
+    ends: IntArray,
+    where: String,
+  ): List<String> {
+    val opId = LanguageIdDebug.nextOpId()
+    LanguageIdDebug.computeEnter(
+      slidIdentity = instanceId.hashCode(),
+      where = where,
+      opId = opId,
+      detail = "instanceId=$instanceId bufferId=$bufferId spans=${starts.size}",
+    )
+    try {
+      @Suppress("UNCHECKED_CAST")
+      val results = nativeComputeSpansFromBuffer(instanceId, bufferId, starts, ends)
+        as? List<HashMap<String, Any>>
+        ?: throw IllegalStateException("nativeComputeSpansFromBuffer returned null")
+      val langs = ArrayList<String>(results.size)
+      for (raw in results) {
+        val success = raw["success"] as? Boolean ?: false
+        if (!success) {
+          ProviderErrors.throwIfProviderFailure(raw)
+          val err = raw["error"] as? String ?: "compute failed"
+          NativeFailures.throwIfOutOfMemory(raw, err)
+          (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
+          throw IllegalStateException(err)
+        }
+        langs.add((raw["lang"] as? String)?.trim().orEmpty())
+      }
+      check(langs.size == starts.size) { "nativeComputeSpansFromBuffer returned ${langs.size} of ${starts.size} spans" }
+      return langs
+    } finally {
+      LanguageIdDebug.computeLeave(
+        slidIdentity = instanceId.hashCode(),
+        where = where,
+        opId = opId,
+        detail = "instanceId=$instanceId",
+      )
+    }
+  }
+
   fun identifyLanguageOffline(
     instanceId: String,
     audioBufferId: String,
@@ -355,6 +402,11 @@ internal class SherpaOnnxLanguageIdHelper {
           return@run
         }
 
+        // One native call labels every span under one lease.
+        val spanStarts = IntArray(speechSpans.size) { speechSpans[it].startSample.coerceAtLeast(0) }
+        val spanEnds = IntArray(speechSpans.size) { speechSpans[it].endSample.coerceAtMost(audioInEntry.numSamples) }
+        val langs = computeLangs(instanceId, audioInId, spanStarts, spanEnds, "offline.label")
+
         val records = ArrayList<SegmentRecord>(speechSpans.size)
         val segmentsArray = Arguments.createArray()
         val switchesArray = Arguments.createArray()
@@ -364,9 +416,7 @@ internal class SherpaOnnxLanguageIdHelper {
 
         for (i in speechSpans.indices) {
           val span = speechSpans[i]
-          val start = span.startSample.coerceAtLeast(0)
-          val end = span.endSample.coerceAtMost(audioInEntry.numSamples)
-          val lang = computeLang(instanceId, audioInId, start, end, sampleRate, "offline.label")
+          val lang = langs[i]
 
           val durationUs = if (span.durationUs > 0L) span.durationUs else {
             SegmentRecord.framesToUs((span.endSample - span.startSample).toLong(), sampleRate)
@@ -507,6 +557,15 @@ internal class SherpaOnnxLanguageIdHelper {
       startSample: Int,
       endSampleExclusive: Int,
     ): HashMap<String, Any>?
+
+    /** One lease for all spans: one compute map per span, a failed span ends the list. */
+    @JvmStatic
+    private external fun nativeComputeSpansFromBuffer(
+      instanceId: String,
+      bufferId: String,
+      starts: IntArray,
+      ends: IntArray,
+    ): List<HashMap<String, Any>>?
 
     @JvmStatic
     private external fun nativeCheckInstance(instanceId: String)

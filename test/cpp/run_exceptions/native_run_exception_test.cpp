@@ -640,6 +640,13 @@ TEST_F(NativeRunExceptionTest, LanguageIdEngineConfigInvariants) {
   std::string error;
   sherpaonnx::LanguageIdEngineConfig c;
   EXPECT_FALSE(sherpaonnx::LanguageIdEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("modelType"), std::string::npos) << error;
+  c.modelType = "whisper";
+  c.tailPaddings = -2;
+  EXPECT_FALSE(sherpaonnx::LanguageIdEngineConfigInvariants(c, &error));
+  EXPECT_NE(error.find("tailPaddings >= -1"), std::string::npos) << error;
+  c.tailPaddings = -1;  // the model's own
+  EXPECT_FALSE(sherpaonnx::LanguageIdEngineConfigInvariants(c, &error));
   EXPECT_NE(error.find("encoder"), std::string::npos) << error;
   c.paths.encoder = "/m/enc.onnx";
   EXPECT_FALSE(sherpaonnx::LanguageIdEngineConfigInvariants(c, &error));

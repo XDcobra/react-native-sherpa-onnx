@@ -53,6 +53,30 @@ TEST(SlidHost, InitRejectsEmptyPaths) {
   EXPECT_FALSE(slid.isInitialized());
 }
 
+TEST(SlidHost, InitRejectsAConfigThatBreaksAnInvariant) {
+  // The engine checks the invariants of a resolved config (never clamps): a config another caller
+  // builds by hand with an unknown kind or a tailPaddings below the "model's own" -1 is refused.
+  sherpaonnx::LanguageIdEngineConfig unknownKind = Cfg("/enc.onnx", "/dec.onnx");
+  unknownKind.modelType = "not-a-kind";
+  std::string error;
+  EXPECT_FALSE(sherpaonnx::LanguageIdEngineConfigInvariants(unknownKind, &error));
+  EXPECT_NE(error.find("modelType"), std::string::npos) << error;
+
+  sherpaonnx::LanguageIdEngineConfig tooLow = Cfg("/enc.onnx", "/dec.onnx");
+  tooLow.tailPaddings = -2;
+  EXPECT_FALSE(sherpaonnx::LanguageIdEngineConfigInvariants(tooLow, &error));
+  EXPECT_NE(error.find("tailPaddings"), std::string::npos) << error;
+
+  sherpaonnx::LanguageIdEngineConfig ok = Cfg("/enc.onnx", "/dec.onnx");
+  ok.tailPaddings = -1;
+  EXPECT_TRUE(sherpaonnx::LanguageIdEngineConfigInvariants(ok, &error)) << error;
+
+  sherpaonnx::SpokenLanguageIdWrapper slid;
+  const auto r = slid.initialize(tooLow);
+  EXPECT_FALSE(r.success);
+  EXPECT_NE(r.error.find("tailPaddings"), std::string::npos) << r.error;
+}
+
 TEST(SlidHost, InitRejectsMissingFiles) {
   sherpaonnx::SpokenLanguageIdWrapper slid;
   const auto r = slid.initialize(Cfg("/no/such/encoder.onnx", "/no/such/decoder.onnx"));

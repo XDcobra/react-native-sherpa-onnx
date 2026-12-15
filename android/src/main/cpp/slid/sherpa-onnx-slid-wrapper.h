@@ -55,8 +55,8 @@ struct LanguageIdEngineConfig {
 };
 
 /**
- * True when `config` holds every invariant initialize() needs (the encoder and decoder paths,
- * numThreads >= 1, a provider); else false with `*error` naming the broken one.
+ * True when `config` holds every invariant initialize() needs (a known model kind, tailPaddings
+ * >= -1 (-1 = the model's own), the encoder and decoder paths, numThreads >= 1, a provider); else false with `*error` naming the broken one.
  */
 bool LanguageIdEngineConfigInvariants(const LanguageIdEngineConfig& config, std::string* error);
 

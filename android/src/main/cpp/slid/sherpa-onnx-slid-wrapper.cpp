@@ -34,7 +34,9 @@ namespace sherpaonnx {
 
 bool LanguageIdEngineConfigInvariants(const LanguageIdEngineConfig& config, std::string* error) {
   const char* broken = nullptr;
-  if (config.paths.encoder.empty()) broken = "an encoder path";
+  if (ParseLanguageIdModelType(config.modelType) == LanguageIdModelKind::kUnknown) broken = "a known modelType";
+  else if (config.tailPaddings < -1) broken = "tailPaddings >= -1";
+  else if (config.paths.encoder.empty()) broken = "an encoder path";
   else if (config.paths.decoder.empty()) broken = "a decoder path";
   else if (config.numThreads < 1) broken = "numThreads >= 1";
   else if (config.provider.empty()) broken = "a provider";
