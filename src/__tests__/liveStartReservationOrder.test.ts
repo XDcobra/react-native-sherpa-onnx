@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '..', '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 
 type IosSite = { file: string; selector: string };
-type KotlinSite = { file: string; fn: string };
+type KotlinSite = { file: string; fn: string; commitFn?: string };
 
 const IOS: IosSite[] = [
   {
@@ -64,6 +64,14 @@ const IOS: IosSite[] = [
     file: 'ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm',
     selector: 'startKwsPipeline',
   },
+  {
+    file: 'ios/vad/bridge/SherpaOnnx+VAD.mm',
+    selector: 'startVadPipeline',
+  },
+  {
+    file: 'ios/stt/bridge/SherpaOnnx+OnlineSTT.mm',
+    selector: 'startSttPipeline',
+  },
 ];
 
 const J = 'android/src/main/java/com/sherpaonnx';
@@ -112,6 +120,19 @@ const KOTLIN: KotlinSite[] = [
     file: `${J}/kws/facade/SherpaOnnxKwsHelper.kt`,
     fn: 'startKwsPipeline',
   },
+  {
+    file: `${J}/vad/facade/SherpaOnnxVadHelper.kt`,
+    fn: 'startVadPipeline',
+  },
+  {
+    file: `${J}/stt/facade/SherpaOnnxOnlineSttHelper.kt`,
+    fn: 'startSttPipeline',
+  },
+  {
+    file: `${J}/tts/core/SherpaOnnxTtsCoordinator.kt`,
+    fn: 'startTtsOfflineLivePipeline',
+    commitFn: 'startTtsOfflineLiveWorker',
+  },
 ];
 
 const strip = (src: string) => src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '');
@@ -143,7 +164,7 @@ describe('live pipeline starts reserve before they lease and commit instead of t
     );
   });
 
-  it.each(KOTLIN)('Kotlin $file $fn', ({ file, fn }) => {
+  it.each(KOTLIN)('Kotlin $file $fn', ({ file, fn, commitFn }) => {
     const src = strip(read(file));
     // The public function reserves and hands the reservation to the private one.
     const wrapper = new RegExp(
@@ -152,7 +173,9 @@ describe('live pipeline starts reserve before they lease and commit instead of t
     expect(src).toMatch(wrapper);
     const implAt = src.search(
       new RegExp(
-        `private fun ${fn}\\(\\s*reservation: InstancePipelines\\.Reservation,`
+        `private fun ${
+          commitFn ?? fn
+        }\\(\\s*reservation: InstancePipelines\\.Reservation,`
       )
     );
     expect(implAt).toBeGreaterThanOrEqual(0);

@@ -70,7 +70,7 @@ describe('busy policy of the pipeline starters', () => {
     [
       J + 'vad/facade/SherpaOnnxVadHelper.kt',
       'promise.withLiveStart(',
-      'ActivePipelineStop.stopForReplace(instanceId, instancePipeline)',
+      'livePipelines.replaceActive(instanceId)',
     ],
     [
       J + 'diarization/facade/SherpaOnnxDiarizationHelper.kt',
