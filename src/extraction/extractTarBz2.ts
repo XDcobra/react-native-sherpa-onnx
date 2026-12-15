@@ -5,6 +5,10 @@ import {
 } from '../download/sources/errors';
 import { DeviceEventEmitter } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
+import {
+  cancelNativeOperation,
+  reportProgress,
+} from '../pipeline/operationProgress';
 import type { ExtractNotificationArgs, ExtractResult } from './types';
 
 export type ExtractProgressEvent = {
@@ -62,19 +66,14 @@ export async function extractTarBz2(
           return;
         }
         const safePercent = Math.max(0, Math.min(100, event.percent));
-        onProgress({ ...event, percent: safePercent });
+        reportProgress(onProgress, { ...event, percent: safePercent });
       }
     );
   }
 
   if (signal) {
-    const onAbort = () => {
-      try {
-        SherpaOnnx.cancelExtraction(operationId);
-      } catch {
-        // Ignore cancel errors to avoid crashing on abort.
-      }
-    };
+    const onAbort = () =>
+      cancelNativeOperation(() => SherpaOnnx.cancelExtraction(operationId));
     signal.addEventListener('abort', onAbort);
     removeAbortListener = () => signal.removeEventListener('abort', onAbort);
   }

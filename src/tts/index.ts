@@ -60,16 +60,15 @@ import type {
   OfflineAudioBufferRef,
   OfflineBufferHandle,
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
 } from '../audiobuffer/types';
 import type {
   OfflineTextBufferRef,
   OfflineTextBufferHandle,
   LiveTextBufferIdSource,
-  LiveTextBufferRef,
 } from '../textbuffer/types';
 import { runOfflineTtsPipeline } from './orchestrate';
-import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
+import { isCancellationError } from '../pipeline/cancellation';
+import { sdkAbortError } from '../pipeline/operationProgress';
 import {
   createTtsProgressEmitter,
   synthesizeTtsWithProgress,
@@ -86,36 +85,10 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
+import { DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 const nextTtsInstanceId = createInstanceIdFactory('tts');
-
-function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function isLiveTextSource(buffer: unknown): buffer is LiveTextBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('txt_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveTextBufferRef).info === 'object' &&
-    (buffer as LiveTextBufferRef).info?.kind === 'liveTextBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
 
 function toNativeOfflineLivePipelineOptions(
   options: TtsLivePipelineOptions
@@ -158,6 +131,41 @@ function toNativeOfflineLivePipelineOptions(
 }
 
 const warnedNoFrontendModelDirs = new Set<string>();
+
+/**
+ * One cancel shape for `synthesize`: a stop through `signal`, a native cancel (a destroy or a
+ * re-create of the instance during the run) and the orchestrator's cancel all reject with
+ * `TTS_CANCELLED` and `name: 'AbortError'`.
+ */
+function withTtsCancelShape<A extends unknown[], R>(
+  fn: (...args: A) => Promise<R>
+): (...args: A) => Promise<R> {
+  return async (...args: A) => {
+    try {
+      return await fn(...args);
+    } catch (err) {
+      if (
+        isCancellationError(err) ||
+        (err as { code?: unknown } | null)?.code === TtsErrorCode.CANCELLED
+      ) {
+        const alreadyShaped =
+          (err as { code?: unknown }).code === TtsErrorCode.CANCELLED &&
+          (err as { name?: unknown }).name === 'AbortError';
+        if (!alreadyShaped) {
+          throw sdkAbortError(
+            TtsErrorCode.CANCELLED,
+            (err as { code?: unknown }).code === TtsErrorCode.CANCELLED &&
+              err instanceof Error
+              ? err.message
+              : undefined,
+            err
+          );
+        }
+      }
+      throw err;
+    }
+  };
+}
 
 /** Dev-only hint, once per model folder and process. */
 function warnNoTextFrontendOnce(instanceId: string, modelDir: string): void {
@@ -570,16 +578,14 @@ export async function createTts(
         featureName: 'offline TTS',
         domain: 'text',
         supportsManual: false,
-        defaultPolicy: {
-          evaluator: 'text_synthetic_auto',
-          sentenceBoundary: true,
-          maxLengthChars: 500,
-        },
+        defaultPolicy: DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY,
         errorCode: 'SEGMENTATION_POLICY_INVALID',
       });
 
       if (segmentation.mode === 'off') {
-        throwIfOrchestrationAborted(batchOpts?.signal);
+        if (batchOpts?.signal?.aborted) {
+          throw sdkAbortError(TtsErrorCode.CANCELLED);
+        }
         const emit = createTtsProgressEmitter(
           batchOpts?.onProgress,
           startedAtMs
@@ -758,6 +764,12 @@ export async function createTts(
     },
   };
 
+  const rawSynthesize = engine.synthesize.bind(engine) as (
+    ...args: unknown[]
+  ) => Promise<unknown>;
+  engine.synthesize = withTtsCancelShape(
+    rawSynthesize
+  ) as TtsEngine['synthesize'];
   return engine;
 }
 

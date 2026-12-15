@@ -54,6 +54,7 @@ import type {
   AsrMediatedAnchor,
   AsrMediatedAnchorJob,
 } from './types';
+import { samplesToUs } from '../../pipeline/time';
 
 function asOfflineTextBufferInfo(
   info: unknown,
@@ -316,9 +317,7 @@ function toAggregatedSegments(
     );
     const durationUs =
       anchor.sampleRate > 0
-        ? Math.round(
-            ((endSample - startSample) * 1_000_000) / anchor.sampleRate
-          )
+        ? samplesToUs(endSample - startSample, anchor.sampleRate)
         : 0;
 
     return {
@@ -501,7 +500,7 @@ export async function runAccurateAsrMediated(
 
       const currentSegmentDurationUs =
         job.anchor.sampleRate > 0
-          ? Math.round((frameCount * 1_000_000) / job.anchor.sampleRate)
+          ? samplesToUs(frameCount, job.anchor.sampleRate)
           : 0;
 
       progressSession.emitStep(

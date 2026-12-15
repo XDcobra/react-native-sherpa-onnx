@@ -50,13 +50,13 @@ import { createStt, sttSupportsHotwords } from 'react-native-sherpa-onnx/stt';
 const stt = await createStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/sherpa-onnx-streaming-zipformer-en' },
   modelType: 'transducer',
-  hotwordsFile: '/path/to/hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/path/to/hotwords.txt' },
   hotwordsScore: 2.0,
 });
 
 // Update hotwords at runtime
 await stt.setConfig({
-  hotwordsFile: '/path/to/updated-hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/path/to/updated-hotwords.txt' },
   hotwordsScore: 1.5,
 });
 ```
@@ -99,7 +99,7 @@ Pass these in `createStt()` (or `createStreamingStt()`):
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `hotwordsFile` | `FileSource` (`createStt`) / `string` (`createStreamingStt`) | — | Hotwords text file |
+| `hotwordsFile` | `FileSource` (`createStt`, `createStreamingStt`, `setConfig`) | — | Hotwords text file |
 | `hotwordsScore` | `number` | `1.5` | Global boost score (higher = stronger bias) |
 | `modelingUnit` | `'cjkchar' \| 'bpe' \| 'cjkchar+bpe'` | from the model when hotwords are set (see below) | How hotword phrases are split into model tokens; see [Modeling Unit & BPE Vocab](#modeling-unit--bpe-vocab) |
 | `bpeVocab` | `FileSource` | — | BPE vocab file; needed when `modelingUnit` includes `'bpe'` unless the model directory has a `bpe.vocab` |
@@ -114,12 +114,12 @@ Update hotwords without recreating the engine:
 
 ```typescript
 await stt.setConfig({
-  hotwordsFile: '/new/path/hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/new/path/hotwords.txt' },
   hotwordsScore: 2.0,
 });
 ```
 
-Both `hotwordsFile` and `hotwordsScore` can be set independently via `setConfig()`.
+Both `hotwordsFile` and `hotwordsScore` can be set independently via `setConfig()`. `hotwordsFile`, `ruleFsts` and `ruleFars` take a `FileSource` there too; a plain string path rejects with `STT_INVALID_ARGUMENT` naming the option.
 
 ---
 
@@ -231,7 +231,7 @@ const streaming = await createStreamingStt({
   modelSource: { kind: 'fs', path: '/path/to/streaming-zipformer-en' },
   modelType: 'transducer',
   decodingMethod: 'modified_beam_search',
-  hotwordsFile: '/path/to/hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/path/to/hotwords.txt' },
   modelingUnit: 'bpe', // bpe.vocab is picked up from the model directory
 });
 ```
@@ -274,7 +274,7 @@ import {
 const recognizer = await createStreamingStt({
   modelSource: { kind: 'app', base: 'apkAsset', path: 'models/streaming-zipformer-en' },
   modelType: 'transducer',
-  hotwordsFile: '/path/to/hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/path/to/hotwords.txt' },
   hotwordsScore: 2.0,
 });
 
@@ -321,11 +321,11 @@ import RNFS from 'react-native-fs';
 const hotwordsPath = `${RNFS.CachesDirectoryPath}/session-hotwords.txt`;
 await RNFS.writeFile(hotwordsPath, 'customer name :3.0\nproduct code :2.5\n');
 
-await stt.setConfig({ hotwordsFile: hotwordsPath, hotwordsScore: 2.0 });
+await stt.setConfig({ hotwordsFile: { kind: 'fs', path: hotwordsPath }, hotwordsScore: 2.0 });
 
 // After session, update for next context
 await RNFS.writeFile(hotwordsPath, 'different context :3.0\n');
-await stt.setConfig({ hotwordsFile: hotwordsPath });
+await stt.setConfig({ hotwordsFile: { kind: 'fs', path: hotwordsPath } });
 ```
 
 ---
@@ -375,7 +375,7 @@ const stt = await createStt({
   modelSource: { kind: 'fs', path: modelDir },
   modelType: 'auto',
   ...(supportsHotwords
-    ? { hotwordsFile: '/path/to/hotwords.txt', hotwordsScore: 1.8 }
+    ? { hotwordsFile: { kind: 'fs', path: '/path/to/hotwords.txt' }, hotwordsScore: 1.8 }
     : {}),
 });
 ```
@@ -387,12 +387,12 @@ const stt = await createStt({
 
 ```ts
 await stt.setConfig({
-  hotwordsFile: '/tmp/session-hotwords.txt',
+  hotwordsFile: { kind: 'fs', path: '/tmp/session-hotwords.txt' },
   hotwordsScore: 2.0,
 });
 
 await stt.setConfig({
-  hotwordsFile: '/tmp/session-hotwords-updated.txt',
+  hotwordsFile: { kind: 'fs', path: '/tmp/session-hotwords-updated.txt' },
 });
 ```
 

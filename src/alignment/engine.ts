@@ -1,6 +1,5 @@
 import { createEngineLifecycle } from '../engine/engineLifecycle';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import type { FileSource } from '../fileio/types';
 import {
   assertAlignmentCustomConfig,
   AlignmentErrorCode,
@@ -25,41 +24,14 @@ import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import { sdkError } from '../sdkError';
+import { isValidFileSource } from '../fileio/isFileSource';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 const MODES = new Set(['proportional', 'estimated', 'accurate', 'vad']);
 const GRANULARITIES = new Set(['sentence', 'word', 'character']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value != null;
-}
-
-function isFileSource(value: unknown): value is FileSource {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const kind = value.kind;
-  if (kind === 'fs') {
-    return typeof value.path === 'string' && value.path.trim().length > 0;
-  }
-  if (kind === 'app') {
-    return (
-      typeof value.base === 'string' &&
-      typeof value.path === 'string' &&
-      value.path.trim().length > 0
-    );
-  }
-  if (kind === 'contentUri' || kind === 'securityScoped') {
-    return typeof value.uri === 'string' && value.uri.trim().length > 0;
-  }
-  if (kind === 'pad') {
-    return (
-      typeof value.packName === 'string' &&
-      value.packName.trim().length > 0 &&
-      typeof value.path === 'string' &&
-      value.path.trim().length > 0
-    );
-  }
-  return false;
 }
 
 function validateGranularity(
@@ -117,7 +89,7 @@ function validateModelOptions(
         error instanceof Error ? error.message : String(error)
       );
     }
-  } else if (!isFileSource(model.modelSource)) {
+  } else if (!isValidFileSource(model.modelSource)) {
     throw sdkError(
       'ALIGNMENT_MODEL_PATH_INVALID',
       'The alignment model requires modelSource: FileSource.'
@@ -241,15 +213,11 @@ function validateAlignTextToAudioOptions(
     );
   }
 
-  if (
-    options.onProgress !== undefined &&
-    typeof options.onProgress !== 'function'
-  ) {
-    throw sdkError(
-      'ALIGNMENT_INVALID_ARGUMENT',
-      'options.onProgress must be a function when provided.'
-    );
-  }
+  assertCallbackOption(
+    options.onProgress,
+    'ALIGNMENT_INVALID_ARGUMENT',
+    'options.onProgress'
+  );
 
   validateGranularity(mode, options.granularity);
 

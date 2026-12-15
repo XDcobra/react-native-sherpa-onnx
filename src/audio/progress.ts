@@ -30,6 +30,10 @@ function finiteNonNegative(value: unknown): number {
  * frames written so far as both `framesProcessed` and `totalFramesEstimate`.
  */
 export interface AudioSaveProgressForwarder {
+  /** The event to forward for a raw native event, or null when it is dropped. */
+  map(rawEvent: unknown): AudioSaveProgressEvent | null;
+  /** The final `finalize` event when the native one has not arrived yet, else null. */
+  finish(): AudioSaveProgressEvent | null;
   handle(rawEvent: unknown): void;
   complete(): void;
 }
@@ -43,11 +47,15 @@ export function createAudioSaveProgressForwarder(
   let lastFrames = -1;
   let finalized = false;
 
-  const forward = (event: AudioSaveProgressEvent) => {
+  const accept = (event: AudioSaveProgressEvent): AudioSaveProgressEvent => {
     lastRank = PHASE_RANK[event.phase];
     lastPercent = event.percent;
     lastFrames = event.framesProcessed;
     if (event.phase === 'finalize') finalized = true;
+    return event;
+  };
+  const forward = (event: AudioSaveProgressEvent | null) => {
+    if (!event) return;
     try {
       onProgress(event);
     } catch {
@@ -55,45 +63,50 @@ export function createAudioSaveProgressForwarder(
     }
   };
 
+  const map = (rawEvent: unknown): AudioSaveProgressEvent | null => {
+    if (finalized || typeof rawEvent !== 'object' || rawEvent === null) {
+      return null;
+    }
+    const raw = rawEvent as Record<string, unknown>;
+    if (raw.operationId !== operationId) return null;
+    const phase = raw.phase as AudioSaveProgressEvent['phase'];
+    if (typeof phase !== 'string' || !(phase in PHASE_RANK)) return null;
+
+    const rank = PHASE_RANK[phase];
+    const framesProcessed = finiteNonNegative(raw.framesProcessed);
+    const totalFramesEstimate = finiteNonNegative(raw.totalFramesEstimate);
+    const percent = Math.min(100, finiteNonNegative(raw.percent));
+
+    if (rank < lastRank) return null;
+    if (rank === lastRank) {
+      if (percent < lastPercent) return null;
+      if (percent === lastPercent && framesProcessed <= lastFrames) return null;
+    }
+    return accept({
+      operationId,
+      phase,
+      framesProcessed,
+      totalFramesEstimate,
+      percent,
+    });
+  };
+
+  const finish = (): AudioSaveProgressEvent | null => {
+    if (finalized) return null;
+    const frames = Math.max(0, lastFrames);
+    return accept({
+      operationId,
+      phase: 'finalize',
+      framesProcessed: frames,
+      totalFramesEstimate: frames,
+      percent: 100,
+    });
+  };
+
   return {
-    handle(rawEvent: unknown) {
-      if (finalized || typeof rawEvent !== 'object' || rawEvent === null) {
-        return;
-      }
-      const raw = rawEvent as Record<string, unknown>;
-      if (raw.operationId !== operationId) return;
-      const phase = raw.phase as AudioSaveProgressEvent['phase'];
-      if (typeof phase !== 'string' || !(phase in PHASE_RANK)) return;
-
-      const rank = PHASE_RANK[phase];
-      const framesProcessed = finiteNonNegative(raw.framesProcessed);
-      const totalFramesEstimate = finiteNonNegative(raw.totalFramesEstimate);
-      const percent = Math.min(100, finiteNonNegative(raw.percent));
-
-      if (rank < lastRank) return;
-      if (rank === lastRank) {
-        if (percent < lastPercent) return;
-        if (percent === lastPercent && framesProcessed <= lastFrames) return;
-      }
-      forward({
-        operationId,
-        phase,
-        framesProcessed,
-        totalFramesEstimate,
-        percent,
-      });
-    },
-
-    complete() {
-      if (finalized) return;
-      const frames = Math.max(0, lastFrames);
-      forward({
-        operationId,
-        phase: 'finalize',
-        framesProcessed: frames,
-        totalFramesEstimate: frames,
-        percent: 100,
-      });
-    },
+    map,
+    finish,
+    handle: (rawEvent) => forward(map(rawEvent)),
+    complete: () => forward(finish()),
   };
 }

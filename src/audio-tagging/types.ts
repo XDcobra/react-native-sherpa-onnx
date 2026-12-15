@@ -22,6 +22,7 @@ import type {
   ProviderAttempt,
   ProviderRequest,
 } from '../provider';
+import { DEFAULT_SHORT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 export type AudioTaggingConcreteModelType = 'ced' | 'zipformer';
 
@@ -33,14 +34,8 @@ export const AUDIO_TAGGING_MODEL_TYPES: readonly AudioTaggingModelType[] = [
   'auto',
 ] as const;
 
-export const DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY: SegmentationPolicy = {
-  evaluator: 'speech_energy_silence',
-  silenceThresholdMs: 500,
-  energyThresholdDb: -40,
-  minSegmentMs: 1500,
-  maxSegmentMs: 25000,
-  hangoverMs: 300,
-};
+export const DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY: SegmentationPolicy =
+  DEFAULT_SHORT_SPEECH_SEGMENTATION_POLICY;
 
 /**
  * Live OfflineLive workers skip spans shorter than this (Android/iOS).

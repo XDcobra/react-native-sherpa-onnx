@@ -184,11 +184,15 @@ describe('computeAudioPeaks request', () => {
     // The native side finished anyway: the result is destroyed, the call rejects.
     await expect(pending).rejects.toMatchObject({
       code: 'AUDIO_PEAKS_CANCELLED',
+      name: 'AbortError',
     });
     expect(native.destroyAudioPeaks).toHaveBeenCalledWith(reply().peaksId);
     await expect(
       computeAudioPeaks({ buffer: OFF }, { bucketUs: 1000, signal: ctl.signal })
-    ).rejects.toMatchObject({ code: 'AUDIO_PEAKS_CANCELLED' });
+    ).rejects.toMatchObject({
+      code: 'AUDIO_PEAKS_CANCELLED',
+      name: 'AbortError',
+    });
   });
 });
 

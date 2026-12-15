@@ -2,7 +2,6 @@ import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type {
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
   PipelineAudioBufferIdSource,
 } from '../audiobuffer/types';
 import { validateLiveOfflinePipelineOptions } from '../livePipeline';
@@ -20,7 +19,6 @@ import {
 } from '../segmentbuffer';
 import type {
   LiveSegmentBufferIdSource,
-  LiveSegmentBufferRef,
   LiveSegmentBufferSegmentAppendedEvent,
   SegmentMeta,
   SpeakerIdentificationSpeechSegmentPayload,
@@ -36,6 +34,11 @@ import type {
   SpeakerIdentificationLiveLabelOptions,
 } from './types';
 import { sdkError } from '../sdkError';
+import {
+  isLiveAudioSource,
+  isLiveSegmentSource,
+} from '../livePipeline/sources';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 const DEFAULT_THRESHOLD = 0.5;
 
@@ -49,44 +52,11 @@ function resolveThreshold(
 function assertLiveLabelOptions(
   options: SpeakerIdentificationLiveLabelOptions
 ): void {
-  if (options?.onLabeled != null && typeof options.onLabeled !== 'function') {
-    throw sdkError(
-      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
-      'options.onLabeled must be a function'
-    );
-  }
-}
-
-export function isLiveAudioSource(
-  buffer: unknown
-): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-export function isLiveSegmentSource(
-  buffer: unknown
-): buffer is LiveSegmentBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('seg_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveSegmentBufferRef).info === 'object' &&
-    (buffer as LiveSegmentBufferRef).info?.kind === 'liveSegmentBuffer'
-  ) {
-    return true;
-  }
-  return false;
+  assertCallbackOption(
+    options?.onLabeled,
+    'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+    'options.onLabeled'
+  );
 }
 
 function mapAppendedEventToLabeled(

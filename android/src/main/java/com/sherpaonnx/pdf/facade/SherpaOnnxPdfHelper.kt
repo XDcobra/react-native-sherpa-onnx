@@ -9,6 +9,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.bridge.JniWritables
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.fileio.FileIOHelper
 import com.sherpaonnx.fileio.SeekableOpenedSource
 import com.sherpaonnx.pdf.PdfNative
@@ -38,6 +39,9 @@ class SherpaOnnxPdfHelper(
     executor.execute {
       try {
         doExtract(source, textOutBufferId, options, promise)
+      } catch (e: NativeCodedException) {
+        Log.e(TAG, "extractPdfTextLayer failed", e)
+        promise.reject(e.code, e.message, e)
       } catch (e: Exception) {
         Log.e(TAG, "extractPdfTextLayer failed", e)
         promise.reject(ERR_INTERNAL, e.message, e)
@@ -125,7 +129,7 @@ class SherpaOnnxPdfHelper(
     result.putInt("pagesWithText", (raw["pagesWithText"] as? Number)?.toInt() ?: 0)
     result.putInt("utf16Length", (raw["utf16Length"] as? Number)?.toInt() ?: 0)
     result.putInt("spatialSpanCount", (raw["spatialSpanCount"] as? Number)?.toInt() ?: 0)
-    (raw["structure"] as? Map<*, *>)?.let { result.putMap("structure", JniWritables.map(it)) }
+    (raw["structure"] as? Map<*, *>)?.let { result.putMap("structure", JniWritables.map(it, ERR_INTERNAL)) }
     Log.i(
       TAG,
       "extract ok pages=${raw["pageCount"]} withText=${raw["pagesWithText"]} " +

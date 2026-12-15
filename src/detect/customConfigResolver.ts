@@ -2,19 +2,12 @@ import type { FileSource } from '../fileio/types';
 import { sdkError } from '../sdkError';
 import { resolveModelFileSources } from './resolveModelInput';
 import { customModelPathFieldKeys } from './customModelPathRequirements';
+import { isFileSource } from '../fileio/isFileSource';
 import {
   getCustomModelPathRequirements,
   validateCustomModelPaths,
   type CustomModelPathCategory,
 } from './validateCustomModelPaths';
-
-export function isFileSource(value: unknown): value is FileSource {
-  if (typeof value !== 'object' || value === null || !('kind' in value)) {
-    return false;
-  }
-  const kind = (value as { kind?: unknown }).kind;
-  return typeof kind === 'string';
-}
 
 export function createInvalidArgumentError(
   errorCode: string,
@@ -92,3 +85,5 @@ export async function resolveCustomModelConfigPaths(args: {
 
   return resolvedPaths;
 }
+
+export { isFileSource };

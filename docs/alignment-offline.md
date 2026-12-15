@@ -600,7 +600,7 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `ALIGNMENT_LINKER_FAILED` | Building the segment link map of an accurate alignment failed. |
 | `ALIGNMENT_LINKER_INPUT_INVALID` | The linker input is invalid (for example an anchor segment buffer without a speech segment). |
 | `ALIGNMENT_MODEL_LOAD_FAILED` | `resolveAlignmentOnnxPath`: the custom model path is missing after validation, or the model folder holds no usable model. `createAlignment` never rejects with it (see `ALIGNMENT_INIT_FAILED`). |
-| `ALIGNMENT_MODEL_PATH_INVALID` | The custom model path or `modelType` is invalid (a custom model needs `modelType: 'wav2vec2'`). |
+| `ALIGNMENT_MODEL_PATH_INVALID` | The custom model path or `modelType` is invalid (a custom model needs `modelType: 'wav2vec2'`), or `model.modelSource` is not a valid concrete `FileSource`: a known kind with its required fields (`fs` and `app` a non-empty `path`, `app` a known `base`, `contentUri` / `securityScoped` a non-empty `uri`, `pad` a `packName` and a `path`); `kind: 'auto'` is rejected. |
 | `ALIGNMENT_NATIVE_ACCURATE_FAILED` | The native accurate-alignment call failed (for example a null argument). |
 
 ## Use case examples

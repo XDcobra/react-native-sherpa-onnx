@@ -43,12 +43,18 @@ import type { SegmentLinkMapRef } from '../segment/segment-link';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { PartLabelInfo, PartTokenInfo } from './segmentTokens';
 import {
-  isOrchestrationCancelledError,
+  isCancellationError,
   throwIfOrchestrationAborted,
 } from './cancellation';
+import { nextOperationId } from './operationProgress';
 import { AudioTimelineWriter } from './audioTimeline';
 import type { AudioTimelineFill } from './audioTimeline';
 import { sdkError } from '../sdkError';
+import { framesToUs, usToFrames } from './time';
+import {
+  DEFAULT_LIVE_SPEECH_SEGMENTATION_POLICY,
+  DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY,
+} from '../segment/defaultPolicies';
 
 export {
   OrchestrationErrorCode,
@@ -320,26 +326,8 @@ type SessionState =
   | 'done'
   | 'failed';
 
-let sessionCounter = 0;
-
-const DEFAULT_TEXT_SEGMENTATION_POLICY: SegmentationPolicy = {
-  evaluator: 'text_synthetic_auto',
-  sentenceBoundary: true,
-  maxLengthChars: 500,
-};
-
-const DEFAULT_SPEECH_SEGMENTATION_POLICY: SegmentationPolicy = {
-  evaluator: 'speech_energy_silence',
-  silenceThresholdMs: 500,
-  energyThresholdDb: -40,
-  minSegmentMs: 1000,
-  maxSegmentMs: 30000,
-  hangoverMs: 300,
-};
-
 function nextSessionId(prefix: string): string {
-  sessionCounter += 1;
-  return `${prefix}_${Date.now()}_${sessionCounter}`;
+  return nextOperationId(prefix);
 }
 
 class OrchestrationSession {
@@ -497,11 +485,6 @@ async function resolveOfflineTextSegmentInput(
 
 type SegmentTimeRange = { startUs: number; endUs: number };
 
-/** Frames at `sampleRate` -> µs (whole µs). */
-function framesToUs(frames: number, sampleRate: number): number {
-  return sampleRate > 0 ? Math.round((frames * 1_000_000) / sampleRate) : 0;
-}
-
 function reportProgress(
   session: OrchestrationSession,
   config: OrchestrationConfig,
@@ -631,7 +614,7 @@ async function collectSpeechSegments(
 
   await segmentOfflineBuffer(
     input,
-    config.segmentation?.policy ?? DEFAULT_SPEECH_SEGMENTATION_POLICY
+    config.segmentation?.policy ?? DEFAULT_LIVE_SPEECH_SEGMENTATION_POLICY
   );
 
   const segments = await getSegments(input);
@@ -670,7 +653,7 @@ async function collectTextSegments(
 
   await segmentOfflineBuffer(
     input,
-    config.segmentation?.policy ?? DEFAULT_TEXT_SEGMENTATION_POLICY
+    config.segmentation?.policy ?? DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY
   );
 
   const segments = await getSegments(input);
@@ -837,7 +820,7 @@ function normalizePreserveTiming(
   }
   return {
     fill,
-    crossfadeFrames: Math.round((crossfadeUs * sampleRate) / 1_000_000),
+    crossfadeFrames: usToFrames(crossfadeUs, sampleRate),
   };
 }
 
@@ -1153,7 +1136,7 @@ async function runOfflineAudioSegmentLoop(
           session.addCompletedSegment();
           completed = true;
         } catch (err) {
-          if (isOrchestrationCancelledError(err)) throw err;
+          if (isCancellationError(err)) throw err;
           const error = formatError(err);
           const code = errorCodeField(err);
           session.markRecovering();
@@ -1305,7 +1288,7 @@ async function runOfflineAudioSegmentLoop(
     if (accumulators.length > 0) {
       await releaseLiveAudioAccumulators(accumulators);
     }
-    if (isOrchestrationCancelledError(err)) {
+    if (isCancellationError(err)) {
       throw err;
     }
 
@@ -1523,7 +1506,7 @@ export async function runOfflineTextPipeline(
             completed = true;
           }
         } catch (err) {
-          if (isOrchestrationCancelledError(err)) throw err;
+          if (isCancellationError(err)) throw err;
           const error = formatError(err);
           const code = errorCodeField(err);
           session.markRecovering();
@@ -1618,7 +1601,7 @@ export async function runOfflineTextPipeline(
       linkMap: config.linkMap,
     };
   } catch (err) {
-    if (isOrchestrationCancelledError(err)) {
+    if (isCancellationError(err)) {
       throw err;
     }
     return {
@@ -1855,7 +1838,7 @@ export async function runOfflineTextToAudioPipeline(
             completed = true;
           }
         } catch (err) {
-          if (isOrchestrationCancelledError(err)) throw err;
+          if (isCancellationError(err)) throw err;
           const error = formatError(err);
           const code = errorCodeField(err);
           session.markRecovering();
@@ -1988,7 +1971,7 @@ export async function runOfflineTextToAudioPipeline(
         // Ignore cleanup errors in terminal path.
       }
     }
-    if (isOrchestrationCancelledError(err)) {
+    if (isCancellationError(err)) {
       throw err;
     }
 
@@ -2216,7 +2199,7 @@ export async function runOfflineAudioToTextPipeline(
           session.addCompletedSegment();
           completed = true;
         } catch (err) {
-          if (isOrchestrationCancelledError(err)) throw err;
+          if (isCancellationError(err)) throw err;
           const error = formatError(err);
           const code = errorCodeField(err);
           session.markRecovering();
@@ -2329,7 +2312,7 @@ export async function runOfflineAudioToTextPipeline(
       segmentMappings,
     };
   } catch (err) {
-    if (isOrchestrationCancelledError(err)) {
+    if (isCancellationError(err)) {
       throw err;
     }
     return {

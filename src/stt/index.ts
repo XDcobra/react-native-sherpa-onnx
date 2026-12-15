@@ -23,14 +23,12 @@ import type {
   OfflineAudioBufferRef,
   OfflineBufferHandle,
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
 } from '../audiobuffer/types';
 import type { PipelineAudioBufferIdSource } from '../audiobuffer/types';
 import type {
   OfflineTextBufferRef,
   OfflineTextBufferHandle,
   LiveTextBufferIdSource,
-  LiveTextBufferRef,
 } from '../textbuffer/types';
 import type { PipelineTextBufferIdSource } from '../textbuffer/types';
 import type {
@@ -67,7 +65,11 @@ import {
   type DetectedModelEntry,
   type SttDetectModelResult,
 } from '../types/modelDetect';
-import { buildSttInitBridgeOptions } from './sttNativeBridge';
+import { buildSttInitBridgeOptions, sttOption } from './sttNativeBridge';
+import {
+  resolveOptionalFileSourceList,
+  resolveOptionalFileSourcePath,
+} from '../nativeBridge/fileSourceBridgeHelpers';
 import { runOfflineAudioToTextPipeline } from '../pipeline/offlineOrchestrator';
 import {
   joinSegmentTokenInfo,
@@ -83,36 +85,11 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
+import { samplesToUs } from '../pipeline/time';
+import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 const nextSttInstanceId = createInstanceIdFactory('stt');
-
-function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function isLiveTextSource(buffer: unknown): buffer is LiveTextBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('txt_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveTextBufferRef).info === 'object' &&
-    (buffer as LiveTextBufferRef).info?.kind === 'liveTextBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
 
 async function transcribeLiveOverload(
   instanceId: string,
@@ -342,7 +319,7 @@ async function readOfflineAudioDurationUs(
     if (info.kind !== 'offlinePcmBuffer' || info.sampleRate <= 0) {
       return undefined;
     }
-    return Math.round((info.numSamples * 1_000_000) / info.sampleRate);
+    return samplesToUs(info.numSamples, info.sampleRate);
   } catch {
     return undefined;
   }
@@ -455,14 +432,7 @@ export async function createStt(
         featureName: 'offline STT',
         domain: 'speech',
         supportsManual: false,
-        defaultPolicy: {
-          evaluator: 'speech_energy_silence',
-          silenceThresholdMs: 500,
-          energyThresholdDb: -40,
-          minSegmentMs: 1000,
-          maxSegmentMs: 120000,
-          hangoverMs: 300,
-        },
+        defaultPolicy: DEFAULT_SPEECH_SEGMENTATION_POLICY,
       });
 
       const segmentationEnabled = segmentation.mode !== 'off';
@@ -718,12 +688,29 @@ export async function createStt(
         map.decodingMethod = config.decodingMethod;
       if (config.maxActivePaths != null)
         map.maxActivePaths = config.maxActivePaths;
-      if (config.hotwordsFile != null) map.hotwordsFile = config.hotwordsFile;
+      if (config.hotwordsFile != null) {
+        map.hotwordsFile = (await resolveOptionalFileSourcePath(
+          config.hotwordsFile,
+          sttOption('hotwordsFile')
+        ))!;
+      }
       if (config.hotwordsScore != null)
         map.hotwordsScore = config.hotwordsScore;
       if (config.blankPenalty != null) map.blankPenalty = config.blankPenalty;
-      if (config.ruleFsts != null) map.ruleFsts = config.ruleFsts;
-      if (config.ruleFars != null) map.ruleFars = config.ruleFars;
+      if (config.ruleFsts != null) {
+        const ruleFsts = await resolveOptionalFileSourceList(
+          config.ruleFsts,
+          sttOption('ruleFsts')
+        );
+        if (ruleFsts !== undefined) map.ruleFsts = ruleFsts;
+      }
+      if (config.ruleFars != null) {
+        const ruleFars = await resolveOptionalFileSourceList(
+          config.ruleFars,
+          sttOption('ruleFars')
+        );
+        if (ruleFars !== undefined) map.ruleFars = ruleFars;
+      }
       return SherpaOnnx.setSttConfig(instanceId, map);
     },
 

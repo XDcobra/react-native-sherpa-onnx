@@ -2,7 +2,6 @@ import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type {
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
   PipelineAudioBufferIdSource,
 } from '../audiobuffer/types';
 import { validateLiveOfflinePipelineOptions } from '../livePipeline';
@@ -13,10 +12,6 @@ import {
   getSegmentationEngineInfo,
 } from '../segment';
 import { resolveLiveSegmentBufferId } from '../segmentbuffer';
-import type {
-  LiveSegmentBufferIdSource,
-  LiveSegmentBufferRef,
-} from '../segmentbuffer/types';
 import {
   readLiveTextSegment,
   resolvePipelineTextBufferId,
@@ -24,7 +19,6 @@ import {
 } from '../textbuffer';
 import type {
   LiveTextBufferIdSource,
-  LiveTextBufferRef,
   LiveTextSegment,
   PipelineTextBufferIdSource,
 } from '../textbuffer/types';
@@ -42,62 +36,19 @@ import type {
   AudioTaggingResult,
 } from './types';
 import { sdkError } from '../sdkError';
-
-export function isLiveAudioSource(
-  buffer: unknown
-): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-export function isLiveTextSource(
-  buffer: unknown
-): buffer is LiveTextBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('txt_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveTextBufferRef).info === 'object' &&
-    (buffer as LiveTextBufferRef).info?.kind === 'liveTextBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
-
-export function isLiveSegmentSource(
-  buffer: unknown
-): buffer is LiveSegmentBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('seg_live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveSegmentBufferRef).info === 'object' &&
-    (buffer as LiveSegmentBufferRef).info?.kind === 'liveSegmentBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
+import {
+  isLiveAudioSource,
+  isLiveTextSource,
+  isLiveSegmentSource,
+} from '../livePipeline/sources';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 function assertLiveOptions(options: AudioTaggingLivePipelineOptions): void {
-  if (options?.onSegment != null && typeof options.onSegment !== 'function') {
-    throw sdkError(
-      AudioTaggingErrorCode.INVALID_ARGUMENT,
-      `options.onSegment must be a function`
-    );
-  }
+  assertCallbackOption(
+    options?.onSegment,
+    AudioTaggingErrorCode.INVALID_ARGUMENT,
+    'options.onSegment'
+  );
 }
 
 /** Read nested `meta.events` arrays (JSON-tree LiveText contract). */

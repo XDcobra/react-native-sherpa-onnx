@@ -2,8 +2,8 @@ import type { SegmentMeta } from '../../segmentbuffer/types';
 import {
   collectSpeechSpans,
   computeLanguageTimelineAndDistribution,
-  spanDurationUs,
 } from '../orchestrate';
+import { spanDurationUs } from '../../pipeline/time';
 
 describe('SLID orchestrate unit tests', () => {
   describe('collectSpeechSpans', () => {

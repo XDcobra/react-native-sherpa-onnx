@@ -5,16 +5,10 @@ import type {
   OfflineTextBufferIdSource,
   OfflineTextBufferRef,
 } from '../textbuffer/types';
-import type { SegmentationPolicy } from '../segment/engine-types';
 import { validateSegmentationConfig } from '../segment/validation';
 import type { PunctuateOptions } from './types';
 import { resolveTextInputNormalization } from './textInputNormalization';
-
-const DEFAULT_PUNCTUATION_SEGMENTATION_POLICY: SegmentationPolicy = {
-  evaluator: 'text_synthetic_auto',
-  sentenceBoundary: true,
-  maxLengthChars: 500,
-};
+import { DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 export async function runPunctuationPipeline(
   input: OfflineTextBufferIdSource,
@@ -27,7 +21,7 @@ export async function runPunctuationPipeline(
     featureName: 'offline punctuation',
     domain: 'text',
     supportsManual: false,
-    defaultPolicy: DEFAULT_PUNCTUATION_SEGMENTATION_POLICY,
+    defaultPolicy: DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY,
   });
 
   const textInputNormalization = resolveTextInputNormalization(

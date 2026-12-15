@@ -77,6 +77,7 @@ import type {
   HdrExportSupport,
 } from './types';
 import { sdkError } from '../sdkError';
+import { withNativeOperation } from '../pipeline/operationProgress';
 import { VideoBufferErrorCode } from './types';
 import {
   resolveLiveVideoBufferId,
@@ -90,10 +91,6 @@ import {
   normalizeExportSegments,
   prepareExportComposition,
 } from './exportComposition';
-
-let extractOpId = 0;
-let exportOpId = 0;
-let imageFromVideoOpId = 0;
 
 const VIDEO_EXPORT_FORMATS: readonly VideoExportContainer[] = [
   'mp4',
@@ -724,75 +721,61 @@ export async function createOfflineImageBufferFromVideo(
       options?.maxSide ?? 0
     );
   }
-  const operationId = `vid_img_${Date.now()}_${++imageFromVideoOpId}`;
-  let progressSubscription: { remove: () => void } | null = null;
-  let abortHandler: (() => void) | null = null;
-  try {
-    if (options?.onProgress) {
-      const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
-      const onProgress = options.onProgress;
-      progressSubscription = emitter.addListener(
-        'decodeProgress',
-        (raw: unknown) => {
-          const event = raw as {
-            operationId?: string;
-            percent?: number;
-            completed?: number;
-            total?: number;
-            ptsUs?: number;
-          };
-          if (event.operationId === operationId) {
-            onProgress({
-              percent: event.percent ?? 0,
-              completed: event.completed ?? 0,
-              total: event.total ?? 0,
-              ptsUs: event.ptsUs ?? 0,
-            });
-          }
-        }
-      );
-    }
-    if (options?.signal) {
-      if (options.signal.aborted) {
-        throw sdkError(VideoBufferErrorCode.CANCELLED, 'Operation cancelled');
-      }
-      abortHandler = () => {
-        getNative().cancelDecode(operationId);
+  return withNativeOperation<
+    { percent: number; completed: number; total: number; ptsUs: number },
+    OfflineImageBufferRef
+  >({
+    prefix: 'vid_img',
+    signal: options?.signal,
+    cancelledCode: VideoBufferErrorCode.CANCELLED,
+    eventName: 'decodeProgress',
+    mapEvent: (raw, operationId) => {
+      const event = raw as {
+        operationId?: string;
+        percent?: number;
+        completed?: number;
+        total?: number;
+        ptsUs?: number;
+      } | null;
+      if (!event || event.operationId !== operationId) return null;
+      return {
+        percent: event.percent ?? 0,
+        completed: event.completed ?? 0,
+        total: event.total ?? 0,
+        ptsUs: event.ptsUs ?? 0,
       };
-      options.signal.addEventListener('abort', abortHandler);
-    }
-    const raw = await getNative().createOfflineImageBufferFromVideo(id, {
-      sampling,
-      uniformCount: options?.uniformCount ?? 0,
-      fps: options?.fps ?? 0,
-      maxSide: options?.maxSide ?? 0,
-      timesUs: options?.timesUs,
-      decodePolicy: options?.decodePolicy,
-      operationId,
-    });
-    if (raw.errorCode) {
-      if (__DEV__) {
-        console.log(
-          '[SherpaOnnx:video] createOfflineImageBufferFromVideo fail',
-          raw.errorCode,
-          raw.errorMessage
-        );
+    },
+    onProgress: options?.onProgress,
+    cancel: (operationId) => getNative().cancelDecode(operationId),
+    run: async (operationId) => {
+      const raw = await getNative().createOfflineImageBufferFromVideo(id, {
+        sampling,
+        uniformCount: options?.uniformCount ?? 0,
+        fps: options?.fps ?? 0,
+        maxSide: options?.maxSide ?? 0,
+        timesUs: options?.timesUs,
+        decodePolicy: options?.decodePolicy,
+        operationId,
+      });
+      if (raw.errorCode) {
+        if (__DEV__) {
+          console.log(
+            '[SherpaOnnx:video] createOfflineImageBufferFromVideo fail',
+            raw.errorCode,
+            raw.errorMessage
+          );
+        }
+        throw sdkError(raw.errorCode, raw.errorMessage ?? '');
       }
-      throw sdkError(raw.errorCode, raw.errorMessage ?? '');
-    }
-    const info = await getOfflineImageBufferInfo(
-      (raw.imageBufferId ?? '') as never
-    );
-    return {
-      info,
-      bufferId: info.bufferId as OfflineImageBufferRef['bufferId'],
-    };
-  } finally {
-    progressSubscription?.remove();
-    if (abortHandler && options?.signal) {
-      options.signal.removeEventListener('abort', abortHandler);
-    }
-  }
+      const info = await getOfflineImageBufferInfo(
+        (raw.imageBufferId ?? '') as never
+      );
+      return {
+        info,
+        bufferId: info.bufferId as OfflineImageBufferRef['bufferId'],
+      };
+    },
+  });
 }
 
 /**
@@ -907,86 +890,72 @@ export async function createOfflineAudioBufferFromVideo(
   }
   const startUs = Math.round(fromUs);
   const endUs = toUs === undefined ? -1 : Math.round(toUs);
-  const operationId = `vid_aud_${Date.now()}_${++extractOpId}`;
-  let progressSubscription: { remove: () => void } | null = null;
-  let abortHandler: (() => void) | null = null;
-  try {
-    if (options?.onProgress) {
-      const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
-      const onProgress = options.onProgress;
-      progressSubscription = emitter.addListener(
-        'decodeProgress',
-        (raw: unknown) => {
-          const event = raw as {
-            operationId?: string;
-            percent?: number;
-            decodedUs?: number;
-          };
-          if (event.operationId === operationId) {
-            if (__DEV__) {
-              console.log(
-                '[SherpaOnnx:video] extract audio progress',
-                'op=',
-                operationId,
-                'percent=',
-                event.percent ?? 0,
-                'decodedUs=',
-                event.decodedUs ?? 0
-              );
-            }
-            onProgress({
-              percent: event.percent ?? 0,
-              decodedUs: event.decodedUs ?? 0,
-            });
-          }
-        }
-      );
-    }
-    if (options?.signal) {
-      if (options.signal.aborted) {
-        throw sdkError(VideoBufferErrorCode.CANCELLED, 'Operation cancelled');
+  return withNativeOperation<
+    { percent: number; decodedUs: number },
+    VideoAudioExtractResult
+  >({
+    prefix: 'vid_aud',
+    signal: options?.signal,
+    cancelledCode: VideoBufferErrorCode.CANCELLED,
+    eventName: 'decodeProgress',
+    mapEvent: (raw, operationId) => {
+      const event = raw as {
+        operationId?: string;
+        percent?: number;
+        decodedUs?: number;
+      } | null;
+      if (!event || event.operationId !== operationId) return null;
+      if (__DEV__) {
+        console.log(
+          '[SherpaOnnx:video] extract audio progress',
+          'op=',
+          operationId,
+          'percent=',
+          event.percent ?? 0,
+          'decodedUs=',
+          event.decodedUs ?? 0
+        );
       }
-      abortHandler = () => {
-        getNative().cancelDecode(operationId);
+      return {
+        percent: event.percent ?? 0,
+        decodedUs: event.decodedUs ?? 0,
       };
-      options.signal.addEventListener('abort', abortHandler);
-    }
-    const raw = await getNative().createOfflineAudioBufferFromVideo(id, {
-      startUs,
-      endUs,
-      targetSampleRateHz,
-      operationId,
-    });
-    if (raw.errorCode) {
-      throw sdkError(raw.errorCode, raw.errorMessage ?? '');
-    }
-    const info = {
-      bufferId: raw.bufferId ?? '',
-      kind: 'offlinePcmBuffer' as const,
-      state: 'immutable' as const,
-      sampleRate: raw.sampleRate ?? 0,
-      channelCount: raw.channelCount ?? 1,
-      numSamples: raw.numSamples ?? 0,
-      durationUs: raw.durationUs ?? 0,
-      storageKind: raw.storageKind as 'ram' | 'mmap' | undefined,
-    };
-    const audio: OfflineAudioBufferRef = {
-      info,
-      bufferId: info.bufferId as OfflineAudioBufferRef['bufferId'],
-    };
-    return {
-      audio,
-      mediaStartUs: raw.mediaStartUs ?? 0,
-      sourceCodec: raw.sourceCodec ?? '',
-      sourceSampleRate: raw.sourceSampleRate ?? 0,
-      sourceChannels: raw.sourceChannels ?? 0,
-    };
-  } finally {
-    progressSubscription?.remove();
-    if (abortHandler && options?.signal) {
-      options.signal.removeEventListener('abort', abortHandler);
-    }
-  }
+    },
+    onProgress: options?.onProgress,
+    cancel: (operationId) => getNative().cancelDecode(operationId),
+    run: async (operationId) => {
+      const raw = await getNative().createOfflineAudioBufferFromVideo(id, {
+        startUs,
+        endUs,
+        targetSampleRateHz,
+        operationId,
+      });
+      if (raw.errorCode) {
+        throw sdkError(raw.errorCode, raw.errorMessage ?? '');
+      }
+      const info = {
+        bufferId: raw.bufferId ?? '',
+        kind: 'offlinePcmBuffer' as const,
+        state: 'immutable' as const,
+        sampleRate: raw.sampleRate ?? 0,
+        channelCount: raw.channelCount ?? 1,
+        numSamples: raw.numSamples ?? 0,
+        durationUs: raw.durationUs ?? 0,
+        storageKind: raw.storageKind as 'ram' | 'mmap' | undefined,
+      };
+      const audio: OfflineAudioBufferRef = {
+        info,
+        bufferId: info.bufferId as OfflineAudioBufferRef['bufferId'],
+      };
+      return {
+        audio,
+        mediaStartUs: raw.mediaStartUs ?? 0,
+        sourceCodec: raw.sourceCodec ?? '',
+        sourceSampleRate: raw.sourceSampleRate ?? 0,
+        sourceChannels: raw.sourceChannels ?? 0,
+      };
+    },
+  });
 }
 
 /**
@@ -1310,15 +1279,18 @@ export async function exportVideo(
   }
   assertFileDestinationSupportedOnPlatform(output);
 
-  const operationId = `vid_exp_${Date.now()}_${++exportOpId}`;
-  let progressSubscription: { remove: () => void } | null = null;
-  let abortHandler: (() => void) | null = null;
   // A plan gets a mixer for this export only; a mixer passed in is the caller's.
   let ownMixer: AudioMixer | null = null;
   let audioMixerId: string | undefined;
   let composition: PreparedComposition | null = null;
   try {
-    composition = await prepareExportComposition(id, segments, layers, color);
+    const prepared = await prepareExportComposition(
+      id,
+      segments,
+      layers,
+      color
+    );
+    composition = prepared;
     if (audio.mix) {
       if ('mixerId' in audio.mix && typeof audio.mix.mixerId === 'string') {
         audioMixerId = audio.mix.mixerId;
@@ -1327,63 +1299,53 @@ export async function exportVideo(
         audioMixerId = ownMixer.mixerId;
       }
     }
-    if (options?.onProgress) {
-      const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
-      const onProgress = options.onProgress;
-      progressSubscription = emitter.addListener(
-        'decodeProgress',
-        (raw: unknown) => {
-          const event = raw as {
-            operationId?: string;
-            percent?: number;
-            encodedUs?: number;
-            phase?: string;
-          };
-          if (event.operationId === operationId) {
-            onProgress({
-              percent: event.percent ?? 0,
-              encodedUs: event.encodedUs ?? 0,
-              phase: toExportPhase(event.phase),
-            });
-          }
-        }
-      );
-    }
-    if (options?.signal) {
-      if (options.signal.aborted) {
-        throw sdkError(VideoBufferErrorCode.CANCELLED, 'Operation cancelled');
-      }
-      abortHandler = () => {
-        getNative().cancelDecode(operationId);
-      };
-      options.signal.addEventListener('abort', abortHandler);
-    }
-    const result = await getNative().exportVideo(
-      id,
-      output as unknown as Object,
-      format,
-      {
-        codec,
-        bitrate: Math.trunc(bitrate),
-        fromUs: fromUs !== undefined ? Math.trunc(fromUs) : undefined,
-        toUs: toUs !== undefined ? Math.trunc(toUs) : undefined,
-        maxSide: Math.trunc(maxSide),
-        operationId,
-        decodePolicy: options?.decodePolicy,
-        encodePolicy: options?.encodePolicy,
-        audioSource: audio.source,
-        audioBufferId: audio.bufferId,
-        audioMixerId,
-        segments: segments ? flattenExportSegments(segments) : undefined,
-        framing,
-        canvasColor: canvasColorOf(options?.canvas),
-        overlays,
-        texts,
-        textTracks,
-        composition: composition.wire,
-        background: options?.background,
-      }
-    );
+    const result = await withNativeOperation<
+      { percent: number; encodedUs: number; phase: ExportVideoPhase },
+      Awaited<ReturnType<ReturnType<typeof getNative>['exportVideo']>>
+    >({
+      prefix: 'vid_exp',
+      signal: options?.signal,
+      cancelledCode: VideoBufferErrorCode.CANCELLED,
+      eventName: 'decodeProgress',
+      mapEvent: (raw, operationId) => {
+        const event = raw as {
+          operationId?: string;
+          percent?: number;
+          encodedUs?: number;
+          phase?: string;
+        } | null;
+        if (!event || event.operationId !== operationId) return null;
+        return {
+          percent: event.percent ?? 0,
+          encodedUs: event.encodedUs ?? 0,
+          phase: toExportPhase(event.phase),
+        };
+      },
+      onProgress: options?.onProgress,
+      cancel: (operationId) => getNative().cancelDecode(operationId),
+      run: (operationId) =>
+        getNative().exportVideo(id, output as unknown as Object, format, {
+          codec,
+          bitrate: Math.trunc(bitrate),
+          fromUs: fromUs !== undefined ? Math.trunc(fromUs) : undefined,
+          toUs: toUs !== undefined ? Math.trunc(toUs) : undefined,
+          maxSide: Math.trunc(maxSide),
+          operationId,
+          decodePolicy: options?.decodePolicy,
+          encodePolicy: options?.encodePolicy,
+          audioSource: audio.source,
+          audioBufferId: audio.bufferId,
+          audioMixerId,
+          segments: segments ? flattenExportSegments(segments) : undefined,
+          framing,
+          canvasColor: canvasColorOf(options?.canvas),
+          overlays,
+          texts,
+          textTracks,
+          composition: prepared.wire,
+          background: options?.background,
+        }),
+    });
     if (__DEV__) {
       console.log('[SherpaOnnx:video] exportVideo', id, format, codec, result);
     }
@@ -1393,10 +1355,6 @@ export async function exportVideo(
     const file = parseResolvedFileRef(result);
     return report ? { ...file, report } : file;
   } finally {
-    progressSubscription?.remove();
-    if (abortHandler && options?.signal) {
-      options.signal.removeEventListener('abort', abortHandler);
-    }
     if (ownMixer) {
       await ownMixer.destroy().catch(() => undefined);
     }

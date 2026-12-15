@@ -18,27 +18,12 @@ import type {
 } from './types';
 import { takeVisualizationFrames } from './jsi';
 import { sdkError } from '../sdkError';
-
-const FILE_SOURCE_KINDS = new Set([
-  'fs',
-  'app',
-  'contentUri',
-  'securityScoped',
-  'pad',
-]);
+import { isConcreteFileSource } from '../fileio/isFileSource';
 
 const DEFAULT_FORMAT: AudioVisualizationProfileFormat = 'sherpa_viz_v1';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value != null && !Array.isArray(value);
-}
-
-function isFileSource(value: unknown): value is FileSource {
-  if (!isPlainObject(value)) {
-    return false;
-  }
-  const kind = value.kind;
-  return typeof kind === 'string' && FILE_SOURCE_KINDS.has(kind);
 }
 
 function parseResolvedFileRef(result: {
@@ -292,7 +277,7 @@ function normalizeLoadSource(
   source: LoadAudioVisualizationProfileSource
 ): FileSource {
   if (isPlainObject(source) && source.kind === 'file') {
-    if (!isFileSource(source.source)) {
+    if (!isConcreteFileSource(source.source)) {
       throw sdkError(
         'AUDIO_VISUALIZATION_INVALID_INPUT',
         'file input requires a valid FileSource'
@@ -300,7 +285,7 @@ function normalizeLoadSource(
     }
     return source.source;
   }
-  if (!isFileSource(source)) {
+  if (!isConcreteFileSource(source)) {
     throw sdkError(
       'AUDIO_VISUALIZATION_INVALID_INPUT',
       'expected FileSource for load'

@@ -74,8 +74,8 @@ export interface StreamingSttInitializeOptionsBase {
   decodingMethod?: 'greedy_search' | 'modified_beam_search';
   /** Max active paths for beam search (whole number, below 1 = the default). Default: 4 */
   maxActivePaths?: number;
-  /** Path to hotwords file (transducer/nemo_transducer). */
-  hotwordsFile?: string;
+  /** Hotwords file (transducer/nemo_transducer), a {@link FileSource} like offline STT. */
+  hotwordsFile?: FileSource;
   /** Hotwords score (any number, negative values included). Default: 1.5 */
   hotwordsScore?: number;
   /**
@@ -100,10 +100,10 @@ export interface StreamingSttInitializeOptionsBase {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
-  /** Path(s) to rule FSTs for ITN. */
-  ruleFsts?: string;
-  /** Path(s) to rule FARs for ITN. */
-  ruleFars?: string;
+  /** Rule FST file(s) for ITN: one {@link FileSource} or a list, like offline STT. */
+  ruleFsts?: FileSource | readonly FileSource[];
+  /** Rule FAR file(s) for ITN: one {@link FileSource} or a list, like offline STT. */
+  ruleFars?: FileSource | readonly FileSource[];
   /**
    * Feature extraction dither (number ≥ 0; negative rejects with STT_INVALID_ARGUMENT).
    * Accepted; currently has no effect on either platform (the sherpa-onnx C/CXX API has no

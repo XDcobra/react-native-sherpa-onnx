@@ -61,6 +61,9 @@ import type { FileSource } from '../fileio/types';
 import { isDetectionSource } from './types';
 import { sdkError } from '../sdkError';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
+import { samplesToUs } from '../pipeline/time';
+import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 const nextVadInstanceId = createInstanceIdFactory('vad');
 const SEGMENT_PAGE_SIZE = 4096;
@@ -534,24 +537,16 @@ export async function createStreamingVad(
       }
 
       const offlineOptions = (input as VadOfflineProcessInput).options ?? {};
-      if (
-        offlineOptions.onProgress != null &&
-        typeof offlineOptions.onProgress !== 'function'
-      ) {
-        throw sdkError(
-          'VAD_INVALID_OPTIONS',
-          'options.onProgress must be a function'
-        );
-      }
-      if (
-        offlineOptions.onSegment != null &&
-        typeof offlineOptions.onSegment !== 'function'
-      ) {
-        throw sdkError(
-          'VAD_INVALID_OPTIONS',
-          'options.onSegment must be a function'
-        );
-      }
+      assertCallbackOption(
+        offlineOptions.onProgress,
+        'VAD_INVALID_OPTIONS',
+        'options.onProgress'
+      );
+      assertCallbackOption(
+        offlineOptions.onSegment,
+        'VAD_INVALID_OPTIONS',
+        'options.onSegment'
+      );
 
       const segmentation = validateSegmentationConfig({
         mode: offlineOptions.segmentation?.mode,
@@ -559,14 +554,7 @@ export async function createStreamingVad(
         featureName: 'offline VAD',
         domain: 'speech',
         supportsManual: false,
-        defaultPolicy: {
-          evaluator: 'speech_energy_silence',
-          silenceThresholdMs: 500,
-          energyThresholdDb: -40,
-          minSegmentMs: 1000,
-          maxSegmentMs: 120000,
-          hangoverMs: 300,
-        },
+        defaultPolicy: DEFAULT_SPEECH_SEGMENTATION_POLICY,
       });
 
       const signal = offlineOptions.signal;
@@ -656,8 +644,7 @@ export async function createStreamingVad(
               1,
               Math.trunc(speechSegment.sampleRate)
             );
-            const toUs = (frames: number) =>
-              Math.round((frames * 1_000_000) / sampleRate);
+            const toUs = (frames: number) => samplesToUs(frames, sampleRate);
             let currentSegmentDurationUs = 0;
             if (
               typeof speechSegment.durationUs === 'number' &&
@@ -752,12 +739,11 @@ export async function createStreamingVad(
                       : {}),
                   });
                   if (onSegment) {
-                    const startUs = Math.round(
-                      (absStartSample * 1_000_000) / segmentSampleRate
+                    const startUs = samplesToUs(
+                      absStartSample,
+                      segmentSampleRate
                     );
-                    const endUs = Math.round(
-                      (absEndSample * 1_000_000) / segmentSampleRate
-                    );
+                    const endUs = samplesToUs(absEndSample, segmentSampleRate);
                     try {
                       onSegment({
                         segmentIndex: segmentsWritten,

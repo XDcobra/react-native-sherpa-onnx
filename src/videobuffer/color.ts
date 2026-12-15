@@ -11,6 +11,7 @@ import type {
 } from './types';
 import { sdkError } from '../sdkError';
 import { VideoBufferErrorCode } from './types';
+import { isConcreteFileSource } from '../fileio/isFileSource';
 
 /**
  * The colour of a composition, checked, and its native wire object
@@ -46,14 +47,6 @@ function fail(at: string, what: string): never {
   throw sdkError(VideoBufferErrorCode.INVALID_ARGUMENT, `${at} ${what}`);
 }
 
-function isFileSource(v: unknown): v is FileSource {
-  return (
-    v !== null &&
-    typeof v === 'object' &&
-    typeof (v as { kind?: unknown }).kind === 'string'
-  );
-}
-
 function checkOverride(o: unknown, at: string): VideoColorOverride {
   if (o === null || typeof o !== 'object') fail(at, 'must be an object');
   const v = o as VideoColorOverride;
@@ -75,7 +68,8 @@ function checkOverride(o: unknown, at: string): VideoColorOverride {
 function checkLut(l: unknown, at: string): VideoLut {
   if (l === null || typeof l !== 'object') fail(at, 'must be an object');
   const v = l as VideoLut;
-  if (!isFileSource(v.source)) fail(`${at}.source`, 'must be a FileSource');
+  if (!isConcreteFileSource(v.source))
+    fail(`${at}.source`, 'must be a FileSource');
   if (
     v.strength !== undefined &&
     !(

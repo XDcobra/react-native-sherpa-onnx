@@ -9,11 +9,7 @@ import {
   createEngineLifecycle,
   createInstanceIdFactory,
 } from '../engine/engineLifecycle';
-import {
-  NativeEventEmitter,
-  NativeModules,
-  TurboModuleRegistry,
-} from 'react-native';
+import { TurboModuleRegistry } from 'react-native';
 import type {
   OcrRecognizeBridgeOptions,
   OcrRecognizeNativeResult,
@@ -57,6 +53,7 @@ import type {
   OcrInstructionModelType,
   OcrInstructionOf,
   OcrModelType,
+  OcrProgress,
   OcrProgressNativeEvent,
   OcrRecognizeOptions,
   OcrRecognizeResult,
@@ -68,14 +65,12 @@ import {
 } from './types';
 import { sdkError } from '../sdkError';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
-
-type NativeSubscription = { remove: () => void };
+import { withNativeOperation } from '../pipeline/operationProgress';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
 
 const nextOcrInstanceId = createInstanceIdFactory('ocr');
-let opIdCounter = 0;
 
 function asOcrFamily(raw: string | undefined): OcrConcreteModelType {
   if (
@@ -121,13 +116,6 @@ function assertNativeCapabilities(
   }
 }
 
-function cancelledError(): Error & { code: typeof OcrErrorCode.CANCELLED } {
-  return sdkError(
-    OcrErrorCode.CANCELLED,
-    'OCR recognize cancelled'
-  ) as Error & { code: typeof OcrErrorCode.CANCELLED };
-}
-
 function normalizeSizeTier(raw: string | undefined): SizeTier | undefined {
   if (
     raw === 'tiny' ||
@@ -141,14 +129,13 @@ function normalizeSizeTier(raw: string | undefined): SizeTier | undefined {
   return undefined;
 }
 
-function beginRecognizeProgressCancel(options?: OcrRecognizeOptions): {
-  nativeOptions: OcrRecognizeBridgeOptions & {
-    operationId: string;
-    progressMinIntervalMs: number;
-  };
-  cleanup: () => void;
+function buildRecognizeNativeOptions(
+  operationId: string,
+  options?: OcrRecognizeOptions
+): OcrRecognizeBridgeOptions & {
+  operationId: string;
+  progressMinIntervalMs: number;
 } {
-  const operationId = `ocr_rec_${Date.now()}_${++opIdCounter}`;
   const rawInterval = options?.progressMinIntervalMs;
   const progressMinIntervalMs =
     typeof rawInterval === 'number' && Number.isFinite(rawInterval)
@@ -168,56 +155,18 @@ function beginRecognizeProgressCancel(options?: OcrRecognizeOptions): {
   if (options?.readingDirection !== undefined) {
     nativeOptions.readingDirection = options.readingDirection;
   }
+  return nativeOptions;
+}
 
-  let progressSubscription: NativeSubscription | null = null;
-  let abortHandler: (() => void) | null = null;
-
-  if (options?.onProgress) {
-    const emitter = new NativeEventEmitter(
-      NativeModules.SherpaOnnx as {
-        addListener: (eventType: string) => void;
-        removeListeners: (count: number) => void;
-      }
-    );
-    const onProgress = options.onProgress;
-    progressSubscription = emitter.addListener(
-      'SherpaOnnxOcrProgress',
-      (...args: readonly Object[]) => {
-        const event = args[0] as OcrProgressNativeEvent;
-        if (event?.operationId === operationId) {
-          onProgress({
-            done: event.done,
-            total: event.total,
-            phase: event.phase,
-            frameIndex: event.frameIndex ?? 0,
-            frameCount: event.frameCount ?? 1,
-          });
-        }
-      }
-    );
-  }
-
-  if (options?.signal) {
-    if (options.signal.aborted) {
-      progressSubscription?.remove();
-      throw cancelledError();
-    }
-    abortHandler = () => {
-      getNative()
-        .cancelOcrRecognize(operationId)
-        .catch(() => {});
-    };
-    options.signal.addEventListener('abort', abortHandler);
-  }
-
+function mapOcrProgress(raw: unknown, operationId: string): OcrProgress | null {
+  const event = raw as OcrProgressNativeEvent | null;
+  if (event?.operationId !== operationId) return null;
   return {
-    nativeOptions,
-    cleanup: () => {
-      progressSubscription?.remove();
-      if (abortHandler && options?.signal) {
-        options.signal.removeEventListener('abort', abortHandler);
-      }
-    },
+    done: event.done,
+    total: event.total,
+    phase: event.phase,
+    frameIndex: event.frameIndex ?? 0,
+    frameCount: event.frameCount ?? 1,
   };
 }
 
@@ -626,25 +575,34 @@ export async function createOcr<O extends OcrInitializeOptions>(
         resolvedFamily,
         recognizeOptions
       );
-      const { nativeOptions, cleanup } =
-        beginRecognizeProgressCancel(recognizeOptions);
-      nativeOptions.recognizeSpec = recognizeSpec;
-      try {
-        if (__DEV__) {
-          console.log(
-            `[SherpaOnnx:ocr] recognize instance=${instanceId} image=${imageId} textOut=${textId} spec=${recognizeSpec}`
+      return withNativeOperation<OcrProgress, OcrRecognizeResult>({
+        prefix: 'ocr_rec',
+        signal: recognizeOptions?.signal,
+        cancelledCode: OcrErrorCode.CANCELLED,
+        eventName: 'SherpaOnnxOcrProgress',
+        mapEvent: mapOcrProgress,
+        onProgress: recognizeOptions?.onProgress,
+        cancel: (operationId) => getNative().cancelOcrRecognize(operationId),
+        run: async (operationId) => {
+          const nativeOptions = buildRecognizeNativeOptions(
+            operationId,
+            recognizeOptions
           );
-        }
-        const raw = await getNative().ocrRecognize(
-          instanceId,
-          imageId,
-          textId,
-          nativeOptions
-        );
-        return readRecognizeResult(raw);
-      } finally {
-        cleanup();
-      }
+          nativeOptions.recognizeSpec = recognizeSpec;
+          if (__DEV__) {
+            console.log(
+              `[SherpaOnnx:ocr] recognize instance=${instanceId} image=${imageId} textOut=${textId} spec=${recognizeSpec}`
+            );
+          }
+          const raw = await getNative().ocrRecognize(
+            instanceId,
+            imageId,
+            textId,
+            nativeOptions
+          );
+          return readRecognizeResult(raw);
+        },
+      });
     },
     async destroy() {
       await lifecycle.destroyOnce(() => getNative().destroyOcr(instanceId));

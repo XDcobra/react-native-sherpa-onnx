@@ -639,7 +639,7 @@ Asynchronous functions reject with an `Error` that has a `code` string property.
 | `DECODE_CODEC_UNSUPPORTED` | Codec could not be initialized/decoded |
 | `DECODE_FAILED` | Decode loop failed while reading audio frames |
 | `DECODE_RESAMPLE_FAILED` | Resample/downmix stage failed |
-| `DECODE_CANCELLED` | Decode cancelled via `AbortSignal` or cancel call |
+| `DECODE_CANCELLED` | Decode cancelled via `AbortSignal` or cancel call (`name: 'AbortError'`) |
 | `DECODE_INTERNAL_ERROR` | Generic native decode failure |
 | `DECODE_EMPTY` | Decoding produced no samples. |
 | `DECODE_FORMAT_UNSUPPORTED` | This FFmpeg build has no demuxer for the container format of the source. |

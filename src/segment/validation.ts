@@ -1,47 +1,10 @@
 import { SegmentationErrorCode } from './engine-types';
-import type { FileSource } from '../fileio/types';
 import { sdkError } from '../sdkError';
 import { assertVadCustomConfig } from '../vad/customConfig';
 import type { SegmentationPolicy } from './engine-types';
 import { isSpeechVadSegmentationPolicy } from './resolveSpeechVadModelForPolicy';
 import { isSpeechPyannoteSegmentationPolicy } from './resolveSpeechPyannoteModelForPolicy';
-
-function isFileSource(value: unknown): value is FileSource {
-  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
-    return false;
-  }
-  const v = value as Record<string, unknown>;
-  const kind = v.kind;
-  if (kind === 'fs') {
-    return typeof v.path === 'string' && v.path.trim().length > 0;
-  }
-  if (kind === 'app') {
-    const base = v.base;
-    return (
-      (base === 'cache' ||
-        base === 'documents' ||
-        base === 'files' ||
-        base === 'tmp' ||
-        base === 'externalFiles' ||
-        base === 'apkAsset' ||
-        base === 'appBundle') &&
-      typeof v.path === 'string' &&
-      v.path.trim().length > 0
-    );
-  }
-  if (kind === 'contentUri' || kind === 'securityScoped') {
-    return typeof v.uri === 'string' && v.uri.trim().length > 0;
-  }
-  if (kind === 'pad') {
-    return (
-      typeof v.packName === 'string' &&
-      v.packName.trim().length > 0 &&
-      typeof v.path === 'string' &&
-      v.path.trim().length > 0
-    );
-  }
-  return false;
-}
+import { isValidFileSource } from '../fileio/isFileSource';
 
 export interface ValidateSegmentationOptions {
   mode?: 'off' | 'manual' | 'auto';
@@ -186,7 +149,7 @@ export function validateSegmentationConfig(
             `${error instanceof Error ? error.message : String(error)}`
           );
         }
-      } else if (!isFileSource(speechVadPolicy.modelPath)) {
+      } else if (!isValidFileSource(speechVadPolicy.modelPath)) {
         throw sdkError(
           errorCode,
           `speech_vad_model requires policy.modelPath to be a valid FileSource`
@@ -200,7 +163,7 @@ export function validateSegmentationConfig(
           `speech_pyannote_segmentation policy shape is invalid`
         );
       }
-      if (!isFileSource(policy.modelPath)) {
+      if (!isValidFileSource(policy.modelPath)) {
         throw sdkError(
           errorCode,
           `speech_pyannote_segmentation requires policy.modelPath to be a valid FileSource`

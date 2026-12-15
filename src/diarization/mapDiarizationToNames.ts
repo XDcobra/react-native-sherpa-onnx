@@ -13,6 +13,7 @@ import type {
 import { DiarizationErrorCode } from './types';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { sdkError } from '../sdkError';
+import { samplesToUs } from '../pipeline/time';
 
 const DEFAULT_THRESHOLD = 0.5;
 const SEGMENT_PAGE_SIZE = 4096;
@@ -89,13 +90,8 @@ export async function mapDiarizationToNames(
       }
       const sampleRate = seg.sampleRate > 0 ? seg.sampleRate : 0;
       const startUs =
-        sampleRate > 0
-          ? Math.round((seg.startSample * 1_000_000) / sampleRate)
-          : 0;
-      const endUs =
-        sampleRate > 0
-          ? Math.round((seg.endSample * 1_000_000) / sampleRate)
-          : 0;
+        sampleRate > 0 ? samplesToUs(seg.startSample, sampleRate) : 0;
+      const endUs = sampleRate > 0 ? samplesToUs(seg.endSample, sampleRate) : 0;
       timeline.push({
         startSample: seg.startSample,
         endSample: seg.endSample,

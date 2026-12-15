@@ -59,14 +59,14 @@ import {
   type OfflineImageBufferFrameViewProps,
 } from './OfflineImageBufferFrameView';
 import { sdkError } from '../sdkError';
+import {
+  sdkAbortError,
+  withNativeOperation,
+} from '../pipeline/operationProgress';
 import { nativeErrorMessage } from '../nativeBridge/nativeErrors';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
-
-type NativeSubscription = { remove: () => void };
-
-let opIdCounter = 0;
 
 const OFFLINE_ID =
   /^img_off_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -297,20 +297,19 @@ function toRef(info: OfflineImageBufferInfo): OfflineImageBufferRef {
 }
 
 function cancelledError(): Error {
-  return sdkError(ImageErrorCode.CANCELLED, `cancelled`);
+  return sdkAbortError(ImageErrorCode.CANCELLED, `cancelled`);
 }
 
-/** Wire onProgress / AbortSignal; returns native `{ maxSide?, hotFrames?, operationId }` plus cleanup. */
-function beginCreateProgressCancel(options?: CreateOfflineImageBufferOptions): {
-  nativeOptions: {
-    maxSide?: number;
-    hotFrames?: number;
-    operationId: string;
-    decodePolicy?: string;
-  };
-  cleanup: () => void;
+/** The native create options of one operation. */
+function buildCreateNativeOptions(
+  operationId: string,
+  options?: CreateOfflineImageBufferOptions
+): {
+  maxSide?: number;
+  hotFrames?: number;
+  operationId: string;
+  decodePolicy?: string;
 } {
-  const operationId = `img_create_${Date.now()}_${++opIdCounter}`;
   const nativeOptions: {
     maxSide?: number;
     hotFrames?: number;
@@ -328,49 +327,42 @@ function beginCreateProgressCancel(options?: CreateOfflineImageBufferOptions): {
   if (options?.decodePolicy !== undefined) {
     nativeOptions.decodePolicy = options.decodePolicy;
   }
+  return nativeOptions;
+}
 
-  let progressSubscription: NativeSubscription | null = null;
-  let abortHandler: (() => void) | null = null;
-
-  if (options?.onProgress) {
-    const emitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
-    const onProgress = options.onProgress;
-    progressSubscription = emitter.addListener(
-      'SherpaOnnxImageProgress',
-      (event: any) => {
-        if (event?.operationId === operationId) {
-          onProgress({
-            done: event.done,
-            total: event.total,
-            phase: event.phase,
-          });
-        }
-      }
-    );
-  }
-
-  if (options?.signal) {
-    if (options.signal.aborted) {
-      progressSubscription?.remove();
-      throw cancelledError();
-    }
-    abortHandler = () => {
-      getNative()
-        .cancelOfflineImageBufferCreate(operationId)
-        .catch(() => {});
-    };
-    options.signal.addEventListener('abort', abortHandler);
-  }
-
-  return {
-    nativeOptions,
-    cleanup: () => {
-      progressSubscription?.remove();
-      if (abortHandler && options?.signal) {
-        options.signal.removeEventListener('abort', abortHandler);
+/** Runs one native create with the shared onProgress / AbortSignal wiring. */
+function runCreateOperation(
+  options: CreateOfflineImageBufferOptions | undefined,
+  call: (nativeOptions: {
+    maxSide?: number;
+    hotFrames?: number;
+    operationId: string;
+    decodePolicy?: string;
+  }) => Promise<OfflineImageBufferRef>
+): Promise<OfflineImageBufferRef> {
+  return withNativeOperation<ImageProgressEvent, OfflineImageBufferRef>({
+    prefix: 'img_create',
+    signal: options?.signal,
+    cancelledCode: ImageErrorCode.CANCELLED,
+    eventName: 'SherpaOnnxImageProgress',
+    mapEvent: (raw, operationId) => {
+      const event = raw as
+        | (ImageProgressEvent & { operationId?: string })
+        | null;
+      if (event?.operationId !== operationId) return null;
+      return { done: event.done, total: event.total, phase: event.phase };
+    },
+    onProgress: options?.onProgress,
+    cancel: (operationId) =>
+      getNative().cancelOfflineImageBufferCreate(operationId),
+    run: async (operationId) => {
+      try {
+        return await call(buildCreateNativeOptions(operationId, options));
+      } catch (err) {
+        mapCreateError(err);
       }
     },
-  };
+  });
 }
 
 function mapWebpDisabled(err: unknown): never {
@@ -482,8 +474,7 @@ export async function createOfflineImageBufferFromFiles(
     }
   }
 
-  const { nativeOptions, cleanup } = beginCreateProgressCancel(options);
-  try {
+  return runCreateOperation(options, async (nativeOptions) => {
     const raw = await getNative().createOfflineImageBufferFromFiles(
       list as Object[],
       nativeOptions
@@ -503,11 +494,7 @@ export async function createOfflineImageBufferFromFiles(
       );
     }
     return toRef(info);
-  } catch (err) {
-    mapCreateError(err);
-  } finally {
-    cleanup();
-  }
+  });
 }
 
 /**
@@ -526,8 +513,7 @@ export async function createOfflineImageBufferFromBase64(
     throw sdkError(ImageErrorCode.INVALID_ARGUMENT, `base64List required`);
   }
 
-  const { nativeOptions, cleanup } = beginCreateProgressCancel(options);
-  try {
+  return runCreateOperation(options, async (nativeOptions) => {
     const raw = await getNative().createOfflineImageBufferFromBase64(
       base64List,
       nativeOptions
@@ -535,11 +521,7 @@ export async function createOfflineImageBufferFromBase64(
     const info = mapInfo(raw);
     assertImageBufferId(info.bufferId);
     return toRef(info);
-  } catch (err) {
-    mapCreateError(err);
-  } finally {
-    cleanup();
-  }
+  });
 }
 
 /**

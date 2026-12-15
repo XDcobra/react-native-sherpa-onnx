@@ -26,6 +26,7 @@ import {
   type AudioTaggingTagOptions,
   type SegmentedAudioTaggingResult,
 } from './types';
+import { samplesToUs, spanDurationUs } from '../pipeline/time';
 
 export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
   return segments.filter(
@@ -38,19 +39,6 @@ export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
 }
 
 /** Length of a speech span in µs (its `durationUs`, else from its samples). */
-export function spanDurationUs(span: SegmentMeta): number {
-  if (span.durationUs != null && span.durationUs > 0) {
-    return span.durationUs;
-  }
-  const sampleRate = span.sampleRate;
-  if (sampleRate > 0) {
-    return Math.round(
-      ((span.endSample - span.startSample) * 1_000_000) / sampleRate
-    );
-  }
-  return 0;
-}
-
 /**
  * The native result of one tag call. `topK` is the effective top-K the engine used (the call's own
  * or the engine default, read under the compute lease): the native layer always reports it, so a
@@ -152,8 +140,8 @@ export async function runOfflineAudioTaggingSegmentation(
       const span = spans[i]!;
       const durationUs = spanDurationUs(span);
       const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-      const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
-      const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
+      const startUs = samplesToUs(span.startSample, sampleRate);
+      const endUs = samplesToUs(span.endSample, sampleRate);
 
       options?.onProgress?.({
         currentSegment: i,

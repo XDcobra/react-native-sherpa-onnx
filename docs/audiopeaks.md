@@ -199,7 +199,7 @@ Decoders can differ in the priming samples they drop, so peaks of an MP3 or AAC 
 | `AUDIO_PEAKS_INVALID_ARGUMENT` | Neither or both of `bucketUs` / `buckets`, a bucket shorter than a frame, a bad range or channel count, a bad colour, or a value above `Number.MAX_SAFE_INTEGER`. |
 | `AUDIO_PEAKS_SOURCE_FAILED` | The source cannot be read or decoded (missing file, a video without audio, an empty range). |
 | `AUDIO_PEAKS_TOO_LARGE` | More than `maxBuckets` buckets with `bucketUs`. |
-| `AUDIO_PEAKS_CANCELLED` | `signal` aborted. |
+| `AUDIO_PEAKS_CANCELLED` | `signal` aborted (`name: 'AbortError'`). |
 | `AUDIO_PEAKS_NOT_FOUND` | The result was destroyed. |
 
 ## Types and constants

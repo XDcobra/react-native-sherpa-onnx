@@ -19,6 +19,10 @@ import {
 import { DeviceEventEmitter, Platform } from 'react-native';
 import { readDir, stat, exists } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
+import {
+  cancelNativeOperation,
+  reportProgress,
+} from '../pipeline/operationProgress';
 import { extractTarBz2 } from './extractTarBz2';
 import { probeArchiveIntegrity } from './archiveIntegrity';
 import type {
@@ -258,19 +262,14 @@ async function extractFromAsset(
           return;
         }
         const safePercent = Math.max(0, Math.min(100, event.percent));
-        onProgress({ ...event, percent: safePercent });
+        reportProgress(onProgress, { ...event, percent: safePercent });
       }
     );
   }
 
   if (signal) {
-    const onAbort = () => {
-      try {
-        SherpaOnnx.cancelExtraction(operationId);
-      } catch {
-        // ignore
-      }
-    };
+    const onAbort = () =>
+      cancelNativeOperation(() => SherpaOnnx.cancelExtraction(operationId));
     signal.addEventListener('abort', onAbort);
     removeAbortListener = () => signal.removeEventListener('abort', onAbort);
   }

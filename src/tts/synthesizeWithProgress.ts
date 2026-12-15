@@ -1,12 +1,11 @@
-import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { TtsSynthesisProgress } from './types';
+import { TtsErrorCode } from './customConfig';
 import {
-  createOrchestrationCancelledError,
-  throwIfOrchestrationAborted,
-} from '../pipeline/cancellation';
-
-let ttsGenerateProgressOpCounter = 0;
+  reportProgress,
+  sdkAbortError,
+  withNativeOperation,
+} from '../pipeline/operationProgress';
 
 function clamp01(value: number): number {
   if (value <= 0) return 0;
@@ -65,9 +64,9 @@ export function createTtsProgressEmitter(
  *
  * With `signal`, an abort during the native call asks native to stop at the
  * model's next chunk (`cancelTtsSynthesis`); the call then rejects with
- * `ORCHESTRATION_CANCELLED` and `audioOutBufferId` stays empty.
+ * `TTS_CANCELLED` (`name: 'AbortError'`) and `audioOutBufferId` stays empty.
  *
- * @throws {Error} `ORCHESTRATION_CANCELLED` — `signal` aborted before or during the call.
+ * @throws {Error} `TTS_CANCELLED` (`name: 'AbortError'`) — `signal` aborted before or during the call, or the instance was destroyed or re-created during the run.
  */
 export async function synthesizeTtsWithProgress(
   instanceId: string,
@@ -77,7 +76,7 @@ export async function synthesizeTtsWithProgress(
   onGenerateProgress?: (generateFraction: number) => void,
   signal?: AbortSignal
 ): Promise<void> {
-  throwIfOrchestrationAborted(signal);
+  if (signal?.aborted) throw sdkAbortError(TtsErrorCode.CANCELLED);
   if (!onGenerateProgress && !signal) {
     await SherpaOnnx.synthesizeTts(
       instanceId,
@@ -88,7 +87,6 @@ export async function synthesizeTtsWithProgress(
     return;
   }
 
-  const operationId = `tts_gen_${Date.now()}_${++ttsGenerateProgressOpCounter}`;
   let last = 0;
   const report = (raw: number) => {
     if (!onGenerateProgress) return;
@@ -97,51 +95,42 @@ export async function synthesizeTtsWithProgress(
       return;
     }
     last = next;
-    onGenerateProgress(next);
+    reportProgress(onGenerateProgress, next);
   };
 
-  const subscription = onGenerateProgress
-    ? new NativeEventEmitter(NativeModules.SherpaOnnx as any).addListener(
-        'ttsGenerateProgress',
-        (event: { operationId?: string; progress?: number }) => {
-          if (event?.operationId !== operationId) {
-            return;
-          }
-          if (
-            typeof event.progress !== 'number' ||
-            !Number.isFinite(event.progress)
-          ) {
-            return;
-          }
-          report(event.progress);
-        }
-      )
-    : undefined;
-
-  const onAbort = () => {
-    SherpaOnnx.cancelTtsSynthesis(operationId).catch(() => undefined);
-  };
-  signal?.addEventListener('abort', onAbort, { once: true });
-
-  try {
-    report(0);
-    await SherpaOnnx.synthesizeTts(
-      instanceId,
-      textInBufferId,
-      audioOutBufferId,
-      {
-        ...(nativeOptions ?? {}),
-        operationId,
+  await withNativeOperation<number, void>({
+    prefix: 'tts_gen',
+    signal,
+    // Native stops at the model's next chunk; the call then rejects like any aborted run.
+    cancelledCode: TtsErrorCode.CANCELLED,
+    abortedSignalWins: true,
+    eventName: 'ttsGenerateProgress',
+    mapEvent: (raw, operationId) => {
+      const event = raw as { operationId?: string; progress?: number } | null;
+      if (
+        event?.operationId !== operationId ||
+        typeof event.progress !== 'number' ||
+        !Number.isFinite(event.progress)
+      ) {
+        return null;
       }
-    );
-    report(1);
-  } catch (err) {
-    if (signal?.aborted) {
-      throw createOrchestrationCancelledError();
-    }
-    throw err;
-  } finally {
-    signal?.removeEventListener('abort', onAbort);
-    subscription?.remove();
-  }
+      return event.progress;
+    },
+    // Subscribed only when the caller wants generate progress.
+    onProgress: onGenerateProgress ? report : undefined,
+    cancel: (operationId) => SherpaOnnx.cancelTtsSynthesis(operationId),
+    run: async (operationId) => {
+      report(0);
+      await SherpaOnnx.synthesizeTts(
+        instanceId,
+        textInBufferId,
+        audioOutBufferId,
+        {
+          ...(nativeOptions ?? {}),
+          operationId,
+        }
+      );
+      report(1);
+    },
+  });
 }

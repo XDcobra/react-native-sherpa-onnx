@@ -1,5 +1,5 @@
 import { sdkError } from '../sdkError';
-import { NativeEventEmitter, NativeModules } from 'react-native';
+import { withNativeOperation } from '../pipeline/operationProgress';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type {
   FileSource,
@@ -44,24 +44,16 @@ export type {
 
 export { FileIOErrorCode } from './types';
 export {
+  isFileSource,
+  isConcreteFileSource,
+  isValidFileSource,
+} from './isFileSource';
+export {
   assertFileDestinationSupportedOnPlatform,
   assertFileLocationsSupportedOnPlatform,
   assertFileSourceSupportedOnPlatform,
   createFileIOError,
 } from './platformValidation';
-
-let eventEmitter: NativeEventEmitter | null = null;
-function getEventEmitter(): NativeEventEmitter {
-  if (!eventEmitter) {
-    eventEmitter = new NativeEventEmitter(NativeModules.SherpaOnnx as any);
-  }
-  return eventEmitter;
-}
-
-let idCounter = 0;
-function generateOperationId(): string {
-  return `fio_${Date.now()}_${++idCounter}`;
-}
 
 function parseResolvedFileRef(result: {
   outputKind: string;
@@ -103,60 +95,41 @@ export async function copyFile(
   }
   assertFileLocationsSupportedOnPlatform(input, output);
 
-  const operationId = generateOperationId();
   const overwrite = options?.overwrite ?? true;
   const createParentDirectories = options?.createParentDirectories ?? false;
 
-  let progressSubscription: { remove: () => void } | null = null;
-  let abortHandler: (() => void) | null = null;
-
-  try {
-    // Set up progress listener
-    if (options?.onProgress) {
-      const emitter = getEventEmitter();
-      const onProgress = options.onProgress;
-      progressSubscription = emitter.addListener('fileIOProgress', ((
-        event: FileIOProgressEvent & { operationId: string }
-      ) => {
-        if (event.operationId === operationId) {
-          onProgress({
-            bytesTransferred: event.bytesTransferred,
-            totalBytes: event.totalBytes,
-            percent: event.percent,
-          });
-        }
-      }) as any);
-    }
-
-    // Set up AbortSignal
-    if (options?.signal) {
-      if (options.signal.aborted) {
-        throw sdkError('FILEIO_CANCELLED', 'Operation cancelled');
-      }
-      abortHandler = () => {
-        SherpaOnnx.cancelFileIO(operationId);
+  return withNativeOperation<FileIOProgressEvent, CopyFileResult>({
+    prefix: 'fio',
+    signal: options?.signal,
+    cancelledCode: 'FILEIO_CANCELLED',
+    eventName: 'fileIOProgress',
+    mapEvent: (raw, operationId) => {
+      const event = raw as
+        | (FileIOProgressEvent & { operationId?: string })
+        | null;
+      if (event?.operationId !== operationId) return null;
+      return {
+        bytesTransferred: event.bytesTransferred,
+        totalBytes: event.totalBytes,
+        percent: event.percent,
       };
-      options.signal.addEventListener('abort', abortHandler);
-    }
-
-    const result = await SherpaOnnx.copyFile(
-      input as any,
-      output as any,
-      overwrite,
-      createParentDirectories,
-      operationId
-    );
-
-    return {
-      bytesCopied: result.bytesCopied,
-      output: parseResolvedFileRef(result),
-    };
-  } finally {
-    progressSubscription?.remove();
-    if (abortHandler && options?.signal) {
-      options.signal.removeEventListener('abort', abortHandler);
-    }
-  }
+    },
+    onProgress: options?.onProgress,
+    cancel: (operationId) => SherpaOnnx.cancelFileIO(operationId),
+    run: async (operationId) => {
+      const result = await SherpaOnnx.copyFile(
+        input as any,
+        output as any,
+        overwrite,
+        createParentDirectories,
+        operationId
+      );
+      return {
+        bytesCopied: result.bytesCopied,
+        output: parseResolvedFileRef(result),
+      };
+    },
+  });
 }
 
 /**

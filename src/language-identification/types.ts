@@ -19,6 +19,7 @@ import type {
   ProviderAttempt,
   ProviderRequest,
 } from '../provider';
+import { DEFAULT_SHORT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 export {
   DETECTION_SOURCES,
@@ -46,14 +47,8 @@ export type LanguageIdDetectOptions = {
   quantization?: QuantizationPreference;
 };
 
-export const DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY: SegmentationPolicy = {
-  evaluator: 'speech_energy_silence',
-  silenceThresholdMs: 500,
-  energyThresholdDb: -40,
-  minSegmentMs: 1500,
-  maxSegmentMs: 25000,
-  hangoverMs: 300,
-};
+export const DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY: SegmentationPolicy =
+  DEFAULT_SHORT_SPEECH_SEGMENTATION_POLICY;
 
 export const LanguageIdErrorCode = {
   /** A blank instance id, an init option that is not usable, or a malformed input. */

@@ -10,6 +10,7 @@ import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.SherpaOnnxModule
+import com.sherpaonnx.bridge.JniWritables
 import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.ocr.OcrNative
@@ -332,65 +333,22 @@ class SherpaOnnxOcrHelper(
         return
       }
 
-      val text = raw["text"] as? String ?: ""
-      val spanCount = (raw["spanCount"] as? Number)?.toInt() ?: 0
-
-      val family = raw["family"] as? String
-      if (family.isNullOrBlank()) {
+      // The success payload is the shared C++ so::Value (ocr/OcrRecognizeJsValue.h): its keys are
+      // the JS result, so it is resolved as it is. Native recognize already filled the text buffer
+      // (text, spans, OCR layout).
+      val payload = raw["result"] as? Map<*, *>
+      if (payload == null || (payload["family"] as? String).isNullOrBlank()) {
         promise.reject(OcrErrorCodes.INTERNAL_ERROR, "recognize result missing family")
         return
       }
-      val rawText = raw["raw"] as? String
-      val stopReason = raw["stopReason"] as? String
-      val complete = raw["complete"] as? Boolean
-      val isVlm =
-        family == "doc_vlm" || family == "nemotron_parse" || family == "paddleocr_vl"
-      if (isVlm && (rawText == null || stopReason.isNullOrBlank() || complete == null)) {
-        Log.e(
-          TAG,
-          "recognize extras missing family=$family raw=${rawText != null} " +
-            "stopReason=${stopReason ?: "null"} complete=$complete",
-        )
-        promise.reject(OcrErrorCodes.INTERNAL_ERROR, "recognize result missing extras")
-        return
-      }
-
-      // Native recognize already filled the text buffer (text, spans, OCR layout).
       Log.i(
         TAG,
-        "recognize ok image=$imageBufferId spans=$spanCount textLen=${text.length} rawLen=${(rawText ?: "").length}",
+        "recognize ok image=$imageBufferId spans=${payload["spanCount"]} rawLen=${(payload["raw"] as? String)?.length ?: 0}",
       )
-      val result = Arguments.createMap()
-      result.putString("family", family)
-      result.putInt("spanCount", spanCount)
-      result.putString("raw", rawText ?: "")
-      val instructionSpec = raw["instructionSpec"] as? String
-      if (!instructionSpec.isNullOrEmpty()) {
-        result.putString("instructionSpec", instructionSpec)
-      }
-      @Suppress("UNCHECKED_CAST")
-      val content = raw["content"] as? HashMap<String, Any>
-      if (content != null) {
-        val contentMap = Arguments.createMap()
-        (content["format"] as? String)?.let { contentMap.putString("format", it) }
-        (content["value"] as? String)?.let { contentMap.putString("value", it) }
-        (content["language"] as? String)?.let { contentMap.putString("language", it) }
-        result.putMap("content", contentMap)
-      }
-      @Suppress("UNCHECKED_CAST")
-      val elementMaps = raw["elements"] as? ArrayList<HashMap<String, Any>>
-      if (elementMaps != null) {
-        val elementsArr = Arguments.createArray()
-        for (element in elementMaps) {
-          elementsArr.pushMap(nativeElementToMap(element))
-        }
-        result.putArray("elements", elementsArr)
-      }
-      if (isVlm && stopReason != null && complete != null) {
-        result.putString("stopReason", stopReason)
-        result.putBoolean("complete", complete)
-      }
-      promise.resolve(result)
+      promise.resolve(JniWritables.map(payload, OcrErrorCodes.INTERNAL_ERROR))
+    } catch (e: NativeCodedException) {
+      Log.e(TAG, "ocrRecognize result conversion failed", e)
+      promise.reject(e.code, e.message, e)
     } catch (e: Exception) {
       Log.e(TAG, "ocrRecognize failed", e)
       promise.reject(OcrErrorCodes.RECOGNIZE_FAILED, e.message, e)
@@ -408,26 +366,6 @@ class SherpaOnnxOcrHelper(
       out[i] = arr.getDouble(i).toInt()
     }
     return out
-  }
-
-  private fun nativeElementToMap(raw: HashMap<String, Any>): WritableMap {
-    val map = Arguments.createMap()
-    (raw["kind"] as? String)?.let { map.putString("kind", it) }
-    map.putInt("frameIndex", (raw["frameIndex"] as? Number)?.toInt() ?: 0)
-    @Suppress("UNCHECKED_CAST")
-    val quadList = raw["quad"] as? ArrayList<Any>
-    if (quadList != null) {
-      val quad = Arguments.createArray()
-      for (i in 0 until 8) {
-        quad.pushDouble((quadList.getOrNull(i) as? Number)?.toDouble() ?: 0.0)
-      }
-      map.putArray("quad", quad)
-    }
-    (raw["utf16Start"] as? Number)?.toInt()?.let { map.putInt("utf16Start", it) }
-    (raw["utf16End"] as? Number)?.toInt()?.let { map.putInt("utf16End", it) }
-    (raw["headingLevel"] as? Number)?.toInt()?.let { map.putInt("headingLevel", it) }
-    (raw["checked"] as? Boolean)?.let { map.putBoolean("checked", it) }
-    return map
   }
 
   private fun detectMapToWritable(raw: HashMap<String, Any>): WritableMap {

@@ -38,7 +38,6 @@ import type {
 import type {
   OfflineAudioBufferIdSource,
   LiveAudioBufferIdSource,
-  LiveAudioBufferRef,
 } from '../audiobuffer/types';
 import { runOfflineEnhancementPipeline } from './orchestrate';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
@@ -58,22 +57,9 @@ import {
   providerAttemptsOf,
   sdkInitError,
 } from '../provider';
+import { isLiveAudioSource } from '../livePipeline/sources';
 
 const nextEnhancementInstanceId = createInstanceIdFactory('enhancement');
-
-function isLiveAudioSource(buffer: unknown): buffer is LiveAudioBufferIdSource {
-  if (typeof buffer === 'string') return buffer.startsWith('live_');
-  if (
-    typeof buffer === 'object' &&
-    buffer !== null &&
-    'info' in buffer &&
-    typeof (buffer as LiveAudioBufferRef).info === 'object' &&
-    (buffer as LiveAudioBufferRef).info?.kind === 'livePcmBuffer'
-  ) {
-    return true;
-  }
-  return false;
-}
 
 async function enhanceLiveOverload(
   instanceId: string,

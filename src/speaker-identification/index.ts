@@ -50,6 +50,8 @@ import type {
   SpeakerIdentificationVerifyResult,
 } from './types';
 import { sdkError } from '../sdkError';
+import { spanDurationUs } from '../pipeline/time';
+import { assertCallbackOption } from '../utils/assertCallbackOption';
 
 export type {
   SpeakerIdentificationIdentifyResult,
@@ -216,51 +218,31 @@ function assertEnrollmentBundle(
 function assertSegmentOptions(
   options?: SpeakerIdentificationSegmentOptions
 ): void {
-  if (options?.onProgress != null && typeof options.onProgress !== 'function') {
-    throw sdkError(
-      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
-      'options.onProgress must be a function'
-    );
-  }
+  assertCallbackOption(
+    options?.onProgress,
+    'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+    'options.onProgress'
+  );
 }
 
 function assertLabelOptions(options?: SpeakerIdentificationLabelOptions): void {
   assertSegmentOptions(options);
-  if (options?.onLabeled != null && typeof options.onLabeled !== 'function') {
-    throw sdkError(
-      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
-      'options.onLabeled must be a function'
-    );
-  }
+  assertCallbackOption(
+    options?.onLabeled,
+    'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+    'options.onLabeled'
+  );
 }
 
 function assertVerifyOptions(
   options?: SpeakerIdentificationVerifyOptions
 ): void {
   assertSegmentOptions(options);
-  if (options?.onVerified != null && typeof options.onVerified !== 'function') {
-    throw sdkError(
-      'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
-      'options.onVerified must be a function'
-    );
-  }
-}
-
-function spanDurationUs(span: SegmentMeta): number {
-  if (
-    typeof span.durationUs === 'number' &&
-    Number.isFinite(span.durationUs) &&
-    span.durationUs > 0
-  ) {
-    return span.durationUs;
-  }
-  const sampleRate = span.sampleRate;
-  if (sampleRate > 0) {
-    return Math.round(
-      ((span.endSample - span.startSample) * 1_000_000) / sampleRate
-    );
-  }
-  return 0;
+  assertCallbackOption(
+    options?.onVerified,
+    'SPEAKER_IDENTIFICATION_INVALID_OPTIONS',
+    'options.onVerified'
+  );
 }
 
 /** Non-empty speech spans from an offline segment buffer (skips alignment / empty ranges). */

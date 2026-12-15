@@ -5365,7 +5365,13 @@ async function sttInitChecks(): Promise<CaseResult[]> {
         },
       },
     ],
-    ['hotwords_file', { hotwordsFile, decodingMethod: 'modified_beam_search' }],
+    [
+      'hotwords_file',
+      {
+        hotwordsFile: { kind: 'fs', path: hotwordsFile },
+        decodingMethod: 'modified_beam_search',
+      },
+    ],
   ];
   for (const [name, extra] of streamingOptions) {
     let streamEngine:
@@ -5388,6 +5394,18 @@ async function sttInitChecks(): Promise<CaseResult[]> {
     } finally {
       await streamEngine?.destroy().catch(() => undefined);
     }
+  }
+  for (const key of ['hotwordsFile', 'ruleFsts', 'ruleFars']) {
+    await rejects(
+      `stt_stream_init_${key}_string_rejects`,
+      () =>
+        createStreamingStt({
+          modelSource: streamingSource,
+          modelType: 'auto',
+          [key]: hotwordsFile,
+        } as unknown as Parameters<typeof createStreamingStt>[0]),
+      'STT_INVALID_ARGUMENT'
+    );
   }
   await rejects(
     'stt_stream_init_unknown_modeling_unit_rejects',

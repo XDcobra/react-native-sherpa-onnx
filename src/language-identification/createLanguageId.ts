@@ -11,11 +11,8 @@ import type {
 import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { LiveTextBufferIdSource } from '../textbuffer/types';
 import { buildLanguageIdInitBridgeOptions } from './languageIdNativeBridge';
-import {
-  identifyLiveOverload,
-  isLiveAudioSource,
-  isLiveTextSource,
-} from './live';
+import { identifyLiveOverload } from './live';
+import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 import {
   runOfflineLanguageIdLabeling,
   runOfflineLanguageIdSegmentation,

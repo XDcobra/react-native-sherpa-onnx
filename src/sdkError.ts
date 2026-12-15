@@ -61,7 +61,16 @@ export function sdkError(
     if (extras.cause !== undefined) {
       (err as Error & { cause?: unknown }).cause = extras.cause;
     }
-    if (extras.userInfo !== undefined) err.userInfo = extras.userInfo;
+    // A converted native error keeps its details: userInfo falls back to the cause's.
+    const causeInfo = (
+      extras.cause as { userInfo?: unknown } | null | undefined
+    )?.userInfo;
+    const userInfo =
+      extras.userInfo ??
+      (typeof causeInfo === 'object' && causeInfo !== null
+        ? (causeInfo as SdkError['userInfo'])
+        : undefined);
+    if (userInfo !== undefined) err.userInfo = userInfo;
     if (extras.assign) {
       // The code and the message are the contract of the error: extras never replace them.
       for (const [key, value] of Object.entries(extras.assign)) {

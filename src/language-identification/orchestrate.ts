@@ -27,6 +27,7 @@ import {
   type LanguageIdLabelResult,
   type SegmentedLanguageIdResult,
 } from './types';
+import { samplesToUs, spanDurationUs } from '../pipeline/time';
 
 export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
   return segments.filter(
@@ -36,19 +37,6 @@ export function collectSpeechSpans(segments: SegmentMeta[]): SegmentMeta[] {
       Number.isFinite(seg.endSample) &&
       seg.endSample > seg.startSample
   );
-}
-
-export function spanDurationUs(span: SegmentMeta): number {
-  if (span.durationUs != null && span.durationUs > 0) {
-    return span.durationUs;
-  }
-  const sampleRate = span.sampleRate;
-  if (sampleRate > 0) {
-    return Math.round(
-      ((span.endSample - span.startSample) * 1_000_000) / sampleRate
-    );
-  }
-  return 0;
 }
 
 export interface EvaluatedSpan {
@@ -73,8 +61,8 @@ export function computeLanguageTimelineAndDistribution(
   for (let i = 0; i < evaluatedSpans.length; i++) {
     const { span, lang } = evaluatedSpans[i]!;
     const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-    const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
-    const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
+    const startUs = samplesToUs(span.startSample, sampleRate);
+    const endUs = samplesToUs(span.endSample, sampleRate);
     const durationUs = spanDurationUs(span);
 
     segments.push({
@@ -234,8 +222,8 @@ export async function runOfflineLanguageIdSegmentation(
       const span = spans[i]!;
       const durationUs = spanDurationUs(span);
       const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-      const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
-      const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
+      const startUs = samplesToUs(span.startSample, sampleRate);
+      const endUs = samplesToUs(span.endSample, sampleRate);
 
       options?.onProgress?.({
         currentSegment: i,
@@ -387,8 +375,8 @@ export async function runOfflineLanguageIdLabeling(
       const span = spans[i]!;
       const durationUs = spanDurationUs(span);
       const sampleRate = span.sampleRate > 0 ? span.sampleRate : 16000;
-      const startUs = Math.round((span.startSample * 1_000_000) / sampleRate);
-      const endUs = Math.round((span.endSample * 1_000_000) / sampleRate);
+      const startUs = samplesToUs(span.startSample, sampleRate);
+      const endUs = samplesToUs(span.endSample, sampleRate);
 
       options?.onProgress?.({
         currentSegment: i,

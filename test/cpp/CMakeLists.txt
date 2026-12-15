@@ -658,6 +658,55 @@ set_tests_properties(ocr_instruction_host_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
+# The JS-facing recognize result (ocr/OcrRecognizeJsValue.h, common/SoValue.h): key sets per
+# family and the cost that does not grow with the spans.
+add_executable(ocr_recognize_js_value_host_test
+  "${CMAKE_CURRENT_SOURCE_DIR}/ocr/ocr_recognize_js_value_host_test.cpp"
+  "${OCR_CPP_ROOT}/OcrRecognizeJsValue.cpp"
+  "${OCR_CPP_ROOT}/markup/OcrElementKind.cpp"
+)
+target_include_directories(ocr_recognize_js_value_host_test PRIVATE
+  "${OCR_CPP_ROOT}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect/common"
+)
+target_link_libraries(ocr_recognize_js_value_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+add_test(NAME ocr_recognize_js_value_host_test COMMAND $<TARGET_FILE:ocr_recognize_js_value_host_test>)
+
+# so::Value -> platform converters: the Android one (jni/jni_so_value.cpp) against a fake JNIEnv
+# (needs a JDK for jni.h), the iOS one (ios/common/SoValueObjC.h) on macOS. Both must give the
+# structure of test/cpp/so_value/so_value_snapshot.h.
+find_package(JNI QUIET)
+if(JNI_FOUND)
+  add_executable(jni_so_value_host_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/so_value/jni_so_value_host_test.cpp"
+    "${JNI_DIR}/jni_so_value.cpp")
+  target_include_directories(jni_so_value_host_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/so_value"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+    ${JNI_INCLUDE_DIRS})
+  target_link_libraries(jni_so_value_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS})
+  add_test(NAME jni_so_value_host_test COMMAND $<TARGET_FILE:jni_so_value_host_test>)
+else()
+  message(STATUS "jni_so_value_host_test skipped: no JNI headers (set JAVA_HOME)")
+endif()
+if(APPLE)
+  enable_language(OBJCXX)
+  add_executable(so_value_objc_host_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/so_value/so_value_objc_host_test.mm")
+  set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/so_value/so_value_objc_host_test.mm"
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  target_include_directories(so_value_objc_host_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/so_value"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/common"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common")
+  target_link_libraries(so_value_objc_host_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS}
+    "-framework Foundation")
+  add_test(NAME so_value_objc_host_test COMMAND $<TARGET_FILE:so_value_objc_host_test>)
+endif()
+
 if(TARGET audio_decode_session_host_test)
   add_test(NAME audio_decode_session_host_test COMMAND $<TARGET_FILE:audio_decode_session_host_test>)
 endif()

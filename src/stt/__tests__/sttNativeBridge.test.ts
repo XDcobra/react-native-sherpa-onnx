@@ -147,7 +147,7 @@ describe('sttNativeBridge', () => {
         modelSource: { kind: 'fs', path: '/models/stream' },
         modelType: 'transducer',
         decodingMethod: 'modified_beam_search',
-        hotwordsFile: '/data/hotwords.txt',
+        hotwordsFile: { kind: 'fs', path: '/data/hotwords.txt' },
         modelingUnit: 'bpe',
         bpeVocab: { kind: 'fs', path: '/models/stream/bpe.vocab' },
       },
@@ -160,6 +160,25 @@ describe('sttNativeBridge', () => {
       hotwordsFile: '/data/hotwords.txt',
       modelingUnit: 'bpe',
       bpeVocab: '/models/stream/bpe.vocab',
+    });
+  });
+
+  it('buildStreamingSttInitBridgeOptions resolves FileSource ruleFsts and ruleFars like offline STT', async () => {
+    const bridge = await buildStreamingSttInitBridgeOptions(
+      {
+        modelSource: { kind: 'fs', path: '/models/stream' },
+        modelType: 'transducer',
+        ruleFsts: [
+          { kind: 'fs', path: '/rules/a.fst' },
+          { kind: 'fs', path: '/rules/b.fst' },
+        ],
+        ruleFars: { kind: 'fs', path: '/rules/c.far' },
+      },
+      'transducer'
+    );
+    expect(bridge).toMatchObject({
+      ruleFsts: '/rules/a.fst,/rules/b.fst',
+      ruleFars: '/rules/c.far',
     });
   });
 
@@ -241,4 +260,26 @@ describe('sttNativeBridge', () => {
     expect(bridge.rule1MinTrailingSilenceMs).toBe(2400);
     expect(bridge.rule1MustContainNonSilence).toBe(false);
   });
+
+  it.each(['hotwordsFile', 'ruleFsts', 'ruleFars'])(
+    'rejects a string %s with STT_INVALID_ARGUMENT naming the option (offline and streaming)',
+    async (key) => {
+      const base = {
+        modelSource: { kind: 'fs', path: '/models/m' },
+        modelType: 'transducer',
+        [key]: '/rules/a.fst',
+      };
+      for (const build of [
+        buildSttInitBridgeOptions,
+        buildStreamingSttInitBridgeOptions,
+      ]) {
+        await expect(
+          (build as (o: unknown) => Promise<unknown>)(base)
+        ).rejects.toMatchObject({
+          code: 'STT_INVALID_ARGUMENT',
+          message: expect.stringContaining(key),
+        });
+      }
+    }
+  );
 });

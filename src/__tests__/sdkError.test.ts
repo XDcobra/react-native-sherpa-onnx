@@ -349,3 +349,21 @@ describe('sdkError', () => {
     });
   });
 });
+
+describe('sdkError keeps the userInfo of a converted native error', () => {
+  it('copies userInfo from the cause unless one is given', () => {
+    const native = Object.assign(new Error('native'), {
+      userInfo: { provider: 'cpu' },
+    });
+    expect(sdkError('X_FAILED', 'm', { cause: native }).userInfo).toEqual({
+      provider: 'cpu',
+    });
+    expect(
+      sdkError('X_FAILED', 'm', { cause: native, userInfo: { phase: 'run' } })
+        .userInfo
+    ).toEqual({ phase: 'run' });
+    expect(
+      sdkError('X_FAILED', 'm', { cause: new Error('n') }).userInfo
+    ).toBeUndefined();
+  });
+});
