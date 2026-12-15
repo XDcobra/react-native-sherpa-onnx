@@ -4,13 +4,16 @@ package com.sherpaonnx.textbuffer
 
 import java.util.concurrent.ConcurrentHashMap
 
-internal class PartialRevisionBatch {
+internal class PartialRevisionBatch<Context : Any> {
   private class State {
     var delivered = Long.MIN_VALUE
     var pending: Map<String, Any?>? = null
   }
 
   private val buffers = ConcurrentHashMap<String, State>()
+
+  // Buffer state outlives a React context. Posted work uses the context at delivery time.
+  @Volatile var context: Context? = null
 
   // Only creation can add state. A late writer or queued post cannot resurrect a released id.
   fun register(bufferId: String) {
@@ -21,17 +24,18 @@ internal class PartialRevisionBatch {
     buffers.remove(bufferId)
   }
 
-  fun clear() = buffers.clear()
-
   /** Only a transition from no pending payload to one needs a Handler post. */
-  fun offer(bufferId: String, payload: Map<String, Any?>): Boolean {
+  fun offer(bufferId: String, payload: Map<String, Any?>, post: () -> Boolean): Boolean {
     val state = buffers[bufferId] ?: return false
     synchronized(state) {
       val pending = state.pending
       val revision = revisionOf(payload)
       if (revision <= state.delivered || (pending != null && revision <= revisionOf(pending))) return false
       state.pending = payload
-      return pending == null
+      if (pending != null) return false
+      if (post()) return true
+      state.pending = null
+      return false
     }
   }
 
@@ -39,7 +43,7 @@ internal class PartialRevisionBatch {
   fun deliver(
     bufferId: String,
     immediate: Map<String, Any?>? = null,
-    emit: (Map<String, Any?>) -> Unit,
+    emit: (Context, Map<String, Any?>) -> Unit,
   ) {
     val state = buffers[bufferId] ?: return
     synchronized(state) {
@@ -50,12 +54,14 @@ internal class PartialRevisionBatch {
       if (revision <= state.delivered) return
       if (immediate != null && pending != null && revision <= revisionOf(pending)) return
       state.pending = null
+      val ctx = context ?: return
       state.delivered = revision
-      emit(payload)
+      // The RN emitter only enqueues, and holding this monitor keeps enqueues in revision order.
+      emit(ctx, payload)
     }
   }
 
-  fun drain(emit: (Map<String, Any?>) -> Unit) {
+  fun drain(emit: (Context, Map<String, Any?>) -> Unit) {
     for (id in buffers.keys) deliver(id, emit = emit)
   }
 

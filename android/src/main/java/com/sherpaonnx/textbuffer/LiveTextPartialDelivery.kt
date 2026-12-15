@@ -26,8 +26,7 @@ object LiveTextPartialDelivery {
   @Volatile
   var mode: Mode = Mode.Batched
 
-  @Volatile private var context: ReactApplicationContext? = null
-  private val batch = PartialRevisionBatch()
+  private val batch = PartialRevisionBatch<ReactApplicationContext>()
   private val lifecycleLock = Any()
   private val mainHandler = Handler(Looper.getMainLooper())
   private val emitCount = AtomicLong(0)
@@ -36,8 +35,7 @@ object LiveTextPartialDelivery {
   internal fun install(reactContext: ReactApplicationContext) {
     // One step with uninstall: the owner and the native switch never disagree.
     synchronized(lifecycleLock) {
-      if (context !== reactContext) batch.clear()
-      context = reactContext
+      batch.context = reactContext
       TextBufferNative.nativeSetPartialEmitter(true)
     }
   }
@@ -45,19 +43,13 @@ object LiveTextPartialDelivery {
   /** Removes the callback of [reactContext]'s module (a newer module's install stays). */
   internal fun uninstall(reactContext: ReactApplicationContext) {
     synchronized(lifecycleLock) {
-      if (context !== reactContext) return
-      context = null
+      if (batch.context !== reactContext) return
+      batch.context = null
       TextBufferNative.nativeSetPartialEmitter(false)
-      batch.clear()
     }
   }
 
-  internal fun register(bufferId: String) {
-    // A create finishing during teardown must not add state after uninstall cleared it.
-    synchronized(lifecycleLock) {
-      if (context != null) batch.register(bufferId)
-    }
-  }
+  internal fun register(bufferId: String) = batch.register(bufferId)
 
   internal fun forget(bufferId: String) = batch.forget(bufferId)
 
@@ -70,14 +62,13 @@ object LiveTextPartialDelivery {
   /** Called by the shared C++ after its interval gate, on a writer or the interval timer. */
   @JvmStatic
   fun emitFromNative(payload: java.util.HashMap<String, Any?>) {
-    val ctx = context ?: return
+    if (batch.context == null) return
     val bufferId = payload["liveBufferId"] as? String ?: return
     when (mode) {
-      Mode.Sync -> batch.deliver(bufferId, payload) { emitNow(ctx, it) }
+      Mode.Sync -> batch.deliver(bufferId, payload, ::emitNow)
       Mode.Batched -> {
-        if (!batch.offer(bufferId, payload)) return
-        mainHandler.post {
-          if (context === ctx) batch.deliver(bufferId) { emitNow(ctx, it) }
+        batch.offer(bufferId, payload) {
+          mainHandler.post { batch.deliver(bufferId, emit = ::emitNow) }
         }
       }
     }
@@ -86,17 +77,17 @@ object LiveTextPartialDelivery {
   /** Drain batched emits (no-op for Sync). Harness helper for fair e2e wall. */
   fun flushAndEmit(timeoutMs: Long = 2000L): Boolean {
     if (mode != Mode.Batched) return true
-    val ctx = context ?: return true
+    val ctx = batch.context ?: return true
     val latch = CountDownLatch(1)
-    mainHandler.post {
-      if (context === ctx) batch.drain { emitNow(ctx, it) }
+    val posted = mainHandler.post {
+      if (batch.context === ctx) batch.drain(::emitNow)
       latch.countDown()
     }
-    return latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+    return posted && latch.await(timeoutMs, TimeUnit.MILLISECONDS)
   }
 
   private fun emitNow(ctx: ReactApplicationContext, payload: Map<String, Any?>) {
-    if (context !== ctx) return
+    if (batch.context !== ctx) return
     LiveEvents.emitTextPartial(ctx, payload)
     emitCount.incrementAndGet()
   }
