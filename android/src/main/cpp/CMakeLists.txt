@@ -148,6 +148,7 @@ set(SOURCES
     archive/sherpa-onnx-archive-remove-tree.cpp
     jni/archive/sherpa-onnx-archive-jni.cpp
     jni/cancel/so_cancel_jni.cpp
+    jni/jni_so_value.cpp
     jni/model_detect/common/sherpa-onnx-model-detect-helper.cpp
     jni/model_detect/common/sherpa-onnx-detect-jni-common.cpp
     jni/model_detect/common/sherpa-onnx-model-detect-unified.cpp
