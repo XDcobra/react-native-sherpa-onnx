@@ -165,8 +165,12 @@ export type DiarizationInitBridgeOptions = {
 
 /** `initializeLanguageId(instanceId, options)`. */
 export type LanguageIdInitBridgeOptions = {
-  encoder: string;
-  decoder: string;
+  initMode?: string;
+  modelDir?: string;
+  /** Resolved path map (`encoder`, `decoder`); NSDictionary / ReadableMap at native boundary. */
+  modelPaths?: Object;
+  quantization?: string;
+  modelType: string;
   tailPaddings?: number;
   numThreads?: number;
   provider?: string;

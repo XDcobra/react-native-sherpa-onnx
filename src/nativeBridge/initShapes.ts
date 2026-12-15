@@ -149,8 +149,11 @@ export const DIARIZATION_INIT_SHAPE: InitShape = {
 };
 
 export const LANGUAGE_ID_INIT_SHAPE: InitShape = {
-  encoder: 'string',
-  decoder: 'string',
+  initMode: 'string',
+  modelDir: 'string',
+  modelPaths: 'object',
+  quantization: 'string',
+  modelType: 'string',
   tailPaddings: 'number',
   numThreads: 'number',
   provider: 'string',

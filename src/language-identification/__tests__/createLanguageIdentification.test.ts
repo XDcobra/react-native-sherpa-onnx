@@ -80,8 +80,10 @@ describe('createLanguageId', () => {
     expect(SherpaOnnx.initializeLanguageId).toHaveBeenCalledWith(
       engine.instanceId,
       {
-        encoder: '/models/whisper-tiny/tiny-encoder.int8.onnx',
-        decoder: '/models/whisper-tiny/tiny-decoder.int8.onnx',
+        initMode: 'auto',
+        modelDir: '/models/whisper-tiny',
+        modelType: 'auto',
+        quantization: 'int8',
         numThreads: 2,
         provider: 'cpu',
         tailPaddings: 500,
@@ -107,8 +109,12 @@ describe('createLanguageId', () => {
     expect(SherpaOnnx.initializeLanguageId).toHaveBeenCalledWith(
       engine.instanceId,
       {
-        encoder: '/custom/encoder.onnx',
-        decoder: '/custom/decoder.onnx',
+        initMode: 'custom',
+        modelType: 'whisper',
+        modelPaths: {
+          encoder: '/custom/encoder.onnx',
+          decoder: '/custom/decoder.onnx',
+        },
         numThreads: 4,
       }
     );
@@ -132,17 +138,14 @@ describe('createLanguageId', () => {
     ).rejects.toThrow(LanguageIdErrorCode.INVALID_ARGUMENT);
   });
 
-  it('rejects if model detection fails', async () => {
-    (SherpaOnnx.detectLanguageIdModel as jest.Mock).mockResolvedValue({
-      success: false,
-      error: 'No valid Whisper model found',
+  it('does not detect in JS: the native init detects the model in one call', async () => {
+    (SherpaOnnx.initializeLanguageId as jest.Mock).mockResolvedValue({
+      success: true,
     });
-
-    await expect(
-      createLanguageId({
-        modelSource: { kind: 'fs', path: '/invalid' },
-      })
-    ).rejects.toThrow(LanguageIdErrorCode.INIT_FAILED);
+    await createLanguageId({
+      modelSource: { kind: 'fs', path: '/models/whisper-tiny' },
+    });
+    expect(SherpaOnnx.detectLanguageIdModel).not.toHaveBeenCalled();
   });
 
   it('rejects if native initialization fails', async () => {

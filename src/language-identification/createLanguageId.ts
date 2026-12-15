@@ -44,7 +44,8 @@ let instanceCounter = 0;
 /**
  * Create a language-identification engine. Call `destroy()` when finished.
  * @throws {Error} `LANGUAGE_ID_INVALID_ARGUMENT` — options, `modelSource`, or custom paths are invalid.
- * @throws {Error} `LANGUAGE_ID_INIT_FAILED` — detect or native init failed (`LANGUAGE_ID_INIT_FAILED` / `LANGUAGE_ID_OUT_OF_MEMORY`).
+ * @throws {Error} `LANGUAGE_ID_INIT_FAILED` — the model was not found, detected or loaded (`LANGUAGE_ID_INIT_FAILED` / `LANGUAGE_ID_PROVIDER_FAILED` / `LANGUAGE_ID_OUT_OF_MEMORY`).
+ * @throws {Error} `LANGUAGE_ID_INSTANCE_BUSY` — an init of the same instance id already runs.
  */
 export async function createLanguageId(
   options: LanguageIdInitializeOptions

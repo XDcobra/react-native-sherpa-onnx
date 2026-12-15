@@ -3,10 +3,10 @@ import {
   LANGUAGE_ID_INIT_SHAPE,
 } from '../nativeBridge/initShapes';
 import type { LanguageIdInitBridgeOptions } from '../NativeSherpaOnnx';
-import { encodeProviderRequest, sdkInitError } from '../provider';
+import { encodeProviderRequest } from '../provider';
 import type { LanguageIdInitializeOptions } from './types';
 import { LanguageIdErrorCode } from './types';
-import { detectLanguageIdModel } from './detectLanguageIdModel';
+import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
 import { resolveLanguageIdCustomConfigPaths } from './customConfig';
 import { sdkError } from '../sdkError';
 
@@ -32,53 +32,7 @@ async function buildLanguageIdInitBridgeOptionsUnchecked(
     );
   }
 
-  let encoderPath: string;
-  let decoderPath: string;
-
-  if (hasCustomConfig && options.customConfig) {
-    const paths = await resolveLanguageIdCustomConfigPaths(
-      'whisper',
-      options.customConfig
-    );
-    if (!paths.encoder || !paths.decoder) {
-      throw sdkError(
-        LanguageIdErrorCode.INVALID_ARGUMENT,
-        `customConfig must contain valid encoder and decoder paths`
-      );
-    }
-    encoderPath = paths.encoder;
-    decoderPath = paths.decoder;
-  } else if (options.modelSource) {
-    const detect = await detectLanguageIdModel(options.modelSource, {
-      quantization: options.quantization,
-    });
-
-    if (!detect.success) {
-      throw sdkInitError(
-        LanguageIdErrorCode.INIT_FAILED,
-        `${detect.error ?? 'Failed to detect Language ID model'}`
-      );
-    }
-
-    if (!detect.paths?.encoder || !detect.paths?.decoder) {
-      throw sdkInitError(
-        LanguageIdErrorCode.INIT_FAILED,
-        `Detected model is missing encoder or decoder path`
-      );
-    }
-
-    encoderPath = detect.paths.encoder;
-    decoderPath = detect.paths.decoder;
-  } else {
-    throw sdkError(
-      LanguageIdErrorCode.INVALID_ARGUMENT,
-      `Invalid model configuration`
-    );
-  }
-
-  return {
-    encoder: encoderPath,
-    decoder: decoderPath,
+  const sharedFields = {
     ...(options.tailPaddings !== undefined
       ? { tailPaddings: options.tailPaddings }
       : {}),
@@ -89,6 +43,34 @@ async function buildLanguageIdInitBridgeOptionsUnchecked(
       ? { provider: encodeProviderRequest(options.provider) }
       : {}),
     ...(options.debug !== undefined ? { debug: options.debug } : {}),
+  };
+
+  if (hasCustomConfig && options.customConfig) {
+    const modelPaths = await resolveLanguageIdCustomConfigPaths(
+      'whisper',
+      options.customConfig
+    );
+    return {
+      initMode: 'custom',
+      modelType: 'whisper',
+      modelPaths,
+      ...sharedFields,
+    };
+  }
+
+  // Auto: the native init detects the model in the directory (the quantization included) and
+  // loads it, in one call.
+  const modelDir = await resolveFileSourceForModelInit(
+    options.modelSource as NonNullable<typeof options.modelSource>
+  );
+  return {
+    initMode: 'auto',
+    modelDir,
+    modelType: 'auto',
+    ...(options.quantization !== undefined
+      ? { quantization: options.quantization }
+      : {}),
+    ...sharedFields,
   };
 }
 
