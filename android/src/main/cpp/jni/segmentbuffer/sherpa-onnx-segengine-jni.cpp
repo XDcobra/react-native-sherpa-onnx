@@ -3,10 +3,13 @@
  * Policy is a JSON object built in Kotlin from the TurboModule ReadableMap.
  */
 #include <android/log.h>
+#include "jni/jni_scoped_env.h"
+#include "jni/jni_so_value.h"
 #include "jni/jni_utf8.h"
 #include <jni.h>
 #include "CodedSplit.h"
 
+#include "LiveSegmentAppendedJsValue.h"
 #include "SegEngine.h"
 #include "SegmentRegistry.h"
 
@@ -452,8 +455,7 @@ bool ensureBridge(JNIEnv *env) {
   if (!g_bridge_class) return false;
   g_emit_from_native = env->GetStaticMethodID(
       g_bridge_class, "emitFromNative",
-      "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IILjava/lang/String;IIIJZDLjava/"
-      "lang/String;)V");
+      "(Ljava/util/HashMap;)V");
   if (!g_emit_from_native) {
     if (env->ExceptionCheck()) env->ExceptionClear();
     __android_log_print(ANDROID_LOG_ERROR, SEG_ENGINE_JNI_TAG, "GetStaticMethodID emitFromNative failed");
@@ -462,43 +464,25 @@ bool ensureBridge(JNIEnv *env) {
   return true;
 }
 
+// A committed segment of the segmentation engine: the shared builder decides the JS payload, the
+// bridge delivers it (SegmentBufferEventBridge.emitFromNative -> the module's emitter).
 void emitAppended(const std::string &bufferId, const SegRecord &rec, int segmentIndex,
                   int totalSegments) {
-  if (!g_vm) return;
-  JNIEnv *env = nullptr;
-  bool attached = false;
-  const jint got = g_vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6);
-  if (got == JNI_EDETACHED) {
-    if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) return;
-    attached = true;
-  } else if (got != JNI_OK || !env) {
-    return;
+  sherpaonnx::ScopedJniEnv scoped(g_vm);
+  JNIEnv *env = scoped.env();
+  if (!env) return;
+  if (!ensureBridge(env)) return;
+  const so::Value payload = sherpaonnx::events::BuildLiveSegmentAppendedValue(
+      bufferId, rec, segmentIndex, totalSegments, sherpaonnx::events::PeekLiveSegmentAnnotation(rec.id),
+      sherpaonnx::events::LiveEventNowMs());
+  jobject jpayload = sherpaonnx::SoValueToJObject(env, payload);
+  if (!jpayload) return;
+  env->CallStaticVoidMethod(g_bridge_class, g_emit_from_native, jpayload);
+  if (env->ExceptionCheck()) {
+    env->ExceptionDescribe();
+    env->ExceptionClear();
   }
-  if (!ensureBridge(env)) {
-    if (attached) g_vm->DetachCurrentThread();
-    return;
-  }
-  jstring jBuffer = sherpaonnx::NewJStringUtf8(env, bufferId);
-  jstring jId = sherpaonnx::NewJStringUtf8(env, rec.id);
-  jstring jKind = sherpaonnx::NewJStringUtf8(env, rec.kind);
-  jstring jSrc = sherpaonnx::NewJStringUtf8(env, rec.sourceAudioBufferId);
-  jstring jPayload = sherpaonnx::NewJStringUtf8(env, rec.payloadJson);
-  if (jBuffer && jId && jKind && jSrc && jPayload) {
-    env->CallStaticVoidMethod(g_bridge_class, g_emit_from_native, jBuffer, jId, jKind, segmentIndex,
-                              totalSegments, jSrc, rec.startSample, rec.endSample, rec.sampleRate,
-                              static_cast<jlong>(rec.durationUs), rec.hasConfidence ? JNI_TRUE : JNI_FALSE,
-                              rec.confidence, jPayload);
-    if (env->ExceptionCheck()) {
-      env->ExceptionDescribe();
-      env->ExceptionClear();
-    }
-  }
-  if (jBuffer) env->DeleteLocalRef(jBuffer);
-  if (jId) env->DeleteLocalRef(jId);
-  if (jKind) env->DeleteLocalRef(jKind);
-  if (jSrc) env->DeleteLocalRef(jSrc);
-  if (jPayload) env->DeleteLocalRef(jPayload);
-  if (attached) g_vm->DetachCurrentThread();
+  env->DeleteLocalRef(jpayload);
 }
 
 void installSpeechEmitter(const std::string &segmentBufferId) {

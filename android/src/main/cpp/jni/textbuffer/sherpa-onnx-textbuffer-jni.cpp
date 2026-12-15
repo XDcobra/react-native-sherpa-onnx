@@ -1,8 +1,10 @@
 #include <jni.h>
 #include "CodedSplit.h"
 #include "jni/jni_coded.h"
+#include "jni/jni_so_value.h"
 #include "jni/jni_utf8.h"
 
+#include "LiveTextEventsJsValue.h"
 #include "TextRegistry.h"
 #include "TxtSpatialSpanJson.h"
 #include "TxtUtf16Codec.h"
@@ -141,6 +143,18 @@ std::vector<int64_t> jlongArrayToVector(JNIEnv *env, jlongArray arr) {
 }  // namespace
 
 extern "C" {
+
+// The JS payload of pipelineLiveTextSegmentAppended (a java.util.HashMap, or null when it cannot
+// be built): the shared builder, converted once.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeBuildSegmentAppendedPayload(
+    JNIEnv *env, jclass, jstring liveBufferId, jstring source, jint segmentIndex,
+    jint utf16Length, jint totalSegments) {
+  const so::Value payload = sherpaonnx::events::BuildLiveTextSegmentAppendedValue(
+      sherpaonnx::JStringToUtf8(env, liveBufferId), sherpaonnx::JStringToUtf8(env, source),
+      segmentIndex, utf16Length, totalSegments);
+  return sherpaonnx::SoValueToJObject(env, payload);
+}
 
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_text_pipeline_TextBufferNative_nativeInit(JNIEnv *env, jclass, jstring cacheDir) {

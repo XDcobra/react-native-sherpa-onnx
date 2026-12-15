@@ -7,12 +7,12 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReadableType
-import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.StreamingPipelineCompletion
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.events.LiveEvents
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.StartCodesId
 import com.sherpaonnx.livePipeline.LiveBufKind
@@ -49,28 +49,6 @@ internal class SherpaOnnxOnlineSttHelper(
   private val livePipelines = InstancePipelines()
 
   private val pathResolver = SttPathResolver(context)
-
-  private fun emitLiveTextSegmentEvent(
-    liveBufferId: String,
-    segment: TextSegment,
-    totalSegments: Int,
-  ) {
-    try {
-      val payload = Arguments.createMap().apply {
-        putString("liveBufferId", liveBufferId)
-        putInt("totalSegments", totalSegments)
-        putString("source", segment.source)
-        putInt("segmentIndex", segment.segmentIndex)
-        putInt("utf16Length", segment.text.length)
-      }
-
-      context
-        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        .emit("pipelineLiveTextSegmentAppended", payload)
-    } catch (_: Exception) {
-      // JS bridge might already be shutting down.
-    }
-  }
 
   /**
    * Turns the content URIs of the file options into files (the one Android-only step). A URI that
@@ -239,7 +217,13 @@ internal class SherpaOnnxOnlineSttHelper(
             outputEntry = TextPipelineRegistry.liveHandle(textOutLiveBufferId),
             chunkSize = resolvedChunkSize,
             onSegmentCommitted = { segment, totalSegments ->
-              emitLiveTextSegmentEvent(textOutLiveBufferId, segment, totalSegments)
+              LiveEvents.emitTextSegmentAppended(
+                context,
+                textOutLiveBufferId,
+                segment,
+                totalSegments,
+                onMainThread = false,
+              )
             },
           )
 

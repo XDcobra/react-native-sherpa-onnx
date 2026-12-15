@@ -6,6 +6,19 @@ package com.sherpaonnx.text.pipeline
 internal object TextBufferNative {
   @JvmStatic external fun nativeInit(cacheDir: String)
 
+  /**
+   * The JS payload of `pipelineLiveTextSegmentAppended` (a plain map, built by the shared C++
+   * builder; null when it cannot be built).
+   */
+  @JvmStatic
+  external fun nativeBuildSegmentAppendedPayload(
+    liveBufferId: String,
+    source: String,
+    segmentIndex: Int,
+    utf16Length: Int,
+    totalSegments: Int,
+  ): java.util.HashMap<String, Any?>?
+
   @JvmStatic external fun nativeCreateEmptyOffline(): String?
 
   @JvmStatic

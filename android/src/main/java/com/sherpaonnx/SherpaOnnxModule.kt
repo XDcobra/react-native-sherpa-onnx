@@ -75,37 +75,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     SherpaOnnxNativeLoader.ensureLoaded()
     instance = this
     memoryPressureMonitor.install()
-    com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge.emitSegmentAppended = { segmentBufferId, rec, segIdx, totalSeg ->
-      try {
-        val eventEmitter = reactApplicationContext
-          .getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        val annotation = com.sherpaonnx.segment.engine.SegmentationEngineRegistry
-          .peekSegmentAnnotation(rec.id)
-        val m = com.facebook.react.bridge.Arguments.createMap()
-        m.putString("segmentBufferId", segmentBufferId)
-        m.putString("segmentId", rec.id)
-        m.putString("kind", rec.kind)
-        m.putInt("segmentIndex", segIdx)
-        m.putInt("totalSegments", totalSeg)
-        m.putString("sourceAudioBufferId", rec.sourceAudioBufferId)
-        m.putInt("startSample", rec.startSample)
-        m.putInt("endSample", rec.endSample)
-        m.putInt("sampleRate", rec.sampleRate)
-        m.putDouble("durationUs", rec.durationUs.toDouble())
-        if (annotation != null) {
-          m.putString("reason", annotation.reason)
-          m.putString("source", annotation.source)
-          m.putDouble("createdAtMs", annotation.createdAtMs.toDouble())
-        } else {
-          m.putString("reason", "manual_commit")
-          m.putString("source", "manual")
-          m.putDouble("createdAtMs", System.currentTimeMillis().toDouble())
-        }
-        rec.confidence?.let { m.putDouble("confidence", it) }
-        // Notify-only: pull payload via getLiveSegmentBufferSegments / readLiveSegment.
-        eventEmitter.emit("pipelineLiveSegmentAppended", m)
-      } catch (_: Exception) {
-      }
+    com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge.emitSegmentAppended = { payload ->
+      // Notify-only: pull payload via getLiveSegmentBufferSegments / readLiveSegment.
+      com.sherpaonnx.events.LiveEvents.emitSegmentAppended(reactApplicationContext, payload)
     }
     com.sherpaonnx.text.pipeline.TextPipelineRegistry.liveTextPartialEmitter = { entry, source ->
       maybeEmitLiveTextPartial(entry, source)
@@ -313,35 +285,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     segment: com.sherpaonnx.text.pipeline.TextSegment,
     totalSegments: Int,
   ) {
-    // Notify-only: pull text/meta via getLiveTextBufferSegments.
-    val snapshotSource = segment.source
-    val snapshotIndex = segment.segmentIndex
-    val utf16Length = segment.text.length
-
-    val emit = Runnable {
-      try {
-        val eventEmitter = reactApplicationContext
-          .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        val payload = Arguments.createMap().apply {
-          putString("liveBufferId", liveBufferId)
-          putInt("totalSegments", totalSegments)
-          putString("source", snapshotSource)
-          putInt("segmentIndex", snapshotIndex)
-          putInt("utf16Length", utf16Length)
-        }
-        eventEmitter.emit("pipelineLiveTextSegmentAppended", payload)
-      } catch (e: Exception) {
-        android.util.Log.w(
-          "SherpaOnnxText",
-          "[SherpaOnnx:text] emitLiveTextSegment failed: ${e.message}",
-        )
-      }
-    }
-    if (Looper.myLooper() == Looper.getMainLooper()) {
-      emit.run()
-    } else {
-      mainHandler.post(emit)
-    }
+    com.sherpaonnx.events.LiveEvents.emitTextSegmentAppended(
+      reactApplicationContext,
+      liveBufferId,
+      segment,
+      totalSegments,
+      onMainThread = true,
+    )
   }
 
   private fun normalizeInputDeviceKind(type: Int): String =
