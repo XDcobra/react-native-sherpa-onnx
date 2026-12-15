@@ -13,61 +13,36 @@ import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.OfflineOomError
-import com.sherpaonnx.lifecycle.NativeInstanceGate
 import com.sherpaonnx.segment.pipeline.SegmentPipelineRegistry
 import com.sherpaonnx.segment.pipeline.SegmentRecord
 import com.sherpaonnx.slid.core.LanguageIdDebug
 import com.sherpaonnx.slid.core.LanguageIdErrorCodes
-import com.sherpaonnx.slid.core.LanguageIdInstance
-import java.util.concurrent.ConcurrentHashMap
-import com.sherpaonnx.lifecycle.InstanceSerialRunner
+import com.sherpaonnx.bridge.typedOptionMap
+import com.sherpaonnx.livePipeline.InstancePipelines
+import com.facebook.react.bridge.ReadableType
 
 internal class SherpaOnnxLanguageIdHelper {
-  private val runner = InstanceSerialRunner("sherpa-language-id")
-  private val instances = ConcurrentHashMap<String, LanguageIdInstance>()
+  /**
+   * The offline live pipeline of each instance (busy policy of its start; stopped by the
+   * registry's quiesce step before a re-init or a destroy releases the engine).
+   */
+  internal val livePipelines = InstancePipelines()
 
+  /** Module shutdown: stops every live pipeline, then releases every idle engine. */
   fun shutdown() {
-    runner.shutdownNow()
-    for ((id, inst) in instances) {
-      releaseSlidSafely(inst, where = "shutdown:$id")
-    }
-    instances.clear()
+    livePipelines.stopAll()
     nativeShutdownAll()
   }
 
-  private fun releaseSlidSafely(inst: LanguageIdInstance, where: String) {
-    val gateKey = inst.gateKey()
-    val inFlight = NativeInstanceGate.inFlight(gateKey)
-    if (inFlight > 0) {
-      LanguageIdDebug.warn(
-        "UNLOAD_DURING_COMPUTE where=$where instanceId=${inst.instanceId} " +
-          "gateKey=$gateKey inFlight=$inFlight",
-      )
-    }
-    val released = NativeInstanceGate.releaseWhenIdle(gateKey) {
-      try {
-        nativeUnload(inst.instanceId)
-      } catch (e: Exception) {
-        LanguageIdDebug.warn(
-          "unload.releaseError where=$where instanceId=${inst.instanceId} msg=${e.message}",
-        )
-      }
-    }
-    LanguageIdDebug.lifecycle(
-      "unload.releaseWhenIdle",
-      "where=$where instanceId=${inst.instanceId} gateKey=$gateKey " +
-        "nativeReleased=$released inFlightWas=$inFlight",
-    )
-  }
-
-  fun hasInstance(instanceId: String): Boolean =
-    instances.containsKey(instanceId) && nativeHasInstance(instanceId)
-
-  fun getInstance(instanceId: String): LanguageIdInstance? = instances[instanceId]
+  /**
+   * The instance first: throws [NativeCodedException] (`LANGUAGE_ID_INVALID_ARGUMENT` for a blank
+   * id, `LANGUAGE_ID_INSTANCE_NOT_FOUND` for an id without a usable engine).
+   */
+  internal fun checkInstance(instanceId: String) = nativeCheckInstance(instanceId)
 
   /**
-   * Compute without acquiring [NativeInstanceGate] — caller must already hold the gate
-   * (live pipeline worker).
+   * Compute for a live pipeline segment: one native lease per call, so a re-init or destroy of the
+   * instance stops the pipeline first (the registry's quiesce step) and waits for the call that runs.
    */
   internal fun computeForLive(
     instanceId: String,
@@ -82,94 +57,66 @@ internal class SherpaOnnxLanguageIdHelper {
       ProviderErrors.throwIfProviderFailure(raw)
       val err = raw["error"] as? String ?: "compute failed"
       NativeFailures.throwIfOutOfMemory(raw, err)
-      // The native code (LANGUAGE_ID_NOT_INITIALIZED for an instance that is gone) crosses as it is.
       (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
       throw IllegalStateException(err)
     }
     return (raw["lang"] as? String)?.trim().orEmpty()
   }
 
+  /**
+   * A converter only: the shared C++ checks the id, resolves the options
+   * (slid/sherpa-onnx-language-id-init.h: envelope, rows, kind, detect or validate), re-inits the
+   * id in the engine registry and names the code of a failure (the language id code row).
+   */
   fun initializeLanguageId(
     instanceId: String,
     options: ReadableMap,
     promise: Promise
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(LanguageIdErrorCodes.INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-
-    val encoder = if (options.hasKey("encoder")) options.getString("encoder") ?: "" else ""
-    val decoder = if (options.hasKey("decoder")) options.getString("decoder") ?: "" else ""
-
-    if (encoder.isBlank()) {
-      promise.reject(LanguageIdErrorCodes.INIT_FAILED, "encoder path is required")
-      return
-    }
-    if (decoder.isBlank()) {
-      promise.reject(LanguageIdErrorCodes.INIT_FAILED, "decoder path is required")
-      return
-    }
-
-    val tailPaddings = if (options.hasKey("tailPaddings")) options.getInt("tailPaddings") else -1
-    val numThreads = if (options.hasKey("numThreads")) options.getInt("numThreads") else 1
-    val provider = if (options.hasKey("provider")) options.getString("provider") ?: "cpu" else "cpu"
-    val debug = if (options.hasKey("debug")) options.getBoolean("debug") else false
-
-    runner.run("languageId:$instanceId") {
-      try {
-        instances.remove(instanceId)?.let { old ->
-          releaseSlidSafely(old, where = "reinit:$instanceId")
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        val raw = nativeInitialize(
-          instanceId,
-          encoder,
-          decoder,
-          tailPaddings,
-          numThreads,
-          provider,
-          debug,
-        ) as? HashMap<String, Any>
-        val success = raw?.get("success") as? Boolean ?: false
-        if (!success) {
-          val err = raw?.get("error") as? String ?: "Failed to initialize SLID"
-          NativeFailures.throwIfOutOfMemory(raw, err)
-          ProviderErrors.rejectInit(promise, raw, LanguageIdErrorCodes.INIT_FAILED, err)
-          return@run
-        }
-
-        instances[instanceId] = LanguageIdInstance(instanceId)
-        val result = Arguments.createMap()
-        result.putBoolean("success", true)
-        ProviderErrors.putExecutionProvider(result, raw)
-        promise.resolve(result)
-      } catch (e: OutOfMemoryError) {
-        Log.e(LanguageIdErrorCodes.TAG, "OOM initializing SLID", e)
-        promise.reject(
-          LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
-          OfflineOomError.initMessage("spoken-language-identification"),
-          e
-        )
-      } catch (e: NativeOutOfMemoryException) {
-        Log.e(LanguageIdErrorCodes.TAG, "OOM initializing SLID (native): ${e.message}", e)
-        promise.reject(
-          LanguageIdErrorCodes.LANGUAGE_ID_OUT_OF_MEMORY,
-          OfflineOomError.initMessage("spoken-language-identification", e.message),
-          e
-        )
-      } catch (e: Exception) {
-        Log.e(LanguageIdErrorCodes.TAG, "Failed to initialize SLID", e)
-        promise.reject(
-          LanguageIdErrorCodes.INIT_FAILED,
-          "Failed to initialize SLID: ${e.message}",
-          e
-        )
+    val optionMap = typedOptionMap(options)
+    val modelPaths = options
+      .takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
+      ?.getMap("modelPaths")
+      ?.let { typedOptionMap(it) }
+    try {
+      @Suppress("UNCHECKED_CAST")
+      val result = nativeInitialize(
+        instanceId,
+        optionMap,
+        modelPaths,
+        Runnable { livePipelines.stopActive(instanceId) },
+      ) as? HashMap<String, Any>
+      if (result == null) {
+        promise.reject(LanguageIdErrorCodes.INIT_FAILED, "Language identification initialization returned null")
+        return
       }
+      if (result["success"] as? Boolean != true) {
+        val message =
+          (result["error"] as? String)?.takeIf { it.isNotBlank() } ?: "Failed to initialize language identification"
+        Log.e(LanguageIdErrorCodes.TAG, "initializeLanguageId failed: instanceId=$instanceId error=$message")
+        ProviderErrors.rejectInitFailure(
+          promise,
+          result["code"] as? String ?: LanguageIdErrorCodes.INIT_FAILED,
+          message,
+          ProviderErrors.reportOf(result),
+        )
+        return
+      }
+      val out = Arguments.createMap()
+      out.putBoolean("success", true)
+      ProviderErrors.putExecutionProvider(out, result)
+      promise.resolve(out)
+    } catch (e: Exception) {
+      Log.e(LanguageIdErrorCodes.TAG, "Failed to initialize language identification", e)
+      promise.reject(
+        LanguageIdErrorCodes.INIT_FAILED,
+        "Failed to initialize language identification: ${e.message}",
+        e,
+      )
     }
   }
 
+  /** One native lease for the whole buffer read and compute call (coded failure when the engine is gone). */
   private fun computeLang(
     instanceId: String,
     bufferId: String,
@@ -178,12 +125,6 @@ internal class SherpaOnnxLanguageIdHelper {
     sampleRate: Int,
     where: String,
   ): String {
-    val inst = instances[instanceId]
-      ?: throw NativeCodedException(LanguageIdErrorCodes.NOT_INITIALIZED, "SLID instance not found: $instanceId")
-    val gateKey = inst.gateKey()
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      throw NativeCodedException(LanguageIdErrorCodes.NOT_INITIALIZED, "SLID instance released: $instanceId")
-    }
     val opId = LanguageIdDebug.nextOpId()
     LanguageIdDebug.computeEnter(
       slidIdentity = instanceId.hashCode(),
@@ -201,7 +142,6 @@ internal class SherpaOnnxLanguageIdHelper {
         ProviderErrors.throwIfProviderFailure(raw)
         val err = raw["error"] as? String ?: "compute failed"
         NativeFailures.throwIfOutOfMemory(raw, err)
-        // The native code (LANGUAGE_ID_NOT_INITIALIZED for an instance that is gone) crosses as it is.
         (raw["errorCode"] as? String)?.takeIf { it.isNotBlank() }?.let { throw NativeCodedException(it, err) }
         throw IllegalStateException(err)
       }
@@ -213,7 +153,6 @@ internal class SherpaOnnxLanguageIdHelper {
         opId = opId,
         detail = "instanceId=$instanceId",
       )
-      NativeInstanceGate.endUse(gateKey)
     }
   }
 
@@ -224,8 +163,11 @@ internal class SherpaOnnxLanguageIdHelper {
     endSample: Double?,
     promise: Promise
   ) {
-    if (!hasInstance(instanceId)) {
-      promise.reject(LanguageIdErrorCodes.NOT_INITIALIZED, "SLID instance not found: $instanceId")
+    // The instance first (blank id, no usable engine: coded), then the arguments.
+    try {
+      checkInstance(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
 
@@ -256,7 +198,7 @@ internal class SherpaOnnxLanguageIdHelper {
       return
     }
 
-    runner.run("languageId:$instanceId") {
+    run {
       try {
         val t0 = SystemClock.uptimeMillis()
         val sampleRate = audioEntry.sampleRate
@@ -331,12 +273,11 @@ internal class SherpaOnnxLanguageIdHelper {
     segmentsOutId: String,
     promise: Promise
   ) {
-    if (instanceId.isBlank()) {
-      promise.reject(LanguageIdErrorCodes.INVALID_ARGUMENT, "instanceId is required")
-      return
-    }
-    if (!hasInstance(instanceId)) {
-      promise.reject(LanguageIdErrorCodes.NOT_INITIALIZED, "SLID instance not found: $instanceId")
+    // The instance first (blank id, no usable engine: coded), then the arguments.
+    try {
+      checkInstance(instanceId)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
       return
     }
 
@@ -396,7 +337,7 @@ internal class SherpaOnnxLanguageIdHelper {
       return
     }
 
-    runner.run("languageId:$instanceId") {
+    run {
       try {
         val sampleRate = audioInEntry.sampleRate
         val allSegments = segmentsInEntry.snapshotSegments()
@@ -531,26 +472,15 @@ internal class SherpaOnnxLanguageIdHelper {
     instanceId: String,
     promise: Promise
   ) {
-    runner.run("languageId:$instanceId") {
-      try {
-        val inst = instances.remove(instanceId)
-        if (inst != null) {
-          LanguageIdDebug.lifecycle(
-            "unload.begin",
-            "instanceId=$instanceId inFlight=${NativeInstanceGate.inFlight(inst.gateKey())}",
-          )
-          releaseSlidSafely(inst, where = "unload:$instanceId")
-          LanguageIdDebug.lifecycle("unload.done", "instanceId=$instanceId")
-        } else {
-          // Ensure JNI map is cleared even if Kotlin bookkeeping missed it.
-          nativeUnload(instanceId)
-          LanguageIdDebug.lifecycle("unload.miss", "instanceId=$instanceId")
-        }
-        promise.resolve(null)
-      } catch (e: Exception) {
-        Log.w(LanguageIdErrorCodes.TAG, "Error unloading SLID instance: ${e.message}", e)
-        promise.resolve(null)
-      }
+    try {
+      // Deferred-free: native drops the id at once (no new use), runs the pipeline stop and
+      // releases the engine when its last running use ends. Never waits, never busy.
+      nativeUnload(instanceId, Runnable { livePipelines.stopActive(instanceId) })
+      promise.resolve(null)
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
+    } catch (e: Exception) {
+      promise.reject(LanguageIdErrorCodes.DESTROY_FAILED, "Failed to release resources", e)
     }
   }
 
@@ -558,12 +488,9 @@ internal class SherpaOnnxLanguageIdHelper {
     @JvmStatic
     private external fun nativeInitialize(
       instanceId: String,
-      encoder: String,
-      decoder: String,
-      tailPaddings: Int,
-      numThreads: Int,
-      provider: String,
-      debug: Boolean,
+      options: HashMap<String, Any>,
+      modelPaths: HashMap<String, Any>?,
+      quiesce: Runnable,
     ): HashMap<String, Any>?
 
     @JvmStatic
@@ -582,10 +509,10 @@ internal class SherpaOnnxLanguageIdHelper {
     ): HashMap<String, Any>?
 
     @JvmStatic
-    private external fun nativeHasInstance(instanceId: String): Boolean
+    private external fun nativeCheckInstance(instanceId: String)
 
     @JvmStatic
-    private external fun nativeUnload(instanceId: String)
+    private external fun nativeUnload(instanceId: String, quiesce: Runnable)
 
     @JvmStatic
     private external fun nativeShutdownAll()
