@@ -74,7 +74,10 @@ describe('ingestFileToLiveAudioBuffer cancel settles on the native event', () =>
       success: false,
       errorCode: 'DECODE_CANCELLED',
     });
-    await expect(result).resolves.toMatchObject({ code: 'DECODE_CANCELLED' });
+    await expect(result).resolves.toMatchObject({
+      code: 'DECODE_CANCELLED',
+      name: 'AbortError',
+    });
   });
 
   it('an abort signal behaves the same', async () => {
@@ -95,7 +98,10 @@ describe('ingestFileToLiveAudioBuffer cancel settles on the native event', () =>
     await Promise.resolve();
     expect(settled).toBe(false);
     emit('decodeComplete', { operationId: opIdOf(), success: true });
-    await expect(result).resolves.toMatchObject({ code: 'DECODE_CANCELLED' });
+    await expect(result).resolves.toMatchObject({
+      code: 'DECODE_CANCELLED',
+      name: 'AbortError',
+    });
   });
 
   it('rejects after a bounded wait when no event arrives', async () => {
@@ -108,7 +114,10 @@ describe('ingestFileToLiveAudioBuffer cancel settles on the native event', () =>
     jest.advanceTimersByTime(4000);
     await Promise.resolve();
     jest.advanceTimersByTime(1500);
-    await expect(result).resolves.toMatchObject({ code: 'DECODE_CANCELLED' });
+    await expect(result).resolves.toMatchObject({
+      code: 'DECODE_CANCELLED',
+      name: 'AbortError',
+    });
     expect((listeners.decodeComplete ?? []).length).toBe(0);
   });
 

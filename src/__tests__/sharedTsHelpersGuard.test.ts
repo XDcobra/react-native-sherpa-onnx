@@ -78,4 +78,37 @@ describe('shared TS helpers (no local copies)', () => {
       )
     ).toEqual([]);
   });
+
+  it('creates native operation ids only through nextOperationId', () => {
+    expect(
+      offenders(
+        /\boperationId\s*=\s*[`'"]|\bprogressOperationId\s*=\s*[`'"]/,
+        (rel) => rel === 'pipeline/operationProgress.ts'
+      )
+    ).toEqual([]);
+    expect(
+      offenders(
+        /\b\w*(?:OpCounter|opIdCounter|OperationCounter)\b/,
+        (rel) => rel === 'pipeline/operationProgress.ts'
+      )
+    ).toEqual([]);
+  });
+
+  it('issues native cancels only through withNativeOperation / cancelNativeOperation', () => {
+    const cancelCall =
+      /\.(?:cancelDecode|cancelFileIO|cancelAudioSave|cancelOcrRecognize|cancelOfflineImageBufferCreate|cancelTtsSynthesis|cancelDiarization|cancelAudioPeaks|cancelSpeakerEmbedding)\(/;
+    const bad: string[] = [];
+    for (const rel of sources()) {
+      if (rel === 'NativeSherpaOnnx.ts') continue;
+      const lines = read(rel).split('\n');
+      lines.forEach((line, i) => {
+        if (!cancelCall.test(line)) return;
+        const context = `${lines[i - 1] ?? ''}\n${line}`;
+        if (!/\bcancel:|cancelNativeOperation\(/.test(context)) {
+          bad.push(`${rel}:${i + 1}`);
+        }
+      });
+    }
+    expect(bad).toEqual([]);
+  });
 });
