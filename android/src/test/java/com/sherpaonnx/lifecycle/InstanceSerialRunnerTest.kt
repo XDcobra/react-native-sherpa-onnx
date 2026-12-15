@@ -112,4 +112,56 @@ class InstanceSerialRunnerTest {
     releaseLong.countDown()
     runner.shutdown()
   }
+
+  @Test
+  fun destroy_doesNotWaitForARunQueuedBeforeIt() {
+    val runner = InstanceSerialRunner("test-runner")
+    val runHeld = CountDownLatch(1)
+    val runStarted = CountDownLatch(1)
+    val destroyed = CountDownLatch(1)
+    runner.run("inst") { runStarted.countDown(); runHeld.await(5, TimeUnit.SECONDS) }
+    assertTrue(runStarted.await(5, TimeUnit.SECONDS))
+    runner.runDestroy("inst") { destroyed.countDown() }
+    // The destroy ran while the run still holds its slot.
+    assertTrue(destroyed.await(2, TimeUnit.SECONDS))
+    runHeld.countDown()
+    runner.shutdown()
+  }
+
+  @Test
+  fun destroy_waitsForAnInitBeforeIt() {
+    val runner = InstanceSerialRunner("test-runner")
+    val order = Collections.synchronizedList(mutableListOf<String>())
+    val done = CountDownLatch(2)
+    runner.runInit("inst") { Thread.sleep(150); order.add("init"); done.countDown() }
+    runner.runDestroy("inst") { order.add("destroy"); done.countDown() }
+    assertTrue(done.await(5, TimeUnit.SECONDS))
+    assertEquals(listOf("init", "destroy"), order.toList())
+    runner.shutdown()
+  }
+
+  @Test
+  fun aRunAndAnInitAfterADestroyWaitForIt() {
+    val runner = InstanceSerialRunner("test-runner")
+    val order = Collections.synchronizedList(mutableListOf<String>())
+    val done = CountDownLatch(3)
+    runner.runInit("inst") { Thread.sleep(150); order.add("init"); done.countDown() }
+    runner.runDestroy("inst") { order.add("destroy"); done.countDown() }
+    runner.run("inst") { order.add("run"); done.countDown() }
+    assertTrue(done.await(5, TimeUnit.SECONDS))
+    assertEquals(listOf("init", "destroy", "run"), order.toList())
+    runner.shutdown()
+  }
+
+  @Test
+  fun anInitAfterARunWaitsForTheRun() {
+    val runner = InstanceSerialRunner("test-runner")
+    val order = Collections.synchronizedList(mutableListOf<String>())
+    val done = CountDownLatch(2)
+    runner.run("inst") { Thread.sleep(150); order.add("run"); done.countDown() }
+    runner.runInit("inst") { order.add("init"); done.countDown() }
+    assertTrue(done.await(5, TimeUnit.SECONDS))
+    assertEquals(listOf("run", "init"), order.toList())
+    runner.shutdown()
+  }
 }

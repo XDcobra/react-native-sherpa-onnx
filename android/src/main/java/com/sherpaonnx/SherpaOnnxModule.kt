@@ -1097,7 +1097,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * Release STT resources.
    */
   override fun destroyStt(instanceId: String, promise: Promise) {
-    runOffModuleThread("stt:$instanceId", promise, "STT_DESTROY_FAILED") {
+    runOffModuleDestroy("stt:$instanceId", promise, "STT_DESTROY_FAILED") {
       sttHelper.destroyStt(instanceId, promise)
     }
   }
@@ -1111,7 +1111,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyStreamingStt(instanceId: String, promise: Promise) {
-    runOffModuleThread("streamingStt:$instanceId", promise, "STT_DESTROY_FAILED") {
+    runOffModuleDestroy("streamingStt:$instanceId", promise, "STT_DESTROY_FAILED") {
       onlineSttHelper.destroyStreamingStt(instanceId, promise)
     }
   }
@@ -1183,11 +1183,30 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    */
   private fun runOffModuleInit(key: String, promise: Promise, failCode: String, block: (Promise) -> Unit) {
     val initPromise = InitRejectionPromise(promise)
-    runOffModuleThread(key, initPromise, failCode) { block(initPromise) }
+    submitOffModule(key, initPromise, failCode, { modelLifecycleRunner.runInit(key, it) }) { block(initPromise) }
   }
 
   private fun runOffModuleThread(key: String, promise: Promise, failCode: String, block: () -> Unit) {
-    val accepted = modelLifecycleRunner.run(key) {
+    submitOffModule(key, promise, failCode, { modelLifecycleRunner.run(key, it) }, block)
+  }
+
+  /**
+   * [runOffModuleThread] for an engine destroy: it does not wait for the runs queued on the
+   * instance (the native destroy is deferred-free and resolves at once), only for the inits and
+   * destroys before it (see InstanceSerialRunner).
+   */
+  private fun runOffModuleDestroy(key: String, promise: Promise, failCode: String, block: () -> Unit) {
+    submitOffModule(key, promise, failCode, { modelLifecycleRunner.runDestroy(key, it) }, block)
+  }
+
+  private fun submitOffModule(
+    key: String,
+    promise: Promise,
+    failCode: String,
+    submit: (() -> Unit) -> Boolean,
+    block: () -> Unit,
+  ) {
+    val accepted = submit {
       try {
         block()
       } catch (t: Throwable) {
@@ -8086,7 +8105,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
    * Release TTS resources.
    */
   override fun destroyTts(instanceId: String, promise: Promise) {
-    runOffModuleThread("tts:$instanceId", promise, "TTS_DESTROY_FAILED") {
+    runOffModuleDestroy("tts:$instanceId", promise, "TTS_DESTROY_FAILED") {
       commonTtsHelper.destroyTts(instanceId, promise)
     }
   }
@@ -8373,7 +8392,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyKws(instanceId: String, promise: Promise) {
-    runOffModuleThread("kws:$instanceId", promise, "KWS_DESTROY_FAILED") {
+    runOffModuleDestroy("kws:$instanceId", promise, "KWS_DESTROY_FAILED") {
       kwsHelper.destroyKws(instanceId, promise)
     }
   }
@@ -8411,7 +8430,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyAudioTagging(instanceId: String, promise: Promise) {
-    runOffModuleThread("audioTagging:$instanceId", promise, "AUDIO_TAGGING_DESTROY_FAILED") {
+    runOffModuleDestroy("audioTagging:$instanceId", promise, "AUDIO_TAGGING_DESTROY_FAILED") {
       audioTaggingHelper.destroyAudioTagging(instanceId, promise)
     }
   }
@@ -8462,7 +8481,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     instanceId: String,
     promise: Promise
   ) {
-    runOffModuleThread("languageId:$instanceId", promise, "LANGUAGE_ID_DESTROY_FAILED") {
+    runOffModuleDestroy("languageId:$instanceId", promise, "LANGUAGE_ID_DESTROY_FAILED") {
       languageIdHelper.destroyLanguageId(instanceId, promise)
     }
   }
@@ -8570,7 +8589,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyDiarization(instanceId: String, promise: Promise) {
-    runOffModuleThread("diarization:$instanceId", promise, "DIARIZATION_DESTROY_FAILED") {
+    runOffModuleDestroy("diarization:$instanceId", promise, "DIARIZATION_DESTROY_FAILED") {
       diarizationHelper.destroyDiarization(instanceId, promise)
     }
   }
@@ -8632,7 +8651,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyStreamingDiarization(instanceId: String, promise: Promise) {
-    runOffModuleThread("streamingDiarization:$instanceId", promise, "DIARIZATION_DESTROY_FAILED") {
+    runOffModuleDestroy("streamingDiarization:$instanceId", promise, "DIARIZATION_DESTROY_FAILED") {
       diarizationHelper.destroyStreamingDiarization(instanceId, promise)
     }
   }
@@ -8790,7 +8809,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroySpeakerEmbeddingExtractor(instanceId: String, promise: Promise) {
-    runOffModuleThread("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_DESTROY_FAILED") {
+    runOffModuleDestroy("speakerEmbedding:$instanceId", promise, "SPEAKER_EMBEDDING_DESTROY_FAILED") {
       speakerEmbeddingHelper.destroySpeakerEmbeddingExtractor(instanceId, promise)
     }
   }
@@ -8922,7 +8941,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroySeparation(instanceId: String, promise: Promise) {
-    runOffModuleThread("separation:$instanceId", promise, "SEPARATION_DESTROY_FAILED") {
+    runOffModuleDestroy("separation:$instanceId", promise, "SEPARATION_DESTROY_FAILED") {
       separationHelper.destroySeparation(instanceId, promise)
     }
   }
@@ -9035,7 +9054,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyEnhancement(instanceId: String, promise: Promise) {
-    runOffModuleThread("enhancement:$instanceId", promise, "ENHANCEMENT_DESTROY_FAILED") {
+    runOffModuleDestroy("enhancement:$instanceId", promise, "ENHANCEMENT_DESTROY_FAILED") {
       enhancementHelper.destroyEnhancement(instanceId, promise)
     }
   }
@@ -9055,7 +9074,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyStreamingEnhancement(instanceId: String, promise: Promise) {
-    runOffModuleThread("streamingEnhancement:$instanceId", promise, "ENHANCEMENT_DESTROY_FAILED") {
+    runOffModuleDestroy("streamingEnhancement:$instanceId", promise, "ENHANCEMENT_DESTROY_FAILED") {
       enhancementHelper.unloadOnline(instanceId, promise)
     }
   }
@@ -9281,7 +9300,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     instanceId: String,
     promise: Promise
   ) {
-    runOffModuleThread("punctuation:$instanceId", promise, "PUNCTUATION_DESTROY_FAILED") {
+    runOffModuleDestroy("punctuation:$instanceId", promise, "PUNCTUATION_DESTROY_FAILED") {
       punctuationHelper.destroyPunctuation(instanceId, promise)
     }
   }
@@ -9320,7 +9339,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     instanceId: String,
     promise: Promise
   ) {
-    runOffModuleThread("streamingPunctuation:$instanceId", promise, "PUNCTUATION_DESTROY_FAILED") {
+    runOffModuleDestroy("streamingPunctuation:$instanceId", promise, "PUNCTUATION_DESTROY_FAILED") {
       onlinePunctuationHelper.destroyStreamingPunctuation(instanceId, promise)
     }
   }
@@ -9412,7 +9431,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   }
 
   override fun destroyVad(instanceId: String, promise: Promise) {
-    runOffModuleThread("vad:$instanceId", promise, "VAD_DESTROY_FAILED") {
+    runOffModuleDestroy("vad:$instanceId", promise, "VAD_DESTROY_FAILED") {
       vadHelper.destroyVad(instanceId, promise)
     }
   }
