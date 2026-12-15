@@ -6,7 +6,8 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.errors.StartCodesId
-import com.sherpaonnx.livePipeline.InstancePipelines
+import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.livePipeline.LiveBufKind
 import com.sherpaonnx.livePipeline.LiveBufNeed
 import com.sherpaonnx.livePipeline.LiveBufRole
@@ -27,8 +28,11 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
   private val punctuationHelper: SherpaOnnxPunctuationHelper,
   private val logTag: String,
 ) {
-  /** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
-  private val livePipelines = InstancePipelines()
+  /**
+   * Busy policy: a new start stops the running pipeline of the instance (after its buffer check).
+   * The registry's quiesce step of a re-init or destroy stops it through the same tracker.
+   */
+  private val livePipelines = punctuationHelper.livePipelines
 
   fun startPunctuationOfflineLivePipeline(
     instanceId: String,
@@ -38,6 +42,8 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
     promise: Promise,
   ) {
     try {
+      // The instance first: a blank id or an id without a usable engine is a coded failure.
+      punctuationHelper.requireInstance(instanceId)
       val attachedSegmentationEngineId =
         options.getString("attachedSegmentationEngineId")?.trim().orEmpty()
       if (attachedSegmentationEngineId.isEmpty()) {
@@ -53,14 +59,6 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
         promise.reject(
           "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED",
           "PIPELINE_OFFLINE_SEGMENTATION_REQUIRED: segmentLiveBufferId is required",
-        )
-        return
-      }
-
-      if (!punctuationHelper.hasOfflineEngine(instanceId)) {
-        promise.reject(
-          "PUNCTUATION_INSTANCE_NOT_FOUND",
-          "Offline punctuation instance not found: $instanceId"
         )
         return
       }
@@ -109,6 +107,8 @@ internal class SherpaOnnxOfflinePunctuationLivePipelineHelper(
         out.putString("pipelineId", pipelineId)
         promise.resolve(out)
       }
+    } catch (e: NativeCodedException) {
+      rejectCoded(promise, e)
     } catch (e: Exception) {
       Log.e(logTag, "startPunctuationOfflineLivePipeline failed: ${e.message}", e)
       promise.reject(

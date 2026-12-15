@@ -2,7 +2,8 @@ package com.sherpaonnx.punctuation.pipeline
 
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.livePipeline.inputDone
 import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
@@ -66,7 +67,6 @@ internal class PunctuationPipelineWorker(
   private val dataAvailable = lock.newCondition()
   private val commandQueue = LinkedBlockingQueue<PipelineCommand>()
   private val cmdLock = Any()
-  private val gateKey = SherpaOnnxOnlinePunctuationHelper.gateKey(instanceId)
 
   /**
    * Once the live input is [LiveTextEntry.State.FINISHED], the worker must not
@@ -118,9 +118,13 @@ internal class PunctuationPipelineWorker(
       }
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
-      // A refused write: a finalized output ends the pipeline normally, a released one fails it.
       val refusal = outputs.refusal(e)
-      if (refusal is OutputRefusal.Finalized) {
+      if (e is NativeCodedException && e.code == PunctuationErrorCodes.NOT_FOUND) {
+        // The engine was destroyed or re-initialized under this worker (the registry closed the id
+        // before the stop reaches it): the pipeline ends as stopped, no error.
+        StreamingPipelineRegistry.noteStopped(pipelineId)
+      } else if (refusal is OutputRefusal.Finalized) {
+        // A refused write: a finalized output ends the pipeline normally, a released one fails it.
         outputFinalized = true
       } else {
         val failure = (refusal as? OutputRefusal.Gone)?.failure
@@ -180,18 +184,13 @@ internal class PunctuationPipelineWorker(
         PunctuationTextInputNormalization.DEFAULT_MODE_ONLINE,
       )
     unitsRead += normalized.length
-    if (!NativeInstanceGate.beginUse(gateKey)) {
-      throw IllegalStateException("Online punctuation instance released: $instanceId")
-    }
-    val punctuated = try {
-      SherpaOnnxOnlinePunctuationHelper.addPunctuationOnlineOrThrow(
-        instanceId,
-        normalized,
-        closeFinalSentence = closeSentence,
-      )
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
-    }
+    // One native lease per call: a re-init or destroy of the instance stops this pipeline first
+    // (the registry's quiesce step) and waits for the call that runs.
+    val punctuated = SherpaOnnxOnlinePunctuationHelper.addPunctuationOnlineOrThrow(
+      instanceId,
+      normalized,
+      closeFinalSentence = closeSentence,
+    )
     val outMeta = mutableMapOf<String, Any?>(
       "__segmentReason" to "punctuation",
       "__segmentSource" to "segmentation_engine",

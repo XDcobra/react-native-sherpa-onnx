@@ -1,6 +1,6 @@
 package com.sherpaonnx.punctuation.pipeline
 
-import com.sherpaonnx.lifecycle.NativeInstanceGate
+import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.CommittedSegmentRef
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
@@ -26,11 +26,12 @@ internal class PunctuationOfflineLivePipelineWorker(
   textInput = textInput,
 ) {
 
-  private val gateKey = SherpaOnnxPunctuationHelper.gateKey(instanceId)
-
   override val outOfMemoryCode = PunctuationErrorCodes.OUT_OF_MEMORY
   override val failureCode = PunctuationErrorCodes.PUNCTUATE_FAILED
   override val featureName = "punctuation"
+
+  override fun isEngineGone(e: Throwable) =
+    e is NativeCodedException && e.code == PunctuationErrorCodes.NOT_FOUND
 
   private val outputs = LiveOutputs(StartCodesId.Punctuation, listOf(LiveOutput(LiveBufKind.LIVE_TEXT, textOutputEntry.bufferId)))
   override fun liveOutputs(): LiveOutputs = outputs
@@ -39,19 +40,15 @@ internal class PunctuationOfflineLivePipelineWorker(
     val text = segment as? CommittedSegmentRef.Text ?: return
     if (text.text.isBlank()) return
 
-    if (!NativeInstanceGate.beginUse(gateKey)) return
-
-    val punctuated = try {
-      val normalized =
-        PunctuationTextInputNormalization.normalize(
-          text.text,
-          textInputNormalization,
-          PunctuationTextInputNormalization.DEFAULT_MODE_OFFLINE,
-        )
-      SherpaOnnxPunctuationHelper.addPunctuationOfflineOrThrow(instanceId, normalized)
-    } finally {
-      NativeInstanceGate.endUse(gateKey)
-    }
+    // One native lease per call: a re-init or destroy of the instance stops this pipeline first
+    // (the registry's quiesce step) and waits for the call that runs.
+    val normalized =
+      PunctuationTextInputNormalization.normalize(
+        text.text,
+        textInputNormalization,
+        PunctuationTextInputNormalization.DEFAULT_MODE_OFFLINE,
+      )
+    val punctuated = SherpaOnnxPunctuationHelper.addPunctuationOfflineOrThrow(instanceId, normalized)
     textOutputEntry.commitSegment(
       text = punctuated,
       source = "segmentation_engine",

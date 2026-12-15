@@ -289,12 +289,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     com.sherpaonnx.document.facade.SherpaOnnxDocumentHelper(reactApplicationContext)
   private val readerHelper =
     com.sherpaonnx.reader.facade.SherpaOnnxReaderHelper(reactApplicationContext)
-  private val onlinePunctuationHelper = SherpaOnnxOnlinePunctuationHelper(
-    reactApplicationContext,
-    { modelDir, assetName, modelType, quantization ->
-      Companion.nativeDetectPunctuationModel(modelDir, assetName, modelType, quantization)
-    }
-  )
+  private val onlinePunctuationHelper = SherpaOnnxOnlinePunctuationHelper(reactApplicationContext)
   private val offlinePunctuationLivePipelineHelper =
     SherpaOnnxOfflinePunctuationLivePipelineHelper(
       reactApplicationContext,

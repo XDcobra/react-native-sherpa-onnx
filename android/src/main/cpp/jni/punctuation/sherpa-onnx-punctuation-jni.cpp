@@ -1,4 +1,6 @@
 #include "sherpa-onnx-punct-engine-wrapper.h"
+#include "sherpa-onnx-punctuation-init.h"
+#include "init/SoEngineRegistry.h"
 #include "sherpa-onnx-detect-jni-common.h"
 #include "TextRegistry.h"
 
@@ -9,10 +11,9 @@
 #include "jni/jni_coded.h"
 
 #include <memory>
-#include <mutex>
 #include <string>
-#include <unordered_map>
 #include "jni/jni_common.h"
+#include "jni/jni_option_map.h"
 #include "jni/jni_utf8.h"
 
 using sherpaonnx::NewHashMap;
@@ -23,30 +24,124 @@ using sherpaonnx::NewHashMap;
 
 namespace {
 
-std::mutex g_offline_mutex;
-std::unordered_map<std::string,
-                   std::shared_ptr<sherpaonnx::OfflinePunctuationWrapper>>
-    g_offline;
+// Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every entry point below
+// holds a lease while it touches the engine. One registry per engine, so an offline and a
+// streaming instance of the same id never collide.
+sherpaonnx::SoEngineRegistry<sherpaonnx::OfflinePunctuationWrapper> g_punct_offline;
+sherpaonnx::SoEngineRegistry<sherpaonnx::OnlinePunctuationWrapper> g_punct_online;
+using OfflineLease = sherpaonnx::SoEngineLease<sherpaonnx::OfflinePunctuationWrapper>;
+using OnlineLease = sherpaonnx::SoEngineLease<sherpaonnx::OnlinePunctuationWrapper>;
 
-std::mutex g_online_mutex;
-std::unordered_map<std::string,
-                   std::shared_ptr<sherpaonnx::OnlinePunctuationWrapper>>
-    g_online;
-
-std::shared_ptr<sherpaonnx::OfflinePunctuationWrapper> LookupOffline(
-    const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_offline_mutex);
-  auto it = g_offline.find(id);
-  if (it == g_offline.end()) return nullptr;
-  return it->second;
+/** Throws the coded error of a failure (the punctuation code row); returns false then. */
+bool ThrowIfFailed(JNIEnv* env, const sherpaonnx::SoInitError& error) {
+  if (!error.failed()) return true;
+  sherpaonnx::JniThrowCoded(env, sherpaonnx::kPunctuationCodes.codeFor(error.kind), error.message);
+  return false;
 }
 
-std::shared_ptr<sherpaonnx::OnlinePunctuationWrapper> LookupOnline(
-    const std::string& id) {
-  std::lock_guard<std::mutex> lock(g_online_mutex);
-  auto it = g_online.find(id);
-  if (it == g_online.end()) return nullptr;
-  return it->second;
+/** The lease of `instanceId`, or none after throwing PUNCTUATION_INVALID_ARGUMENT / PUNCTUATION_INSTANCE_NOT_FOUND. */
+template <class Engine>
+sherpaonnx::SoEngineLease<Engine> AcquireOrThrow(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& registry,
+                                                 jstring instanceId) {
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  sherpaonnx::SoEngineLease<Engine> lease = registry.acquire(id, &status);
+  if (!lease) ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "punctuation", id));
+  return lease;
+}
+
+/**
+ * One call for the whole init of an engine. The instance id, the option maps (JavaMapToOptionMap)
+ * and the whole config (`resolve`: envelope, rows, kind, detect or validate) are resolved first: a
+ * failure there leaves the old engine untouched. Then the registry re-inits the id (busy check,
+ * close, `quiesce.run()` stops the live pipeline, drain, release, load; common/init/SoEngineRegistry.h).
+ * Returns success with the model facts, or `code` (the punctuation code row) and `error`, with the
+ * provider fields either way.
+ */
+template <class Config, class Engine, class Resolve>
+jobject InitializeEngine(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& registry, jstring instanceId,
+                         jobject options, jobject modelPaths, jobject quiesce, Resolve&& resolve) {
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+
+  sherpaonnx::SoInitError error = sherpaonnx::SoCheckInstanceId(id);
+  Config config;
+  sherpaonnx::PunctuationInitializeResult load;
+  if (!error.failed()) {
+    sherpaonnx::OptionMap optionMap;
+    sherpaonnx::OptionMap pathMap;
+    std::string convert;
+    if (!sherpaonnx::JavaMapToOptionMap(env, options, &optionMap, &convert)) {
+      error = sherpaonnx::SoInitError::Invalid("options", convert);
+    } else if (!sherpaonnx::JavaMapToOptionMap(env, modelPaths, &pathMap, &convert)) {
+      error = sherpaonnx::SoInitError::Invalid("modelPaths", convert);
+    } else {
+      error = resolve(optionMap, pathMap, &config);
+    }
+  }
+  if (!error.failed()) {
+    const sherpaonnx::SoRegistryStatus status = registry.reinit(
+        id,
+        [&](Engine& engine) {
+          load = engine.initialize(config);
+          return load.success;
+        },
+        [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
+    error = sherpaonnx::SoRegistryError(status, "punctuation", id, sherpaonnx::PunctuationLoadError(load));
+  }
+  if (error.failed()) {
+    LOGE("nativeInitialize failed id=%s: %s", id.c_str(), error.message.c_str());
+  } else {
+    LOGI("nativeInitialize ok id=%s type=%s", id.c_str(), config.modelType.c_str());
+  }
+
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  sherpaonnx::PutBoolean(env, map, mapPut, "success", !error.failed());
+  sherpaonnx::PutString(env, map, mapPut, "executionProvider", load.executionProvider);
+  sherpaonnx::PutString(env, map, mapPut, "providerReport", load.providerReport);
+  if (error.failed()) {
+    sherpaonnx::PutString(env, map, mapPut, "code", sherpaonnx::kPunctuationCodes.codeFor(error.kind));
+    sherpaonnx::PutString(env, map, mapPut, "error", error.message);
+    return map;
+  }
+  sherpaonnx::PutString(env, map, mapPut, "modelType", config.modelType);
+  if (jobject models = sherpaonnx::BuildDetectedModelsList(env, config.detectedModels)) {
+    jstring key = env->NewStringUTF("detectedModels");
+    env->CallObjectMethod(map, mapPut, key, models);
+    env->DeleteLocalRef(key);
+    env->DeleteLocalRef(models);
+  }
+  return map;
+}
+
+/** Destroy, deferred-free: an unknown id is a no-op; throws PUNCTUATION_INVALID_ARGUMENT for a blank id. */
+template <class Engine>
+void UnloadEngine(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& registry, jstring instanceId, jobject quiesce) {
+  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  const sherpaonnx::SoRegistryStatus status =
+      registry.remove(id, [&] { sherpaonnx::JniRunRunnable(env, quiesce); });
+  if (status == sherpaonnx::SoRegistryStatus::kOk) LOGI("nativeUnload id=%s", id.c_str());
+  if (status == sherpaonnx::SoRegistryStatus::kNotFound) return;
+  ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "punctuation", id));
+}
+
+/** The result map of an engine run: success, text, the failure kind and the provider code (and the language of a buffer). */
+jobject RunResultMap(JNIEnv* env, const sherpaonnx::PunctuationAddResult& result, const char* lang = nullptr) {
+  jmethodID mapPut = nullptr;
+  jobject map = NewHashMap(env, &mapPut);
+  if (!map) return nullptr;
+  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
+  if (!result.errorCode.empty()) {
+    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
+  }
+  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
+  if (result.outOfMemory) {
+    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
+  }
+  sherpaonnx::PutString(env, map, mapPut, "text", result.text);
+  if (lang != nullptr) sherpaonnx::PutString(env, map, mapPut, "lang", lang);
+  return map;
 }
 
 std::string JavaToLowercaseUtf8(JNIEnv* env, const std::string& utf8) {
@@ -101,7 +196,7 @@ extern "C" {
 bool sherpaonnx_punct_offline_add_punctuation_if_exists(const std::string &instanceId,
                                                         const std::string &text,
                                                         std::string *outText) {
-  auto inst = LookupOffline(instanceId);
+  OfflineLease inst = g_punct_offline.acquire(instanceId);
   if (!inst) return false;
   const auto result = inst->addPunctuation(text);
   if (!result.success) return false;
@@ -112,7 +207,7 @@ bool sherpaonnx_punct_offline_add_punctuation_if_exists(const std::string &insta
 bool sherpaonnx_punct_online_add_punctuation_if_exists(const std::string &instanceId,
                                                        const std::string &text,
                                                        std::string *outText) {
-  auto inst = LookupOnline(instanceId);
+  OnlineLease inst = g_punct_online.acquire(instanceId);
   if (!inst) return false;
   const auto result = inst->addPunctuation(text);
   if (!result.success) return false;
@@ -121,101 +216,49 @@ bool sherpaonnx_punct_online_add_punctuation_if_exists(const std::string &instan
 }
 
 bool sherpaonnx_punct_offline_has_instance(const std::string &instanceId) {
-  return LookupOffline(instanceId) != nullptr;
+  return static_cast<bool>(g_punct_offline.acquire(instanceId));
 }
 
 bool sherpaonnx_punct_online_has_instance(const std::string &instanceId) {
-  return LookupOnline(instanceId) != nullptr;
+  return static_cast<bool>(g_punct_online.acquire(instanceId));
 }
 
 // --- Offline (SherpaOnnxPunctuationHelper) ---
 
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeInitializeOffline(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring ctPath,
-    jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  const std::string ct = sherpaonnx::JStringToUtf8(env, ctPath);
-  const std::string prov = sherpaonnx::JStringToUtf8(env, provider);
+Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeInitialize(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject modelPaths,
+    jobject quiesce) {
+  return InitializeEngine<sherpaonnx::PunctuationOfflineEngineConfig>(
+      env, g_punct_offline, instanceId, options, modelPaths, quiesce, sherpaonnx::ResolvePunctuationOfflineInit);
+}
 
-  sherpaonnx::PunctuationInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_offline_mutex);
-    g_offline.erase(id);
-    auto inst = std::make_shared<sherpaonnx::OfflinePunctuationWrapper>();
-    result = inst->initialize(ct, numThreads > 0 ? numThreads : 1,
-                              prov.empty() ? "cpu" : prov, debug == JNI_TRUE);
-    if (!result.success) {
-      LOGE("nativeInitializeOffline failed id=%s: %s", id.c_str(),
-           result.error.c_str());
-    } else {
-      g_offline[id] = std::move(inst);
-      LOGI("nativeInitializeOffline ok id=%s", id.c_str());
-    }
-  }
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  return map;
+// The usable-engine check of an id (under a lease): throws PUNCTUATION_INVALID_ARGUMENT for a blank
+// id and PUNCTUATION_INSTANCE_NOT_FOUND for an id without a usable engine; nothing else. It is the
+// first step of every use, so the answer for the instance comes before any buffer check.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeCheckInstance(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  AcquireOrThrow(env, g_punct_offline, instanceId);
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunctuationOffline(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring text) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  OfflineLease inst = AcquireOrThrow(env, g_punct_offline, instanceId);
+  if (!inst) return nullptr;
   const std::string in = sherpaonnx::JStringToUtf8(env, text);
-  auto inst = LookupOffline(id);
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
-  if (!inst) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error",
-                          "Offline punctuation instance not found");
-    return map;
-  }
-
-  const auto result = inst->addPunctuation(in);
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  if (!result.errorCode.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
-  }
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  sherpaonnx::PutString(env, map, mapPut, "text", result.text);
-  return map;
+  return RunResultMap(env, inst->addPunctuation(in));
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunctuationOfflineFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring textInBufferId,
     jstring textInputNormalization) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  OfflineLease inst = AcquireOrThrow(env, g_punct_offline, instanceId);
+  if (!inst) return nullptr;
   const std::string bufferId = sherpaonnx::JStringToUtf8(env, textInBufferId);
   const std::string mode = sherpaonnx::JStringToUtf8(env, textInputNormalization);
-  auto inst = LookupOffline(id);
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
-  if (!inst) {
-    sherpaonnx::JniThrowCoded(env, "PUNCTUATION_INSTANCE_NOT_FOUND",
-                              "Offline punctuation instance not found: " + id);
-    return nullptr;
-  }
 
   TxtOfflineTextView view;
   std::string errCode;
@@ -232,174 +275,62 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunc
   if (mode != "none") {
     plain = JavaToLowercaseUtf8(env, plain);
   }
-  const auto result = inst->addPunctuation(plain);
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  if (!result.errorCode.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
-  }
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  sherpaonnx::PutString(env, map, mapPut, "text", result.text);
-  sherpaonnx::PutString(env, map, mapPut, "lang", view.lang ? view.lang : "");
-  return map;
+  return RunResultMap(env, inst->addPunctuation(plain), view.lang ? view.lang : "");
 }
 
-JNIEXPORT jboolean JNICALL
-Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeHasOfflineInstance(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  return LookupOffline(id) != nullptr ? JNI_TRUE : JNI_FALSE;
+// Destroy, deferred-free: the id is gone at once (a new use is PUNCTUATION_INSTANCE_NOT_FOUND),
+// `quiesce.run()` stops its live pipeline, and the engine is released when its last running use
+// ends (at once when none runs). Never waits, never busy.
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeUnload(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
+  UnloadEngine(env, g_punct_offline, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
-Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeUnloadOffline(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  std::shared_ptr<sherpaonnx::OfflinePunctuationWrapper> removed;
-  {
-    std::lock_guard<std::mutex> lock(g_offline_mutex);
-    auto it = g_offline.find(id);
-    if (it != g_offline.end()) {
-      removed = std::move(it->second);
-      g_offline.erase(it);
-    }
-  }
-  if (removed) {
-    removed->release();
-    LOGI("nativeUnloadOffline id=%s", id.c_str());
-  }
-}
-
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeShutdownAllOffline(
+Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  std::unordered_map<std::string,
-                     std::shared_ptr<sherpaonnx::OfflinePunctuationWrapper>>
-      all;
-  {
-    std::lock_guard<std::mutex> lock(g_offline_mutex);
-    all.swap(g_offline);
-  }
-  for (auto& kv : all) {
-    if (kv.second) kv.second->release();
-  }
-  LOGI("nativeShutdownAllOffline count=%zu", all.size());
+  const size_t removed = g_punct_offline.removeAll();
+  LOGI("nativeShutdownAll offline removed=%zu", removed);
 }
 
 // --- Online (SherpaOnnxOnlinePunctuationHelper) ---
 
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeInitializeOnline(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring cnnPath,
-    jstring bpePath, jint numThreads, jstring provider, jboolean debug) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  const std::string cnn = sherpaonnx::JStringToUtf8(env, cnnPath);
-  const std::string bpe = sherpaonnx::JStringToUtf8(env, bpePath);
-  const std::string prov = sherpaonnx::JStringToUtf8(env, provider);
+Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeInitialize(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject options, jobject modelPaths,
+    jobject quiesce) {
+  return InitializeEngine<sherpaonnx::PunctuationOnlineEngineConfig>(
+      env, g_punct_online, instanceId, options, modelPaths, quiesce, sherpaonnx::ResolvePunctuationOnlineInit);
+}
 
-  sherpaonnx::PunctuationInitializeResult result;
-  {
-    std::lock_guard<std::mutex> lock(g_online_mutex);
-    g_online.erase(id);
-    auto inst = std::make_shared<sherpaonnx::OnlinePunctuationWrapper>();
-    result = inst->initialize(cnn, bpe, numThreads > 0 ? numThreads : 1,
-                              prov.empty() ? "cpu" : prov, debug == JNI_TRUE);
-    if (!result.success) {
-      LOGE("nativeInitializeOnline failed id=%s: %s", id.c_str(),
-           result.error.c_str());
-    } else {
-      g_online[id] = std::move(inst);
-      LOGI("nativeInitializeOnline ok id=%s", id.c_str());
-    }
-  }
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  sherpaonnx::PutString(env, map, mapPut, "executionProvider", result.executionProvider);
-  sherpaonnx::PutString(env, map, mapPut, "providerReport", result.providerReport);
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  return map;
+JNIEXPORT void JNICALL
+Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeCheckInstance(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
+  AcquireOrThrow(env, g_punct_online, instanceId);
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeAddPunctuationOnline(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring text,
     jboolean closeFinalSentence) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
+  OnlineLease inst = AcquireOrThrow(env, g_punct_online, instanceId);
+  if (!inst) return nullptr;
   const std::string in = sherpaonnx::JStringToUtf8(env, text);
-  auto inst = LookupOnline(id);
-
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-
-  if (!inst) {
-    sherpaonnx::PutBoolean(env, map, mapPut, "success", false);
-    sherpaonnx::PutString(env, map, mapPut, "error",
-                          "Online punctuation instance not found");
-    return map;
-  }
-
-  const auto result = inst->addPunctuation(in, closeFinalSentence == JNI_TRUE);
-  sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success);
-  if (!result.errorCode.empty()) {
-    sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode);
-  }
-  sherpaonnx::PutString(env, map, mapPut, "error", result.error);
-  if (result.outOfMemory) {
-    sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true);
-  }
-  sherpaonnx::PutString(env, map, mapPut, "text", result.text);
-  return map;
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeHasOnlineInstance(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  return LookupOnline(id) != nullptr ? JNI_TRUE : JNI_FALSE;
+  return RunResultMap(env, inst->addPunctuation(in, closeFinalSentence == JNI_TRUE));
 }
 
 JNIEXPORT void JNICALL
-Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeUnloadOnline(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  const std::string id = sherpaonnx::JStringToUtf8(env, instanceId);
-  std::shared_ptr<sherpaonnx::OnlinePunctuationWrapper> removed;
-  {
-    std::lock_guard<std::mutex> lock(g_online_mutex);
-    auto it = g_online.find(id);
-    if (it != g_online.end()) {
-      removed = std::move(it->second);
-      g_online.erase(it);
-    }
-  }
-  if (removed) {
-    removed->release();
-    LOGI("nativeUnloadOnline id=%s", id.c_str());
-  }
+Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeUnload(
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jobject quiesce) {
+  UnloadEngine(env, g_punct_online, instanceId, quiesce);
 }
 
 JNIEXPORT void JNICALL
-Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeShutdownAllOnline(
+Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeShutdownAll(
     JNIEnv* /* env */, jclass /* clazz */) {
-  std::unordered_map<std::string,
-                     std::shared_ptr<sherpaonnx::OnlinePunctuationWrapper>>
-      all;
-  {
-    std::lock_guard<std::mutex> lock(g_online_mutex);
-    all.swap(g_online);
-  }
-  for (auto& kv : all) {
-    if (kv.second) kv.second->release();
-  }
-  LOGI("nativeShutdownAllOnline count=%zu", all.size());
+  const size_t removed = g_punct_online.removeAll();
+  LOGI("nativeShutdownAll online removed=%zu", removed);
 }
 
 }  // extern "C"
