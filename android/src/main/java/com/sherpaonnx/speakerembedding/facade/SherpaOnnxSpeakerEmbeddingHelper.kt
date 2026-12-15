@@ -539,10 +539,12 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
         Runnable { stopLivePipelinesOfManager(managerId) },
       ) as? HashMap<String, Any>
       if (result == null || result["success"] as? Boolean != true) {
-        promise.reject(
+        ProviderErrors.rejectInitFailure(
+          promise,
           result?.get("code") as? String ?: MANAGER_FAILED,
           (result?.get("error") as? String)?.takeIf { it.isNotBlank() }
             ?: "Failed to create speaker embedding manager",
+          ProviderErrors.reportOf(result),
         )
         return
       }

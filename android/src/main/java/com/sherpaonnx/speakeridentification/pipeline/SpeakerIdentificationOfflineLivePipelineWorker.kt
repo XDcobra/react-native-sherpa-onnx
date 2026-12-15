@@ -38,7 +38,7 @@ internal class SpeakerIdentificationOfflineLivePipelineWorker(
    * lease per call; the registry's quiesce step stops this pipeline): it ends quietly as stopped.
    */
   override fun isEngineGone(e: Throwable) =
-    e is NativeCodedException && e.code == "SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND"
+    e is NativeCodedException && e.code == INSTANCE_NOT_FOUND_CODE
 
   private val outputs = LiveOutputs(StartCodesId.SpeakerIdentification, listOf(LiveOutput(LiveBufKind.LIVE_SEG, segmentsOutEntry.bufferId)))
   override fun liveOutputs(): LiveOutputs = outputs
@@ -104,5 +104,8 @@ internal class SpeakerIdentificationOfflineLivePipelineWorker(
 
   companion object {
     private const val TAG = "SherpaOnnx:sid-live"
+
+    /** The code of the shared native instance rule (the extractor or the manager is gone). */
+    private const val INSTANCE_NOT_FOUND_CODE = "SPEAKER_EMBEDDING_INSTANCE_NOT_FOUND"
   }
 }

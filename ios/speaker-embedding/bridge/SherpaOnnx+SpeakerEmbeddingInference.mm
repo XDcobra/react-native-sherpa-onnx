@@ -45,6 +45,11 @@ void RejectSpeakerEmbedding(RCTPromiseRejectBlock reject, const sherpaonnx::SoMo
          [NSString stringWithUTF8String:error.message.c_str()], nil);
 }
 
+/** Rejects a failed manager create like every other init: the code of the row, `userInfo.attempts` (empty here). */
+void RejectSpeakerEmbeddingManagerInit(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
+  SherpaRejectInitFailure(reject, sherpaonnx::kSpeakerEmbeddingManagerCodes.codeFor(error.kind), error.message, "");
+}
+
 /** The lease of the extractor `iid`, or none after rejecting INVALID_ARGUMENT / INSTANCE_NOT_FOUND. */
 ExtractorLease AcquireExtractorOrReject(const std::string &iid, RCTPromiseRejectBlock reject) {
   sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
@@ -298,9 +303,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   ExtractorLease extractorLease = AcquireExtractorOrReject(SpeakerEmbeddingIdOf(instanceId), reject);
   if (!extractorLease) return;
   auto extractorRef = std::make_shared<ExtractorLease>(std::move(extractorLease));
-  ManagerLease managerLease = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
-  if (!managerLease) return;
-  auto managerRef = std::make_shared<ManagerLease>(std::move(managerLease));
+  // The manager is only checked here (a blank or unknown id answers before any work); its lease is
+  // taken around the one manager call below, never across the compute.
+  if (!AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject)) return;
+  const std::string managerIdStr = SpeakerEmbeddingIdOf(managerId);
   if (audioBufferId == nil || [audioBufferId length] == 0) {
     reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"audioBufferId is required", nil);
     return;
@@ -355,7 +361,6 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     }
 
     sherpaonnx::SpeakerEmbeddingExtractorWrapper *extractor = extractorRef->get();
-    sherpaonnx::SpeakerEmbeddingManagerWrapper *manager = managerRef->get();
     std::vector<float> embedding =
         extractor->computeFromSamples(
             pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate,
@@ -364,6 +369,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       RejectComputeFailure(reject, *extractor);
       return;
     }
+    ManagerLease manager = AcquireManagerOrReject(managerIdStr, reject);
+    if (!manager) return;
     std::string matchedName =
         manager->search(embedding, static_cast<float>(threshold));
 
@@ -398,9 +405,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   ExtractorLease extractorLease = AcquireExtractorOrReject(SpeakerEmbeddingIdOf(instanceId), reject);
   if (!extractorLease) return;
   auto extractorRef = std::make_shared<ExtractorLease>(std::move(extractorLease));
-  ManagerLease managerLease = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
-  if (!managerLease) return;
-  auto managerRef = std::make_shared<ManagerLease>(std::move(managerLease));
+  // The manager is only checked here (a blank or unknown id answers before any work); its lease is
+  // taken around the one manager call below, never across the compute.
+  if (!AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject)) return;
+  const std::string managerIdStr = SpeakerEmbeddingIdOf(managerId);
   if (name == nil || [name length] == 0) {
     reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is required", nil);
     return;
@@ -457,7 +465,6 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
     }
 
     sherpaonnx::SpeakerEmbeddingExtractorWrapper *extractor = extractorRef->get();
-    sherpaonnx::SpeakerEmbeddingManagerWrapper *manager = managerRef->get();
     std::vector<float> embedding =
         extractor->computeFromSamples(
             pcmView.data, static_cast<int32_t>(pcmView.count), pcmView.sampleRate);
@@ -465,6 +472,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       RejectComputeFailure(reject, *extractor);
       return;
     }
+    ManagerLease manager = AcquireManagerOrReject(managerIdStr, reject);
+    if (!manager) return;
     bool verified =
         manager->verify(nameStr, embedding, static_cast<float>(threshold));
 
@@ -496,9 +505,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   ExtractorLease extractorLease = AcquireExtractorOrReject(SpeakerEmbeddingIdOf(instanceId), reject);
   if (!extractorLease) return;
   auto extractorRef = std::make_shared<ExtractorLease>(std::move(extractorLease));
-  ManagerLease managerLease = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
-  if (!managerLease) return;
-  auto managerRef = std::make_shared<ManagerLease>(std::move(managerLease));
+  // The manager is only checked here (a blank or unknown id answers before any work); its lease is
+  // taken around the one manager call below, never across the compute.
+  if (!AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject)) return;
+  const std::string managerIdStr = SpeakerEmbeddingIdOf(managerId);
   if (name == nil || [name length] == 0) {
     reject(@"SPEAKER_EMBEDDING_MANAGER_FAILED", @"name is required", nil);
     return;
@@ -536,7 +546,6 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   SherpaOnnxRunInference(@"speakerEmbedding", instanceId, ^{
   @try {
     sherpaonnx::SpeakerEmbeddingExtractorWrapper *extractor = extractorRef->get();
-    sherpaonnx::SpeakerEmbeddingManagerWrapper *manager = managerRef->get();
 
     std::vector<std::vector<float>> embeddings;
     embeddings.reserve(countIds);
@@ -641,6 +650,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
       flat.insert(flat.end(), emb.begin(), emb.end());
     }
 
+    ManagerLease manager = AcquireManagerOrReject(managerIdStr, reject);
+    if (!manager) return;
     const bool ok =
         manager->add(nameStr, flat, static_cast<int32_t>(embeddings.size()));
     resolve(@{
@@ -674,9 +685,10 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
   ExtractorLease extractorLease = AcquireExtractorOrReject(SpeakerEmbeddingIdOf(instanceId), reject);
   if (!extractorLease) return;
   auto extractorRef = std::make_shared<ExtractorLease>(std::move(extractorLease));
-  ManagerLease managerLease = AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject);
-  if (!managerLease) return;
-  auto managerRef = std::make_shared<ManagerLease>(std::move(managerLease));
+  // The manager is only checked here (a blank or unknown id answers before any work); its lease is
+  // taken around the one manager call below, never across the compute.
+  if (!AcquireManagerOrReject(SpeakerEmbeddingIdOf(managerId), reject)) return;
+  const std::string managerIdStr = SpeakerEmbeddingIdOf(managerId);
   if (audioInId == nil || [audioInId length] == 0) {
     reject(@"SPEAKER_EMBEDDING_INVALID_ARGUMENT", @"audioInId is required", nil);
     return;
@@ -746,7 +758,6 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
 
   dispatch_async(SherpaOnnxInstanceQueue(@"speakerEmbedding", instanceId), ^{
     sherpaonnx::SpeakerEmbeddingExtractorWrapper *extractor = extractorRef->get();
-    sherpaonnx::SpeakerEmbeddingManagerWrapper *manager = managerRef->get();
     @try {
       std::vector<SegRecord> speechSpans;
       speechSpans.reserve(inputSegments.size());
@@ -802,6 +813,8 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
           std::vector<float> embedding = extractor->computeFromSamples(
               pcmView.data, static_cast<int32_t>(pcmView.count), inSampleRate);
           if (!embedding.empty()) {
+            ManagerLease manager = AcquireManagerOrReject(managerIdStr, reject);
+            if (!manager) return;
             std::string name = manager->search(embedding, static_cast<float>(threshold));
             if (!name.empty()) {
               speakerName = name;
@@ -888,7 +901,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
 {
   const std::string mid = SpeakerEmbeddingIdOf(managerId);
   if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(mid); invalid.failed()) {
-    RejectSpeakerEmbedding(reject, sherpaonnx::kSpeakerEmbeddingManagerCodes, invalid);
+    RejectSpeakerEmbeddingManagerInit(reject, invalid);
     return;
   }
   // A converter only: the dimension is an option of the shared Resolve (a whole number of at
@@ -911,7 +924,7 @@ NSArray *FloatVectorToNSArray(const std::vector<float> &values) {
                                         sherpaonnx::SpeakerEmbeddingManagerLoadError(load));
   }
   if (error.failed()) {
-    RejectSpeakerEmbedding(reject, sherpaonnx::kSpeakerEmbeddingManagerCodes, error);
+    RejectSpeakerEmbeddingManagerInit(reject, error);
     return;
   }
   resolve(@{ @"success": @YES });
