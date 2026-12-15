@@ -19,6 +19,7 @@ jest.mock('../../detect/resolveModelInput', () =>
   require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
     {
       dir: jest.fn(),
+      file: jest.fn(),
     }
   )
 );
@@ -68,6 +69,11 @@ describe('createKws', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     resolveModel.mockResolvedValue('/models/kws');
+    jest
+      .requireMock('../../detect/resolveModelInput')
+      .resolveModes.file.mockImplementation(
+        async (source: { path: string }) => source.path
+      );
     detect.mockResolvedValue({
       success: true,
       isStreaming: true,
@@ -195,10 +201,20 @@ describe('createKws', () => {
     );
   });
 
+  it('rejects a keywordsPath that is not a FileSource with KWS_INVALID_ARGUMENT', async () => {
+    await expect(
+      createKws({
+        modelSource: { kind: 'fs', path: '/models/kws' },
+        keywordsPath: '/custom/keywords.txt' as never,
+      })
+    ).rejects.toMatchObject({ code: 'KWS_INVALID_ARGUMENT' });
+    expect(native.initializeKws).not.toHaveBeenCalled();
+  });
+
   it('keeps pack keywords on init and applies keywordsPath via createStream', async () => {
     const engine = await createKws({
       modelSource: { kind: 'fs', path: '/models/kws' },
-      keywordsPath: '/custom/keywords.txt',
+      keywordsPath: { kind: 'fs', path: '/custom/keywords.txt' },
       keywordsScore: 2.5,
       keywordsThreshold: 0.1,
       numTrailingBlanks: 3,

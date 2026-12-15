@@ -60,7 +60,7 @@ if (!det.isStreaming) {
 const engine = await createKws({
   modelSource: source,
   // Optional: replace pack keywords.txt
-  // keywordsPath: '/absolute/path/to/my-keywords.txt',
+  // keywordsPath: { kind: 'fs', path: '/absolute/path/to/my-keywords.txt' },
   keywordsScore: 1.5,
   keywordsThreshold: 0.25,
   numTrailingBlanks: 2,
@@ -269,7 +269,7 @@ function createKws(
 ```ts
 const engine = await createKws({
   modelSource: { kind: 'fs', path: '/absolute/path/to/kws-pack' },
-  keywordsPath: '/absolute/path/to/keywords.txt', // optional
+  keywordsPath: { kind: 'fs', path: '/absolute/path/to/keywords.txt' }, // optional, a FileSource
   keywordsScore: 1.5,
   keywordsThreshold: 0.25,
   numTrailingBlanks: 2,

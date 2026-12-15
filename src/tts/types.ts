@@ -176,16 +176,18 @@ export type TtsInitializeOptionsShared = {
   debug?: boolean;
 
   /**
-   * Path(s) to rule FSTs for TTS (OfflineTtsConfig.ruleFsts).
-   * Used for text normalization / ITN.
+   * Rule FST file(s) for TTS (OfflineTtsConfig.ruleFsts): one {@link FileSource} or a list.
+   * Used for text normalization / ITN. A value that is not a FileSource rejects with
+   * `TTS_INVALID_ARGUMENT`.
    */
-  ruleFsts?: string;
+  ruleFsts?: FileSource | readonly FileSource[];
 
   /**
-   * Path(s) to rule FARs for TTS (OfflineTtsConfig.ruleFars).
-   * Used for text normalization / ITN.
+   * Rule FAR file(s) for TTS (OfflineTtsConfig.ruleFars): one {@link FileSource} or a list.
+   * Used for text normalization / ITN. A value that is not a FileSource rejects with
+   * `TTS_INVALID_ARGUMENT`.
    */
-  ruleFars?: string;
+  ruleFars?: FileSource | readonly FileSource[];
 
   /**
    * Max number of sentences per streaming callback (OfflineTtsConfig.maxNumSentences).
