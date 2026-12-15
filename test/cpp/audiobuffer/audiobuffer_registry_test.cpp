@@ -477,6 +477,33 @@ TEST_F(AudioRegistryFixture, AppendInt16_ParityWithFloat) {
   EXPECT_TRUE(pa_release_buffer(idInt16));
 }
 
+TEST_F(AudioRegistryFixture, AppendInt16_CountsOnlyTheCurrentProducer) {
+  std::string id, errorCode, errorMessage;
+  ASSERT_TRUE(pa_create_live(16000, 1, 2.0, "", false, 0, &id, &errorCode, &errorMessage));
+  const std::vector<int16_t> pcm(5000, 32767);
+  size_t counts[2] = {};
+  bool appended[2] = {};
+  auto producer = [&](int i) {
+    appended[i] = pa_append_int16_samples_to_live(id, pcm.data(), pcm.size(),
+                                                i == 0 ? 16000 : 8000, nullptr, nullptr,
+                                                &counts[i]);
+  };
+  std::thread first(producer, 0);
+  std::thread second(producer, 1);
+  first.join();
+  second.join();
+
+  EXPECT_TRUE(appended[0]);
+  EXPECT_TRUE(appended[1]);
+  EXPECT_EQ(counts[0], 5000u);
+  EXPECT_EQ(counts[1], 10000u);
+  EXPECT_EQ(pa_get_live_entry(id)->totalSamplesWritten.load(), 15000);
+  ASSERT_TRUE(pa_finalize_live(id, &errorCode, &errorMessage));
+  EXPECT_FALSE(pa_append_int16_samples_to_live(id, pcm.data(), pcm.size(), 16000,
+                                             &errorCode, &errorMessage, &counts[0]));
+  EXPECT_EQ(counts[0], 0u);
+}
+
 TEST_F(AudioRegistryFixture, AppendInt16_MultiChunkParityWithFloat) {
   // Forces portable int16 kChunk=4096 boundary (one full chunk + remainder).
   // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #4).

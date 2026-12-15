@@ -143,13 +143,7 @@ class LiveEntry(
       } else {
         AudioBufferNative.nativeAppendSamplesToLive(bufferId, samples, inputSampleRate)
       }
-    val ok = (packed and 1L) != 0L
-    val written = (packed ushr 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    if (written > 0) dispatchFramesAppended(written, origin)
-    return AppendOutcome(
-      if (ok) AppendResult.APPENDED else AppendResult.BUFFER_FINALIZED,
-      written,
-    )
+    return AppendOutcome(appendResult(packed), dispatchCountedAppend(packed, origin))
   }
 
   /** Append Int16 PCM without a Kotlin FloatArray convert (C ÷32768). */
@@ -160,13 +154,18 @@ class LiveEntry(
   ): AppendResult {
     if (state != State.RECORDING) return AppendResult.BUFFER_FINALIZED
     if (samples.isEmpty()) return AppendResult.APPENDED
-    val before = totalSamplesWritten
-    val ok = AudioBufferNative.nativeAppendInt16SamplesToLive(bufferId, samples, inputSampleRate)
-    if (!ok) {
-      return AppendResult.BUFFER_FINALIZED
-    }
-    dispatchFramesAppended((totalSamplesWritten - before).toInt(), origin)
-    return AppendResult.APPENDED
+    val packed = AudioBufferNative.nativeAppendInt16SamplesToLive(bufferId, samples, inputSampleRate)
+    dispatchCountedAppend(packed, origin)
+    return appendResult(packed)
+  }
+
+  private fun appendResult(packed: Long): AppendResult =
+    if ((packed and 1L) != 0L) AppendResult.APPENDED else AppendResult.BUFFER_FINALIZED
+
+  private fun dispatchCountedAppend(packed: Long, origin: LiveAppendOrigin): Int {
+    val written = (packed ushr 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    if (written > 0) dispatchFramesAppended(written, origin)
+    return written
   }
 
   fun appendSamples(

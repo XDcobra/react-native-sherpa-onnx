@@ -707,7 +707,8 @@ bool pa_append_samples_to_live_waiting(const std::string &bufferId, const float 
  */
 bool pa_append_int16_samples_to_live(const std::string &bufferId, const int16_t *samples,
                                      size_t count, int sampleRate, std::string *errorCode,
-                                     std::string *errorMessage) {
+                                     std::string *errorMessage, size_t *written) {
+  if (written) *written = 0;
   if (!samples || count == 0 || sampleRate <= 0) {
     if (errorCode) *errorCode = "AUDIO_INVALID_ARGUMENT";
     if (errorMessage) *errorMessage = "Invalid samples or sample rate";
@@ -721,18 +722,26 @@ bool pa_append_int16_samples_to_live(const std::string &bufferId, const int16_t 
   constexpr size_t kChunk = 4096;
   std::array<float, kChunk> converted{};
   size_t offset = 0;
+  size_t chunkWritten = 0;
   try {
     while (offset < count) {
       const size_t n = std::min(kChunk, count - offset);
       for (size_t i = 0; i < n; ++i) {
         converted[i] = static_cast<float>(samples[offset + i]) / 32768.0f;
       }
-      live->appendSamples(converted.data(), n, sampleRate,
-                          PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append), false);
+      const auto result = live->tryAppendSamples(
+          converted.data(), n, sampleRate, PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append),
+          false, nullptr, written ? &chunkWritten : nullptr);
+      if (result != PaLiveEntry::AppendResult::APPENDED) {
+        throw std::runtime_error("Cannot append to finalized LiveBuffer");
+      }
+      if (written) *written += chunkWritten;
+      chunkWritten = 0;
       offset += n;
     }
     return true;
   } catch (const std::runtime_error &e) {
+    if (written) *written += chunkWritten;
     pa_set_refused_append_error(bufferId, e, errorCode, errorMessage);
     return false;
   }
