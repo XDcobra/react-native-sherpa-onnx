@@ -69,6 +69,7 @@ await diar.destroy();
 | --- | --- | --- |
 | `pyannote` | `model.onnx` (or `model.int8.onnx`) | `model` |
 | `reverb` | `model.onnx` (or `model.int8.onnx`) | `model` |
+| `sortformer` | A streaming-engine model: see [diarization-streaming.md](diarization-streaming.md#models). Detection reports it; an offline pack is `pyannote` or `reverb`. | none |
 
 Validate category: **`diarization`**. Offline also needs a separate speaker-embedding ONNX (`ModelCategory.SpeakerEmbedding`). Detection: [model-detect.md](model-detect.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Diarization`).
 
