@@ -286,7 +286,7 @@ if(TARGET PkgConfig::LIBAV)
     "${AUDIO_JNI_DIR}/FfmpegFormatGuard.cpp"
     "${AUDIO_JNI_DIR}/../diagnostic/NativeDiagnostic.cpp"
   )
-  target_include_directories(audio_decode_session_host_test PRIVATE "${AUDIO_JNI_DIR}")
+  target_include_directories(audio_decode_session_host_test PRIVATE "${AUDIO_JNI_DIR}" "${JNI_DIR}/..")
   target_compile_definitions(audio_decode_session_host_test PRIVATE HAVE_FFMPEG=1)
   target_link_libraries(audio_decode_session_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
 else()
@@ -308,7 +308,7 @@ if(SHERPA_HOST_NODE)
   add_executable(native_diagnostic_test
     "${CMAKE_CURRENT_SOURCE_DIR}/diagnostic/native_diagnostic_test.cpp"
     "${JNI_DIR}/diagnostic/NativeDiagnostic.cpp")
-  target_include_directories(native_diagnostic_test PRIVATE "${JNI_DIR}/diagnostic")
+  target_include_directories(native_diagnostic_test PRIVATE "${JNI_DIR}/diagnostic" "${JNI_DIR}/..")
   add_test(NAME native_diagnostic_test COMMAND "${SHERPA_HOST_NODE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/diagnostic/check_snapshot.mjs" $<TARGET_FILE:native_diagnostic_test>)
 endif()
@@ -3163,9 +3163,12 @@ add_test(NAME stt_model_options_host_test COMMAND $<TARGET_FILE:stt_model_option
 add_executable(init_core_host_test
   "${CMAKE_CURRENT_SOURCE_DIR}/init/init_core_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/init/start_reservations_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/init/instance_pipelines_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/init/run_tracker_test.cpp"
 )
 target_include_directories(init_core_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/livePipeline"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
 )
 target_link_libraries(init_core_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})

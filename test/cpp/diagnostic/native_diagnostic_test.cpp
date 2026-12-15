@@ -18,5 +18,6 @@ int main() {
     Record("audio", "open", name.c_str());
   }
   Record("malformed", "input", "\xff\xc0\x80");
+  Record("surrogate", "input", "a\xed\xa0\x80" "b\xed\xbf\xbf" "c");
   std::puts(GetSnapshotJson().c_str());
 }

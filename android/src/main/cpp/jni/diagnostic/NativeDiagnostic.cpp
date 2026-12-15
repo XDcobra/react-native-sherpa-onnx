@@ -1,5 +1,5 @@
 #include "NativeDiagnostic.h"
-#include "../../common/Utf8.h"
+#include "common/Utf8.h"
 
 #include <atomic>
 #include <chrono>
