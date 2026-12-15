@@ -177,6 +177,21 @@ internal class SherpaOnnxOnlineSttHelper(
     chunkSize: Double?,
     promise: Promise
   ) {
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    livePipelines.reserve(instanceId).use { reservation ->
+      startSttPipeline(reservation, instanceId, audioInLiveBufferId, textOutLiveBufferId, chunkSize, promise)
+    }
+  }
+
+  private fun startSttPipeline(
+    reservation: InstancePipelines.Reservation,
+    instanceId: String,
+    audioInLiveBufferId: String,
+    textOutLiveBufferId: String,
+    chunkSize: Double?,
+    promise: Promise
+  ) {
     try {
       // The instance first (blank id, no usable engine: coded), through one leased native call.
       val recognizerSampleRate = (nativeInstanceInfo(instanceId)?.get("sampleRate") as? Number)?.toInt()
@@ -252,7 +267,15 @@ internal class SherpaOnnxOnlineSttHelper(
             }
             throw e
           }
-          livePipelines.track(instanceId, pipelineId)
+          if (!reservation.commit(pipelineId)) {
+            // A destroy or re-init ran since the start began and may have missed the worker.
+            StreamingPipelineRegistry.stop(pipelineId)
+            promise.reject(
+              SttErrorCodes.INSTANCE_NOT_FOUND,
+              "STT instance was destroyed or re-initialized while the pipeline started: $instanceId",
+            )
+            return
+          }
 
           val out = Arguments.createMap()
           out.putString("pipelineId", pipelineId)

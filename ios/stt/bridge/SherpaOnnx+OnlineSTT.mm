@@ -23,6 +23,7 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 #include "sherpa-onnx-online-stt-init.h"
 #include "init/SoEngineRegistry.h"
+#include "../../livePipeline/SoInstancePipelines.h"
 #include "SoOptionMap.h"
 
 #include <chrono>
@@ -50,35 +51,16 @@ void RejectOnlineStt(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError
          [NSString stringWithUTF8String:error.message.c_str()], nil);
 }
 
-std::unordered_map<std::string, std::string> g_online_stt_instance_to_pipeline;
-std::mutex g_online_stt_mutex;
+/** The live pipeline of each online STT instance and the start reservations (common/SoStartReservations.h). */
+SoInstancePipelines &OnlineSttPipelines() {
+  static SoInstancePipelines pipelines;
+  return pipelines;
+}
 
-// Stops (joins) and records the live pipeline of an instance, then drops it: the quiesce step of a
-// re-init or a destroy, before the engine is released.
+// The quiesce step of a re-init or a destroy, before the engine is released: revokes the starts that
+// are on their way, stops (joins), records and drops the live pipeline of the instance.
 void StopOnlineSttPipelineForInstance(const std::string &key) {
-  std::string pipelineId;
-  {
-    std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-    auto pit = g_online_stt_instance_to_pipeline.find(key);
-    if (pit != g_online_stt_instance_to_pipeline.end()) pipelineId = pit->second;
-  }
-  if (pipelineId.empty()) return;
-  std::shared_ptr<StreamingPipelineWorker> worker;
-  {
-    std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-    auto wit = g_streaming_pipelines.find(pipelineId);
-    if (wit != g_streaming_pipelines.end()) worker = wit->second;
-  }
-  if (worker) {
-    worker->stop();
-    so_record_stopped_streaming_pipeline(pipelineId, worker);
-    so_drop_streaming_pipeline(pipelineId, worker);
-  }
-  std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-  auto pit = g_online_stt_instance_to_pipeline.find(key);
-  if (pit != g_online_stt_instance_to_pipeline.end() && pit->second == pipelineId) {
-    g_online_stt_instance_to_pipeline.erase(pit);
-  }
+  OnlineSttPipelines().stopActive(key);
 }
 }  // namespace
 
@@ -190,6 +172,9 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
   SherpaOnnxRunPipelineStart(@"streamingStt", @"PIPELINE_FAILED", reject, ^{
     // The instance first (blank id, no usable engine), leased for the whole run of the pipeline.
     const std::string instanceKey = OnlineSttInstanceIdOf(instanceId);
+    // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+    // it can never miss the pipeline (common/SoStartReservations.h).
+    auto reservation = OnlineSttPipelines().reserve(instanceKey);
     sherpaonnx::SoRegistryStatus leaseStatus = sherpaonnx::SoRegistryStatus::kOk;
     OnlineSttLease engine = g_online_stt_engines.acquire(instanceKey, &leaseStatus);
     if (!engine) {
@@ -241,44 +226,13 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
     }
 
     // Busy, after the buffers: a running pipeline rejects, a finished one is dropped.
-    std::string existingPipelineId;
-    {
-        std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-        auto pit = g_online_stt_instance_to_pipeline.find(instanceKey);
-        if (pit != g_online_stt_instance_to_pipeline.end()) {
-            existingPipelineId = pit->second;
-        }
+    if (OnlineSttPipelines().isRunning(instanceKey)) {
+        reject(@"STT_PIPELINE_ALREADY_RUNNING",
+               [NSString stringWithFormat:@"STT pipeline already running for instance %@", instanceId],
+               nil);
+        return;
     }
-
-    if (!existingPipelineId.empty()) {
-        std::shared_ptr<StreamingPipelineWorker> staleWorker;
-        bool alreadyRunning = false;
-        {
-            std::lock_guard<std::mutex> lock(g_streaming_pipeline_mutex);
-            auto it = g_streaming_pipelines.find(existingPipelineId);
-            if (it != g_streaming_pipelines.end()) {
-                if (it->second && it->second->isRunning()) {
-                    alreadyRunning = true;
-                } else {
-                    staleWorker = it->second;
-                    g_streaming_pipelines.erase(it);
-                }
-            }
-        }
-        // The reject runs after the lock is gone: its callback may re-enter the module.
-        if (alreadyRunning) {
-            reject(@"STT_PIPELINE_ALREADY_RUNNING",
-                   [NSString stringWithFormat:@"STT pipeline already running for instance %@", instanceId],
-                   nil);
-            return;
-        }
-        if (staleWorker) {
-            so_record_stopped_streaming_pipeline(existingPipelineId, staleWorker);
-            staleWorker->release();
-        }
-        std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-        g_online_stt_instance_to_pipeline.erase(instanceKey);
-    }
+    OnlineSttPipelines().replaceActive(instanceKey);
 
     std::string streamId = std::string("stt_pipeline_stream_") +
       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
@@ -336,9 +290,12 @@ void StopOnlineSttPipelineForInstance(const std::string &key) {
         startedWorker = worker;
         so_start_streaming_pipeline_completion_watcher(self, worker->pipelineId, worker);
 
-        {
-            std::lock_guard<std::mutex> lock(g_online_stt_mutex);
-            g_online_stt_instance_to_pipeline[instanceKey] = worker->pipelineId;
+        if (!reservation.commit(worker->pipelineId)) {
+            // A destroy or re-init of the id ran since the start began and may have missed the worker.
+            so_stop_pipeline_for_replace(worker->pipelineId, worker);
+            startedWorker = nullptr;
+            RejectOnlineStt(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "STT", instanceKey));
+            return;
         }
 
         resolve(@{ @"pipelineId": [NSString stringWithUTF8String:worker->pipelineId.c_str()] });
