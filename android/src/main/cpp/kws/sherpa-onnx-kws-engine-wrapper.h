@@ -1,7 +1,7 @@
 #ifndef SHERPA_ONNX_KWS_ENGINE_WRAPPER_H
 #define SHERPA_ONNX_KWS_ENGINE_WRAPPER_H
 
-#include "sherpa-onnx-kws-init-defaults.h"
+#include "sherpa-onnx-kws-init.h"
 
 #include <cstdint>
 #include <string>
@@ -24,6 +24,8 @@ struct KwsEngineInitResult {
   bool success = false;
   // The engine failed with a C++ std::bad_alloc (map to KWS_OUT_OF_MEMORY).
   bool outOfMemory = false;
+  // Every provider attempt failed and the last one was not cpu (SoInitErrorKind::kProvider).
+  bool providerFailed = false;
   std::string error;
   /**
    * The attempt report of this init (ProviderLadderResult::ReportJson); "" when no
@@ -41,7 +43,7 @@ struct KwsEngineStreamResult {
 };
 
 /**
- * Shared KeywordSpotter (C API). Paths resolved by JS/detect before init.
+ * Shared KeywordSpotter (C API). The config is resolved before init (sherpa-onnx-kws-init.h).
  * Hard-coded: model_type=zipformer2, sample_rate=16000, feature_dim=80.
  */
 class KwsEngineWrapper {
@@ -52,13 +54,11 @@ class KwsEngineWrapper {
   KwsEngineWrapper(const KwsEngineWrapper&) = delete;
   KwsEngineWrapper& operator=(const KwsEngineWrapper&) = delete;
 
-  KwsEngineInitResult initialize(
-      const std::string& encoder,
-      const std::string& decoder,
-      const std::string& joiner,
-      const std::string& tokens,
-      const std::string& keywordsFile,
-      const KwsInitRequest& request);
+  /**
+   * Loads the spotter from a resolved config (ResolveKwsInit, or a caller that builds one itself):
+   * the invariants are checked (KwsEngineConfigInvariants), nothing is clamped or re-parsed here.
+   */
+  KwsEngineInitResult initialize(const KwsEngineConfig& config);
 
   void unload();
   bool isInitialized() const;

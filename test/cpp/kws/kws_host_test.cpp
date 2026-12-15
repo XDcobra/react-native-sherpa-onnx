@@ -46,8 +46,14 @@ sherpaonnx::KwsEngineInitResult InitWith(
     const std::string& joiner,
     const std::string& tokens,
     const std::string& keywords) {
-  // Every option unset: the shared defaults apply.
-  return kws->initialize(encoder, decoder, joiner, tokens, keywords, sherpaonnx::KwsInitRequest{});
+  // Every option at its default (the config the shared Resolve gives for unset options).
+  sherpaonnx::KwsEngineConfig config;
+  config.encoder = encoder;
+  config.decoder = decoder;
+  config.joiner = joiner;
+  config.tokens = tokens;
+  config.keywordsFile = keywords;
+  return kws->initialize(config);
 }
 
 }  // namespace

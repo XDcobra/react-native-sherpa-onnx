@@ -2724,6 +2724,7 @@ if(_SLID_HAS_C_API)
   add_executable(kws_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/kws/kws_host_test.cpp"
     "${KWS_CPP_ROOT}/sherpa-onnx-kws-engine-wrapper.cpp"
+    "${KWS_CPP_ROOT}/sherpa-onnx-kws-init.cpp"
   )
   target_include_directories(kws_host_test PRIVATE
     "${KWS_CPP_ROOT}"
@@ -3020,9 +3021,10 @@ target_include_directories(init_core_host_test PRIVATE
 target_link_libraries(init_core_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
 add_test(NAME init_core_host_test COMMAND $<TARGET_FILE:init_core_host_test>)
 
-# Keyword-spotting init defaults, unset rules and the chunk size rule (header-only).
+# Keyword-spotting init: defaults, option rows, required paths, config invariants, code row and the chunk size rule.
 add_executable(kws_init_defaults_host_test
   "${CMAKE_CURRENT_SOURCE_DIR}/kws/kws_init_defaults_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/kws/sherpa-onnx-kws-init.cpp"
 )
 target_include_directories(kws_init_defaults_host_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/kws"
@@ -3058,6 +3060,7 @@ add_executable(native_run_exception_test
   "${RUN_EXC_WRAPPER_ROOT}/audio_tagging/sherpa-onnx-audio-tagging-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/slid/sherpa-onnx-slid-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/kws/sherpa-onnx-kws-engine-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/kws/sherpa-onnx-kws-init.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/vad/sherpa-onnx-vad-engine-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/separation/sherpa-onnx-separation-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding/speaker-embedding-runner.cpp"

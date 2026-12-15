@@ -1,104 +1,200 @@
+// Host tests of the shared keyword spotting init (both platforms): the defaults, the option rows
+// (a negative keywordsScore passes through, counts below their minimum take the default, a set
+// value that is not usable names its key), the required model paths (a missing one is an invalid
+// option), the engine config invariants, the error kinds (-> the KWS code row) and the chunk size
+// rule of a pipeline start.
+//
+// Quantization: the init detects no model natively. The TS layer resolves a model source to its
+// files (detectKwsModel with the quantization of the source) before the init, so the quantization
+// is applied there and there is no native Detect call to pass it to (the detect-with-quantization
+// host tests live in model_detect_test).
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <limits>
+#include <string>
 
+#include "OptionMap.h"
 #include "sherpa-onnx-kws-init-defaults.h"
+#include "sherpa-onnx-kws-init.h"
 
 namespace {
 
-using sherpaonnx::KwsInitRequest;
-using sherpaonnx::KwsInitSettings;
+using sherpaonnx::KwsEngineConfig;
+using sherpaonnx::kKwsCodes;
+using sherpaonnx::OptionMap;
+using sherpaonnx::OptionValue;
+using sherpaonnx::ResolveKwsInit;
+using sherpaonnx::SoInitError;
+using sherpaonnx::SoInitErrorKind;
 
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
-KwsInitSettings Resolve(const KwsInitRequest& q) {
-  KwsInitSettings s;
-  std::string err;
-  EXPECT_TRUE(sherpaonnx::ResolveKwsInit(q, &s, &err)) << err;
-  return s;
+OptionMap Opts(std::initializer_list<std::pair<const char*, OptionValue>> extra = {}) {
+  OptionMap m;
+  m["encoder"] = OptionValue::String("/m/encoder.onnx");
+  m["decoder"] = OptionValue::String("/m/decoder.onnx");
+  m["joiner"] = OptionValue::String("/m/joiner.onnx");
+  m["tokens"] = OptionValue::String("/m/tokens.txt");
+  m["keywords"] = OptionValue::String("/m/keywords.txt");
+  for (const auto& kv : extra) m[kv.first] = kv.second;
+  return m;
 }
 
-std::string ResolveError(const KwsInitRequest& q) {
-  KwsInitSettings s;
-  std::string err;
-  return sherpaonnx::ResolveKwsInit(q, &s, &err) ? "" : err;
+KwsEngineConfig Resolve(const OptionMap& options) {
+  KwsEngineConfig c;
+  const SoInitError e = ResolveKwsInit(options, {}, &c);
+  EXPECT_FALSE(e.failed()) << e.message;
+  return c;
 }
 
-TEST(KwsInitDefaults, UnsetRequestGetsTheDocumentedDefaults) {
-  const KwsInitSettings s = Resolve(KwsInitRequest{});
-  EXPECT_FLOAT_EQ(s.keywordsScore, 1.5f);
-  EXPECT_FLOAT_EQ(s.keywordsThreshold, 0.25f);
-  EXPECT_EQ(s.numTrailingBlanks, 2);
-  EXPECT_EQ(s.maxActivePaths, 4);
-  EXPECT_EQ(s.numThreads, 1);
-  EXPECT_EQ(s.provider, "cpu");
-  EXPECT_FALSE(s.debug);
+SoInitError ResolveFail(const OptionMap& options) {
+  KwsEngineConfig c;
+  return ResolveKwsInit(options, {}, &c);
 }
 
-TEST(KwsInitDefaults, CallerValuesWin) {
-  KwsInitRequest q;
-  q.keywordsScore = 3.0;
-  q.keywordsThreshold = 0.1;
-  q.numTrailingBlanks = 1;
-  q.maxActivePaths = 8;
-  q.numThreads = 4;
-  q.provider = " xnnpack ";
-  q.debug = true;
-  const KwsInitSettings s = Resolve(q);
-  EXPECT_FLOAT_EQ(s.keywordsScore, 3.f);
-  EXPECT_FLOAT_EQ(s.keywordsThreshold, 0.1f);
-  EXPECT_EQ(s.numTrailingBlanks, 1);
-  EXPECT_EQ(s.maxActivePaths, 8);
-  EXPECT_EQ(s.numThreads, 4);
-  EXPECT_EQ(s.provider, "xnnpack");
-  EXPECT_TRUE(s.debug);
+TEST(KwsInitResolve, UnsetOptionsGetTheDocumentedDefaults) {
+  const KwsEngineConfig c = Resolve(Opts());
+  EXPECT_FLOAT_EQ(c.keywordsScore, 1.5f);
+  EXPECT_FLOAT_EQ(c.keywordsThreshold, 0.25f);
+  EXPECT_EQ(c.numTrailingBlanks, 2);
+  EXPECT_EQ(c.maxActivePaths, 4);
+  EXPECT_EQ(c.numThreads, 1);
+  EXPECT_EQ(c.provider, "cpu");
+  EXPECT_FALSE(c.debug);
+  EXPECT_EQ(c.encoder, "/m/encoder.onnx");
+  EXPECT_EQ(c.keywordsFile, "/m/keywords.txt");
 }
 
-TEST(KwsInitDefaults, NonFiniteIsRejectedBelowMinimumAndBlankAreUnset) {
-  // One non-finite rule for every init (OptionMap.h option_rule): a set value that is not finite
-  // is an error naming the key, never a silent default.
+TEST(KwsInitResolve, CallerValuesWinAndTextIsTrimmed) {
+  const KwsEngineConfig c = Resolve(Opts({{"keywordsScore", OptionValue::Number(3.0)},
+                                          {"keywordsThreshold", OptionValue::Number(0.1)},
+                                          {"numTrailingBlanks", OptionValue::Number(1)},
+                                          {"maxActivePaths", OptionValue::Number(8)},
+                                          {"numThreads", OptionValue::Number(4)},
+                                          {"provider", OptionValue::String(" xnnpack ")},
+                                          {"debug", OptionValue::Bool(true)},
+                                          {"encoder", OptionValue::String("  /m/e2.onnx ")}}));
+  EXPECT_FLOAT_EQ(c.keywordsScore, 3.f);
+  EXPECT_FLOAT_EQ(c.keywordsThreshold, 0.1f);
+  EXPECT_EQ(c.numTrailingBlanks, 1);
+  EXPECT_EQ(c.maxActivePaths, 8);
+  EXPECT_EQ(c.numThreads, 4);
+  EXPECT_EQ(c.provider, "xnnpack");
+  EXPECT_TRUE(c.debug);
+  EXPECT_EQ(c.encoder, "/m/e2.onnx");
+}
+
+TEST(KwsInitResolve, ANegativeKeywordsScoreAndThresholdPassThrough) {
+  const KwsEngineConfig c = Resolve(
+      Opts({{"keywordsScore", OptionValue::Number(-0.5)}, {"keywordsThreshold", OptionValue::Number(-1.0)}}));
+  EXPECT_FLOAT_EQ(c.keywordsScore, -0.5f);
+  EXPECT_FLOAT_EQ(c.keywordsThreshold, -1.0f);
+}
+
+TEST(KwsInitResolve, CountsBelowTheirMinimumAndBlankProviderTakeTheDefault) {
+  const KwsEngineConfig c = Resolve(Opts({{"numThreads", OptionValue::Number(0)},
+                                          {"maxActivePaths", OptionValue::Number(-3)},
+                                          {"numTrailingBlanks", OptionValue::Number(-1)},
+                                          {"provider", OptionValue::String("  ")}}));
+  EXPECT_EQ(c.numThreads, 1);
+  EXPECT_EQ(c.maxActivePaths, 4);
+  EXPECT_EQ(c.numTrailingBlanks, 2);
+  EXPECT_EQ(c.provider, "cpu");
+  // numTrailingBlanks 0 is valid (its minimum).
+  EXPECT_EQ(Resolve(Opts({{"numTrailingBlanks", OptionValue::Number(0)}})).numTrailingBlanks, 0);
+}
+
+TEST(KwsInitResolve, NonFiniteWrongTypeAndFractionsAreInvalidOptionsNamingTheKey) {
   const char* keys[] = {"keywordsScore", "keywordsThreshold", "numTrailingBlanks", "maxActivePaths", "numThreads"};
-  for (double bad : {kNaN, kInf, -kInf}) {
-    for (int field = 0; field < 5; ++field) {
-      KwsInitRequest q;
-      if (field == 0) q.keywordsScore = bad;
-      if (field == 1) q.keywordsThreshold = bad;
-      if (field == 2) q.numTrailingBlanks = bad;
-      if (field == 3) q.maxActivePaths = bad;
-      if (field == 4) q.numThreads = bad;
-      EXPECT_EQ(ResolveError(q), std::string("option '") + keys[field] + "' must be a finite number") << bad;
+  for (const char* key : keys) {
+    for (double bad : {kNaN, kInf, -kInf}) {
+      const SoInitError e = ResolveFail(Opts({{key, OptionValue::Number(bad)}}));
+      EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption) << key;
+      EXPECT_EQ(e.key, key);
+      EXPECT_EQ(e.message, std::string("option '") + key + "' must be a finite number") << key << " " << bad;
     }
   }
-  KwsInitRequest q;
-  q.numThreads = 0;
-  q.maxActivePaths = -3;
-  q.provider = "  ";
-  const KwsInitSettings s = Resolve(q);
-  EXPECT_EQ(s.numThreads, 1);
-  EXPECT_EQ(s.maxActivePaths, 4);
-  EXPECT_EQ(s.provider, "cpu");
+  for (const char* key : {"numTrailingBlanks", "maxActivePaths", "numThreads"}) {
+    const SoInitError e = ResolveFail(Opts({{key, OptionValue::Number(1.5)}}));
+    EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+    EXPECT_NE(e.message.find("must be a whole number"), std::string::npos) << e.message;
+  }
+  EXPECT_NE(ResolveFail(Opts({{"maxActivePaths", OptionValue::Number(3e9)}})).message.find("maxActivePaths"),
+            std::string::npos);
+  EXPECT_NE(ResolveFail(Opts({{"keywordsScore", OptionValue::Number(1e39)}})).message.find("keywordsScore"),
+            std::string::npos);
+  EXPECT_EQ(ResolveFail(Opts({{"numThreads", OptionValue::String("2")}})).key, "numThreads");
+  EXPECT_EQ(ResolveFail(Opts({{"debug", OptionValue::Unsupported()}})).message,
+            "option 'debug' has an unsupported value type");
 }
 
-TEST(KwsInitDefaults, WholeNumberOptionsRejectFractions) {
-  KwsInitRequest q;
-  q.numTrailingBlanks = 1.5;
-  const std::string err = ResolveError(q);
-  EXPECT_NE(err.find("numTrailingBlanks"), std::string::npos) << err;
-  EXPECT_NE(err.find("must be a whole number"), std::string::npos) << err;
-  KwsInitRequest t;
-  t.numThreads = 2.5;
-  EXPECT_NE(ResolveError(t).find("numThreads"), std::string::npos);
-  KwsInitRequest p;
-  p.maxActivePaths = 3e9;
-  EXPECT_NE(ResolveError(p).find("maxActivePaths"), std::string::npos);
-  KwsInitRequest f;
-  f.keywordsScore = 1e39;
-  EXPECT_NE(ResolveError(f).find("keywordsScore"), std::string::npos);
+TEST(KwsInitResolve, AMissingRequiredPathIsAnInvalidOptionNamingEveryMissingKey) {
+  OptionMap m = Opts();
+  m.erase("joiner");
+  m["tokens"] = OptionValue::String("   ");
+  const SoInitError e = ResolveFail(m);
+  EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
+  EXPECT_EQ(e.message, "keyword spotting: missing required paths in options: joiner, tokens");
+  EXPECT_STREQ(kKwsCodes.codeFor(e.kind), "KWS_INVALID_ARGUMENT");
+  EXPECT_EQ(ResolveFail({}).message,
+            "keyword spotting: missing required paths in options: encoder, decoder, joiner, tokens, keywords");
 }
 
-TEST(KwsInitDefaults, ChunkSizeFollowsTheSharedRule) {
+TEST(KwsInitResolve, TheRowsAreCheckedBeforeThePaths) {
+  OptionMap m;
+  m["numThreads"] = OptionValue::Number(1.5);
+  EXPECT_EQ(ResolveFail(m).key, "numThreads");
+}
+
+TEST(KwsInitResolve, TheConfigInvariants) {
+  std::string error;
+  KwsEngineConfig c = Resolve(Opts());
+  EXPECT_TRUE(sherpaonnx::KwsEngineConfigInvariants(c, &error)) << error;
+  KwsEngineConfig bad = c;
+  bad.encoder.clear();
+  EXPECT_FALSE(sherpaonnx::KwsEngineConfigInvariants(bad, &error));
+  EXPECT_NE(error.find("encoder"), std::string::npos) << error;
+  bad = c;
+  bad.numThreads = 0;
+  EXPECT_FALSE(sherpaonnx::KwsEngineConfigInvariants(bad, &error));
+  EXPECT_NE(error.find("numThreads >= 1"), std::string::npos) << error;
+  bad = c;
+  bad.maxActivePaths = 0;
+  EXPECT_FALSE(sherpaonnx::KwsEngineConfigInvariants(bad, &error));
+  bad = c;
+  bad.numTrailingBlanks = -1;
+  EXPECT_FALSE(sherpaonnx::KwsEngineConfigInvariants(bad, &error));
+  bad = c;
+  bad.provider.clear();
+  EXPECT_FALSE(sherpaonnx::KwsEngineConfigInvariants(bad, &error));
+  // A negative keywordsScore is valid.
+  bad = c;
+  bad.keywordsScore = -2.f;
+  EXPECT_TRUE(sherpaonnx::KwsEngineConfigInvariants(bad, &error)) << error;
+}
+
+TEST(KwsInitResolve, CodeRowOfEveryKind) {
+  EXPECT_STREQ(kKwsCodes.codeFor(SoInitErrorKind::kInvalidOption), "KWS_INVALID_ARGUMENT");
+  EXPECT_STREQ(kKwsCodes.codeFor(SoInitErrorKind::kModel), "KWS_INIT_FAILED");
+  EXPECT_STREQ(kKwsCodes.codeFor(SoInitErrorKind::kDetect), "KWS_INIT_FAILED");
+  EXPECT_STREQ(kKwsCodes.codeFor(SoInitErrorKind::kLoad), "KWS_INIT_FAILED");
+  EXPECT_STREQ(kKwsCodes.codeFor(SoInitErrorKind::kOutOfMemory), "KWS_OUT_OF_MEMORY");
+  EXPECT_STREQ(kKwsCodes.codeFor(SoInitErrorKind::kProvider), "KWS_PROVIDER_FAILED");
+  EXPECT_STREQ(kKwsCodes.codeFor(SoInitErrorKind::kBusy), "KWS_INSTANCE_BUSY");
+  EXPECT_STREQ(kKwsCodes.codeFor(SoInitErrorKind::kInstance), "KWS_INSTANCE_NOT_FOUND");
+}
+
+TEST(KwsInitResolve, ALoadFailureMapsToTheKindOfItsCause) {
+  EXPECT_EQ(sherpaonnx::KwsLoadError(true, false, "x").kind, SoInitErrorKind::kOutOfMemory);
+  EXPECT_EQ(sherpaonnx::KwsLoadError(false, true, "x").kind, SoInitErrorKind::kProvider);
+  const SoInitError e = sherpaonnx::KwsLoadError(false, false, "");
+  EXPECT_EQ(e.kind, SoInitErrorKind::kLoad);
+  EXPECT_FALSE(e.message.empty());
+}
+
+TEST(KwsInitResolve, ChunkSizeFollowsTheSharedRule) {
   int32_t out = 0;
   for (double unset : {0.0, -1.0, -1600.0}) {
     ASSERT_TRUE(sherpaonnx::ResolveKwsChunkSize(unset, 16000, &out)) << unset;
@@ -109,34 +205,6 @@ TEST(KwsInitDefaults, ChunkSizeFollowsTheSharedRule) {
   for (double bad : {1.5, kNaN, kInf, 3e10, 480001.0}) {
     EXPECT_FALSE(sherpaonnx::ResolveKwsChunkSize(bad, 16000, &out)) << bad;
   }
-}
-
-TEST(KwsInitDefaults, ParseRequestFromTypedMapIgnoresUnknownKeysAndRejectsUnsupportedKnownKeys) {
-  using sherpaonnx::OptionValue;
-  sherpaonnx::OptionMap m;
-  m["keywordsScore"] = OptionValue::Number(2.5);
-  m["provider"] = OptionValue::String("cpu");
-  m["encoder"] = OptionValue::String("/m/encoder.onnx");  // a path key: ignored here
-  KwsInitRequest q;
-  std::string err;
-  ASSERT_TRUE(sherpaonnx::ParseKwsInitRequest(m, &q, &err)) << err;
-  EXPECT_EQ(q.keywordsScore, std::optional<double>(2.5));
-  EXPECT_FALSE(q.maxActivePaths.has_value());
-
-  // An array under a key the parser does not read is ignored like any unknown key.
-  m["notAnOption"] = OptionValue::Unsupported();
-  ASSERT_TRUE(sherpaonnx::ParseKwsInitRequest(m, &q, &err)) << err;
-  EXPECT_EQ(q.keywordsScore, std::optional<double>(2.5));
-
-  // An array under a known key rejects.
-  m["debug"] = OptionValue::Unsupported();
-  EXPECT_FALSE(sherpaonnx::ParseKwsInitRequest(m, &q, &err));
-  EXPECT_EQ(err, "option 'debug' has an unsupported value type");
-
-  sherpaonnx::OptionMap w;
-  w["numThreads"] = OptionValue::String("2");
-  EXPECT_FALSE(sherpaonnx::ParseKwsInitRequest(w, &q, &err));
-  EXPECT_NE(err.find("numThreads"), std::string::npos) << err;
 }
 
 }  // namespace

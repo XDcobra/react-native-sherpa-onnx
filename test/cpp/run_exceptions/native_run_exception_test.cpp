@@ -67,17 +67,24 @@ using fake_engine::Throw;
 
 namespace {
 
-/** The init request these tests use: score 1, threshold 0.25, 1 trailing blank, 4 paths, 1 thread. */
-sherpaonnx::KwsInitRequest KwsReq(const std::string& provider) {
-  sherpaonnx::KwsInitRequest q;
-  q.keywordsScore = 1.0;
-  q.keywordsThreshold = 0.25;
-  q.numTrailingBlanks = 1;
-  q.maxActivePaths = 4;
-  q.numThreads = 1;
-  q.provider = provider;
-  q.debug = false;
-  return q;
+/** The resolved config these tests use: score 1, threshold 0.25, 1 trailing blank, 4 paths, 1 thread. */
+sherpaonnx::KwsEngineConfig KwsCfg(const std::string& provider, bool withPaths = true) {
+  sherpaonnx::KwsEngineConfig c;
+  if (withPaths) {
+    c.encoder = "/m/e";
+    c.decoder = "/m/d";
+    c.joiner = "/m/j";
+    c.tokens = "/m/t";
+    c.keywordsFile = "/m/k";
+  }
+  c.keywordsScore = 1.0f;
+  c.keywordsThreshold = 0.25f;
+  c.numTrailingBlanks = 1;
+  c.maxActivePaths = 4;
+  c.numThreads = 1;
+  c.provider = provider;
+  c.debug = false;
+  return c;
 }
 
 class NativeRunExceptionTest : public ::testing::Test {
@@ -677,7 +684,7 @@ TEST_F(NativeRunExceptionTest, SlidCreateErrorRejects) {
 TEST_F(NativeRunExceptionTest, KeywordSpotterCreateErrorRejects) {
   sherpaonnx::KwsEngineWrapper kws;
   S().create = Throw::kRuntimeError;
-  const auto r = kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", KwsReq("cpu"));
+  const auto r = kws.initialize(KwsCfg("cpu"));
   EXPECT_FALSE(r.success);
   EXPECT_TRUE(Contains(r.error, fake_engine::kRunMessage)) << r.error;
   EXPECT_FALSE(kws.isInitialized());
@@ -685,7 +692,7 @@ TEST_F(NativeRunExceptionTest, KeywordSpotterCreateErrorRejects) {
 
 TEST_F(NativeRunExceptionTest, KeywordStreamCreateErrorReturnsFalse) {
   sherpaonnx::KwsEngineWrapper kws;
-  ASSERT_TRUE(kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", KwsReq("cpu"))
+  ASSERT_TRUE(kws.initialize(KwsCfg("cpu"))
                   .success);
   S().run = Throw::kRuntimeError;  // keywords that cannot be encoded throw
   EXPECT_FALSE(kws.createStream("s1", "bad keywords"));
@@ -953,7 +960,7 @@ std::vector<Engine> AllEngines() {
        [] { slid.release(); }},
       {"keyword spotting",
        [](const std::string& p) {
-         auto r = kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", KwsReq(p));
+         auto r = kws.initialize(KwsCfg(p));
          return MakeInit(r.success, r.executionProvider, r.outOfMemory, r.providerReport);
        },
        nullptr, [] { kws.unload(); }},
@@ -1260,7 +1267,7 @@ TEST_F(NativeRunExceptionTest, StreamingEngineRunsOffCpuNameTheirCode) {
   for (const std::string provider : {"xnnpack", "cpu"}) {
     fake_engine::Reset();
     sherpaonnx::KwsEngineWrapper kws;
-    ASSERT_TRUE(kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", KwsReq(provider))
+    ASSERT_TRUE(kws.initialize(KwsCfg(provider))
                     .success);
     ASSERT_TRUE(kws.createStream("s1", ""));
     S().run = Throw::kRuntimeError;
@@ -1655,7 +1662,7 @@ TEST_F(NativeRunExceptionTest, SlidOutOfMemoryFlag) {
 TEST_F(NativeRunExceptionTest, KwsAndVadInitOutOfMemoryFlag) {
   sherpaonnx::KwsEngineWrapper kws;
   S().create = Throw::kBadAlloc;
-  const auto k = kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", KwsReq("cpu"));
+  const auto k = kws.initialize(KwsCfg("cpu"));
   EXPECT_FALSE(k.success);
   EXPECT_TRUE(k.outOfMemory);
   sherpaonnx::VadEngineWrapper vad;
@@ -1669,7 +1676,7 @@ TEST_F(NativeRunExceptionTest, KwsAndVadInitOutOfMemoryFlag) {
 
 TEST_F(NativeRunExceptionTest, KeywordStreamOutOfMemoryIsRethrown) {
   sherpaonnx::KwsEngineWrapper kws;
-  ASSERT_TRUE(kws.initialize("/m/e", "/m/d", "/m/j", "/m/t", "/m/k", KwsReq("cpu"))
+  ASSERT_TRUE(kws.initialize(KwsCfg("cpu"))
                   .success);
   S().run = Throw::kBadAlloc;
   // Not "keywords cannot be encoded" (false): the caller's guard must see it.
@@ -1977,7 +1984,7 @@ TEST_F(NativeRunExceptionTest, ABrokenKwsModelNeverReportsAnotherEnginesAttempts
 
   // Then, on the same thread, KWS with a broken model (no paths): it fails before its list.
   sherpaonnx::KwsEngineWrapper kws;
-  const auto kwsInit = kws.initialize("", "", "", "", "", KwsReq("cpu"));
+  const auto kwsInit = kws.initialize(KwsCfg("cpu", false));
   EXPECT_FALSE(kwsInit.success);
   EXPECT_EQ(kwsInit.providerReport, "");  // the bridge: KWS_INIT_FAILED, attempts []
   kws.unload();

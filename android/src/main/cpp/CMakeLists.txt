@@ -254,6 +254,7 @@ set(SOURCES
     vad/sherpa-onnx-vad-init.cpp
     jni/vad/sherpa-onnx-vad-jni.cpp
     kws/sherpa-onnx-kws-engine-wrapper.cpp
+    kws/sherpa-onnx-kws-init.cpp
     jni/kws/sherpa-onnx-kws-jni.cpp
     stt/sherpa-onnx-stt-engine-wrapper.cpp
     stt/sherpa-onnx-stt-init.cpp

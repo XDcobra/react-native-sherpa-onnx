@@ -35,16 +35,11 @@ namespace sherpaonnx {
 
 KwsEngineWrapper::~KwsEngineWrapper() { unload(); }
 
-KwsEngineInitResult KwsEngineWrapper::initialize(
-    const std::string& encoder,
-    const std::string& decoder,
-    const std::string& joiner,
-    const std::string& tokens,
-    const std::string& keywordsFile,
-    const KwsInitRequest& request) {
+KwsEngineInitResult KwsEngineWrapper::initialize(const KwsEngineConfig& resolved) {
   KwsEngineInitResult result;
-  KwsInitSettings settings;
-  if (!ResolveKwsInit(request, &settings, &result.error)) {
+  // The config is resolved (ResolveKwsInit, or a caller that builds it itself): the wrapper checks
+  // what it relies on and never clamps or re-parses.
+  if (!KwsEngineConfigInvariants(resolved, &result.error)) {
     KWS_LOGE("init fail: %s", result.error.c_str());
     return result;
   }
@@ -53,22 +48,11 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
     KWS_LOGE("init fail: %s", result.error.c_str());
     return result;
   }
-  {
-    std::string missing;
-    const std::pair<const char*, const std::string*> required[] = {
-        {"encoder", &encoder}, {"decoder", &decoder}, {"joiner", &joiner},
-        {"tokens", &tokens},   {"keywords", &keywordsFile}};
-    for (const auto& [name, value] : required) {
-      if (!value->empty()) continue;
-      if (!missing.empty()) missing += ", ";
-      missing += name;
-    }
-    if (!missing.empty()) {
-      result.error = "Missing required KWS paths: " + missing;
-      KWS_LOGE("init fail: %s", result.error.c_str());
-      return result;
-    }
-  }
+  const std::string& encoder = resolved.encoder;
+  const std::string& decoder = resolved.decoder;
+  const std::string& joiner = resolved.joiner;
+  const std::string& tokens = resolved.tokens;
+  const std::string& keywordsFile = resolved.keywordsFile;
 
   SherpaOnnxKeywordSpotterConfig config;
   std::memset(&config, 0, sizeof(config));
@@ -78,16 +62,16 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
   config.model_config.transducer.decoder = decoder.c_str();
   config.model_config.transducer.joiner = joiner.c_str();
   config.model_config.tokens = tokens.c_str();
-  config.model_config.num_threads = settings.numThreads;
-  config.model_config.debug = settings.debug ? 1 : 0;
+  config.model_config.num_threads = resolved.numThreads;
+  config.model_config.debug = resolved.debug ? 1 : 0;
   config.model_config.model_type = "zipformer2";
-  config.max_active_paths = settings.maxActivePaths;
-  config.num_trailing_blanks = settings.numTrailingBlanks;
-  config.keywords_score = settings.keywordsScore;
-  config.keywords_threshold = settings.keywordsThreshold;
+  config.max_active_paths = resolved.maxActivePaths;
+  config.num_trailing_blanks = resolved.numTrailingBlanks;
+  config.keywords_score = resolved.keywordsScore;
+  config.keywords_threshold = resolved.keywordsThreshold;
   config.keywords_file = keywordsFile.c_str();
 
-  const std::string& requestedProvider = settings.provider;
+  const std::string& requestedProvider = resolved.provider;
   const auto ladder = sherpa_onnx::RunProviderLadder(
       requestedProvider, "keyword spotting",
       [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
@@ -111,6 +95,7 @@ KwsEngineInitResult KwsEngineWrapper::initialize(
     spotter_ = nullptr;
     result.error = ladder.error;
     result.outOfMemory = ladder.out_of_memory;
+    result.providerFailed = ladder.provider_failed;
     KWS_LOGE("init fail: %s", result.error.c_str());
     return result;
   }
