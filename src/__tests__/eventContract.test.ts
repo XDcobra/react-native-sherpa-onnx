@@ -89,6 +89,16 @@ const tsSubscribed = collect(
   tsFiles,
   /(?<!\bplayer)\.addListener\(\s*['"]([A-Za-z]+)['"]/g
 );
+// `withNativeOperation` / `subscribeOperationProgress` subscribe to the `eventName` they are given.
+for (const name of collect(tsFiles, /\beventName:\s*['"]([A-Za-z]+)['"]/g)) {
+  tsSubscribed.add(name);
+}
+const OPERATION_PROGRESS_HELPER = path.join(
+  ROOT,
+  'src',
+  'pipeline',
+  'operationProgress.ts'
+);
 
 describe('event contract', () => {
   it('finds the three event sets', () => {
@@ -129,11 +139,18 @@ describe('event contract', () => {
     );
     const nonLiteral: string[] = [];
     for (const file of tsFiles) {
+      // The one helper that subscribes to a caller-given `eventName` (a literal at every call site).
+      if (file === OPERATION_PROGRESS_HELPER) continue;
       const text = read(file);
       for (const match of text.matchAll(
         /(?<!\bplayer)\.addListener\(\s*([^'"\s)][^,)]*)/g
       )) {
         nonLiteral.push(`${path.relative(ROOT, file)}: ${match[1]}`);
+      }
+      for (const match of text.matchAll(
+        /\beventName:\s*(?!string\b)([^'"\s][^,}\n]*)/g
+      )) {
+        nonLiteral.push(`${path.relative(ROOT, file)}: eventName ${match[1]}`);
       }
     }
     expect(calls).toBeGreaterThan(15);
