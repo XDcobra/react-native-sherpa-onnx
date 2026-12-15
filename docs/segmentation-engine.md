@@ -554,7 +554,7 @@ import {
   getSegmentLinkMapInfo, // link-map metadata
   releaseSegmentLinkMap, // free link-map resources
   segmentFromJson, // JSON → Segment
-  segmentToJson, // Segment → JSON
+  segmentToJson, // Segment → detached plain JSON object
   segmentLinkFromJson,
   segmentLinkToJson,
   validateSegment, // runtime validation helper
