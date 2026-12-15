@@ -1,12 +1,16 @@
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { detectTtsModel } from '../index';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/vits',
-    assetName: 'vits-piper-en',
-  })),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/vits',
+        assetName: 'vits-piper-en',
+      })),
+    }
+  )
+);
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),

@@ -5,9 +5,13 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForDetect: jest.fn(),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(),
+    }
+  )
+);
 
 describe('alignment public surface snapshot', () => {
   it('locks exported keys from ../index', () => {

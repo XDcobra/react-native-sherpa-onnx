@@ -6,7 +6,7 @@ import type { LanguageIdInitBridgeOptions } from '../NativeSherpaOnnx';
 import { encodeProviderRequest } from '../provider';
 import type { LanguageIdInitializeOptions } from './types';
 import { LanguageIdErrorCode } from './types';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { resolveLanguageIdCustomConfigPaths } from './customConfig';
 import { sdkError } from '../sdkError';
 
@@ -60,8 +60,9 @@ async function buildLanguageIdInitBridgeOptionsUnchecked(
 
   // Auto: the native init detects the model in the directory (the quantization included) and
   // loads it, in one call.
-  const modelDir = await resolveFileSourceForModelInit(
-    options.modelSource as NonNullable<typeof options.modelSource>
+  const modelDir = await resolveFileSource(
+    options.modelSource as NonNullable<typeof options.modelSource>,
+    'dir'
   );
   return {
     initMode: 'auto',

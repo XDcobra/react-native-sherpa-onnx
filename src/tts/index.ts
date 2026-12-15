@@ -28,7 +28,7 @@ import {
 } from '../types/modelDetect';
 import type { FileSource } from '../fileio/types';
 import type { QuantizationPreference } from '../download/types';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   buildTtsInitBridgeOptions,
   expandTtsUpdateOptions,
@@ -359,7 +359,7 @@ export async function detectTtsModel(
   source: FileSource,
   options?: { modelType?: TtsModelType; quantization?: QuantizationPreference }
 ): Promise<TtsDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const raw = await SherpaOnnx.detectTtsModel(
     resolved.modelDir,
     resolved.assetName,

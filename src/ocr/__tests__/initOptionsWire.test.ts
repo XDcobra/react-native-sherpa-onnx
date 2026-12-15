@@ -7,9 +7,13 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { buildOcrInitBridgeOptions } from '../ocrNativeBridge';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/ppocr'),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/ppocr'),
+    }
+  )
+);
 
 const ROOT = join(__dirname, '..', '..', '..');
 const ROWS = readFileSync(

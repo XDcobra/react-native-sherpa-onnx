@@ -19,11 +19,13 @@ jest.mock('../../../utils', () => ({
     .mockResolvedValue('/resolved/alignment-bundle'),
 }));
 
-jest.mock('../../../detect', () => ({
-  resolveFileSourceForModelInit: jest
-    .fn()
-    .mockResolvedValue('/resolved/alignment-bundle'),
-}));
+jest.mock('../../../detect', () =>
+  require('../../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn().mockResolvedValue('/resolved/alignment-bundle'),
+    }
+  )
+);
 
 jest.mock('../../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: jest.fn((id: string) => id),

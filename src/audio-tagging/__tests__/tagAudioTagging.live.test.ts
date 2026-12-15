@@ -29,23 +29,27 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/ced-mini',
-    assetName: 'sherpa-onnx-ced-mini',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async (source: any) => {
-    if (typeof source === 'string') return source;
-    return source.path ?? '/resolved/path';
-  }),
-  resolveModelFileSources: jest.fn(async (map: Record<string, any>) => {
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(map)) {
-      out[k] = v.path ?? `/resolved/${k}`;
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/ced-mini',
+        assetName: 'sherpa-onnx-ced-mini',
+      })),
+      dir: jest.fn(async (source: any) => {
+        if (typeof source === 'string') return source;
+        return source.path ?? '/resolved/path';
+      }),
+      files: jest.fn(async (map: Record<string, any>) => {
+        const out: Record<string, string> = {};
+        for (const [k, v] of Object.entries(map)) {
+          out[k] = v.path ?? `/resolved/${k}`;
+        }
+        return out;
+      }),
     }
-    return out;
-  }),
-}));
+  )
+);
 
 jest.mock('../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),

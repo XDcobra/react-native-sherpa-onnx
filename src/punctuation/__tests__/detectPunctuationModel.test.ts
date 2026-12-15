@@ -1,12 +1,16 @@
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { detectPunctuationModel } from '../detect';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/punct',
-    assetName: 'punct-model',
-  })),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/punct',
+        assetName: 'punct-model',
+      })),
+    }
+  )
+);
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),

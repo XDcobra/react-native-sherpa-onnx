@@ -14,7 +14,7 @@ import type {
   StreamingPunctuationInitializeOptions,
 } from './streamingTypes';
 import type { PunctuationInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   resolvePunctuationCustomConfigPaths,
   resolveStreamingPunctuationCustomConfigPaths,
@@ -61,7 +61,7 @@ async function buildPunctuationInitBridgeOptionsUnchecked(
   }
 
   const autoOptions = options as PunctuationAutoInitializeOptions;
-  const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
+  const modelDir = await resolveFileSource(autoOptions.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,
@@ -105,7 +105,7 @@ async function buildStreamingPunctuationInitBridgeOptionsUnchecked(
   }
 
   const autoOptions = options as StreamingPunctuationAutoInitializeOptions;
-  const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
+  const modelDir = await resolveFileSource(autoOptions.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,

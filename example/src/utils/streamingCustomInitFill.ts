@@ -2,7 +2,7 @@ import { exists, readDir } from '@dr.pogodin/react-native-fs';
 import {
   getCustomModelPathRequirements,
   requiredCustomModelPathFieldKeys,
-  resolveFileSourceForModelInit,
+  resolveFileSource,
 } from 'react-native-sherpa-onnx/detect';
 import type {
   StreamingSttConcreteModelType,
@@ -94,7 +94,7 @@ export async function fillStreamingCustomConfigFromFolder(args: {
   modelSource: FileSource;
   modelType: StreamingSttConcreteModelType;
 }): Promise<FillStreamingCustomConfigResult> {
-  const modelDir = await resolveFileSourceForModelInit(args.modelSource);
+  const modelDir = await resolveFileSource(args.modelSource, 'dir');
   const files = await listFilesRecursive(modelDir);
   const scanned = scanOnlinePaths(files, args.modelType);
   const schema = await getCustomModelPathRequirements(

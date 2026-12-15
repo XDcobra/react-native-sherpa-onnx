@@ -1,12 +1,16 @@
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { detectAlignmentModel } from '../index';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/wav2vec2',
-    assetName: 'wav2vec2-alignment',
-  })),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/wav2vec2',
+        assetName: 'wav2vec2-alignment',
+      })),
+    }
+  )
+);
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),

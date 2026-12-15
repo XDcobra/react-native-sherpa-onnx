@@ -9,9 +9,13 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/uvr'),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/uvr'),
+    }
+  )
+);
 
 jest.mock('../customConfig', () => ({
   resolveSeparationCustomConfigPaths: jest.fn(async () => ({

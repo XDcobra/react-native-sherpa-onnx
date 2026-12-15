@@ -63,11 +63,13 @@ jest.mock('../../utils', () => ({
   resolveBundledAssetPath: jest.fn().mockResolvedValue('/tmp/alignment-model'),
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForModelInit: jest
-    .fn()
-    .mockResolvedValue('/tmp/alignment-model'),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn().mockResolvedValue('/tmp/alignment-model'),
+    }
+  )
+);
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { createAlignment } from '../engine';

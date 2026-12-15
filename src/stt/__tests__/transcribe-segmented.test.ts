@@ -12,13 +12,17 @@ jest.mock('../../utils', () => ({
   resolveBundledAssetPath: jest.fn(async () => '/models/stt'),
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/stt',
-    assetName: 'model.onnx',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/stt'),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/stt',
+        assetName: 'model.onnx',
+      })),
+      dir: jest.fn(async () => '/models/stt'),
+    }
+  )
+);
 
 jest.mock('../../pipeline/offlineOrchestrator', () => ({
   runOfflineAudioToTextPipeline: jest.fn(),

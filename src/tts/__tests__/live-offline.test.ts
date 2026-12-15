@@ -11,13 +11,17 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/tts',
-    assetName: 'model.onnx',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/tts'),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/tts',
+        assetName: 'model.onnx',
+      })),
+      dir: jest.fn(async () => '/models/tts'),
+    }
+  )
+);
 
 const mockSubscribeLiveAudioBufferEvents = jest.fn();
 jest.mock('../../audiobuffer', () => ({

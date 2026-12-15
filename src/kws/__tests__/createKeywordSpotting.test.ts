@@ -15,9 +15,13 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
   readFile: jest.fn(),
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(),
+    }
+  )
+);
 
 jest.mock('../detectKwsModel', () => ({
   detectKwsModel: jest.fn(),
@@ -45,7 +49,6 @@ jest.mock('../customConfig', () => ({
 
 import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { resolveFileSourceForModelInit } from '../../detect/resolveModelInput';
 import { createKws } from '../createKws';
 import { resolveKwsCustomConfigPaths } from '../customConfig';
 import { detectKwsModel } from '../detectKwsModel';
@@ -57,7 +60,8 @@ describe('createKws', () => {
     startKwsPipeline: jest.Mock;
   };
   const readFileMock = readFile as unknown as jest.Mock;
-  const resolveModel = resolveFileSourceForModelInit as jest.Mock;
+  const resolveModel = jest.requireMock('../../detect/resolveModelInput')
+    .resolveModes.dir as jest.Mock;
   const detect = detectKwsModel as jest.Mock;
   const resolveCustom = resolveKwsCustomConfigPaths as jest.Mock;
 

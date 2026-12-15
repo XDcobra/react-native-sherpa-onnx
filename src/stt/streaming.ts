@@ -5,7 +5,7 @@ import {
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { SttErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { buildStreamingSttInitBridgeOptions } from './sttNativeBridge';
 import type {
   StreamingSttConcreteModelType,
@@ -87,9 +87,7 @@ export async function createStreamingStt(
   if (options.initMode === 'custom') {
     effectiveModelType = normalizeToOnlineType(options.modelType);
   } else if (options.modelType === 'auto' || options.modelType === undefined) {
-    const resolvedPath = await resolveFileSourceForModelInit(
-      options.modelSource
-    );
+    const resolvedPath = await resolveFileSource(options.modelSource, 'dir');
     const detectResult = await SherpaOnnx.detectSttModel(
       resolvedPath,
       null,

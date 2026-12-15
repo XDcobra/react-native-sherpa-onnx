@@ -73,7 +73,7 @@ import { createPcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import {
   detectModel,
   getCustomModelPathRequirements,
-  resolveFileSourceForModelInit,
+  resolveFileSource,
 } from 'react-native-sherpa-onnx/detect';
 import { setDebugQnnSimulation } from 'react-native-sherpa-onnx/diagnostics';
 import {
@@ -5665,7 +5665,7 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
   // that take plain text get the bundled en-US lexicon (an auto init: option `lexicon`; a custom
   // init: `modelPaths.lexicon`), the same on both platforms.
   const enUsLexicon = bundledEnUsTtsLexicon();
-  const enUsLexiconPath = await resolveFileSourceForModelInit(enUsLexicon);
+  const enUsLexiconPath = await resolveFileSource(enUsLexicon, 'dir');
 
   const load = async (name: string, extra: Record<string, unknown>) => {
     let engine: Awaited<ReturnType<typeof createTts>> | undefined;

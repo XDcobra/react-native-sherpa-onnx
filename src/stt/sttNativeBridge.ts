@@ -16,7 +16,7 @@ import type {
 } from '../nativeBridge/initBridgeTypes';
 import type { StreamingSttInitializeOptions } from './streamingTypes';
 import { resolveStreamingSttCustomConfigPaths } from './streamingCustomConfig';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   resolveOptionalFileSourceList,
   resolveOptionalFileSourcePath,
@@ -117,7 +117,7 @@ async function buildSttInitBridgeOptionsUnchecked(
   }
 
   const autoOptions = options as SttAutoInitializeOptions;
-  const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
+  const modelDir = await resolveFileSource(autoOptions.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,
@@ -165,7 +165,7 @@ async function buildStreamingSttInitBridgeOptionsUnchecked(
     };
   }
 
-  const modelDir = await resolveFileSourceForModelInit(options.modelSource);
+  const modelDir = await resolveFileSource(options.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,

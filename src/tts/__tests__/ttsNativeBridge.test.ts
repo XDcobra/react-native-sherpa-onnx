@@ -3,9 +3,13 @@ import {
   toNativeSynthesisOptions,
 } from '../ttsNativeBridge';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/vits-piper-en'),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/vits-piper-en'),
+    }
+  )
+);
 
 jest.mock('../customConfig', () => ({
   resolveTtsLexiconSources: jest.fn(async (_type: unknown, lexicon: unknown) =>

@@ -24,16 +24,20 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/ced-mini'),
-  resolveModelFileSources: jest.fn(async (map: Record<string, any>) => {
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(map)) {
-      out[k] = v.path ?? `/resolved/${k}`;
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/ced-mini'),
+      files: jest.fn(async (map: Record<string, any>) => {
+        const out: Record<string, string> = {};
+        for (const [k, v] of Object.entries(map)) {
+          out[k] = v.path ?? `/resolved/${k}`;
+        }
+        return out;
+      }),
     }
-    return out;
-  }),
-}));
+  )
+);
 
 jest.mock('../../audiobuffer', () => ({
   resolvePipelineAudioBufferId: jest.fn((source: any) => {

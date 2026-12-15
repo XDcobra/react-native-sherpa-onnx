@@ -18,7 +18,7 @@ import { encodeProviderRequest } from '../provider';
 import type { TtsInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   resolveTtsCustomConfigPaths,
   resolveTtsLexiconSources,
@@ -193,7 +193,7 @@ async function buildTtsInitBridgeOptionsUnchecked(
     };
   }
 
-  const modelDir = await resolveFileSourceForModelInit(options.modelSource);
+  const modelDir = await resolveFileSource(options.modelSource, 'dir');
   const lexicon =
     options.lexicon !== undefined
       ? await resolveTtsLexiconSources(options.modelType, options.lexicon)

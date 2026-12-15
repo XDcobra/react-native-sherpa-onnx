@@ -1,9 +1,13 @@
 import { buildEnhancementInitBridgeOptions } from '../enhancementNativeBridge';
 import { resolveEnhancementCustomConfigPaths } from '../customConfig';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/gtcrn'),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/gtcrn'),
+    }
+  )
+);
 
 jest.mock('../customConfig', () => ({
   resolveEnhancementCustomConfigPaths: jest.fn(async () => ({

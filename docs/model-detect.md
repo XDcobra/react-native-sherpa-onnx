@@ -474,16 +474,15 @@ Shared naming check for QNN context-binary releases (`sherpa-onnx-qnn-<SoC>-bina
 
 ---
 
-### `resolveFileSourceForDetect(source)`
+### `resolveFileSource(source, mode)`
 
 ```typescript
-function resolveFileSourceForDetect(source: FileSource): Promise<{
-  modelDir: string;
-  assetName: string | null;
-}>;
+resolveFileSource(source, 'detect'): Promise<{ modelDir: string; assetName: string | null }>;
+resolveFileSource(source, 'dir' | 'file'): Promise<string>;
+resolveFileSource(sources, 'files'): Promise<Record<string, string>>;
 ```
 
-Maps `FileSource` to native detect inputs. Same resolution path used internally by unified and feature detect. `resolveFileSourceForModelInit` uses the same mapping for engine init.
+The one resolver of a `FileSource` (`kind: 'auto'` included): `'detect'` gives the native detect inputs, `'dir'` the model directory for engine init, `'file'` the path of one model file and `'files'` the same for every value of a map. Unified and feature detect, engine init and custom configs all use it.
 
 Invalid paths reject with `FILEIO_*` before native detection runs.
 

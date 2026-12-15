@@ -1,8 +1,12 @@
 import { buildVadInitBridgeOptions } from '../vadNativeBridge';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/silero-vad'),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/silero-vad'),
+    }
+  )
+);
 
 jest.mock('../customConfig', () => ({
   resolveVadCustomConfigPaths: jest.fn(async () => ({

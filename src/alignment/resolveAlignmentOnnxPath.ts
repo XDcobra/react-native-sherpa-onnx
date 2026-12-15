@@ -1,6 +1,6 @@
 import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { resolveAlignmentCustomConfigPaths } from './customConfig';
 import {
   applyVocabRomanizerToProfile,
@@ -92,9 +92,7 @@ export async function resolveAlignmentOnnxPath(
     };
   }
 
-  const modelDir = (
-    await resolveFileSourceForModelInit(model.modelSource)
-  ).trim();
+  const modelDir = (await resolveFileSource(model.modelSource, 'dir')).trim();
   if (!modelDir) {
     throw sdkError(
       'ALIGNMENT_MODEL_MISSING',

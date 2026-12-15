@@ -1,5 +1,5 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { ModelCategory } from '../download/types';
 import type { QuantizationPreference } from '../download/types';
 import type { FileSource } from '../fileio/types';
@@ -37,7 +37,7 @@ export async function detectAudioTaggingModel(
   source: FileSource,
   options?: AudioTaggingDetectOptions
 ): Promise<AudioTaggingDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0

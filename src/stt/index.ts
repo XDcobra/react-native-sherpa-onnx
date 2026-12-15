@@ -51,7 +51,7 @@ import {
 } from '../segment';
 import type { SttPipelineHandle } from './streamingTypes';
 import type { FileSource } from '../fileio/types';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   publicLanguageHintsFromNative,
   readPublicLanguageRows,
@@ -228,7 +228,7 @@ export async function detectSttModel(
     debug?: boolean;
   }
 ): Promise<SttDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0

@@ -16,13 +16,17 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect', () => ({
-  resolveFileSourceForModelInit: jest.fn().mockResolvedValue('/tmp/vad-model'),
-  resolveFileSourceForDetect: jest.fn().mockResolvedValue({
-    modelDir: '/tmp/vad-model',
-    assetName: null,
-  }),
-}));
+jest.mock('../../detect', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn().mockResolvedValue('/tmp/vad-model'),
+      detect: jest.fn().mockResolvedValue({
+        modelDir: '/tmp/vad-model',
+        assetName: null,
+      }),
+    }
+  )
+);
 
 const mockGetOfflineAudioBufferSamplesSlice = jest.fn();
 const mockCreateOfflineAudioBufferFromSamples = jest.fn();

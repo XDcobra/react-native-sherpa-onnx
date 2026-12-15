@@ -1,7 +1,7 @@
 import {
   getCustomModelPathRequirements,
   requiredCustomModelPathFieldKeys,
-  resolveFileSourceForModelInit,
+  resolveFileSource,
 } from 'react-native-sherpa-onnx/detect';
 import {
   detectAudioTaggingModel,
@@ -41,7 +41,7 @@ export async function fillAudioTaggingCustomConfigFromModelFolder(
 
   const modelType: AudioTaggingConcreteModelType =
     detectResult.modelType === 'zipformer' ? 'zipformer' : 'ced';
-  const modelDir = await resolveFileSourceForModelInit(modelSource);
+  const modelDir = await resolveFileSource(modelSource, 'dir');
   const detectPaths = detectResult.paths as
     | { model?: string; labels?: string }
     | undefined;

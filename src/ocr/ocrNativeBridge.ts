@@ -3,7 +3,7 @@ import {
   OCR_INIT_SHAPE,
 } from '../nativeBridge/initShapes';
 import { sdkError } from '../sdkError';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { encodeProviderRequest, type ProviderRequest } from '../provider';
 import type { OcrInitBridgeOptions } from '../NativeSherpaOnnx';
 import { resolveOcrCustomConfigPaths } from './customConfig';
@@ -119,7 +119,7 @@ async function buildOcrInitBridgeOptionsUnchecked(
 
   const modelType = options.modelType ?? 'auto';
   const scalarFields = appendOcrScalarBridgeFields(modelType, options);
-  const modelDir = await resolveFileSourceForModelInit(options.modelSource);
+  const modelDir = await resolveFileSource(options.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,

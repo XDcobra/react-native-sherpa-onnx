@@ -8,13 +8,15 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { buildSttInitBridgeOptions } from '../sttNativeBridge';
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async () => '/models/stt'),
-  resolveFileSourceForModelFile: jest.fn(
-    async (source: { path: string }) => source.path
-  ),
-  resolveModelFileSources: jest.fn(async () => ({})),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async () => '/models/stt'),
+      file: jest.fn(async (source: { path: string }) => source.path),
+      files: jest.fn(async () => ({})),
+    }
+  )
+);
 
 const ROOT = join(__dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');

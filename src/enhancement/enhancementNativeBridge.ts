@@ -9,7 +9,7 @@ import type {
 } from './types';
 import { encodeProviderRequest } from '../provider';
 import type { EnhancementInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { resolveEnhancementCustomConfigPaths } from './customConfig';
 
 export type { EnhancementInitBridgeOptions };
@@ -51,7 +51,7 @@ async function buildEnhancementInitBridgeOptionsUnchecked(
   }
 
   const autoOptions = options as EnhancementAutoInitializeOptions;
-  const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
+  const modelDir = await resolveFileSource(autoOptions.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,

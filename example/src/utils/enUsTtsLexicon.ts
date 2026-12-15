@@ -1,5 +1,5 @@
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
-import { resolveFileSourceForModelInit } from 'react-native-sherpa-onnx/detect';
+import { resolveFileSource } from 'react-native-sherpa-onnx/detect';
 import { bundledModelFileSource } from 'react-native-sherpa-onnx/utils';
 import { readDir } from '@dr.pogodin/react-native-fs';
 
@@ -54,7 +54,7 @@ export async function findModelFolderLexicon(
     return undefined;
   }
   try {
-    const modelDir = (await resolveFileSourceForModelInit(source)).replace(
+    const modelDir = (await resolveFileSource(source, 'dir')).replace(
       /\/+$/,
       ''
     );
@@ -135,7 +135,7 @@ export async function resolveEnUsTtsLexiconOption(
     return undefined;
   }
   try {
-    const modelDir = (await resolveFileSourceForModelInit(source)).replace(
+    const modelDir = (await resolveFileSource(source, 'dir')).replace(
       /\/+$/,
       ''
     );

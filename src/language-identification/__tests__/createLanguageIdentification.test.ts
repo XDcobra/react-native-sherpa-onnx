@@ -25,23 +25,27 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models/whisper-tiny',
-    assetName: 'sherpa-onnx-whisper-tiny',
-  })),
-  resolveFileSourceForModelInit: jest.fn(async (source: any) => {
-    if (typeof source === 'string') return source;
-    return source.path ?? '/resolved/path';
-  }),
-  resolveModelFileSources: jest.fn(async (map: Record<string, any>) => {
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(map)) {
-      out[k] = v.path ?? `/resolved/${k}`;
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models/whisper-tiny',
+        assetName: 'sherpa-onnx-whisper-tiny',
+      })),
+      dir: jest.fn(async (source: any) => {
+        if (typeof source === 'string') return source;
+        return source.path ?? '/resolved/path';
+      }),
+      files: jest.fn(async (map: Record<string, any>) => {
+        const out: Record<string, string> = {};
+        for (const [k, v] of Object.entries(map)) {
+          out[k] = v.path ?? `/resolved/${k}`;
+        }
+        return out;
+      }),
     }
-    return out;
-  }),
-}));
+  )
+);
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { createLanguageId, LanguageIdErrorCode } from '../index';

@@ -25,19 +25,23 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForModelInit: jest.fn(async (source: any) => {
-    if (typeof source === 'string') return source;
-    return source.path ?? '/resolved/path';
-  }),
-  resolveModelFileSources: jest.fn(async (map: Record<string, any>) => {
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(map)) {
-      out[k] = v.path ?? `/resolved/${k}`;
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      dir: jest.fn(async (source: any) => {
+        if (typeof source === 'string') return source;
+        return source.path ?? '/resolved/path';
+      }),
+      files: jest.fn(async (map: Record<string, any>) => {
+        const out: Record<string, string> = {};
+        for (const [k, v] of Object.entries(map)) {
+          out[k] = v.path ?? `/resolved/${k}`;
+        }
+        return out;
+      }),
     }
-    return out;
-  }),
-}));
+  )
+);
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { createAudioTagging, AudioTaggingErrorCode } from '../index';

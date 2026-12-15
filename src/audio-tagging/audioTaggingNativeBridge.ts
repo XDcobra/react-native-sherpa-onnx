@@ -9,7 +9,7 @@ import type {
 } from './types';
 import { encodeProviderRequest } from '../provider';
 import type { AudioTaggingInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { resolveAudioTaggingCustomConfigPaths } from './customConfig';
 
 export type { AudioTaggingInitBridgeOptions };
@@ -52,7 +52,7 @@ async function buildAudioTaggingInitBridgeOptionsUnchecked(
   }
 
   const autoOptions = options as AudioTaggingAutoInitializeOptions;
-  const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
+  const modelDir = await resolveFileSource(autoOptions.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,

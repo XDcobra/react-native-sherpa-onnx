@@ -6,7 +6,7 @@ import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { VadErrorCode } from './customConfig';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolveFileSourceForDetect } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { buildVadInitBridgeOptions } from './vadNativeBridge';
 import {
   createStreamingPipelineCompletionPromise,
@@ -235,7 +235,7 @@ export async function detectVadModel(
     quantization?: QuantizationPreference;
   }
 ): Promise<VadDetectModelResult> {
-  const resolved = await resolveFileSourceForDetect(source);
+  const resolved = await resolveFileSource(source, 'detect');
   const optionAssetName = options?.assetName?.trim();
   const assetName =
     optionAssetName && optionAssetName.length > 0

@@ -7,7 +7,7 @@ import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolvePipelineAudioBufferId } from '../audiobuffer';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import {
   readLiveTextSegment,
   resolvePipelineTextBufferId,
@@ -141,7 +141,7 @@ async function resolveInitPaths(
     );
   }
 
-  const modelDir = await resolveFileSourceForModelInit(options.modelSource);
+  const modelDir = await resolveFileSource(options.modelSource, 'dir');
   const detected = await detectKwsModel(
     { kind: 'fs', path: modelDir },
     { quantization: options.quantization }

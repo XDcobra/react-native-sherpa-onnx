@@ -9,7 +9,7 @@ import type {
 } from './types';
 import { encodeProviderRequest } from '../provider';
 import type { SpeakerEmbeddingInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { resolveSpeakerEmbeddingCustomConfigPaths } from './customConfig';
 
 export type { SpeakerEmbeddingInitBridgeOptions };
@@ -51,7 +51,7 @@ async function buildSpeakerEmbeddingInitBridgeOptionsUnchecked(
   }
 
   const autoOptions = options as SpeakerEmbeddingAutoInitializeOptions;
-  const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
+  const modelDir = await resolveFileSource(autoOptions.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,

@@ -9,7 +9,7 @@ import type {
 } from './types';
 import { encodeProviderRequest } from '../provider';
 import type { SeparationInitBridgeOptions } from '../nativeBridge/initBridgeTypes';
-import { resolveFileSourceForModelInit } from '../detect/resolveModelInput';
+import { resolveFileSource } from '../detect/resolveModelInput';
 import { resolveSeparationCustomConfigPaths } from './customConfig';
 
 export type { SeparationInitBridgeOptions };
@@ -51,7 +51,7 @@ async function buildSeparationInitBridgeOptionsUnchecked(
   }
 
   const autoOptions = options as SeparationAutoInitializeOptions;
-  const modelDir = await resolveFileSourceForModelInit(autoOptions.modelSource);
+  const modelDir = await resolveFileSource(autoOptions.modelSource, 'dir');
   return {
     initMode: 'auto',
     modelDir,

@@ -1,6 +1,6 @@
 import type { FileSource } from '../fileio/types';
 import { sdkError } from '../sdkError';
-import { resolveModelFileSources } from './resolveModelInput';
+import { resolveFileSource } from './resolveModelInput';
 import { customModelPathFieldKeys } from './customModelPathRequirements';
 import { isFileSource } from '../fileio/isFileSource';
 import {
@@ -66,7 +66,7 @@ export async function resolveCustomModelConfigPaths(args: {
       fileSources[key] = value;
     }
   }
-  const resolvedPaths = await resolveModelFileSources(fileSources);
+  const resolvedPaths = await resolveFileSource(fileSources, 'files');
 
   const validation = await validateCustomModelPaths(
     category,

@@ -23,15 +23,19 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../detect/resolveModelInput', () => ({
-  resolveFileSourceForDetect: jest.fn(async () => ({
-    modelDir: '/models',
-    assetName: null,
-  })),
-  resolveFileSourceForModelInit: jest.fn(
-    async (src: { path?: string }) => src.path ?? '/models/m.onnx'
-  ),
-}));
+jest.mock('../../detect/resolveModelInput', () =>
+  require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
+    {
+      detect: jest.fn(async () => ({
+        modelDir: '/models',
+        assetName: null,
+      })),
+      dir: jest.fn(
+        async (src: { path?: string }) => src.path ?? '/models/m.onnx'
+      ),
+    }
+  )
+);
 
 jest.mock('../../audiobuffer', () => ({
   getPipelineAudioBufferInfo: jest.fn(async () => ({
