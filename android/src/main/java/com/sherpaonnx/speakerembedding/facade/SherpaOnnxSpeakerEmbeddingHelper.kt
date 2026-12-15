@@ -645,6 +645,10 @@ internal class SherpaOnnxSpeakerEmbeddingHelper(
       promise.resolve(out)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(OFFLINE_OOM, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject(MANAGER_FAILED, "allSpeakerNames failed: ${e.message}", e)
     }

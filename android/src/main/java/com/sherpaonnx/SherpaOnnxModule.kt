@@ -724,6 +724,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.resolve(qnnRuntimeResultToMap(com.sherpaonnx.provider.QnnRuntime.parsePrepare(json)))
       } catch (e: IllegalArgumentException) {
         promise.reject("PROVIDER_INVALID_REQUEST", e.message, e)
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("PROVIDER_QNN_RUNTIME_FAILED", e.message ?: "Not enough memory for the QNN runtime", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("PROVIDER_QNN_RUNTIME_FAILED", e.message ?: "Not enough memory for the QNN runtime", e)
       } catch (e: Exception) {
         android.util.Log.e(NAME, "prepareQnnRuntime failed", e)
         promise.reject("PROVIDER_QNN_RUNTIME_FAILED", "Failed to prepare the QNN runtime: ${e.message}", e)
@@ -736,6 +740,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     runDetect(promise, "PROVIDER_QNN_RUNTIME_FAILED") {
       try {
         promise.resolve(qnnRuntimeResultToMap(com.sherpaonnx.provider.QnnRuntime.parse(nativeProbeQnnRuntime())))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("PROVIDER_QNN_RUNTIME_FAILED", e.message ?: "Not enough memory for the QNN runtime", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("PROVIDER_QNN_RUNTIME_FAILED", e.message ?: "Not enough memory for the QNN runtime", e)
       } catch (e: Exception) {
         android.util.Log.e(NAME, "probeQnnRuntime failed", e)
         promise.reject("PROVIDER_QNN_RUNTIME_FAILED", "Failed to probe the QNN runtime: ${e.message}", e)

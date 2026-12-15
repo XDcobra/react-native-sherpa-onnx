@@ -24,6 +24,11 @@ function resultCalls() {
     'settle',
     'transcribeFromBuffer',
     'runOfflineFromBuffer',
+    'pcmSliceDescriptor',
+    'nativeBeginDiarization',
+    'nativeCancelDiarization',
+    'nativePrepareQnnRuntime',
+    'nativeProbeQnnRuntime',
     'computeEmbeddingFromBuffer',
     'computeLang',
     'computeLangs',
@@ -89,6 +94,9 @@ const codes: Record<string, string> = {
   alignment: 'AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY',
   audiotagging: 'AudioTaggingErrorCodes.OUT_OF_MEMORY',
   diarization: 'DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY',
+  // These modules have no public OOM code. Preserve their documented failures.
+  document: 'ERR_OPEN',
+  pdf: 'ERR_INTERNAL',
   enhancement: 'EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY',
   kws: 'KwsErrorCodes.OUT_OF_MEMORY',
   ocr: 'OcrErrorCodes.OUT_OF_MEMORY',
@@ -129,6 +137,15 @@ const adapters = new Set([
   'KwsStreamingPipelineWorker.readResult',
   'TtsOfflineLivePipelineWorker.onSegmentCommitted',
 ]);
+
+// These JNI calls are synchronous. Each private helper closes the source in
+// finally and lets exceptions reach its single guarded executor callback.
+const forwarded: Record<string, string> = {
+  'SherpaOnnxDocumentHelper.doExtractText': 'nativeExtractTextInto',
+  'SherpaOnnxDocumentHelper.doExtractImages': 'nativeExtractImages',
+  'SherpaOnnxPdfHelper.doExtract': 'nativeExtractTextLayer',
+  'SherpaOnnxPdfHelper.doRasterize': 'nativeRasterizePages',
+};
 
 it('guards flush and reset in every worker that accepts flush commands', () => {
   const workers = sources('java/com/sherpaonnx', '.kt').filter(
@@ -199,10 +216,12 @@ it('maps both allocation failures before generic catches at native result bounda
       if (adapters.has(key)) continue;
       let code = expected;
       if (file === 'SherpaOnnxModule.kt') {
-        // The blocking system TTS adapter returns null on failure. Only the
-        // unified detect API lacks a module-specific out-of-memory code.
+        // Blocking TTS returns null. Unified detection and QNN runtime
+        // operations use their existing fallback codes.
         const feature = /^detect(\w+)Model$/.exec(method)?.[1]?.toLowerCase();
-        if (method === 'detectTtsModelBlocking') code = 'null';
+        if (method === 'prepareQnnRuntime' || method === 'probeQnnRuntime')
+          code = '"PROVIDER_QNN_RUNTIME_FAILED"';
+        else if (method === 'detectTtsModelBlocking') code = 'null';
         else if (method === 'getCustomModelPathRequirements')
           code = '"DETECT_VALIDATE_FAILED"';
         else if (method === 'detectModel' || method === 'detectModelsBatch')
@@ -241,6 +260,23 @@ it('maps both allocation failures before generic catches at native result bounda
         /\bOFFLINE_OOM\b/g,
         codes.speakerembedding!
       );
+      if (module === 'alignment' || module === 'diarization') {
+        for (const check of expanded.matchAll(/\bnativeCheckInstance\(/g)) {
+          if (check.index && !handles(expanded, check.index, code!))
+            failures.push(key + ' preflight');
+        }
+      }
+      const forwardedCall = forwarded[key];
+      if (forwardedCall) {
+        expect(text).toContain('private fun ' + method + '(');
+        expect(body).not.toMatch(/\bcatch\s*\(|\.execute\s*\{|runCatching/);
+        const uses = [
+          ...text.matchAll(new RegExp('\\b' + method + '\\b', 'g')),
+        ].filter((m) => !text.slice(0, m.index).endsWith('fun '));
+        expect(uses).toHaveLength(1);
+        expect(handles(text, uses[0]!.index!, code!)).toBe(true);
+        expect(body).toContain(forwardedCall + '(');
+      }
       for (const site of expanded.matchAll(calls)) {
         if (site.index === 0) continue; // declaration
         if (site[1] === 'settle' && module !== 'tts') continue;
@@ -252,7 +288,10 @@ it('maps both allocation failures before generic catches at native result bounda
           module !== 'tts'
         )
           continue;
-        if (!code || !handles(expanded, site.index!, code))
+        if (
+          !code ||
+          (site[1] !== forwardedCall && !handles(expanded, site.index!, code))
+        )
           failures.push(key + ' ' + site[1]);
       }
     }

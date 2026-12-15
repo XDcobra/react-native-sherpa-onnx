@@ -146,7 +146,10 @@ internal class SherpaOnnxDiarizationHelper(
     try {
       nativeBeginDiarization(instanceId, operationId)
     } catch (e: NativeOutOfMemoryException) {
-      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message, e)
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      null
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       null
     } catch (e: Exception) {
       promise.reject(DiarizationErrorCodes.DIARIZATION_FAILED, e.message, e)
@@ -167,6 +170,12 @@ internal class SherpaOnnxDiarizationHelper(
     // The instance first (blank id, no usable engine: coded), then the arguments.
     try {
       nativeCheckInstance(instanceId)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
       return
@@ -315,6 +324,12 @@ internal class SherpaOnnxDiarizationHelper(
     // The instance first (blank id, no usable engine: coded), then the arguments.
     try {
       nativeCheckInstance(instanceId)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
       return
@@ -368,6 +383,12 @@ internal class SherpaOnnxDiarizationHelper(
     // The instance first (blank id, no usable engine: coded), then the arguments.
     try {
       nativeCheckInstance(instanceId)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
       return
@@ -406,6 +427,10 @@ internal class SherpaOnnxDiarizationHelper(
       // Synchronous so AbortSignal can interrupt an in-flight process on the executor.
       nativeCancelDiarization(instanceId, operationId)
       promise.resolve(null)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(DiarizationErrorCodes.TAG, "cancelDiarization failed", e)
       promise.reject(
@@ -425,6 +450,10 @@ internal class SherpaOnnxDiarizationHelper(
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(DiarizationErrorCodes.TAG, "destroyDiarization failed", e)
       promise.reject(
