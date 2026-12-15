@@ -1,14 +1,16 @@
 #import "FileIOStreamCopy.h"
 #import "FileIOResolver.h"
 
-#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "SoCancel.h"
+#include "SoObjC.h"
 
 @implementation FileIOStreamCopy
 
 + (BOOL)isCancelled:(NSString *)operationId {
-  return sherpaonnx::cancel::IsCancelled(std::string([operationId UTF8String]));
+  return sherpaonnx::cancel::IsCancelled(Utf8FromNSString(operationId));
 }
 
 + (int64_t)copyFromPath:(NSString *)inputPath
@@ -29,22 +31,18 @@
     return -1;
   }
   [input open];
-
-  NSOutputStream *output = [NSOutputStream outputStreamToFileAtPath:outputPath append:NO];
-  if (!output) {
-    [input close];
-    if (errorCode) *errorCode = kFIOErrWriteError;
-    if (errorMessage) *errorMessage = @"Cannot open output file";
-    return -1;
-  }
-  [output open];
-
-  int64_t result = [self doCopy:input toOutput:output totalBytes:totalBytes
+  @try {
+    if (input.streamStatus == NSStreamStatusError) {
+      if (errorCode) *errorCode = kFIOErrReadError;
+      if (errorMessage) *errorMessage = input.streamError.localizedDescription ?: @"Cannot open input file";
+      return -1;
+    }
+    return [self copyFromStream:input totalBytes:totalBytes toPath:outputPath
                     operationId:operationId onProgress:progressBlock
                           error:errorCode message:errorMessage];
-  [output close];
-  [input close];
-  return result;
+  } @finally {
+    [input close];
+  }
 }
 
 + (int64_t)copyFromStream:(NSInputStream *)inputStream
@@ -56,17 +54,38 @@
                    message:(NSString * _Nullable * _Nullable)errorMessage
 {
   NSOutputStream *output = [NSOutputStream outputStreamToFileAtPath:outputPath append:NO];
-  if (!output) {
+  [output open];
+  if (output.streamStatus != NSStreamStatusOpen) {
     if (errorCode) *errorCode = kFIOErrWriteError;
-    if (errorMessage) *errorMessage = @"Cannot open output file";
+    if (errorMessage) *errorMessage = output.streamError.localizedDescription ?: @"Cannot open output file";
+    [output close];
     return -1;
   }
-  [output open];
 
-  int64_t result = [self doCopy:inputStream toOutput:output totalBytes:totalBytes
-                    operationId:operationId onProgress:progressBlock
-                          error:errorCode message:errorMessage];
+  // Only a successful open created or truncated a file. Do not remove a
+  // replacement if another writer has renamed a different file over it.
+  const char *path = outputPath.fileSystemRepresentation;
+  struct stat opened;
+  BOOL ownsFile = path && stat(path, &opened) == 0 && S_ISREG(opened.st_mode);
+  int64_t result = -1;
+  @try {
+    result = [self doCopy:inputStream toOutput:output totalBytes:totalBytes
+              operationId:operationId onProgress:progressBlock
+                    error:errorCode message:errorMessage];
+  } @catch (NSException *exception) {
+    if (errorCode) *errorCode = kFIOErrWriteError;
+    if (errorMessage) *errorMessage = exception.reason ?: @"Copy failed";
+  } @catch (...) {
+    if (errorCode) *errorCode = kFIOErrWriteError;
+    if (errorMessage) *errorMessage = @"Copy failed";
+  }
   [output close];
+  if (result < 0 && ownsFile) {
+    struct stat current;
+    if (stat(path, &current) == 0 && current.st_dev == opened.st_dev && current.st_ino == opened.st_ino) {
+      unlink(path);
+    }
+  }
   return result;
 }
 
@@ -100,7 +119,7 @@
     NSInteger totalWritten = 0;
     while (totalWritten < bytesRead) {
       NSInteger written = [output write:buffer + totalWritten maxLength:bytesRead - totalWritten];
-      if (written < 0) {
+      if (written <= 0) {
         if (errorCode) *errorCode = kFIOErrWriteError;
         if (errorMessage) *errorMessage = @"Error writing to destination";
         return -1;
