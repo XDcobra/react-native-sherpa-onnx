@@ -670,7 +670,7 @@ TEST_F(TextRegistryFixture, PartialEmit_PassesUtf16LengthNotFullString) {
   cap = Capture{};
 
   txt_set_partial_emit_fn([](const std::string &bufferId, const char *source, int utf16Length,
-                             int64_t revision, int64_t /*minIntervalMs*/) {
+                             int64_t revision) {
     cap.bufferId = bufferId;
     cap.source = source ? source : "";
     cap.utf16Length = utf16Length;

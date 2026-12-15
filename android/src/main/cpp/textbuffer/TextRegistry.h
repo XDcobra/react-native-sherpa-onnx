@@ -151,7 +151,13 @@ bool txt_create_offline_from_live(const std::string &liveBufferId, const std::st
 
 void txt_release_all_entries();
 
-/** Optional: bridge installs callback for pipelineLiveTextPartial (iOS/Android). */
+/**
+ * Optional: the bridge (iOS and Android) installs the callback that delivers
+ * pipelineLiveTextPartial. The buffer's partialEventMinIntervalMs is applied before the call
+ * (txt_dispatch_pipeline_live_text_partial), so the callback only delivers.
+ */
 using TxtPartialEmitFn = void (*)(const std::string &bufferId, const char *source,
-                                  int utf16Length, int64_t revision, int64_t minIntervalMs);
+                                  int utf16Length, int64_t revision);
 void txt_set_partial_emit_fn(TxtPartialEmitFn fn);
+/** Drops the interval state of a buffer (on release); the next partial emits at once. */
+void txt_forget_partial_throttle(const std::string &bufferId);

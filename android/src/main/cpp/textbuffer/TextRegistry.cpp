@@ -13,6 +13,9 @@ namespace {
 
 std::string g_txt_cache_dir;
 TxtPartialEmitFn g_txt_partial_emit = nullptr;
+// Steady-clock ms of the last emitted partial per buffer (only buffers with an interval).
+std::unordered_map<std::string, int64_t> g_txt_partial_last_emit_ms;
+std::mutex g_txt_partial_throttle_mutex;
 
 std::string makeUuidLike() {
   // Match TS dashed UUID; do not use unpadded std::hex.
@@ -63,9 +66,28 @@ TXT_WEAK_ATTR void seg_engine_on_buffer_released(const std::string & /*bufferId*
 void txt_dispatch_pipeline_live_text_partial(const std::string &bufferId, const char *source,
                                              int utf16Length, int64_t revisionValue,
                                              int64_t partialEventMinIntervalMs) {
-  if (g_txt_partial_emit) {
-    g_txt_partial_emit(bufferId, source, utf16Length, revisionValue, partialEventMinIntervalMs);
+  TxtPartialEmitFn emit = g_txt_partial_emit;
+  if (!emit) return;
+  // The one interval gate of pipelineLiveTextPartial (both platforms): a partial inside the
+  // minimum interval of the last emitted one of the buffer is dropped.
+  if (partialEventMinIntervalMs > 0) {
+    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now().time_since_epoch())
+                              .count();
+    std::lock_guard<std::mutex> lock(g_txt_partial_throttle_mutex);
+    auto found = g_txt_partial_last_emit_ms.find(bufferId);
+    if (found != g_txt_partial_last_emit_ms.end() &&
+        (nowMs - found->second) < partialEventMinIntervalMs) {
+      return;
+    }
+    g_txt_partial_last_emit_ms[bufferId] = nowMs;
   }
+  emit(bufferId, source, utf16Length, revisionValue);
+}
+
+void txt_forget_partial_throttle(const std::string &bufferId) {
+  std::lock_guard<std::mutex> lock(g_txt_partial_throttle_mutex);
+  g_txt_partial_last_emit_ms.erase(bufferId);
 }
 
 void txt_set_partial_emit_fn(TxtPartialEmitFn fn) { g_txt_partial_emit = fn; }
@@ -613,6 +635,7 @@ bool txt_release_buffer(const std::string &bufferId) {
       live->release();
     } catch (...) {
     }
+    txt_forget_partial_throttle(bufferId);
   }
   return true;
 }
@@ -660,5 +683,6 @@ void txt_release_all_entries() {
       if (pair.second) pair.second->release();
     } catch (...) {
     }
+    txt_forget_partial_throttle(pair.first);
   }
 }
