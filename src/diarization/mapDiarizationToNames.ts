@@ -30,7 +30,7 @@ function resolveThreshold(options?: MapDiarizationToNamesOptions): number {
  * enroll and `createDiarization({ embedding })`.
  * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — `diar` or `sid` is missing the required methods.
  * @throws {Error} `DIARIZATION_FAILED` — native cluster embedding read failed.
- * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — diarization engine is not initialized.
+ * @throws {Error} `DIARIZATION_INSTANCE_NOT_FOUND` — no usable diarization engine (destroyed, or its re-init failed).
  * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — segment buffer id is malformed.
  * @throws {Error} `SPEAKER_EMBEDDING_MANAGER_FAILED` — SID `search` failed.
  * @throws {Error} `ORCHESTRATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted.

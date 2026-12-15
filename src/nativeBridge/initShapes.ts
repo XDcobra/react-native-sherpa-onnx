@@ -135,7 +135,6 @@ export const SPEAKER_EMBEDDING_INIT_SHAPE: InitShape = {
 export const DIARIZATION_INIT_SHAPE: InitShape = {
   segmentationModel: 'string',
   embeddingModel: 'string',
-  quantization: 'string',
   windowShiftRatio: 'number',
   numClusters: 'number',
   threshold: 'number',

@@ -149,7 +149,6 @@ export type SpeakerEmbeddingInitBridgeOptions = {
 export type DiarizationInitBridgeOptions = {
   segmentationModel: string;
   embeddingModel: string;
-  quantization?: string;
   windowShiftRatio?: number;
   numClusters?: number;
   threshold?: number;

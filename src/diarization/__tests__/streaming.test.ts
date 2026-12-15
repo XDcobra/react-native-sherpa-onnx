@@ -370,10 +370,10 @@ describe('createStreamingDiarization', () => {
     (SherpaOnnx.feedStreamingDiarization as jest.Mock).mockResolvedValue({
       success: false,
       error: 'gone',
-      errorCode: 'DIARIZATION_NOT_INITIALIZED',
+      errorCode: 'DIARIZATION_INSTANCE_NOT_FOUND',
     });
     await expect(engine.feed('off_audio_1')).rejects.toMatchObject({
-      code: 'DIARIZATION_NOT_INITIALIZED',
+      code: 'DIARIZATION_INSTANCE_NOT_FOUND',
     });
     await engine.destroy();
     await expect(engine.feed('off_audio_1')).rejects.toMatchObject({
@@ -463,10 +463,10 @@ describe('createStreamingDiarization', () => {
     (SherpaOnnx.feedStreamingDiarization as jest.Mock).mockResolvedValue({
       success: false,
       error: 'gone',
-      errorCode: 'DIARIZATION_NOT_INITIALIZED',
+      errorCode: 'DIARIZATION_INSTANCE_NOT_FOUND',
     });
     const err = await engine.feed('off_audio_1').catch((e: unknown) => e);
-    expect(err).toMatchObject({ code: 'DIARIZATION_NOT_INITIALIZED' });
+    expect(err).toMatchObject({ code: 'DIARIZATION_INSTANCE_NOT_FOUND' });
     expect((err as { userInfo?: unknown }).userInfo).toBeUndefined();
   });
 

@@ -29,9 +29,20 @@ export const DIARIZATION_MODEL_TYPES: readonly DiarizationModelType[] = [
 export const DiarizationErrorCode = {
   /** A method was called after `destroy()`. */
   DESTROYED: 'DIARIZATION_DESTROYED',
+  /** A blank instance id, an init option that is not usable, or a malformed input. */
   INVALID_ARGUMENT: 'DIARIZATION_INVALID_ARGUMENT',
   INIT_FAILED: 'DIARIZATION_INIT_FAILED',
-  NOT_INITIALIZED: 'DIARIZATION_NOT_INITIALIZED',
+  /**
+   * No usable engine for the instance id: never initialized, destroyed, or its re-init failed
+   * (the id stays registered without an engine until an init succeeds or it is destroyed).
+   */
+  INSTANCE_NOT_FOUND: 'DIARIZATION_INSTANCE_NOT_FOUND',
+  /**
+   * An init of the same instance id already runs, or a running use of its engine did not end
+   * within the wait of a re-init: nothing was released or loaded, the engine is still usable. A
+   * destroy is never busy.
+   */
+  INSTANCE_BUSY: 'DIARIZATION_INSTANCE_BUSY',
   CANCELLED: 'DIARIZATION_CANCELLED',
   BUFFER_NOT_FOUND: 'DIARIZATION_BUFFER_NOT_FOUND',
   BUFFER_KIND_MISMATCH: 'DIARIZATION_BUFFER_KIND_MISMATCH',
@@ -75,7 +86,7 @@ import type {
 export interface DiarizationSegmentationOptions {
   modelSource: FileSource;
   quantization?: QuantizationPreference;
-  /** Hop as fraction of window; 0 or omitted → 0.1 */
+  /** Hop as fraction of the window, in [0, 1]; 0 takes the default. Default: 0.1 */
   windowShiftRatio?: number;
 }
 
@@ -85,19 +96,19 @@ export interface DiarizationEmbeddingOptions {
 }
 
 export interface DiarizationClusteringOptions {
-  /** When > 0, threshold is ignored. */
+  /** When > 0, threshold is ignored (whole number; below 1 clusters by threshold). Default: -1 */
   numClusters?: number;
-  /** Cosine-dissimilarity threshold when numClusters is unset/≤0. Default 0.5 */
+  /** Cosine-dissimilarity threshold when numClusters is unset/≤0. Default: 0.5 */
   threshold?: number;
   /**
    * When true, each segment includes silhouette-based `confidence` in [-1, 1].
-   * Default **false** (upstream `compute_confidence` parity).
+   * Upstream `compute_confidence` parity. Default: false
    */
   computeConfidence?: boolean;
   /**
    * Minimum share of the segmentation window an embedding must have as clean (single-speaker)
    * speech to take part in the clustering, in [0, 1]. Embeddings below it are assigned to the
-   * nearest cluster instead. Default 0.2 (upstream); 0 clusters every embedding.
+   * nearest cluster instead. 0 clusters every embedding. Default: 0.2
    */
   minActiveRatio?: number;
 }
@@ -106,10 +117,11 @@ export interface DiarizationInitializeOptions {
   segmentation: DiarizationSegmentationOptions;
   embedding: DiarizationEmbeddingOptions;
   clustering?: DiarizationClusteringOptions;
-  /** Drop speaker turns shorter than this, in ms (default 300). */
+  /** Drop speaker turns shorter than this, in ms. Default: 300 */
   minDurationOnMs?: number;
-  /** Merge same-speaker gaps up to this, in ms (default 500). */
+  /** Merge same-speaker gaps up to this, in ms. Default: 500 */
   minDurationOffMs?: number;
+  /** Inference threads (whole number, below 1 = the default). Default: 1 */
   numThreads?: number;
   /**
    * Execution providers to try, in order (default `'cpu'`). A string is exactly one
@@ -117,6 +129,7 @@ export interface DiarizationInitializeOptions {
    * implicit `'cpu'`. See `ProviderRequest` in `react-native-sherpa-onnx/provider`.
    */
   provider?: ProviderRequest;
+  /** Native debug logging. Default: false */
   debug?: boolean;
 }
 
@@ -235,7 +248,7 @@ export interface DiarizationEngine {
    * @throws {Error} `DIARIZATION_CANCELLED` (`name: 'AbortError'`) — `options.signal` aborted before or during the call. A cancel without the signal (`cancelDiarization`) resolves with `status: 'cancelled'`.
    * @throws {Error} `DIARIZATION_FAILED` — native diarize failed.
    * @throws {Error} `DIARIZATION_BUFFER_NOT_FOUND` — audio or segment buffer is unknown.
-   * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — engine is not initialized.
+   * @throws {Error} `DIARIZATION_INSTANCE_NOT_FOUND` — no usable engine for this instance (destroyed, or its re-init failed).
    * @throws {Error} `DIARIZATION_OUT_OF_MEMORY` — native ran out of memory (try a larger `segmentation.windowShiftRatio` or shorter audio before retrying).
    */
   diarize(
@@ -247,13 +260,13 @@ export interface DiarizationEngine {
    * Re-run clustering on the last diarize result.
    * @throws {Error} `DIARIZATION_INVALID_ARGUMENT` — recluster options are invalid.
    * @throws {Error} `DIARIZATION_FAILED` — native recluster failed.
-   * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — engine is not initialized.
+   * @throws {Error} `DIARIZATION_INSTANCE_NOT_FOUND` — no usable engine for this instance (destroyed, or its re-init failed).
    */
   recluster(options?: DiarizationReclusterOptions): Promise<DiarizeResult>;
   /**
    * Return per-cluster embeddings from the last diarize.
    * @throws {Error} `DIARIZATION_FAILED` — native embedding read failed.
-   * @throws {Error} `DIARIZATION_NOT_INITIALIZED` — engine is not initialized.
+   * @throws {Error} `DIARIZATION_INSTANCE_NOT_FOUND` — no usable engine for this instance (destroyed, or its re-init failed).
    */
   getClusterEmbeddings(): Promise<DiarizationClusterEmbedding[]>;
   destroy(): Promise<void>;

@@ -95,25 +95,45 @@ export async function createStreamingDiarization(
     metadataPath = detected.paths.metadata;
   }
 
+  // The options go to native as the caller set them (an unset one is left out): the defaults and
+  // the value rules live in the shared native init (diarization/sherpa-onnx-diarization-streaming-init.h).
   const initResult = await SherpaOnnx.initializeStreamingDiarization(
     instanceId,
     {
       model: modelPath,
-      metadata: metadataPath,
-      numThreads: options.numThreads ?? 1,
-      provider: encodeProviderRequest(options.provider),
-      debug: options.debug ?? false,
-      onset: options.onset ?? 0.5,
-      offset: options.offset ?? 0.5,
-      padOnsetUs: options.padOnsetUs ?? 0,
-      padOffsetUs: options.padOffsetUs ?? 0,
-      minDurationOnMs: options.minDurationOnMs ?? 0,
-      minDurationOffMs: options.minDurationOffMs ?? 500,
-      medianWindow: options.medianWindow ?? 11,
-      chunkLen: options.chunkLen,
-      rightContext: options.rightContext,
-      fifoLen: options.fifoLen,
-      latencyPreset: options.latencyPreset,
+      ...(metadataPath !== undefined ? { metadata: metadataPath } : {}),
+      ...(options.numThreads !== undefined
+        ? { numThreads: options.numThreads }
+        : {}),
+      ...(options.provider !== undefined
+        ? { provider: encodeProviderRequest(options.provider) }
+        : {}),
+      ...(options.debug !== undefined ? { debug: options.debug } : {}),
+      ...(options.onset !== undefined ? { onset: options.onset } : {}),
+      ...(options.offset !== undefined ? { offset: options.offset } : {}),
+      ...(options.padOnsetUs !== undefined
+        ? { padOnsetUs: options.padOnsetUs }
+        : {}),
+      ...(options.padOffsetUs !== undefined
+        ? { padOffsetUs: options.padOffsetUs }
+        : {}),
+      ...(options.minDurationOnMs !== undefined
+        ? { minDurationOnMs: options.minDurationOnMs }
+        : {}),
+      ...(options.minDurationOffMs !== undefined
+        ? { minDurationOffMs: options.minDurationOffMs }
+        : {}),
+      ...(options.medianWindow !== undefined
+        ? { medianWindow: options.medianWindow }
+        : {}),
+      ...(options.chunkLen !== undefined ? { chunkLen: options.chunkLen } : {}),
+      ...(options.rightContext !== undefined
+        ? { rightContext: options.rightContext }
+        : {}),
+      ...(options.fifoLen !== undefined ? { fifoLen: options.fifoLen } : {}),
+      ...(options.latencyPreset !== undefined
+        ? { latencyPreset: options.latencyPreset }
+        : {}),
     }
   );
 
