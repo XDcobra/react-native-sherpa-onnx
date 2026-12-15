@@ -1,7 +1,7 @@
 package com.sherpaonnx.text.pipeline
 
 /**
- * Error codes for text pipeline buffer operations. Must match iOS and TypeScript.
+ * Error codes for text pipeline buffer operations. Bridge-only codes.
  */
 object TextErrorCodes {
   const val BUFFER_NOT_FOUND = "TEXT_BUFFER_NOT_FOUND"

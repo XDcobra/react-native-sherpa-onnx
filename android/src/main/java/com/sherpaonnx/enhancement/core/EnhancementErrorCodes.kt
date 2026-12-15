@@ -4,7 +4,7 @@ package com.sherpaonnx.enhancement.core
  * The enhancement codes the Kotlin bridge rejects with itself (buffers, pipelines, run failures).
  * The init and instance codes of the native side (invalid option, init failed, out of memory,
  * provider failed, instance busy, instance not found) come from the shared C++ code row
- * (enhancement/sherpa-onnx-enhancement-init.h `kEnhancementCodes`). Must match iOS and TypeScript.
+ * (enhancement/sherpa-onnx-enhancement-init.h `kEnhancementCodes`). Bridge-only codes: the init and instance codes come from that C++ row.
  */
 object EnhancementErrorCodes {
   const val TAG = "SherpaOnnxEnhancement"

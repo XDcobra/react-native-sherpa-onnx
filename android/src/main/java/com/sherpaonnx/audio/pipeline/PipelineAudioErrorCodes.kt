@@ -2,7 +2,7 @@ package com.sherpaonnx.audio.pipeline
 
 /**
  * Unified error codes for the pipeline audio buffer subsystem.
- * Must match iOS and TypeScript.
+ * Bridge-only codes.
  */
 object PipelineAudioErrorCodes {
   const val BUFFER_NOT_FOUND = "AUDIO_BUFFER_NOT_FOUND"

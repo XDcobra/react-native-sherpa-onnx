@@ -4,8 +4,7 @@ package com.sherpaonnx.punctuation.core
  * The punctuation codes the Kotlin bridge rejects with itself (run failures, pipelines, an init
  * that returned no result). The init and instance codes of the native side (invalid option, init
  * failed, out of memory, provider failed, instance busy, instance not found) come from the shared
- * C++ code row (punctuation/sherpa-onnx-punctuation-init.h `kPunctuationCodes`). Must match iOS and
- * TypeScript.
+ * C++ code row (punctuation/sherpa-onnx-punctuation-init.h `kPunctuationCodes`). Bridge-only codes: the init and instance codes come from that C++ row.
  */
 object PunctuationErrorCodes {
   const val INIT_FAILED = "PUNCTUATION_INIT_FAILED"

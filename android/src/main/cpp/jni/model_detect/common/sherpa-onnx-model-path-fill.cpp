@@ -2,9 +2,10 @@
 
 namespace sherpaonnx {
 
-// The one list of the path keys of each model-paths type: its key in the string map (the key the
-// Kotlin and Swift layers read and the custom init reads back) and where the path lives in the
-// struct. Fill and ToStringMap are both driven by it, so a key exists in both directions or in
+// The one native list of the path keys of each model-paths type: its key in the string map (the key
+// the Kotlin and Swift layers read and the custom init reads back) and where the path lives in the
+// struct. The TypeScript side keeps its own list per detect category in src/detect/detectPathKeys.ts
+// (key for key, same order; detectPathKeysGuard.test.ts compares them). Fill and ToStringMap are both driven by it, so a key exists in both directions or in
 // neither. The static_assert fails the build when a path is added to a struct without a row here
 // (these structs hold nothing but strings).
 #define PATH_FIELD(P, key, expr) \

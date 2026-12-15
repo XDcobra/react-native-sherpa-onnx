@@ -4,7 +4,7 @@ package com.sherpaonnx.kws.core
  * The KWS codes the Kotlin bridge rejects with itself (pipelines, run failures). The init and
  * instance codes of the native side (invalid option, init failed, out of memory, provider failed,
  * instance busy, instance not found) come from the shared C++ code row
- * (kws/sherpa-onnx-kws-init.h `kKwsCodes`). Must match iOS and TypeScript.
+ * (kws/sherpa-onnx-kws-init.h `kKwsCodes`). Bridge-only codes: the init and instance codes come from that C++ row.
  */
 object KwsErrorCodes {
   const val INTERNAL_ERROR = "KWS_INTERNAL_ERROR"
