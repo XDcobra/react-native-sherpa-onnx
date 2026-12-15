@@ -10208,6 +10208,9 @@ export async function runReleaseChecks(): Promise<void> {
     await step('ocr_init', async () => {
       cases.push(...(await ocrInitChecks()));
     });
+    await step('alignment_init', async () => {
+      cases.push(...(await alignmentInitChecks()));
+    });
     await step('pipeline_control_after_complete', async () => {
       cases.push(...(await pipelineControlAfterCompleteChecks()));
     });
