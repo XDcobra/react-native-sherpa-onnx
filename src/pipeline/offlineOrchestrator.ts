@@ -459,7 +459,7 @@ async function resolveOfflineTextSegmentInput(
     segmentIndex: number;
     previousSegment?: TextSegment;
   }
-): Promise<string> {
+): Promise<{ text: string; overlapLength: number }> {
   const materialized =
     typeof seg.text === 'string' && seg.text.length > 0 ? seg.text : null;
 
@@ -467,10 +467,10 @@ async function resolveOfflineTextSegmentInput(
     const prevText = options.previousSegment?.text ?? '';
     const tail = prevText.slice(-options.overlapChars);
     if (materialized != null) {
-      return tail.length > 0 ? tail + materialized : materialized;
+      return { text: tail + materialized, overlapLength: tail.length };
     }
   } else if (materialized != null) {
-    return materialized;
+    return { text: materialized, overlapLength: 0 };
   }
 
   const overlapStart =
@@ -479,9 +479,75 @@ async function resolveOfflineTextSegmentInput(
       : seg.startOffset;
   const span = Math.max(0, seg.endOffset - overlapStart);
   if (span <= 0) {
-    return '';
+    return { text: '', overlapLength: 0 };
   }
-  return getOfflineTextBufferTextSlice(input, overlapStart, span);
+  const text = await getOfflineTextBufferTextSlice(input, overlapStart, span);
+  return { text, overlapLength: Math.max(0, seg.startOffset - overlapStart) };
+}
+
+const whitespace = /^\s$/u;
+const punctuation = /^\p{P}$/u;
+
+function stripTextOverlap(
+  output: string,
+  input: string,
+  length: number,
+  previousOutput?: string
+): string {
+  if (length === 0) return output;
+
+  // Punctuation can add marks and change spacing or casing. Only cut an
+  // output prefix if its contents match the context we actually supplied.
+  const context = input.slice(0, length);
+  const expected = context[Symbol.iterator]();
+  let next = expected.next();
+  let end = 0;
+  for (const char of output) {
+    if (next.done) break;
+    while (
+      !next.done &&
+      whitespace.test(next.value) &&
+      !whitespace.test(char) &&
+      (!punctuation.test(char) || char === input[length])
+    ) {
+      next = expected.next();
+    }
+    if (next.done) break;
+    if (
+      char.toLowerCase() === next.value.toLowerCase() ||
+      (whitespace.test(char) && whitespace.test(next.value))
+    ) {
+      next = expected.next();
+    } else if (!punctuation.test(char) && !whitespace.test(char)) {
+      return output;
+    }
+    end += char.length;
+  }
+  while (!next.done && whitespace.test(next.value)) {
+    next = expected.next();
+  }
+  if (!next.done) return output;
+
+  // Marks inserted immediately after the context belong to the left segment.
+  // Keep any punctuation already present at the start of the current segment.
+  if (
+    !whitespace.test(context.slice(-1)) &&
+    !punctuation.test(input[length] ?? '')
+  ) {
+    while (punctuation.test(output[end] ?? '')) end += 1;
+  }
+  // Tokenization can fold the boundary space into the overlap. Keep one
+  // separator when the two resulting chunks would otherwise touch.
+  if (
+    previousOutput &&
+    !whitespace.test(previousOutput.slice(-1)) &&
+    whitespace.test(output[end - 1] ?? '') &&
+    end < output.length &&
+    !whitespace.test(output[end] ?? '')
+  ) {
+    end -= 1;
+  }
+  return output.slice(end);
 }
 
 type SegmentTimeRange = { startUs: number; endUs: number };
@@ -1473,11 +1539,12 @@ export async function runOfflineTextPipeline(
         let tempIn: OfflineTextBufferRef | undefined;
         let tempOut: OfflineTextBufferRef | undefined;
         try {
-          const segText = await resolveOfflineTextSegmentInput(input, seg, {
-            overlapChars,
-            segmentIndex: i,
-            previousSegment: i > 0 ? segments[i - 1] : undefined,
-          });
+          const { text: segText, overlapLength } =
+            await resolveOfflineTextSegmentInput(input, seg, {
+              overlapChars,
+              segmentIndex: i,
+              previousSegment: i > 0 ? segments[i - 1] : undefined,
+            });
 
           if (!hasSynthesizableText(segText)) {
             session.addCompletedSegment();
@@ -1502,7 +1569,14 @@ export async function runOfflineTextPipeline(
                     outInfo.utf16Length
                   )
                 : '';
-            chunks.push(outText);
+            chunks.push(
+              stripTextOverlap(
+                outText,
+                segText,
+                overlapLength,
+                chunks[chunks.length - 1]
+              )
+            );
             session.addCompletedSegment();
             completed = true;
           }
@@ -1781,11 +1855,15 @@ export async function runOfflineTextToAudioPipeline(
         let tempIn: OfflineTextBufferRef | undefined;
         let tempOut: OfflineAudioBufferRef | undefined;
         try {
-          const segText = await resolveOfflineTextSegmentInput(input, seg, {
-            overlapChars,
-            segmentIndex: i,
-            previousSegment: i > 0 ? segments[i - 1] : undefined,
-          });
+          const { text: segText } = await resolveOfflineTextSegmentInput(
+            input,
+            seg,
+            {
+              overlapChars,
+              segmentIndex: i,
+              previousSegment: i > 0 ? segments[i - 1] : undefined,
+            }
+          );
 
           if (!hasSynthesizableText(segText)) {
             try {

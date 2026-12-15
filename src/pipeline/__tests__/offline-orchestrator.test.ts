@@ -31,6 +31,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     resolveAppBaseDir: jest.fn(),
+    punctuateOfflineTextBuffers: jest.fn(),
   },
 }));
 
@@ -42,6 +43,7 @@ import {
   runOfflineTextPipeline,
 } from '../offlineOrchestrator';
 import SherpaOnnx from '../../NativeSherpaOnnx';
+import { runPunctuationPipeline } from '../../punctuation/orchestrate';
 
 describe('offline orchestrator', () => {
   const audio = jest.requireMock('../../audiobuffer') as any;
@@ -362,6 +364,59 @@ describe('offline orchestrator', () => {
     expect(result.skippedSegments).toHaveLength(1);
     expect(text.createEmptyOfflineTextBuffer).toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      second: 'TAIL, next.',
+      split: 4,
+      overlapChars: 20,
+      output: 'Tail. next.',
+    },
+    { second: 'TAIL, next.', split: 4, overlapChars: 4, output: 'Tail. next.' },
+    { second: 'TAIL, next.', split: 5, overlapChars: 5, output: 'Tail. next.' },
+    { second: ' Next.', split: 4, overlapChars: 4, output: 'Tail. Next.' },
+  ])(
+    'strips punctuation context from joined text ($overlapChars, $second)',
+    async ({ second, split, overlapChars, output }) => {
+      const input = 'tail next';
+      segment.getSegments.mockResolvedValue([
+        {
+          segmentId: 'left',
+          domain: 'text',
+          startOffset: 0,
+          endOffset: split,
+          segmentIndex: 0,
+          text: input.slice(0, split),
+        },
+        {
+          segmentId: 'right',
+          domain: 'text',
+          startOffset: split,
+          endOffset: input.length,
+          segmentIndex: 1,
+          text: input.slice(split),
+        },
+      ]);
+      text.getOfflineTextBufferTextSlice
+        .mockResolvedValueOnce('Tail.')
+        .mockResolvedValueOnce(second);
+
+      const result = await runPunctuationPipeline('txt_in', 'punct', {
+        overlapChars,
+        segmentation: { mode: 'auto' },
+      });
+
+      expect(result.status).toBe('complete');
+      expect(SherpaOnnx.punctuateOfflineTextBuffers).toHaveBeenCalledTimes(2);
+      expect(text.createOfflineTextBufferFromText).toHaveBeenNthCalledWith(
+        2,
+        input
+      );
+      expect(text.createOfflineTextBufferFromText).toHaveBeenLastCalledWith(
+        output
+      );
+    }
+  );
 
   it('uses deterministic orch_* temp retention path for audio accumulator', async () => {
     audio.getPipelineAudioBufferInfo.mockImplementation((id: string) => {
