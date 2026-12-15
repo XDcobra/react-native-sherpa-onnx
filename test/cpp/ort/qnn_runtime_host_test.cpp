@@ -38,7 +38,7 @@ class QnnRuntimeProbeTest : public ::testing::Test {
  protected:
   void TearDown() override {
     unsetenv("QNN_STUB_MODE");
-    SetQnnRuntimeSimulation("");
+    SetQnnSimulation("", nullptr);
   }
 };
 
@@ -212,6 +212,57 @@ TEST_F(QnnRuntimeProbeTest, PrepareSimulation) {
   EXPECT_NE(r.ToJson().find("\"simulated\":true"), std::string::npos);
 }
 
+TEST_F(QnnRuntimeProbeTest, SimulatedPrepareFailuresReportTheirReason) {
+  const struct {
+    const char* reason;
+    bool backend_loaded;
+    const char* probe_reason;
+  } cases[] = {
+      {"library_missing", false, "library_missing"},
+      {"system_library_missing", true, "ok"},
+      {"adsp_path_failed", false, "ok"},
+  };
+  const bool already_prepared = QnnRuntimePrepared();
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.reason);
+    std::string error;
+    ASSERT_TRUE(SetQnnSimulation(std::string("runtime=") + c.reason, &error)) << error;
+    const QnnPrepareResult r = PrepareQnnRuntime({});
+    EXPECT_FALSE(r.ok);
+    EXPECT_EQ(r.reason, c.reason);
+    EXPECT_TRUE(r.simulated);
+    EXPECT_EQ(r.backend_loaded, c.backend_loaded);
+    EXPECT_FALSE(r.system_loaded);
+    EXPECT_EQ(QnnRuntimePrepared(), already_prepared);
+
+    const QnnRuntimeProbe p = ProbeQnnRuntime();
+    EXPECT_EQ(p.ok, std::string_view(c.probe_reason) == "ok");
+    EXPECT_EQ(p.reason, c.probe_reason);
+    EXPECT_TRUE(p.simulated);
+  }
+}
+
+TEST_F(QnnRuntimeProbeTest, SimulatedProbeFailuresAllowPrepareToSucceed) {
+  for (const char* reason : {"symbol_missing", "no_provider", "backend_create_failed",
+                             "device_create_failed"}) {
+    SCOPED_TRACE(reason);
+    std::string error;
+    ASSERT_TRUE(SetQnnSimulation(std::string("runtime=") + reason, &error)) << error;
+    const QnnPrepareResult r = PrepareQnnRuntime({});
+    EXPECT_TRUE(r.ok);
+    EXPECT_EQ(r.reason, "ok");
+    EXPECT_TRUE(r.simulated);
+    EXPECT_TRUE(r.backend_loaded);
+    EXPECT_TRUE(r.system_loaded);
+    EXPECT_TRUE(QnnRuntimePrepared());
+
+    const QnnRuntimeProbe p = ProbeQnnRuntime();
+    EXPECT_FALSE(p.ok);
+    EXPECT_EQ(p.reason, reason);
+    EXPECT_TRUE(p.simulated);
+  }
+}
+
 }  // namespace
 
 // ---- The SoC table, the device facts and the device simulation ---------------------------------
@@ -319,23 +370,11 @@ TEST(QnnDeviceFacts, SimulationKeepsAbsentKeysAndHidesSocBelowApi31) {
 TEST(QnnDeviceFacts, SimulationRefusesBadSpecsAndKeepsTheOldOne) {
   HostFactsScope scope(AndroidFacts(34, "QTI", "SM8650"));
   std::string error;
-  ASSERT_TRUE(SetQnnSimulation("soc=SM8750", &error));
-  for (const char* bad : {"soc", "api=x", "runtime=maybe", "color=red", "soc=SM;86", "api=0"}) {
+  ASSERT_TRUE(SetQnnSimulation("soc=SM8750;runtime=device_create_failed", &error));
+  for (const char* bad : {"soc", "api=x", "runtime=maybe", "runtime=", "color=red", "soc=SM;86", "api=0"}) {
     EXPECT_FALSE(SetQnnSimulation(bad, &error)) << bad;
     EXPECT_FALSE(error.empty()) << bad;
   }
-  EXPECT_EQ(QnnSimulationSpec(), "soc=SM8750");
-}
-
-TEST(QnnRuntimePrepared, ASimulatedSuccessfulPrepareCountsAsPrepared) {
-  // Before any prepare in this test process the state may already be set by another test; a
-  // simulated failure never sets it, a simulated success does.
-  ASSERT_TRUE(SetQnnRuntimeSimulation("library_missing"));
-  const bool before = QnnRuntimePrepared();
-  EXPECT_FALSE(PrepareQnnRuntime(QnnPrepareOptions{}).ok);
-  EXPECT_EQ(QnnRuntimePrepared(), before);
-  ASSERT_TRUE(SetQnnRuntimeSimulation("ok"));
-  EXPECT_TRUE(PrepareQnnRuntime(QnnPrepareOptions{}).ok);
-  EXPECT_TRUE(QnnRuntimePrepared());
-  SetQnnRuntimeSimulation("");
+  EXPECT_FALSE(SetQnnRuntimeSimulation("maybe"));
+  EXPECT_EQ(QnnSimulationSpec(), "soc=SM8750;runtime=device_create_failed");
 }

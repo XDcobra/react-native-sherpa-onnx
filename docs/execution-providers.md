@@ -421,6 +421,17 @@ await setDebugQnnSimulation({ soc: 'SM8650', manufacturer: 'QTI', api: 34 }); //
 
 Test-only, in a debuggable Android app (it resolves `false` and does nothing in release builds and on iOS). It replaces the device facts every consumer reads (`getQnnDeviceInfo` and the provider pre-check of a create call), and with `runtime` the answer of `probeQnnRuntime` and `prepareQnnRuntime` (no library is touched; the result says `simulated: true`), so the Snapdragon paths of your own code run on any phone. With the SoC of a QNN pack simulated, a create with `['qnn']` passes the pre-check and really loads the QNN runtime your app ships: on a phone without a Hexagon HTP it then ends `failed` / `create_failed`, and the process stays alive. A field you leave out keeps the real value. A bad field rejects with `DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT`; `DIAGNOSTICS_QNN_SIMULATION_FAILED` is a native failure. An `api` below 31 hides the real SoC fields too, and the simulated `api` is also the API level the NNAPI pre-check reads (`os_version`) while the simulation is on. `getDebugQnnSimulation()` returns the spec in effect.
 
+Once the device check passes, `runtime` controls the status of each call.
+
+| `runtime` | `prepareQnnRuntime()` | `probeQnnRuntime()` |
+| --- | --- | --- |
+| `ok` | Succeeds | Succeeds |
+| `library_missing` | Fails with `library_missing` | Fails with `library_missing` |
+| `system_library_missing`, `adsp_path_failed` | Fails with the selected reason | Succeeds if called separately |
+| `symbol_missing`, `no_provider`, `backend_create_failed`, `device_create_failed` | Succeeds | Fails with the selected reason |
+
+A simulated prepare success marks the process as prepared. The context-binary metadata reader uses the real, CPU-only `libQnnSystem.so` API independently of the runtime simulation. Unknown `runtime` values reject with `DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT`.
+
 ---
 
 ### `getAvailableProviders()`
