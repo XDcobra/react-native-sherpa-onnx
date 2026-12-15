@@ -84,6 +84,8 @@ internal class SherpaOnnxKwsHelper(
       promise.resolve(JniWritables.soValueMap(result, KwsErrorCodes.INIT_FAILED))
     } catch (e: NativeOutOfMemoryException) {
       promise.reject(KwsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(KwsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(TAG, "$PREFIX initialize failed instanceId=$instanceId: ${e.message}", e)
       promise.reject(KwsErrorCodes.INIT_FAILED, "Keyword spotting init failed: ${e.message}", e)
@@ -242,6 +244,8 @@ internal class SherpaOnnxKwsHelper(
         "Not enough memory to start keyword spotting pipeline (${e.message})",
         e,
       )
+    } catch (e: OutOfMemoryError) {
+      promise.reject(KwsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(TAG, "$PREFIX startKwsPipeline failed: ${e.message}", e)
       promise.reject(

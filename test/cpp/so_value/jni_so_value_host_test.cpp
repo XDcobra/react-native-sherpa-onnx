@@ -707,6 +707,20 @@ TEST(JniSoValue, RunFailureNamesTheOperationAndPreservesTheCause) {
   vm.env()->ExceptionClear();
 }
 
+TEST(JniSoValue, PendingFloatArrayOomIsNotReplacedByTheNativeThrowHelper) {
+  FakeVm vm;
+  vm.FailFloatAllocation();
+  ASSERT_EQ(vm.env()->NewFloatArray(1), nullptr);
+  ASSERT_TRUE(vm.pending());
+  const int calls = vm.calls();
+  sherpaonnx::JniThrowOutOfMemory(vm.env(), "stem allocation failed");
+  EXPECT_TRUE(vm.pending());
+  EXPECT_EQ(vm.exceptionClass(), "java/lang/OutOfMemoryError");
+  EXPECT_EQ(vm.calls(), calls);
+  EXPECT_EQ(vm.HeldLocalRefs(), 0);
+  vm.env()->ExceptionClear();
+}
+
 TEST(JniSoValue, ResultTranslatesOnlyJavaOutOfMemoryToNativeOutOfMemory) {
   using namespace sherpaonnx;
   FakeVm vm;

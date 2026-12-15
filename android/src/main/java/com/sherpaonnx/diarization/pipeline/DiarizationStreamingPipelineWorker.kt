@@ -11,7 +11,9 @@ import com.sherpaonnx.errors.NativeFailures
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.livePipeline.PipelineFailureException
 import com.sherpaonnx.livePipeline.LiveAudioInput
+import com.sherpaonnx.livePipeline.PipelineCommand
 import com.sherpaonnx.livePipeline.PipelineFailures
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.livePipeline.cursorDone
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
 import java.util.UUID
@@ -63,7 +65,7 @@ class DiarizationStreamingPipelineWorker internal constructor(
   private val dataAvailable = lock.newCondition()
   private var appendListener: ((LiveFramesAppendedEvent) -> Unit)? = null
   private val drainScratch = FloatArray(chunkSize)
-  private val pendingCommands = LinkedBlockingQueue<Cmd>()
+  private val pendingCommands = LinkedBlockingQueue<PipelineCommand>()
   private val cmdLock = Any()
   private val queueDepth = AtomicInteger(0)
 
@@ -80,11 +82,6 @@ class DiarizationStreamingPipelineWorker internal constructor(
 
   /** The segment output, looked at after a refused write (released: fail; finalized: end normally). */
   private val outputs = LiveOutputs(StartCodesId.Diarization, listOf(LiveOutput(LiveBufKind.LIVE_SEG, outputEntry.bufferId)))
-
-  private sealed class Cmd {
-    class Flush(val done: CompletableFuture<Unit>) : Cmd()
-    class Reset(val done: CompletableFuture<Unit>) : Cmd()
-  }
 
   override fun start() {
     resetNative()
@@ -106,6 +103,13 @@ class DiarizationStreamingPipelineWorker internal constructor(
       appendListener = null
       throw e
     }
+  }
+
+  private fun recordFailure(failure: PipelineFailureException) {
+    error = failure.message
+    errorCode = failure.code
+    errorBuffer = failure.errorBuffer
+    emitEvent("pipeline.error", mapOf("error" to error, "errorCode" to errorCode))
   }
 
   private fun runLoop() {
@@ -134,6 +138,10 @@ class DiarizationStreamingPipelineWorker internal constructor(
           "segmentCount" to segmentCount,
         )
       )
+    } catch (e: NativeOutOfMemoryException) {
+      recordFailure(PipelineFailures.outOfMemory(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e, "diarization"))
+    } catch (e: OutOfMemoryError) {
+      recordFailure(PipelineFailures.outOfMemory(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e, "diarization"))
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
       // A refused write: a finalized output ends the pipeline normally, a released one fails it.
@@ -147,10 +155,7 @@ class DiarizationStreamingPipelineWorker internal constructor(
       } else {
         val failure = (refusal as? OutputRefusal.Gone)?.failure
           ?: PipelineFailures.classify(e, DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, DiarizationErrorCodes.DIARIZATION_FAILED, "diarization")
-        error = failure.message
-        errorCode = failure.code
-        errorBuffer = failure.errorBuffer
-        emitEvent("pipeline.error", mapOf("error" to error, "errorCode" to errorCode))
+        recordFailure(failure)
       }
     } finally {
       input.close()
@@ -160,10 +165,7 @@ class DiarizationStreamingPipelineWorker internal constructor(
         while (true) {
           val cmd = pendingCommands.poll() ?: break
           queueDepth.decrementAndGet()
-          when (cmd) {
-            is Cmd.Flush -> cmd.done.complete(Unit)
-            is Cmd.Reset -> cmd.done.complete(Unit)
-          }
+          PipelineFailures.finishFlush(cmd.completion, DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, errorCode, error)
         }
         loopActive = false
         isRunning = false
@@ -248,11 +250,11 @@ class DiarizationStreamingPipelineWorker internal constructor(
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        future.complete(Unit)
+        PipelineFailures.finishFlush(future, DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, errorCode, error)
         return future
       }
       queueDepth.incrementAndGet()
-      pendingCommands.offer(Cmd.Flush(future))
+      pendingCommands.offer(PipelineCommand.Flush(future))
     }
     lock.withLock { dataAvailable.signal() }
     return future
@@ -262,11 +264,11 @@ class DiarizationStreamingPipelineWorker internal constructor(
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        future.complete(Unit)
+        PipelineFailures.finishFlush(future, DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, errorCode, error)
         return future
       }
       queueDepth.incrementAndGet()
-      pendingCommands.offer(Cmd.Reset(future))
+      pendingCommands.offer(PipelineCommand.Reset(future))
     }
     lock.withLock { dataAvailable.signal() }
     return future
@@ -309,13 +311,15 @@ class DiarizationStreamingPipelineWorker internal constructor(
       val cmd = pendingCommands.poll() ?: break
       queueDepth.decrementAndGet()
       when (cmd) {
-        is Cmd.Flush -> {
+        is PipelineCommand.Flush -> PipelineFailures.completeFlush(
+          cmd.completion, DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, "diarization", stopOnFailure = true,
+        ) {
           flushInternal()
-          cmd.done.complete(Unit)
         }
-        is Cmd.Reset -> {
+        is PipelineCommand.Reset -> PipelineFailures.completeReset(
+          cmd.completion, DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, "diarization", stopOnFailure = true,
+        ) {
           resetNative()
-          cmd.done.complete(Unit)
         }
       }
     }

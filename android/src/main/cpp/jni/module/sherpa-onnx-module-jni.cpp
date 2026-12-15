@@ -7,7 +7,7 @@
  * capabilities and get model paths for the Kotlin STT/TTS API.
  */
 #include "common/DetectResultValue.h"
-#include "jni/jni_so_value.h"
+#include "jni/jni_result.h"
 #include <jni.h>
 #include <string>
 #include <optional>
@@ -183,14 +183,12 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectSttModel(
   if (env->ExceptionCheck()) return nullptr;
 
   SHERPA_DIAG("stt.detect", "start");
-  sherpaonnx::SttDetectResult result = sherpaonnx::DetectSttModel(
-      model_dir,
-      asset_name,
-      model_type,
-      quantization,
-      (j_debug == JNI_TRUE));
-  SHERPA_DIAG("stt.detect", "end");
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    const auto result = sherpaonnx::DetectSttModel(
+        model_dir, asset_name, model_type, quantization, (j_debug == JNI_TRUE));
+    SHERPA_DIAG("stt.detect", "end");
+    return sherpaonnx::BuildDetectResultValue(result);
+  });
 } catch (...) {
   return nullptr;
 }
@@ -214,8 +212,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectTtsModel(
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
 
-  sherpaonnx::TtsDetectResult result = sherpaonnx::DetectTtsModel(model_dir, asset_name, model_type, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectTtsModel(model_dir, asset_name, model_type, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -239,9 +239,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectEnhancementModel(
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
 
-  sherpaonnx::EnhancementDetectResult result =
-      sherpaonnx::DetectEnhancementModel(model_dir, asset_name, model_type, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectEnhancementModel(model_dir, asset_name, model_type, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -265,9 +266,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectSeparationModel(
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
 
-  sherpaonnx::SeparationDetectResult result =
-      sherpaonnx::DetectSeparationModel(model_dir, asset_name, model_type, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectSeparationModel(model_dir, asset_name, model_type, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -291,9 +293,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectSpeakerEmbeddingModel(
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
 
-  sherpaonnx::SpeakerEmbeddingDetectResult result =
-      sherpaonnx::DetectSpeakerEmbeddingModel(model_dir, asset_name, model_type, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectSpeakerEmbeddingModel(model_dir, asset_name, model_type, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -317,9 +320,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectDiarizationModel(
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
 
-  sherpaonnx::DiarizationDetectResult result =
-      sherpaonnx::DetectDiarizationModel(model_dir, asset_name, model_type, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectDiarizationModel(model_dir, asset_name, model_type, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -343,9 +347,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectPunctuationModel(
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
 
-  sherpaonnx::PunctuationDetectResult result =
-      sherpaonnx::DetectPunctuationModel(model_dir, asset_name, model_type, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectPunctuationModel(model_dir, asset_name, model_type, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -369,9 +374,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectVadModel(
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
 
-  sherpaonnx::VadDetectResult result =
-      sherpaonnx::DetectVadModel(model_dir, asset_name, model_type, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectVadModel(model_dir, asset_name, model_type, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -392,9 +398,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectAlignmentModel(
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
 
-  sherpaonnx::AlignmentDetectResult result =
-      sherpaonnx::DetectAlignmentModel(model_dir, model_type, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectAlignmentModel(model_dir, model_type, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -418,9 +425,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectLanguageIdModel(
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
 
-  sherpaonnx::LanguageIdDetectResult result =
-      sherpaonnx::DetectLanguageIdModel(model_dir, asset_name, model_type, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectLanguageIdModel(model_dir, asset_name, model_type, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -442,9 +450,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectKwsModel(
   if (env->ExceptionCheck()) return nullptr;
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
-  const auto result =
-      sherpaonnx::DetectKwsModel(model_dir, asset_name, model_type, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectKwsModel(model_dir, asset_name, model_type, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -466,9 +475,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectAudioTaggingModel(
   if (env->ExceptionCheck()) return nullptr;
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
-  const auto result = sherpaonnx::DetectAudioTaggingModel(
-      model_dir, asset_name, model_type, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectAudioTaggingModel(model_dir, asset_name, model_type, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -491,9 +501,10 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectModel(
   if (env->ExceptionCheck()) return nullptr;
   const auto quantization = sherpaonnx::JStringToUtf8(env, j_quantization);
   if (env->ExceptionCheck()) return nullptr;
-  sherpaonnx::UnifiedModelDetectResult result =
-      sherpaonnx::DetectModel(model_dir, asset_name, quantization);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(result));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpaonnx::DetectModel(model_dir, asset_name, quantization));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -504,7 +515,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectModelsBatch(
     JNIEnv* env,
     jobject /* this */,
     jobject j_inputs) try {
-  if (!j_inputs) return sherpaonnx::SoValueToJObject(env, so::Value::MakeArray());
+  if (!j_inputs) return sherpaonnx::JniResult(env, [] { return so::Value::MakeArray(); });
 
   jclass listClass = env->FindClass("java/util/ArrayList");
   if (!listClass) return nullptr;
@@ -540,12 +551,14 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeDetectModelsBatch(
     inputs.push_back(std::move(input));
   }
 
-  auto out = so::Value::MakeArray();
-  out.Reserve(inputs.size());
-  for (const auto& result : sherpaonnx::DetectModelsBatch(inputs)) {
-    out.Push(sherpaonnx::BuildDetectResultValue(result));
-  }
-  return sherpaonnx::SoValueToJObject(env, out);
+  return sherpaonnx::JniResult(env, [&] {
+    auto out = so::Value::MakeArray();
+    out.Reserve(inputs.size());
+    for (const auto& result : sherpaonnx::DetectModelsBatch(inputs)) {
+      out.Push(sherpaonnx::BuildDetectResultValue(result));
+    }
+    return out;
+  });
 } catch (...) {
   return nullptr;
 }

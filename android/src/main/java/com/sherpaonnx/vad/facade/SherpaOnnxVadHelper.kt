@@ -16,6 +16,7 @@ import com.sherpaonnx.audio.pipeline.OfflineRun
 import com.sherpaonnx.audio.pipeline.PipelineAudioRegistry
 import com.sherpaonnx.audio.pipeline.PipelineNotFoundException
 import com.sherpaonnx.audio.pipeline.PipelineNotRunningException
+import com.sherpaonnx.livePipeline.PipelineFailureException
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.errors.StartCodesId
@@ -211,6 +212,10 @@ class SherpaOnnxVadHelper internal constructor(
         return
       }
       promise.resolve(JniWritables.soValueMap(result, VadErrorCodes.INTERNAL_ERROR))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(VadErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(VadErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD model detection failed: ${e.message}", e)
     }
@@ -224,27 +229,26 @@ class SherpaOnnxVadHelper internal constructor(
       ?.takeIf { it.hasKey("modelPaths") && it.getType("modelPaths") == ReadableType.Map }
       ?.getMap("modelPaths")
       ?.let { typedOptionMap(it) }
-    val result = try {
-      nativeInitialize(instanceId, optionMap, modelPaths, Runnable { stopAndRemovePipelineForInstance(instanceId) })
+    try {
+      val result = nativeInitialize(instanceId, optionMap, modelPaths, Runnable { stopAndRemovePipelineForInstance(instanceId) })
+      if (result == null) {
+        promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD init returned no result")
+        return
+      }
+      if (result["success"] as? Boolean != true) {
+        ProviderErrors.rejectInitFailure(
+          promise,
+          result["code"] as? String ?: VadErrorCodes.INTERNAL_ERROR,
+          result["error"] as? String ?: "VAD init failed",
+          ProviderErrors.reportOf(result),
+        )
+        return
+      }
+      promise.resolve(JniWritables.soValueMap(initPayloadWithoutSuccess(result), VadErrorCodes.INTERNAL_ERROR))
     } catch (e: NativeOutOfMemoryException) {
       promise.reject(VadErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
-      return
-    }
-    if (result == null) {
-      promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD init returned no result")
-      return
-    }
-    if (result["success"] as? Boolean != true) {
-      ProviderErrors.rejectInitFailure(
-        promise,
-        result["code"] as? String ?: VadErrorCodes.INTERNAL_ERROR,
-        result["error"] as? String ?: "VAD init failed",
-        ProviderErrors.reportOf(result),
-      )
-      return
-    }
-    try {
-      promise.resolve(JniWritables.soValueMap(initPayloadWithoutSuccess(result), VadErrorCodes.INTERNAL_ERROR))
+    } catch (e: OutOfMemoryError) {
+      promise.reject(VadErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
     }
@@ -375,13 +379,15 @@ class SherpaOnnxVadHelper internal constructor(
     val records = mutableListOf<SegmentRecord>()
     // The native detector reports an engine failure (ONNX Runtime Run / execution
     // provider error) as a RuntimeException: reject instead of crashing the app.
-    val stats = try {
-      runAcceptFlushPopSegmentation(
+    try {
+      val stats = runAcceptFlushPopSegmentation(
         instanceId = instanceId,
         sourceAudioBufferId = audioInBufferId,
         liveOut = liveOut,
         records = records,
       )
+      offlineOut?.populate(records)
+      promise.resolve(stats)
     } catch (e: NativeCodedException) {
       // A gone instance, or the input buffer itself (missing, file changed in place, bad range).
       rejectCoded(promise, e)
@@ -399,10 +405,6 @@ class SherpaOnnxVadHelper internal constructor(
       promise.reject(VadErrorCodes.INTERNAL_ERROR, "VAD failed: ${e.message}", e)
       return
     }
-    if (offlineOut != null) {
-      offlineOut.populate(records)
-    }
-    promise.resolve(stats)
   }
 
   private fun offlineOomMessage(detail: String?): String {
@@ -488,6 +490,7 @@ class SherpaOnnxVadHelper internal constructor(
   private fun rejectControl(promise: Promise, err: Throwable) {
     val code = when (err) {
       is PipelineNotFoundException -> VadErrorCodes.PIPELINE_NOT_FOUND
+      is PipelineFailureException -> err.code
       is PipelineNotRunningException -> err.code
       else -> VadErrorCodes.INTERNAL_ERROR
     }

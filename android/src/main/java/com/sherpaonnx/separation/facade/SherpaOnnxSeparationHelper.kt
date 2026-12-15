@@ -85,6 +85,10 @@ internal class SherpaOnnxSeparationHelper(
         return
       }
       promise.resolve(JniWritables.soValueMap(result, SeparationErrorCodes.SEPARATION_DETECT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject(
         SeparationErrorCodes.SEPARATION_DETECT_FAILED,
@@ -141,6 +145,8 @@ internal class SherpaOnnxSeparationHelper(
       )
       promise.resolve(JniWritables.soValueMap(result, SeparationErrorCodes.SEPARATION_INIT_FAILED))
     } catch (e: NativeOutOfMemoryException) {
+      promise.reject(SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
       promise.reject(SeparationErrorCodes.SEPARATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(SeparationErrorCodes.TAG, "Failed to initialize separation", e)

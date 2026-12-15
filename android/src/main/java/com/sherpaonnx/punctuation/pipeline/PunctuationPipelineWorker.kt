@@ -4,6 +4,9 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
+import com.sherpaonnx.errors.NativeOutOfMemoryException
+import com.sherpaonnx.livePipeline.PipelineFailureException
+import com.sherpaonnx.livePipeline.PipelineCommand
 import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.livePipeline.inputDone
 import com.sherpaonnx.punctuation.core.PunctuationErrorCodes
@@ -75,11 +78,6 @@ internal class PunctuationPipelineWorker(
    */
   private var postFinishFlushCompleted = false
 
-  private sealed class PipelineCommand {
-    class Flush(val completion: CompletableFuture<Unit>) : PipelineCommand()
-    class Reset(val completion: CompletableFuture<Unit>) : PipelineCommand()
-  }
-
   override fun start() {
     isRunning = true
     loopActive = true
@@ -101,6 +99,12 @@ internal class PunctuationPipelineWorker(
     }
   }
 
+  private fun recordFailure(failure: PipelineFailureException) {
+    error = failure.message
+    errorCode = failure.code
+    errorBuffer = failure.errorBuffer
+  }
+
   private fun runLoop() {
     try {
       while (loopActive) {
@@ -116,6 +120,10 @@ internal class PunctuationPipelineWorker(
           continue
         }
       }
+    } catch (e: NativeOutOfMemoryException) {
+      recordFailure(PipelineFailures.outOfMemory(PunctuationErrorCodes.OUT_OF_MEMORY, e, "punctuation"))
+    } catch (e: OutOfMemoryError) {
+      recordFailure(PipelineFailures.outOfMemory(PunctuationErrorCodes.OUT_OF_MEMORY, e, "punctuation"))
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
       val refusal = outputs.refusal(e)
@@ -129,9 +137,7 @@ internal class PunctuationPipelineWorker(
       } else {
         val failure = (refusal as? OutputRefusal.Gone)?.failure
           ?: PipelineFailures.classify(e, PunctuationErrorCodes.OUT_OF_MEMORY, PunctuationErrorCodes.PIPELINE_FAILED, "punctuation")
-        error = failure.message
-        errorCode = failure.code
-        errorBuffer = failure.errorBuffer
+        recordFailure(failure)
       }
     } finally {
       if (textCursorId >= 0) inputEntry.releaseSegmentCursor(textCursorId)
@@ -139,10 +145,7 @@ internal class PunctuationPipelineWorker(
       synchronized(cmdLock) {
         while (true) {
           val cmd = commandQueue.poll() ?: break
-          when (cmd) {
-            is PipelineCommand.Flush -> cmd.completion.complete(Unit)
-            is PipelineCommand.Reset -> cmd.completion.complete(Unit)
-          }
+          PipelineFailures.finishFlush(cmd.completion, PunctuationErrorCodes.OUT_OF_MEMORY, errorCode, error)
         }
         loopActive = false
         isRunning = false
@@ -211,25 +214,19 @@ internal class PunctuationPipelineWorker(
     while (true) {
       val cmd = commandQueue.poll() ?: return
       when (cmd) {
-        is PipelineCommand.Flush -> {
-          try {
-            while (punctuateNextSegment()) { /* drain everything committed so far */ }
-            if (inputEntry.state == LiveTextEntry.State.FINISHED) {
-              postFinishFlushCompleted = true
-            }
-            cmd.completion.complete(Unit)
-          } catch (e: Throwable) {
-            cmd.completion.completeExceptionally(e)
+        is PipelineCommand.Flush -> PipelineFailures.completeFlush(
+          cmd.completion, PunctuationErrorCodes.OUT_OF_MEMORY, "punctuation",
+        ) {
+          while (punctuateNextSegment()) { /* drain everything committed so far */ }
+          if (inputEntry.state == LiveTextEntry.State.FINISHED) {
+            postFinishFlushCompleted = true
           }
         }
-        is PipelineCommand.Reset -> {
-          try {
-            while (inputEntry.drainSegments(textCursorId, 100).isNotEmpty()) { /* skip */ }
-            postFinishFlushCompleted = false
-            cmd.completion.complete(Unit)
-          } catch (e: Throwable) {
-            cmd.completion.completeExceptionally(e)
-          }
+        is PipelineCommand.Reset -> PipelineFailures.completeReset(
+          cmd.completion, PunctuationErrorCodes.OUT_OF_MEMORY, "punctuation",
+        ) {
+          while (inputEntry.drainSegments(textCursorId, 100).isNotEmpty()) { /* skip */ }
+          postFinishFlushCompleted = false
         }
       }
     }
@@ -253,7 +250,7 @@ internal class PunctuationPipelineWorker(
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        future.complete(Unit)
+        PipelineFailures.finishFlush(future, PunctuationErrorCodes.OUT_OF_MEMORY, errorCode, error)
         return future
       }
       commandQueue.put(PipelineCommand.Flush(future))
@@ -266,7 +263,7 @@ internal class PunctuationPipelineWorker(
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        future.complete(Unit)
+        PipelineFailures.finishFlush(future, PunctuationErrorCodes.OUT_OF_MEMORY, errorCode, error)
         return future
       }
       commandQueue.put(PipelineCommand.Reset(future))

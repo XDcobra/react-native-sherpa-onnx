@@ -39,7 +39,10 @@ it('routes every single and batch detector through the same converter', () => {
   expect(detectors).toHaveLength(15);
   for (const body of detectors ?? []) {
     expect(body).toContain('BuildDetectResultValue(');
-    expect(body).toContain('SoValueToJObject(');
+    expect(body).toMatch(/JniResult\(env,[^]*?BuildDetectResultValue\(/);
+    expect(body).toMatch(/JniResult\(env, \[&\] \{[^]*?::Detect\w*\(/);
+    expect(body.split('JniResult(')[0]).not.toMatch(/::Detect\w*\(/);
+    expect(body).not.toContain('SoValueToJObject(');
     expect(body).not.toMatch(/NewHashMap\(|Put(?:String|Boolean)\(/);
   }
   const ios = bridgeSources('ios', /\.mm$/).map(source).join('\n');

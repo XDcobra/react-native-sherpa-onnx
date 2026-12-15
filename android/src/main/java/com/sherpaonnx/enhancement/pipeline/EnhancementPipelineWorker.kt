@@ -11,6 +11,9 @@ import com.sherpaonnx.enhancement.facade.SherpaOnnxEnhancementHelper
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.LiveAudioInput
+import com.sherpaonnx.errors.NativeOutOfMemoryException
+import com.sherpaonnx.livePipeline.PipelineFailureException
+import com.sherpaonnx.livePipeline.PipelineCommand
 import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.livePipeline.cursorDone
 import java.util.UUID
@@ -97,11 +100,6 @@ class EnhancementPipelineWorker internal constructor(
   private val commandQueue = LinkedBlockingQueue<PipelineCommand>()
   private val cmdLock = Any()
 
-  private sealed class PipelineCommand {
-    class Flush(val completion: CompletableFuture<Unit>) : PipelineCommand()
-    class Reset(val completion: CompletableFuture<Unit>) : PipelineCommand()
-  }
-
   override fun start() {
     isRunning = true
     loopActive = true
@@ -124,6 +122,12 @@ class EnhancementPipelineWorker internal constructor(
       appendListener = null
       throw e
     }
+  }
+
+  private fun recordFailure(failure: PipelineFailureException) {
+    error = failure.message
+    errorCode = failure.code
+    errorBuffer = failure.errorBuffer
   }
 
   private fun runLoop() {
@@ -189,6 +193,10 @@ class EnhancementPipelineWorker internal constructor(
         unitsRead += chunk.size
         chunksProcessed++
       }
+    } catch (e: NativeOutOfMemoryException) {
+      recordFailure(PipelineFailures.outOfMemory(EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, e, "speech enhancement"))
+    } catch (e: OutOfMemoryError) {
+      recordFailure(PipelineFailures.outOfMemory(EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, e, "speech enhancement"))
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
       val refusal = outputs.refusal(e)
@@ -202,9 +210,7 @@ class EnhancementPipelineWorker internal constructor(
       } else {
         val failure = (refusal as? OutputRefusal.Gone)?.failure
           ?: PipelineFailures.classify(e, EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, EnhancementErrorCodes.ENHANCEMENT_FAILED, "speech enhancement")
-        error = failure.message
-        errorCode = failure.code
-        errorBuffer = failure.errorBuffer
+        recordFailure(failure)
       }
     } finally {
       input.close()
@@ -213,10 +219,7 @@ class EnhancementPipelineWorker internal constructor(
       synchronized(cmdLock) {
         while (true) {
           val cmd = commandQueue.poll() ?: break
-          when (cmd) {
-            is PipelineCommand.Flush -> cmd.completion.complete(Unit)
-            is PipelineCommand.Reset -> cmd.completion.complete(Unit)
-          }
+          PipelineFailures.finishFlush(cmd.completion, EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, errorCode, error)
         }
         loopActive = false
         isRunning = false
@@ -229,36 +232,30 @@ class EnhancementPipelineWorker internal constructor(
     while (true) {
       val cmd = commandQueue.poll() ?: return
       when (cmd) {
-        is PipelineCommand.Flush -> {
-          try {
-            val flushed = SherpaOnnxEnhancementHelper.flushOnline(instanceId)
-            if (flushed.samples.isNotEmpty()) {
-              when (
-                outputEntry.tryAppendSamples(
-                  flushed.samples,
-                  SherpaOnnxEnhancementHelper.onlineSampleRate(instanceId),
-                  LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.ENHANCEMENT),
-                )
-              ) {
-                LiveEntry.AppendResult.APPENDED -> {
-                  unitsWritten += flushed.samples.size
-                }
-                LiveEntry.AppendResult.BUFFER_FINALIZED -> endOnRefusedOutput()
+        is PipelineCommand.Flush -> PipelineFailures.completeFlush(
+          cmd.completion, EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, "speech enhancement",
+        ) {
+          val flushed = SherpaOnnxEnhancementHelper.flushOnline(instanceId)
+          if (flushed.samples.isNotEmpty()) {
+            when (
+              outputEntry.tryAppendSamples(
+                flushed.samples,
+                SherpaOnnxEnhancementHelper.onlineSampleRate(instanceId),
+                LiveAppendOrigin.Pipeline(LiveAudioPipelineWriter.ENHANCEMENT),
+              )
+            ) {
+              LiveEntry.AppendResult.APPENDED -> {
+                unitsWritten += flushed.samples.size
               }
+              LiveEntry.AppendResult.BUFFER_FINALIZED -> endOnRefusedOutput()
             }
-            cmd.completion.complete(Unit)
-          } catch (e: Throwable) {
-            cmd.completion.completeExceptionally(e)
           }
         }
 
-        is PipelineCommand.Reset -> {
-          try {
-            SherpaOnnxEnhancementHelper.resetOnline(instanceId)
-            cmd.completion.complete(Unit)
-          } catch (e: Throwable) {
-            cmd.completion.completeExceptionally(e)
-          }
+        is PipelineCommand.Reset -> PipelineFailures.completeReset(
+          cmd.completion, EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, "speech enhancement",
+        ) {
+          SherpaOnnxEnhancementHelper.resetOnline(instanceId)
         }
       }
     }
@@ -284,7 +281,7 @@ class EnhancementPipelineWorker internal constructor(
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        future.complete(Unit)
+        PipelineFailures.finishFlush(future, EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, errorCode, error)
         return future
       }
       commandQueue.put(PipelineCommand.Flush(future))
@@ -297,7 +294,7 @@ class EnhancementPipelineWorker internal constructor(
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        future.complete(Unit)
+        PipelineFailures.finishFlush(future, EnhancementErrorCodes.ENHANCEMENT_OUT_OF_MEMORY, errorCode, error)
         return future
       }
       commandQueue.put(PipelineCommand.Reset(future))

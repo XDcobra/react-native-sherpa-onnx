@@ -122,6 +122,10 @@ class SherpaOnnxPunctuationHelper internal constructor(
         return
       }
       promise.resolve(JniWritables.soValueMap(result, "PUNCTUATION_DETECT_FAILED"))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(PunctuationErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(PunctuationErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "Punctuation detection failed", e)
       promise.reject(
@@ -171,6 +175,8 @@ class SherpaOnnxPunctuationHelper internal constructor(
       }
       promise.resolve(JniWritables.soValueMap(raw, PunctuationErrorCodes.INIT_FAILED))
     } catch (e: NativeOutOfMemoryException) {
+      promise.reject(PunctuationErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
       promise.reject(PunctuationErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "initializePunctuation", e)
@@ -264,6 +270,12 @@ class SherpaOnnxPunctuationHelper internal constructor(
       // The text input buffer (TEXT_BUFFER_NOT_FOUND, TEXT_BUFFER_EMPTY) or a gone instance.
       promise.reject(e.code, e.message, e)
       return
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(PunctuationErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
+    } catch (e: OutOfMemoryError) {
+      promise.reject(PunctuationErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "punctuateOfflineTextBuffers", e)
       promise.reject(
@@ -350,6 +362,9 @@ class SherpaOnnxPunctuationHelper internal constructor(
         OfflineOomError.message("punctuation", e.message),
         e
       )
+      return
+    } catch (e: OutOfMemoryError) {
+      promise.reject(PunctuationErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       return
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "punctuateOfflineString", e)

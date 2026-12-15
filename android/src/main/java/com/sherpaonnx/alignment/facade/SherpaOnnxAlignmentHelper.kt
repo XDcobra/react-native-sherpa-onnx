@@ -71,6 +71,8 @@ internal class SherpaOnnxAlignmentHelper {
       promise.resolve(JniWritables.soValueMap(initPayloadWithoutSuccess(result), AlignmentErrorCodes.ERR_INIT_FAILED))
     } catch (e: NativeOutOfMemoryException) {
       promise.reject(AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(AlignmentErrorCodes.ALIGNMENT_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
     } catch (e: Exception) {

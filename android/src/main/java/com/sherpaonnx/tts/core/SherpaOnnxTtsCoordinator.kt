@@ -185,6 +185,8 @@ internal class SherpaOnnxTtsCoordinator(
       }
     } catch (e: NativeOutOfMemoryException) {
       promise.reject(TtsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(TtsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("TTS_OFFLINE_LIVE_PIPELINE_FAILED", "Failed to start offline live TTS pipeline: ${e.message}", e)
     }

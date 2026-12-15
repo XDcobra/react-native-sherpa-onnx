@@ -100,6 +100,8 @@ internal class SherpaOnnxAudioTaggingHelper(moduleInvalidated: AtomicBoolean) {
       promise.resolve(JniWritables.soValueMap(result, AudioTaggingErrorCodes.INIT_FAILED))
     } catch (e: NativeOutOfMemoryException) {
       promise.reject(AudioTaggingErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(AudioTaggingErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(AudioTaggingErrorCodes.TAG, "Failed to initialize audio tagging", e)
       promise.reject(
