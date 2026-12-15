@@ -175,18 +175,6 @@ Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeCheckOn
 }
 
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoiceSample(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId, jfloatArray samples,
-    jint sampleRate) {
-  OfflineLease offline;
-  OnlineLease online;
-  if (!AcquireEitherOrThrow(env, instanceId, &offline, &online)) return nullptr;
-  const std::vector<float> pcm = CopyFloatArray(env, samples);
-  return VoiceSampleResultToJava(
-      env, offline ? offline->setVoiceSample(pcm, sampleRate) : online->setVoiceSample(pcm, sampleRate));
-}
-
-JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_enhancement_facade_SherpaOnnxEnhancementHelper_nativeSetVoiceSampleFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring bufferId) {
   OfflineLease offline;

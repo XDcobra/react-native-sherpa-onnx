@@ -712,13 +712,6 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePinnedReleaseCursor(J
   if (live) live->releaseCursor(cursorId);
 }
 
-JNIEXPORT jint JNICALL
-Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeLiveCursorAtEnd(JNIEnv *env, jclass,
-                                                                           jstring liveBufferId,
-                                                                           jint cursorId) {
-  return pa_live_cursor_at_end(sherpaonnx::JStringToUtf8(env, liveBufferId), cursorId);
-}
-
 JNIEXPORT jfloatArray JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativePeekCursor(JNIEnv *env, jclass,
                                                                       jstring liveBufferId,
