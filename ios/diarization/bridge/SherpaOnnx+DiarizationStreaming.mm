@@ -1,6 +1,7 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxPipelineControlQueue.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
+#import "../../lifecycle/SherpaOnnxModelLifecycleQueue.h"
 #import <React/RCTLog.h>
 
 #include "AudioRegistry.h"
@@ -12,7 +13,10 @@
 #include "../../livePipeline/SoInstancePipelines.h"
 #include "../core/DiarizationBridgeState.h"
 #include "../pipeline/DiarizationStreamingPipelineWorker.h"
+#include "sherpa-onnx-diarization-streaming-init.h"
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
+#include "init/SoEngineRegistry.h"
+#include "SoOptionMap.h"
 
 #include <chrono>
 #include <memory>
@@ -50,11 +54,24 @@ NSDictionary *FeedResultToDict(const sherpaonnx::StreamingDiarizationFeedResult 
 } // namespace
 
 namespace {
-/** Busy policy: a new start stops the running pipeline of the instance (after its buffer check). */
-SoInstancePipelines &DiarizationLivePipelines() {
-  static SoInstancePipelines pipelines;
-  return pipelines;
+
+using StreamingDiarizationLease = sherpaonnx::SoEngineLease<sherpaonnx::StreamingDiarizationWrapper>;
+
+/** Rejects with the code of `error` (the diarization code row of the shared C++). */
+void RejectStreamingDiarization(RCTPromiseRejectBlock reject, const sherpaonnx::SoInitError &error) {
+  reject([NSString stringWithUTF8String:sherpaonnx::kDiarizationCodes.codeFor(error.kind)],
+         [NSString stringWithUTF8String:error.message.c_str()], nil);
 }
+
+/** The lease of `iid`, or none after rejecting DIARIZATION_INVALID_ARGUMENT / DIARIZATION_INSTANCE_NOT_FOUND. */
+StreamingDiarizationLease AcquireStreamingDiarizationOrReject(const std::string &iid,
+                                                              RCTPromiseRejectBlock reject) {
+  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
+  StreamingDiarizationLease lease = DiarizationStreamingEngines().acquire(iid, &status);
+  if (!lease) RejectStreamingDiarization(reject, sherpaonnx::SoRegistryError(status, "streaming diarization", iid));
+  return lease;
+}
+
 }  // namespace
 
 @implementation SherpaOnnx (DiarizationStreaming)
@@ -64,79 +81,53 @@ SoInstancePipelines &DiarizationLivePipelines() {
                                resolve:(RCTPromiseResolveBlock)resolve
                                 reject:(RCTPromiseRejectBlock)reject {
   reject = SherpaInitReject(reject);
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
+  const std::string iid = DiarizationInstanceIdOf(instanceId);
+  if (const sherpaonnx::SoInitError invalid = sherpaonnx::SoCheckInstanceId(iid); invalid.failed()) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(invalid.kind), invalid.message, "");
+    return;
+  }
+  // A converter only: the options dictionary is converted into an owned typed map (the keys are
+  // the public option names, the rows of diarization/sherpa-onnx-diarization-streaming-init.h).
+  sherpaonnx::OptionMap optionMap;
+  std::string optionError;
+  if (!SoOptionMapFromDictionary(options, &optionMap, &optionError)) {
+    SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(sherpaonnx::SoInitErrorKind::kInvalidOption),
+                            "options: " + optionError, "");
     return;
   }
 
-  NSString *modelPath = options[@"model"];
-  if (modelPath == nil || [modelPath length] == 0) {
-    reject(@"DIARIZATION_INIT_FAILED", @"model path is required", nil);
+  SherpaOnnxRunModelLifecycle(@"streamingDiarization", ^{
+  // Resolved first (a failure leaves the old engine untouched); then the registry re-inits the id:
+  // busy check, close, stop the live pipeline, drain, release, load (common/init/SoEngineRegistry.h).
+  sherpaonnx::StreamingDiarizationEngineConfig config;
+  sherpaonnx::SoInitError error = sherpaonnx::ResolveStreamingDiarizationInit(optionMap, &config);
+  sherpaonnx::StreamingDiarizationInitResult load;
+  if (!error.failed()) {
+    const sherpaonnx::SoRegistryStatus status = DiarizationStreamingEngines().reinit(
+        iid,
+        [&](sherpaonnx::StreamingDiarizationWrapper &engine) {
+          load = engine.initialize(config);
+          return load.success;
+        },
+        [&] { DiarizationLivePipelines().stopActive(iid); });
+    error = sherpaonnx::SoRegistryError(status, "streaming diarization", iid,
+                                        sherpaonnx::StreamingDiarizationLoadError(load));
+  }
+  if (error.failed()) {
+    RCTLogWarn(@"[SherpaOnnxDiarization] initializeStreamingDiarization failed: %s", error.message.c_str());
+    SherpaRejectInitFailure(reject, sherpaonnx::kDiarizationCodes.codeFor(error.kind), error.message, load.providerReport);
     return;
   }
-
-  NSString *metadataPath = options[@"metadata"] ?: @"";
-  int numThreads = [options[@"numThreads"] intValue] > 0 ? [options[@"numThreads"] intValue] : 1;
-  NSString *provider = options[@"provider"] ?: @"cpu";
-  bool debug = [options[@"debug"] boolValue];
-
-  float onset = options[@"onset"] ? [options[@"onset"] floatValue] : 0.5f;
-  float offset = options[@"offset"] ? [options[@"offset"] floatValue] : 0.5f;
-  // Padding crosses in µs, thresholds in ms; sherpa takes seconds.
-  float padOnset = options[@"padOnsetUs"] ? (float)([options[@"padOnsetUs"] doubleValue] / 1e6) : 0.0f;
-  float padOffset = options[@"padOffsetUs"] ? (float)([options[@"padOffsetUs"] doubleValue] / 1e6) : 0.0f;
-  float minDurationOn = options[@"minDurationOnMs"] ? (float)([options[@"minDurationOnMs"] doubleValue] / 1000.0) : 0.0f;
-  float minDurationOff = options[@"minDurationOffMs"] ? (float)([options[@"minDurationOffMs"] doubleValue] / 1000.0) : 0.5f;
-  int medianWindow = options[@"medianWindow"] ? [options[@"medianWindow"] intValue] : 11;
-  int chunkLen = options[@"chunkLen"] ? [options[@"chunkLen"] intValue] : -1;
-  int rightContext = options[@"rightContext"] ? [options[@"rightContext"] intValue] : -1;
-  int fifoLen = options[@"fifoLen"] ? [options[@"fifoLen"] intValue] : -1;
-  NSString *latencyPreset = options[@"latencyPreset"] ?: @"";
-
-  dispatch_async(SherpaOnnxInstanceQueue(@"streamingDiarization", instanceId), ^{
-    std::string instId = [instanceId UTF8String];
-    auto wrapper = std::make_shared<sherpaonnx::StreamingDiarizationWrapper>();
-
-    auto res = wrapper->initialize(
-        [modelPath UTF8String],
-        [metadataPath UTF8String],
-        numThreads,
-        [provider UTF8String],
-        debug,
-        onset,
-        offset,
-        padOnset,
-        padOffset,
-        minDurationOn,
-        minDurationOff,
-        medianWindow,
-        chunkLen,
-        rightContext,
-        fifoLen,
-        [latencyPreset UTF8String]);
-
-    if (!res.success) {
-      NSString *err = [NSString stringWithUTF8String:res.error.c_str()];
-      NSString *code = [NSString stringWithUTF8String:res.errorCode.c_str()];
-      SherpaRejectInit(reject, code, err, res.providerReport, @"DIARIZATION_PROVIDER_FAILED");
-      return;
-    }
-
-    {
-      std::lock_guard<std::mutex> lock(sherpaonnx::diarization::bridge::g_streaming_diarization_mutex);
-      sherpaonnx::diarization::bridge::g_streaming_diarization_instances[instId] = wrapper;
-    }
-
-    resolve(@{
-      @"success": @YES,
-      @"sampleRate": @(res.sampleRate),
-      @"maxSpeakers": @(res.maxSpeakers),
-      @"feedSamples": @(res.feedSamples),
-      @"strideSamples": @(res.strideSamples),
-      @"latencySeconds": @(res.latencySeconds),
-      @"executionProvider": SherpaExecutionProviderString(res.executionProvider),
-      @"providerAttempts": SherpaProviderAttempts(res.providerReport),
-    });
+  resolve(@{
+    @"success": @YES,
+    @"sampleRate": @(load.sampleRate),
+    @"maxSpeakers": @(load.maxSpeakers),
+    @"feedSamples": @(load.feedSamples),
+    @"strideSamples": @(load.strideSamples),
+    @"latencySeconds": @(load.latencySeconds),
+    @"executionProvider": SherpaExecutionProviderString(load.executionProvider),
+    @"providerAttempts": SherpaProviderAttempts(load.providerReport),
+  });
   });
 }
 
@@ -147,17 +138,15 @@ SoInstancePipelines &DiarizationLivePipelines() {
                                   resolve:(RCTPromiseResolveBlock)resolve
                                    reject:(RCTPromiseRejectBlock)reject {
   SherpaOnnxRunPipelineStartOnInstance(@"streamingDiarization", instanceId, @"DIARIZATION_FAILED", reject, ^{
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
-
-  std::string instId = [instanceId UTF8String];
-  auto wrapper = sherpaonnx::diarization::bridge::LookupStreamingDiarization(instId);
-  if (!wrapper) {
-    reject(@"DIARIZATION_NOT_INITIALIZED", @"Streaming diarization instance not found", nil);
-    return;
-  }
+  // Reserved before any lease: a destroy or re-init that runs from here on revokes the start, so
+  // it can never miss the pipeline (common/SoStartReservations.h).
+  const std::string instId = DiarizationInstanceIdOf(instanceId);
+  auto reservation = DiarizationLivePipelines().reserve(instId);
+  // The instance first (blank id, no usable engine: coded): its engine, leased for the whole run
+  // of the pipeline. A re-init or destroy of the id stops the pipeline (the registry's quiesce
+  // step) and the engine is released when it ended.
+  StreamingDiarizationLease wrapper = AcquireStreamingDiarizationOrReject(instId, reject);
+  if (!wrapper) return;
 
   // An id of another kind is DIARIZATION_BUFFER_KIND_MISMATCH (an existing buffer of another kind
   // gets the same code from the shared check below), an empty one DIARIZATION_BUFFER_NOT_FOUND.
@@ -201,7 +190,6 @@ SoInstancePipelines &DiarizationLivePipelines() {
   config.chunkSize = options[@"chunkSize"] ? [options[@"chunkSize"] intValue] : 4096;
   config.sourceAudioBufferId = audioInIdStr;
   config.segmentOutBufferId = segmentsOutIdStr;
-  config.wrapper = wrapper;
 
   try {
     std::string pipelineId =
@@ -239,7 +227,7 @@ SoInstancePipelines &DiarizationLivePipelines() {
       [strongSelf sendEventWithName:@"SherpaOnnxDiarizationEvent" body:event];
     };
 
-    if (!DiarizationLivePipelines().stopActive(instId)) {
+    if (!DiarizationLivePipelines().replaceActive(instId)) {
       // The old pipeline still runs after the wait: do not run a second one on the same engine.
       reject(@"DIARIZATION_PIPELINE_ALREADY_RUNNING",
              [NSString stringWithFormat:@"Diarization pipeline already running for instance: %@ (the previous one did not stop in time)", [NSString stringWithUTF8String:instId.c_str()]],
@@ -247,14 +235,20 @@ SoInstancePipelines &DiarizationLivePipelines() {
       return;
     }
     auto worker = std::make_shared<DiarizationStreamingPipelineWorker>(
-        instId, lease.liveAudio(0), lease.cursor(0), config, emitEvent);
+        std::move(wrapper), instId, lease.liveAudio(0), lease.cursor(0), config, emitEvent);
     // The worker owns the cursor from here on (it releases it even if it never runs).
     lease.claimCursor(0);
     worker->pipelineId = pipelineId;
 
     // Registered, started and watched in one step: a watcher that cannot start stops the worker again.
     so_register_and_start_streaming_pipeline(self, pipelineId, worker);
-    DiarizationLivePipelines().track(instId, pipelineId);
+    if (!reservation.commit(pipelineId)) {
+      // A destroy or re-init of the id ran since the start began and may have missed the worker.
+      so_stop_pipeline_for_replace(pipelineId, worker);
+      RejectStreamingDiarization(reject, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound,
+                                                                    "streaming diarization", instId));
+      return;
+    }
 
     resolve(@{ @"pipelineId": [NSString stringWithUTF8String:pipelineId.c_str()] });
   } catch (const std::exception &e) {
@@ -269,17 +263,10 @@ SoInstancePipelines &DiarizationLivePipelines() {
                  audioInBufferId:(NSString *)audioInBufferId
                          resolve:(RCTPromiseResolveBlock)resolve
                           reject:(RCTPromiseRejectBlock)reject {
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
-
-  std::string instId = [instanceId UTF8String];
-  auto wrapper = sherpaonnx::diarization::bridge::LookupStreamingDiarization(instId);
-  if (!wrapper) {
-    reject(@"DIARIZATION_NOT_INITIALIZED", @"Streaming diarization instance not found", nil);
-    return;
-  }
+  // The instance first (blank id, no usable engine: coded), leased on the module queue in call order.
+  StreamingDiarizationLease lease = AcquireStreamingDiarizationOrReject(DiarizationInstanceIdOf(instanceId), reject);
+  if (!lease) return;
+  auto engine = std::make_shared<StreamingDiarizationLease>(std::move(lease));
 
   if (audioInBufferId == nil || [audioInBufferId length] == 0) {
     reject(@"DIARIZATION_BUFFER_NOT_FOUND", @"audioInBufferId is required", nil);
@@ -300,78 +287,47 @@ SoInstancePipelines &DiarizationLivePipelines() {
   }
 
   dispatch_async(SherpaOnnxInstanceQueue(@"streamingDiarization", instanceId), ^{
-    auto res = wrapper->feed(pcmKeep->data, pcmKeep->count);
-    if (res.errorCode == "DIARIZATION_NOT_INITIALIZED") {
-      reject(@"DIARIZATION_NOT_INITIALIZED", @(res.error.c_str()), nil);
-      return;
-    }
-    resolve(FeedResultToDict(res));
+    resolve(FeedResultToDict((*engine)->feed(pcmKeep->data, pcmKeep->count)));
   });
 }
 
 - (void)flushStreamingDiarization:(NSString *)instanceId
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject {
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
-
-  std::string instId = [instanceId UTF8String];
-  auto wrapper = sherpaonnx::diarization::bridge::LookupStreamingDiarization(instId);
-  if (!wrapper) {
-    reject(@"DIARIZATION_NOT_INITIALIZED", @"Streaming diarization instance not found", nil);
-    return;
-  }
+  StreamingDiarizationLease lease = AcquireStreamingDiarizationOrReject(DiarizationInstanceIdOf(instanceId), reject);
+  if (!lease) return;
+  auto engine = std::make_shared<StreamingDiarizationLease>(std::move(lease));
 
   dispatch_async(SherpaOnnxInstanceQueue(@"streamingDiarization", instanceId), ^{
-    auto res = wrapper->flush();
-    if (res.errorCode == "DIARIZATION_NOT_INITIALIZED") {
-      reject(@"DIARIZATION_NOT_INITIALIZED", @(res.error.c_str()), nil);
-      return;
-    }
-    resolve(FeedResultToDict(res));
+    resolve(FeedResultToDict((*engine)->flush()));
   });
 }
 
 - (void)resetStreamingDiarization:(NSString *)instanceId
                           resolve:(RCTPromiseResolveBlock)resolve
                            reject:(RCTPromiseRejectBlock)reject {
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
-    return;
-  }
-
-  std::string instId = [instanceId UTF8String];
-  auto wrapper = sherpaonnx::diarization::bridge::LookupStreamingDiarization(instId);
-  if (wrapper) {
-    wrapper->reset();
-  }
+  StreamingDiarizationLease lease = AcquireStreamingDiarizationOrReject(DiarizationInstanceIdOf(instanceId), reject);
+  if (!lease) return;
+  lease->reset();
   resolve(nil);
 }
 
 - (void)destroyStreamingDiarization:(NSString *)instanceId
                             resolve:(RCTPromiseResolveBlock)resolve
                              reject:(RCTPromiseRejectBlock)reject {
-  if (instanceId == nil || [instanceId length] == 0) {
-    reject(@"DIARIZATION_INVALID_ARGUMENT", @"instanceId is required", nil);
+  SherpaOnnxRunModelLifecycle(@"streamingDiarization", ^{
+  // Deferred-free: the id is gone at once (a new use is DIARIZATION_INSTANCE_NOT_FOUND), the live
+  // pipeline stops, and the engine is released when its last running use ends. Never waits, never
+  // busy; an unknown id resolves, a blank id is DIARIZATION_INVALID_ARGUMENT.
+  const std::string iid = DiarizationInstanceIdOf(instanceId);
+  const sherpaonnx::SoRegistryStatus status =
+      DiarizationStreamingEngines().remove(iid, [&] { DiarizationLivePipelines().stopActive(iid); });
+  if (status == sherpaonnx::SoRegistryStatus::kInvalidId) {
+    RejectStreamingDiarization(reject, sherpaonnx::SoRegistryError(status, "streaming diarization", iid));
     return;
   }
-
-  std::string instId = [instanceId UTF8String];
-  std::shared_ptr<sherpaonnx::StreamingDiarizationWrapper> doomed;
-  {
-    std::lock_guard<std::mutex> lock(sherpaonnx::diarization::bridge::g_streaming_diarization_mutex);
-    auto it = sherpaonnx::diarization::bridge::g_streaming_diarization_instances.find(instId);
-    if (it != sherpaonnx::diarization::bridge::g_streaming_diarization_instances.end()) {
-      doomed = std::move(it->second);
-      sherpaonnx::diarization::bridge::g_streaming_diarization_instances.erase(it);
-    }
-  }
-  if (doomed) {
-    doomed->release();
-  }
   resolve(nil);
+  });
 }
 
 @end

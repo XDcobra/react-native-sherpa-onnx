@@ -7,12 +7,14 @@
 #include <cmath>
 
 DiarizationStreamingPipelineWorker::DiarizationStreamingPipelineWorker(
+    sherpaonnx::SoEngineLease<sherpaonnx::StreamingDiarizationWrapper> wrapper,
     const std::string &instanceId,
     std::shared_ptr<PaLiveEntry> inputEntry,
     int inputCursorId,
     Config config,
     EventEmitter emitEvent)
-    : instanceId_(instanceId),
+    : wrapper_(std::move(wrapper)),
+      instanceId_(instanceId),
       inputEntry_(std::move(inputEntry)),
       config_(std::move(config)),
       emitEvent_(std::move(emitEvent)) {
@@ -41,9 +43,7 @@ void DiarizationStreamingPipelineWorker::start() {
     return;
   }
 
-  if (config_.wrapper) {
-    config_.wrapper->reset();
-  }
+  wrapper_->reset();
   running.store(true);
   appendListenerToken_ = inputEntry_->addAppendListener([this]() {
     cv_.notify_one();
@@ -213,6 +213,8 @@ void DiarizationStreamingPipelineWorker::runLoop() {
   // The run is over: drop the input so a released buffer's storage is freed now, not when the
   // worker object goes (only this thread used it; the destructor runs after the join).
   inputEntry_.reset();
+  // The run is over: the engine lease ends, so a re-init or destroy waiting for it goes on.
+  wrapper_.reset();
 
   {
     std::lock_guard<std::mutex> lock(cmdMutex_);
@@ -229,7 +231,7 @@ void DiarizationStreamingPipelineWorker::runLoop() {
 }
 
 void DiarizationStreamingPipelineWorker::processChunk(const std::vector<float> &chunk) {
-  if (chunk.empty() || !config_.wrapper) {
+  if (chunk.empty()) {
     return;
   }
 
@@ -239,7 +241,7 @@ void DiarizationStreamingPipelineWorker::processChunk(const std::vector<float> &
     unitsRead_ += static_cast<int64_t>(chunk.size());
   }
 
-  auto res = config_.wrapper->feed(chunk.data(), chunk.size());
+  auto res = wrapper_->feed(chunk.data(), chunk.size());
   if (!res.success) {
     throw std::runtime_error(sherpa_onnx::RunErrorText(
         res.errorCode, res.error.empty() ? "Streaming diarization feed failed" : res.error));
@@ -249,9 +251,7 @@ void DiarizationStreamingPipelineWorker::processChunk(const std::vector<float> &
 }
 
 void DiarizationStreamingPipelineWorker::flushInternal() {
-  if (!config_.wrapper) return;
-
-  auto res = config_.wrapper->flush();
+  auto res = wrapper_->flush();
   if (!res.success) {
     throw std::runtime_error(sherpa_onnx::RunErrorText(
         res.errorCode, res.error.empty() ? "Streaming diarization flush failed" : res.error));
@@ -315,9 +315,7 @@ void DiarizationStreamingPipelineWorker::processCommands() {
       if (cmd->type == Cmd::FLUSH) {
         flushInternal();
       } else if (cmd->type == Cmd::RESET) {
-        if (config_.wrapper) {
-          config_.wrapper->reset();
-        }
+        wrapper_->reset();
       }
       cmd->done.set_value();
     } catch (...) {
