@@ -1,3 +1,4 @@
+#include "../common/SoJsonEscape.h"
 #include "codec/CodecTypes.h"
 
 #include <algorithm>
@@ -221,50 +222,17 @@ const char* ErrorCodeFor(const Request& req, Reason reason, Tier attempted) {
   return kErrVideoDecoderUnavailable;
 }
 
-std::string EscapeJson(const std::string& s) {
-  std::string out;
-  out.reserve(s.size() + 8);
-  for (unsigned char c : s) {
-    switch (c) {
-      case '"':
-        out += "\\\"";
-        break;
-      case '\\':
-        out += "\\\\";
-        break;
-      case '\n':
-        out += "\\n";
-        break;
-      case '\r':
-        out += "\\r";
-        break;
-      case '\t':
-        out += "\\t";
-        break;
-      default:
-        if (c < 0x20) {
-          char buf[8];
-          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-          out += buf;
-        } else {
-          out += static_cast<char>(c);
-        }
-    }
-  }
-  return out;
-}
-
 std::string DecisionToJson(const Decision& d) {
   std::string out = "{\"tier\":\"";
   out += TierName(d.tier);
   out += "\",\"origin\":\"";
   out += OriginName(d.origin);
   out += "\",\"provider\":\"";
-  out += EscapeJson(d.provider);
+  out += so::SoJsonEscape(d.provider);
   out += "\"";
   if (d.fellBack) {
     out += ",\"fallbackFrom\":{\"code\":\"";
-    out += EscapeJson(d.fallbackCode);
+    out += so::SoJsonEscape(d.fallbackCode);
     out += "\",\"reason\":\"";
     out += ReasonName(d.fallbackReason);
     out += "\"}";
@@ -274,7 +242,7 @@ std::string DecisionToJson(const Decision& d) {
     for (size_t i = 0; i < d.attempts.size(); ++i) {
       if (i) out += ",";
       out += "{\"provider\":\"";
-      out += EscapeJson(d.attempts[i].provider);
+      out += so::SoJsonEscape(d.attempts[i].provider);
       out += "\",\"tier\":\"";
       out += TierName(d.attempts[i].tier);
       out += "\",\"origin\":\"";
@@ -284,7 +252,7 @@ std::string DecisionToJson(const Decision& d) {
       out += "\"";
       if (!d.attempts[i].code.empty()) {
         out += ",\"code\":\"";
-        out += EscapeJson(d.attempts[i].code);
+        out += so::SoJsonEscape(d.attempts[i].code);
         out += "\"";
       }
       out += "}";

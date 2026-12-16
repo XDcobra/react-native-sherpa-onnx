@@ -97,6 +97,8 @@ Runtime validation behavior:
 - `alignment` payload is validated strictly (required fields + allowed keys + value checks).
 - invalid payloads fail with `SEGMENT_INVALID_ARGUMENT`.
 
+Native speech payloads must be complete JSON objects. Escaped Unicode is decoded during validation, and labels can include control characters that are escaped in the native JSON.
+
 ---
 
 ## Quick start

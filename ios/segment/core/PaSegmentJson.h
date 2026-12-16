@@ -2,6 +2,7 @@
 
 #ifdef __cplusplus
 
+#include "../../../android/src/main/cpp/common/SoJsonEscape.h"
 #include <sstream>
 #include <string>
 
@@ -9,25 +10,8 @@
 #include "PaSegmentLink.h"
 
 // Phase 1a lightweight JSON helpers for debugging/bridge shaping.
-// Intentionally minimal and dependency-free.
 
 namespace pa_segment_json {
-
-inline std::string Escape(const std::string &in) {
-  std::string out;
-  out.reserve(in.size() + 8);
-  for (char c : in) {
-    switch (c) {
-      case '\\': out += "\\\\"; break;
-      case '"': out += "\\\""; break;
-      case '\n': out += "\\n"; break;
-      case '\r': out += "\\r"; break;
-      case '\t': out += "\\t"; break;
-      default: out += c; break;
-    }
-  }
-  return out;
-}
 
 inline const char *DomainRaw(PaSegmentDomain d) {
   return d == PaSegmentDomain::Text ? "text" : "speech";
@@ -59,7 +43,7 @@ inline const char *SourceRaw(PaSegmentSource s) {
 inline std::string SegmentToJson(const PaSegmentBase &s) {
   std::ostringstream oss;
   oss << "{"
-      << "\"segmentId\":\"" << Escape(s.segmentId) << "\","
+      << "\"segmentId\":\"" << so::SoJsonEscape(s.segmentId) << "\","
       << "\"domain\":\"" << DomainRaw(s.domain) << "\","
       << "\"startOffset\":" << s.startOffset << ","
       << "\"endOffset\":" << s.endOffset << ","
@@ -87,9 +71,9 @@ inline const char *LinkTypeRaw(PaSegmentLinkType t) {
 inline std::string SegmentLinkToJson(const PaSegmentLink &l) {
   std::ostringstream oss;
   oss << "{"
-      << "\"linkId\":\"" << Escape(l.linkId) << "\","
-      << "\"textSegmentId\":\"" << Escape(l.textSegmentId) << "\","
-      << "\"speechSegmentId\":\"" << Escape(l.speechSegmentId) << "\","
+      << "\"linkId\":\"" << so::SoJsonEscape(l.linkId) << "\","
+      << "\"textSegmentId\":\"" << so::SoJsonEscape(l.textSegmentId) << "\","
+      << "\"speechSegmentId\":\"" << so::SoJsonEscape(l.speechSegmentId) << "\","
       << "\"linkType\":\"" << LinkTypeRaw(l.linkType) << "\"";
   if (l.confidence.has_value()) {
     oss << ",\"confidence\":" << l.confidence.value();

@@ -1,3 +1,4 @@
+#include "../common/SoJsonEscape.h"
 #include "SegEngine.h"
 
 #include "AudioRegistry.h"
@@ -151,40 +152,6 @@ std::string seg_lowercase_ascii(const std::string &text) {
   return out;
 }
 
-std::string seg_json_escape(const std::string &s) {
-  std::string out;
-  out.reserve(s.size() + 8);
-  for (unsigned char c : s) {
-    switch (c) {
-      case '"':
-        out += "\\\"";
-        break;
-      case '\\':
-        out += "\\\\";
-        break;
-      case '\n':
-        out += "\\n";
-        break;
-      case '\r':
-        out += "\\r";
-        break;
-      case '\t':
-        out += "\\t";
-        break;
-      default:
-        if (c < 0x20) {
-          char buf[8];
-          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-          out += buf;
-        } else {
-          out.push_back(static_cast<char>(c));
-        }
-        break;
-    }
-  }
-  return out;
-}
-
 std::string seg_format_double(double v) {
   char buf[64];
   std::snprintf(buf, sizeof(buf), "%.8g", v);
@@ -194,12 +161,12 @@ std::string seg_format_double(double v) {
 std::string seg_meta_json(const std::string &reason, int64_t createdAtMs,
                           const std::string *punctuationInstanceId) {
   std::string j = "{\"__segmentReason\":\"";
-  j += seg_json_escape(reason);
+  j += so::SoJsonEscape(reason);
   j += "\",\"__segmentSource\":\"segmentation_engine\",\"__segmentCreatedAtMs\":";
   j += std::to_string(createdAtMs);
   if (punctuationInstanceId != nullptr) {
     j += ",\"punctuationInstanceId\":\"";
-    j += seg_json_escape(*punctuationInstanceId);
+    j += so::SoJsonEscape(*punctuationInstanceId);
     j += "\"";
   }
   j += "}";

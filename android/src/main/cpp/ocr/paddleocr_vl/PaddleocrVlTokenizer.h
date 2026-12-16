@@ -1,7 +1,8 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
+#include "../../common/SoBpeTokenizer.h"
+
 #include <string>
 #include <vector>
 
@@ -26,8 +27,7 @@ class PaddleocrVlTokenizer {
   bool empty() const;
 
  private:
-  struct Impl;
-  std::unique_ptr<Impl> impl_;
+  so::SoBpeTokenizer tokenizer_;
 };
 
 }  // namespace paddleocr_vl

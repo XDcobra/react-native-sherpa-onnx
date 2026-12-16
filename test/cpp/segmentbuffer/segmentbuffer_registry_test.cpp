@@ -46,6 +46,18 @@ class SegmentRegistryFixture : public ::testing::Test {
 
 }  // namespace
 
+TEST(SegmentJson, UnicodeEscapesAndRawPayload) {
+  const auto records = segment_records_from_json(
+      R"({"segments":[{"id":"caf\u00e9-\uD83D\uDE00","sourceAudioBufferId":"音声",)"
+      R"("durationUs":9007199254740993,"payload":{"label":"caf\u00e9","nested":[{"id":"inner"}]}}]})");
+  ASSERT_EQ(records.size(), 1u);
+  EXPECT_EQ(records[0].id, "café-😀");
+  EXPECT_EQ(records[0].kind, "speech");
+  EXPECT_EQ(records[0].sourceAudioBufferId, "音声");
+  EXPECT_EQ(records[0].durationUs, 9007199254740993LL);
+  EXPECT_EQ(records[0].payloadJson, R"({"label":"caf\u00e9","nested":[{"id":"inner"}]})");
+}
+
 TEST(SegmentTime, SharedFramesToUsFixture) {
   std::ifstream fixture("test/fixtures/audiobuffer/frames-to-us.json");
   ASSERT_TRUE(fixture.is_open());

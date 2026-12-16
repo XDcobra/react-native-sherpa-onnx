@@ -2,6 +2,8 @@
  * JNI facade for the shared SegEngine (attach / detach / info / offline / flush).
  * Policy is a JSON object built in Kotlin from the TurboModule ReadableMap.
  */
+#include "../../common/SoJson.h"
+#include "../../common/SoJsonEscape.h"
 #include <android/log.h>
 #include "jni/jni_scoped_env.h"
 #include "jni/jni_so_value.h"
@@ -31,351 +33,97 @@ jmethodID g_emit_from_native = nullptr;
 
 jstring utf8ToJstring(JNIEnv *env, const std::string &s) { return sherpaonnx::NewJStringUtf8(env, s); }
 
-std::string jsonEscape(const std::string &s) {
-  std::string out;
-  out.reserve(s.size() + 8);
-  for (unsigned char c : s) {
-    switch (c) {
-      case '"':
-        out += "\\\"";
-        break;
-      case '\\':
-        out += "\\\\";
-        break;
-      case '\n':
-        out += "\\n";
-        break;
-      case '\r':
-        out += "\\r";
-        break;
-      case '\t':
-        out += "\\t";
-        break;
-      default:
-        if (c < 0x20) {
-          char buf[8];
-          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-          out += buf;
-        } else {
-          out.push_back(static_cast<char>(c));
-        }
-        break;
-    }
-  }
-  return out;
+int jsonInt(const so::JsonValue *v, int fallback) {
+  if (v) v->readInt(fallback);
+  return fallback;
 }
 
-struct JsonVal {
-  enum Type { Null, Bool, Number, String, Array, Object } type = Null;
-  bool b = false;
-  double n = 0;
-  std::string s;
-  std::vector<JsonVal> a;
-  std::vector<std::pair<std::string, JsonVal>> o;
-
-  const JsonVal *field(const char *key) const {
-    if (type != Object) return nullptr;
-    for (const auto &kv : o) {
-      if (kv.first == key) return &kv.second;
-    }
-    return nullptr;
-  }
-};
-
-class JsonParser {
- public:
-  explicit JsonParser(const std::string &in) : in_(in) {}
-
-  bool parse(JsonVal *out, std::string *error) {
-    skip();
-    if (!parseValue(out, error)) return false;
-    skip();
-    if (i_ != in_.size()) {
-      if (error) *error = "trailing data in policy JSON";
-      return false;
-    }
-    return true;
-  }
-
- private:
-  const std::string &in_;
-  size_t i_ = 0;
-
-  void skip() {
-    while (i_ < in_.size() && std::isspace(static_cast<unsigned char>(in_[i_]))) ++i_;
-  }
-
-  bool fail(std::string *error, const char *msg) {
-    if (error) *error = msg;
-    return false;
-  }
-
-  bool parseValue(JsonVal *out, std::string *error) {
-    skip();
-    if (i_ >= in_.size()) return fail(error, "unexpected end of policy JSON");
-    const char c = in_[i_];
-    if (c == 'n') return parseLiteral("null", out, JsonVal::Null, error);
-    if (c == 't') return parseLiteral("true", out, JsonVal::Bool, error);
-    if (c == 'f') return parseLiteral("false", out, JsonVal::Bool, error);
-    if (c == '"') return parseString(&out->s, error) && (out->type = JsonVal::String, true);
-    if (c == '{') return parseObject(out, error);
-    if (c == '[') return parseArray(out, error);
-    if (c == '-' || (c >= '0' && c <= '9')) return parseNumber(out, error);
-    return fail(error, "invalid policy JSON value");
-  }
-
-  bool parseLiteral(const char *lit, JsonVal *out, JsonVal::Type type, std::string *error) {
-    const size_t n = std::char_traits<char>::length(lit);
-    if (in_.compare(i_, n, lit) != 0) return fail(error, "invalid policy JSON literal");
-    i_ += n;
-    out->type = type;
-    if (type == JsonVal::Bool) out->b = lit[0] == 't';
-    return true;
-  }
-
-  bool parseString(std::string *out, std::string *error) {
-    if (i_ >= in_.size() || in_[i_] != '"') return fail(error, "expected string");
-    ++i_;
-    out->clear();
-    while (i_ < in_.size()) {
-      unsigned char c = static_cast<unsigned char>(in_[i_++]);
-      if (c == '"') return true;
-      if (c == '\\') {
-        if (i_ >= in_.size()) return fail(error, "bad string escape");
-        const char e = in_[i_++];
-        switch (e) {
-          case '"':
-          case '\\':
-          case '/':
-            out->push_back(e);
-            break;
-          case 'b':
-            out->push_back('\b');
-            break;
-          case 'f':
-            out->push_back('\f');
-            break;
-          case 'n':
-            out->push_back('\n');
-            break;
-          case 'r':
-            out->push_back('\r');
-            break;
-          case 't':
-            out->push_back('\t');
-            break;
-          case 'u': {
-            if (i_ + 4 > in_.size()) return fail(error, "bad unicode escape");
-            int cp = 0;
-            for (int k = 0; k < 4; ++k) {
-              const char h = in_[i_++];
-              cp <<= 4;
-              if (h >= '0' && h <= '9') cp += h - '0';
-              else if (h >= 'a' && h <= 'f') cp += h - 'a' + 10;
-              else if (h >= 'A' && h <= 'F') cp += h - 'A' + 10;
-              else return fail(error, "bad unicode escape");
-            }
-            if (cp < 0x80) {
-              out->push_back(static_cast<char>(cp));
-            } else if (cp < 0x800) {
-              out->push_back(static_cast<char>(0xC0 | (cp >> 6)));
-              out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-            } else {
-              out->push_back(static_cast<char>(0xE0 | (cp >> 12)));
-              out->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-              out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-            }
-            break;
-          }
-          default:
-            return fail(error, "bad string escape");
-        }
-      } else {
-        out->push_back(static_cast<char>(c));
-      }
-    }
-    return fail(error, "unterminated string");
-  }
-
-  bool parseNumber(JsonVal *out, std::string *error) {
-    const size_t start = i_;
-    if (in_[i_] == '-') ++i_;
-    if (i_ >= in_.size() || !std::isdigit(static_cast<unsigned char>(in_[i_]))) {
-      return fail(error, "invalid number");
-    }
-    while (i_ < in_.size() && std::isdigit(static_cast<unsigned char>(in_[i_]))) ++i_;
-    if (i_ < in_.size() && in_[i_] == '.') {
-      ++i_;
-      while (i_ < in_.size() && std::isdigit(static_cast<unsigned char>(in_[i_]))) ++i_;
-    }
-    if (i_ < in_.size() && (in_[i_] == 'e' || in_[i_] == 'E')) {
-      ++i_;
-      if (i_ < in_.size() && (in_[i_] == '+' || in_[i_] == '-')) ++i_;
-      while (i_ < in_.size() && std::isdigit(static_cast<unsigned char>(in_[i_]))) ++i_;
-    }
-    try {
-      out->n = std::stod(in_.substr(start, i_ - start));
-    } catch (...) {
-      return fail(error, "invalid number");
-    }
-    out->type = JsonVal::Number;
-    return true;
-  }
-
-  bool parseArray(JsonVal *out, std::string *error) {
-    if (i_ >= in_.size() || in_[i_] != '[') return fail(error, "expected array");
-    ++i_;
-    out->type = JsonVal::Array;
-    skip();
-    if (i_ < in_.size() && in_[i_] == ']') {
-      ++i_;
-      return true;
-    }
-    while (i_ < in_.size()) {
-      JsonVal item;
-      if (!parseValue(&item, error)) return false;
-      out->a.push_back(std::move(item));
-      skip();
-      if (i_ < in_.size() && in_[i_] == ',') {
-        ++i_;
-        continue;
-      }
-      if (i_ < in_.size() && in_[i_] == ']') {
-        ++i_;
-        return true;
-      }
-      return fail(error, "expected ',' or ']'");
-    }
-    return fail(error, "unterminated array");
-  }
-
-  bool parseObject(JsonVal *out, std::string *error) {
-    if (i_ >= in_.size() || in_[i_] != '{') return fail(error, "expected object");
-    ++i_;
-    out->type = JsonVal::Object;
-    skip();
-    if (i_ < in_.size() && in_[i_] == '}') {
-      ++i_;
-      return true;
-    }
-    while (i_ < in_.size()) {
-      skip();
-      std::string key;
-      if (!parseString(&key, error)) return false;
-      skip();
-      if (i_ >= in_.size() || in_[i_] != ':') return fail(error, "expected ':'");
-      ++i_;
-      JsonVal val;
-      if (!parseValue(&val, error)) return false;
-      out->o.emplace_back(std::move(key), std::move(val));
-      skip();
-      if (i_ < in_.size() && in_[i_] == ',') {
-        ++i_;
-        continue;
-      }
-      if (i_ < in_.size() && in_[i_] == '}') {
-        ++i_;
-        return true;
-      }
-      return fail(error, "expected ',' or '}'");
-    }
-    return fail(error, "unterminated object");
-  }
-};
-
-int jsonInt(const JsonVal *v, int fallback) {
-  if (!v || v->type != JsonVal::Number || !std::isfinite(v->n)) return fallback;
-  return static_cast<int>(v->n);
-}
-
-double jsonDouble(const JsonVal *v, double fallback) {
-  if (!v || v->type != JsonVal::Number || !std::isfinite(v->n)) return fallback;
-  return v->n;
+double jsonDouble(const so::JsonValue *v, double fallback) {
+  return v && v->isNumber() ? v->number : fallback;
 }
 
 bool policyFromJson(const std::string &json, SegEnginePolicy *out, std::string *error) {
   if (!out) return false;
   if (json.empty() || json == "null") return true;
-  JsonParser parser(json);
-  JsonVal root;
-  std::string parseError;
-  if (!parser.parse(&root, &parseError) || root.type != JsonVal::Object) {
-    if (error) *error = parseError.empty() ? "policy JSON must be an object" : parseError;
+  const auto parsed = so::ParseJson(json);
+  if (!parsed.ok || !parsed.value.isObject()) {
+    if (error) *error = parsed.ok ? "policy JSON must be an object" : parsed.message();
     return false;
   }
-  if (const JsonVal *v = root.field("evaluator")) {
-    if (v->type == JsonVal::String) out->evaluator = v->s;
-    else if (v->type != JsonVal::Null) {
+  const auto& root = parsed.value;
+  if (const so::JsonValue *v = root.find("evaluator")) {
+    if (v->isString()) out->evaluator = v->string;
+    else if (!v->isNull()) {
       if (error) *error = "evaluator must be a string";
       return false;
     }
   }
-  out->maxLengthChars = jsonInt(root.field("maxLengthChars"), out->maxLengthChars);
-  if (const JsonVal *v = root.field("sentenceBoundary")) {
-    if (v->type == JsonVal::Bool) out->sentenceBoundary = v->b;
+  out->maxLengthChars = jsonInt(root.find("maxLengthChars"), out->maxLengthChars);
+  if (const so::JsonValue *v = root.find("sentenceBoundary")) {
+    if (v->isBool()) out->sentenceBoundary = v->boolean;
   }
-  if (const JsonVal *v = root.field("sentenceBoundaryChars")) {
-    if (v->type == JsonVal::Null) {
+  if (const so::JsonValue *v = root.find("sentenceBoundaryChars")) {
+    if (v->isNull()) {
       // keep default
-    } else if (v->type != JsonVal::Array) {
+    } else if (!v->isArray()) {
       if (error) *error = "sentenceBoundaryChars must be an array of strings";
       return false;
     } else {
       out->sentenceBoundaryChars.clear();
-      for (const auto &item : v->a) {
-        if (item.type != JsonVal::String) {
+      for (const auto &item : v->array) {
+        if (!item.isString()) {
           if (error) *error = "sentenceBoundaryChars must only contain strings";
           return false;
         }
-        if (!item.s.empty()) out->sentenceBoundaryChars.push_back(item.s);
+        if (!item.string.empty()) out->sentenceBoundaryChars.push_back(item.string);
       }
     }
   }
-  out->silenceThresholdMs = jsonInt(root.field("silenceThresholdMs"), out->silenceThresholdMs);
-  out->energyThresholdDb = jsonDouble(root.field("energyThresholdDb"), out->energyThresholdDb);
-  out->minSegmentMs = jsonInt(root.field("minSegmentMs"), out->minSegmentMs);
-  out->maxSegmentMs = jsonInt(root.field("maxSegmentMs"), out->maxSegmentMs);
-  out->hangoverMs = jsonInt(root.field("hangoverMs"), out->hangoverMs);
-  out->checkpointIntervalMs = jsonInt(root.field("checkpointIntervalMs"), out->checkpointIntervalMs);
-  if (const JsonVal *v = root.field("punctuationInstanceId")) {
-    if (v->type == JsonVal::String) out->punctuationInstanceId = v->s;
+  out->silenceThresholdMs = jsonInt(root.find("silenceThresholdMs"), out->silenceThresholdMs);
+  out->energyThresholdDb = jsonDouble(root.find("energyThresholdDb"), out->energyThresholdDb);
+  out->minSegmentMs = jsonInt(root.find("minSegmentMs"), out->minSegmentMs);
+  out->maxSegmentMs = jsonInt(root.find("maxSegmentMs"), out->maxSegmentMs);
+  out->hangoverMs = jsonInt(root.find("hangoverMs"), out->hangoverMs);
+  out->checkpointIntervalMs = jsonInt(root.find("checkpointIntervalMs"), out->checkpointIntervalMs);
+  if (const so::JsonValue *v = root.find("punctuationInstanceId")) {
+    if (v->isString()) out->punctuationInstanceId = v->string;
   }
-  if (const JsonVal *v = root.field("modelPath")) {
-    if (v->type == JsonVal::String) out->modelPath = v->s;
-    else if (v->type == JsonVal::Object) {
-      if (const JsonVal *path = v->field("path")) {
-        if (path->type == JsonVal::String) out->modelPath = path->s;
+  if (const so::JsonValue *v = root.find("modelPath")) {
+    if (v->isString()) out->modelPath = v->string;
+    else if (v->isObject()) {
+      if (const so::JsonValue *path = v->find("path")) {
+        if (path->isString()) out->modelPath = path->string;
       }
     }
   }
-  if (const JsonVal *v = root.field("modelType")) {
-    if (v->type == JsonVal::String) out->modelType = v->s;
+  if (const so::JsonValue *v = root.find("modelType")) {
+    if (v->isString()) out->modelType = v->string;
   }
-  out->vadThreshold = jsonDouble(root.field("vadThreshold"), out->vadThreshold);
-  out->vadMinSpeechMs = jsonInt(root.field("vadMinSpeechMs"), out->vadMinSpeechMs);
-  out->vadMinSilenceMs = jsonInt(root.field("vadMinSilenceMs"), out->vadMinSilenceMs);
-  if (const JsonVal *v = root.field("provider")) {
-    if (v->type == JsonVal::String && !v->s.empty()) out->provider = v->s;
+  out->vadThreshold = jsonDouble(root.find("vadThreshold"), out->vadThreshold);
+  out->vadMinSpeechMs = jsonInt(root.find("vadMinSpeechMs"), out->vadMinSpeechMs);
+  out->vadMinSilenceMs = jsonInt(root.find("vadMinSilenceMs"), out->vadMinSilenceMs);
+  if (const so::JsonValue *v = root.find("provider")) {
+    if (v->isString() && !v->string.empty()) out->provider = v->string;
   }
-  out->windowShiftRatio = jsonDouble(root.field("windowShiftRatio"), out->windowShiftRatio);
+  out->windowShiftRatio = jsonDouble(root.find("windowShiftRatio"), out->windowShiftRatio);
   // Policy keys are ms; the engine policy keeps seconds (pyannote runtime).
   out->minDurationOn =
-      jsonDouble(root.field("minDurationOnMs"), out->minDurationOn * 1000.0) / 1000.0;
+      jsonDouble(root.find("minDurationOnMs"), out->minDurationOn * 1000.0) / 1000.0;
   out->minDurationOff =
-      jsonDouble(root.field("minDurationOffMs"), out->minDurationOff * 1000.0) / 1000.0;
+      jsonDouble(root.find("minDurationOffMs"), out->minDurationOff * 1000.0) / 1000.0;
   return true;
 }
 
 std::string policyToJson(const SegEnginePolicy &p) {
   std::string j = "{";
-  j += "\"evaluator\":\"" + jsonEscape(p.evaluator) + "\"";
+  j += "\"evaluator\":\"" + so::SoJsonEscape(p.evaluator) + "\"";
   j += ",\"maxLengthChars\":" + std::to_string(p.maxLengthChars);
   j += std::string(",\"sentenceBoundary\":") + (p.sentenceBoundary ? "true" : "false");
   if (!p.sentenceBoundaryChars.empty()) {
     j += ",\"sentenceBoundaryChars\":[";
     for (size_t i = 0; i < p.sentenceBoundaryChars.size(); ++i) {
       if (i) j += ",";
-      j += "\"" + jsonEscape(p.sentenceBoundaryChars[i]) + "\"";
+      j += "\"" + so::SoJsonEscape(p.sentenceBoundaryChars[i]) + "\"";
     }
     j += "]";
   }
@@ -385,9 +133,9 @@ std::string policyToJson(const SegEnginePolicy &p) {
   j += ",\"maxSegmentMs\":" + std::to_string(p.maxSegmentMs);
   j += ",\"hangoverMs\":" + std::to_string(p.hangoverMs);
   j += ",\"checkpointIntervalMs\":" + std::to_string(p.checkpointIntervalMs);
-  j += ",\"punctuationInstanceId\":\"" + jsonEscape(p.punctuationInstanceId) + "\"";
-  j += ",\"modelPath\":\"" + jsonEscape(p.modelPath) + "\"";
-  j += ",\"modelType\":\"" + jsonEscape(p.modelType) + "\"";
+  j += ",\"punctuationInstanceId\":\"" + so::SoJsonEscape(p.punctuationInstanceId) + "\"";
+  j += ",\"modelPath\":\"" + so::SoJsonEscape(p.modelPath) + "\"";
+  j += ",\"modelType\":\"" + so::SoJsonEscape(p.modelType) + "\"";
   j += ",\"vadThreshold\":" + std::to_string(p.vadThreshold);
   j += ",\"vadMinSpeechMs\":" + std::to_string(p.vadMinSpeechMs);
   j += ",\"vadMinSilenceMs\":" + std::to_string(p.vadMinSilenceMs);
@@ -399,13 +147,13 @@ std::string policyToJson(const SegEnginePolicy &p) {
 }
 
 std::string infoToJson(const SegEngineInfoSnapshot &info) {
-  std::string j = "{\"engineId\":\"" + jsonEscape(info.engineId) + "\"";
-  j += ",\"attachedBufferId\":\"" + jsonEscape(info.attachedBufferId) + "\"";
-  j += ",\"domain\":\"" + jsonEscape(info.domain) + "\"";
-  j += ",\"state\":\"" + jsonEscape(info.state) + "\"";
+  std::string j = "{\"engineId\":\"" + so::SoJsonEscape(info.engineId) + "\"";
+  j += ",\"attachedBufferId\":\"" + so::SoJsonEscape(info.attachedBufferId) + "\"";
+  j += ",\"domain\":\"" + so::SoJsonEscape(info.domain) + "\"";
+  j += ",\"state\":\"" + so::SoJsonEscape(info.state) + "\"";
   j += ",\"totalSegmentsCommitted\":" + std::to_string(info.totalSegmentsCommitted);
-  j += ",\"lastSegmentId\":\"" + jsonEscape(info.lastSegmentId) + "\"";
-  j += ",\"segmentBufferId\":\"" + jsonEscape(info.segmentBufferId) + "\"";
+  j += ",\"lastSegmentId\":\"" + so::SoJsonEscape(info.lastSegmentId) + "\"";
+  j += ",\"segmentBufferId\":\"" + so::SoJsonEscape(info.segmentBufferId) + "\"";
   j += ",\"policy\":" + policyToJson(info.policy);
   j += "}";
   return j;
@@ -424,9 +172,9 @@ std::string failJson(const std::string &code, const std::string &message, bool r
   if (!code.empty() && msg.compare(0, prefix.size(), prefix) == 0) {
     msg = msg.substr(prefix.size());
   }
-  std::string out = std::string("{\"ok\":false,\"code\":\"") + jsonEscape(code) +
-                    "\",\"message\":\"" + jsonEscape(msg) + "\"";
-  if (reportKnown) out += ",\"report\":\"" + jsonEscape(report) + "\"";
+  std::string out = std::string("{\"ok\":false,\"code\":\"") + so::SoJsonEscape(code) +
+                    "\",\"message\":\"" + so::SoJsonEscape(msg) + "\"";
+  if (reportKnown) out += ",\"report\":\"" + so::SoJsonEscape(report) + "\"";
   return out + "}";
 }
 
@@ -496,25 +244,25 @@ std::string offlineResultJson(bool textDomain, const std::string &sourceBufferId
                               const std::string &outBufferId, int segmentCount,
                               const std::vector<SegOfflineTextSegment> &segments) {
   std::string j = "{\"ok\":true,\"bufferId\":\"" +
-                  jsonEscape(textDomain ? sourceBufferId : outBufferId) + "\"";
+                  so::SoJsonEscape(textDomain ? sourceBufferId : outBufferId) + "\"";
   j += std::string(",\"kind\":\"") + (textDomain ? "offlineTextBuffer" : "offlineSegmentBuffer") +
        "\"";
   j += ",\"state\":\"immutable\"";
   j += ",\"segmentCount\":" + std::to_string(segmentCount);
   if (!textDomain) {
-    j += ",\"sourceAudioBufferId\":\"" + jsonEscape(sourceBufferId) + "\"";
+    j += ",\"sourceAudioBufferId\":\"" + so::SoJsonEscape(sourceBufferId) + "\"";
   }
   if (textDomain) {
     j += ",\"segments\":[";
     for (size_t i = 0; i < segments.size(); ++i) {
       const auto &s = segments[i];
       if (i) j += ",";
-      j += "{\"segmentId\":\"" + jsonEscape(s.segmentId) + "\"";
+      j += "{\"segmentId\":\"" + so::SoJsonEscape(s.segmentId) + "\"";
       j += ",\"startOffset\":" + std::to_string(s.startOffset);
       j += ",\"endOffset\":" + std::to_string(s.endOffset);
-      j += ",\"reason\":\"" + jsonEscape(s.reason) + "\"";
-      j += ",\"source\":\"" + jsonEscape(s.source) + "\"";
-      j += ",\"text\":\"" + jsonEscape(s.text) + "\"}";
+      j += ",\"reason\":\"" + so::SoJsonEscape(s.reason) + "\"";
+      j += ",\"source\":\"" + so::SoJsonEscape(s.source) + "\"";
+      j += ",\"text\":\"" + so::SoJsonEscape(s.text) + "\"}";
     }
     j += "]";
   }
@@ -628,8 +376,8 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativePeekAnnotation
                                   &segmentIndex)) {
     return utf8ToJstring(env, "{\"found\":false}");
   }
-  std::string j = "{\"found\":true,\"reason\":\"" + jsonEscape(reason) + "\"";
-  j += ",\"source\":\"" + jsonEscape(source) + "\"";
+  std::string j = "{\"found\":true,\"reason\":\"" + so::SoJsonEscape(reason) + "\"";
+  j += ",\"source\":\"" + so::SoJsonEscape(source) + "\"";
   j += ",\"createdAtMs\":" + std::to_string(createdAtMs);
   j += ",\"segmentIndex\":" + std::to_string(segmentIndex);
   j += "}";

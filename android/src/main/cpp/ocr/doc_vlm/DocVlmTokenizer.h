@@ -6,7 +6,8 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
+#include "../../common/SoBpeTokenizer.h"
+
 #include <string>
 #include <vector>
 
@@ -34,8 +35,7 @@ class DocVlmTokenizer {
   bool empty() const;
 
  private:
-  struct Impl;
-  std::unique_ptr<Impl> impl_;
+  so::SoBpeTokenizer tokenizer_;
 };
 
 }  // namespace doc_vlm

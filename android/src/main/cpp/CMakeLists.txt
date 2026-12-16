@@ -223,6 +223,8 @@ set(SOURCES
     jni/model_detect/vad/sherpa-onnx-validate-vad.cpp
     jni/model_detect/alignment/sherpa-onnx-model-detect-alignment.cpp
     jni/model_detect/alignment/sherpa-onnx-validate-alignment.cpp
+    common/SoJson.cpp
+    common/SoBpeTokenizer.cpp
     jni/model_detect/ocr/sherpa-onnx-model-detect-ocr.cpp
     jni/model_detect/ocr/sherpa-onnx-validate-ocr.cpp
     jni/model_detect/slid/sherpa-onnx-model-detect-slid.cpp
@@ -330,11 +332,10 @@ set(SOURCES
     ocr/OcrOrtHelpers.cpp
     ocr/ppocr/PpocrBackend.cpp
     ocr/ppocr/PpocrCtcDecoder.cpp
-    ocr/ppocr/PpocrDbPostprocess.cpp
+    ocr/OcrDetPostprocess.cpp
+    ocr/OcrImageOps.cpp
     ocr/ppocr/PpocrImageOps.cpp
     ocr/doctr/DoctrBackend.cpp
-    ocr/doctr/DoctrDbPostprocess.cpp
-    ocr/doctr/DoctrImageOps.cpp
     ocr/doctr/DoctrManifest.cpp
     ocr/doctr/DoctrRecDecode.cpp
     ocr/doc_vlm/DocVlmBackend.cpp
@@ -493,7 +494,6 @@ set(SOURCES
     video/compose/DecoderBudget.cpp
     video/compose/ImageDecode.cpp
     video/compose/CompositionSpec.cpp
-    video/compose/text/MiniJson.cpp
     video/compose/text/TextSpec.cpp
     video/compose/text/TextRuns.cpp
     video/compose/text/TextAtlas.cpp

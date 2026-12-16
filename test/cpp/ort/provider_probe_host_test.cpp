@@ -710,7 +710,7 @@ TEST(ProviderProbeResultTest, JsonHasTheThreeAnswersAndTheReason) {
   r.reason = "no_nodes";
   r.message = "say \"hi\"\n";
   EXPECT_EQ(r.ToJson(), R"({"providerCompiled":true,"hasAccelerator":true,"canInit":false,)"
-                        R"("reason":"no_nodes","message":"say \"hi\"\n"})");
+                        R"("reason":"no_nodes","message":"say \"hi\"\u000a"})");
   r.can_init = true;
   r.reason.clear();
   r.message.clear();

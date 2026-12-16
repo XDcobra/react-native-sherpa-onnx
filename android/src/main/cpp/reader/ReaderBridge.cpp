@@ -1,3 +1,4 @@
+#include "../common/SoJsonEscape.h"
 #include "ReaderBridge.h"
 
 #include "ReaderJson.h"
@@ -134,8 +135,8 @@ bool BridgeFindBlockByHash(const std::string& documentId, const std::string& tex
     *json = "null";
     return true;
   }
-  *json = "{\"blockId\":" + JsonEscape(snap->blocks[i].id) +
-          ",\"sectionId\":" + JsonEscape(snap->sections[snap->blocks[i].section].id) + "}";
+  *json = "{\"blockId\":" + so::SoJsonString(snap->blocks[i].id) +
+          ",\"sectionId\":" + so::SoJsonString(snap->sections[snap->blocks[i].section].id) + "}";
   return true;
 }
 

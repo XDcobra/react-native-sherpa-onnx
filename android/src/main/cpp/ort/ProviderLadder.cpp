@@ -1,3 +1,4 @@
+#include "../common/SoJsonEscape.h"
 #include "../common/Utf8.h"
 #include "ort/ProviderLadder.h"
 
@@ -74,29 +75,6 @@ bool HasOrtProvider(const char* ep, bool* list_known) {
     if (n == ep) return true;
   }
   return false;
-}
-
-void AppendJsonString(std::string* out, const std::string& raw) {
-  const std::string s = ValidUtf8(raw);
-  out->push_back('"');
-  for (unsigned char c : s) {
-    switch (c) {
-      case '"': *out += "\\\""; break;
-      case '\\': *out += "\\\\"; break;
-      case '\n': *out += "\\n"; break;
-      case '\r': *out += "\\r"; break;
-      case '\t': *out += "\\t"; break;
-      default:
-        if (c < 0x20) {
-          char buf[8];
-          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-          *out += buf;
-        } else {
-          out->push_back(static_cast<char>(c));
-        }
-    }
-  }
-  out->push_back('"');
 }
 
 PrecheckResult Mismatch(std::string message) {
@@ -450,20 +428,20 @@ std::string ProviderLadderResult::AttemptsJson() const {
     const ProviderAttemptInfo& a = attempts[i];
     if (i > 0) out += ",";
     out += "{\"provider\":";
-    AppendJsonString(&out, a.provider);
+    so::AppendSoJsonString(out, a.provider, so::JsonUtf8::ReplaceInvalidSequence);
     if (!a.model.empty()) {
       out += ",\"model\":";
-      AppendJsonString(&out, a.model);
+      so::AppendSoJsonString(out, a.model, so::JsonUtf8::ReplaceInvalidSequence);
     }
     out += ",\"outcome\":";
-    AppendJsonString(&out, a.outcome);
+    so::AppendSoJsonString(out, a.outcome, so::JsonUtf8::ReplaceInvalidSequence);
     if (!a.reason.empty()) {
       out += ",\"reason\":";
-      AppendJsonString(&out, a.reason);
+      so::AppendSoJsonString(out, a.reason, so::JsonUtf8::ReplaceInvalidSequence);
     }
     if (!a.message.empty()) {
       out += ",\"message\":";
-      AppendJsonString(&out, a.message);
+      so::AppendSoJsonString(out, a.message, so::JsonUtf8::ReplaceInvalidSequence);
     }
     out += ",\"durationMs\":" + std::to_string(a.duration_ms) + "}";
   }
@@ -475,7 +453,7 @@ std::string ProviderLadderResult::ReportJson() const {
   const char* kind = ok ? "ok" : out_of_memory ? "out_of_memory" : provider_failed ? "provider_failed"
                                                                                     : "init_failed";
   std::string out = std::string("{\"kind\":\"") + kind + "\",\"provider\":";
-  AppendJsonString(&out, ok ? execution_provider : last_provider);
+  so::AppendSoJsonString(out, ok ? execution_provider : last_provider, so::JsonUtf8::ReplaceInvalidSequence);
   out += ",\"attempts\":" + AttemptsJson() + "}";
   return out;
 }

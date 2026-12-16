@@ -2,7 +2,7 @@
 #include "jni/jni_utf8.h"
 #include "VideoRegistry.h"
 #include "codec/CodecTypes.h"
-#include "compose/text/MiniJson.h"
+#include "../../common/SoJson.h"
 #include "compose/text/TextSpec.h"
 #include "preview/PreviewOptions.h"
 #include "preview/PreviewPlayer.h"
@@ -198,55 +198,38 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
   auto info = entry->Info();
   // The options both platforms share (sound, loop, start, live following,
   // progress, decode policy), read by one parser.
-  PreviewPlayerOptions popts = ParsePreviewCreateOptions(opt, info);
-  if (opt.find("\"renderer\":\"compositor\"") != std::string::npos) {
-    popts.renderer = sherpa_onnx::video::preview::RendererMode::Compositor;
-  } else if (opt.find("\"renderer\":\"platform\"") != std::string::npos) {
-    popts.renderer = sherpa_onnx::video::preview::RendererMode::Platform;
-  }
-  {
-    // E23: "framing":[w, h, bg, radius, fit, x, y, zoom, hasCrop] (and "canvasColor" below).
-    const auto pos = opt.find("\"framing\":[");
-    if (pos != std::string::npos) {
-      const char* base = opt.c_str();
-      const char* p = base + pos + 11;
-      while (*p != '\0' && *p != ']') {
-        char* end = nullptr;
-        const double v = std::strtod(p, &end);
-        if (end == p) {
-          ++p;
-          continue;
-        }
-        popts.framing.numbers.push_back(v);
-        p = end;
+  const auto parsed = so::ParseJson(opt, sherpa_onnx::video::preview::kPreviewOptionsMaxJsonDepth);
+  const so::JsonValue empty;
+  auto popts = ParsePreviewCreateOptions(parsed.ok ? parsed.value : empty, info);
+  if (parsed.ok) {
+    if (const auto* renderer = parsed.value.find("renderer"); renderer && renderer->isString()) {
+      popts.renderer = sherpa_onnx::video::preview::ParseRendererMode(renderer->string);
+    }
+    if (const auto* framing = parsed.value.find("framing"); framing && framing->isArray()) {
+      for (const auto& value : framing->array) {
+        popts.framing.numbers.push_back(value.isNumber() ? value.number : 0.0);
       }
     }
-  }
-  {
-    // E26 texts: one JSON string inside the options (`textsJson`).
-    auto parsed = sherpa_onnx::video::compose::text::ParseJson(opt);
-    if (parsed.ok()) {
-      // E25: `dynamicRange: 'keepHdr'` (HDR on an HDR display; SDR by default).
-      if (const auto* dr = parsed.value.find("dynamicRange"); dr != nullptr && dr->isString()) {
-        popts.keepHdr = dr->string == "keepHdr";
+    // E25: `dynamicRange: 'keepHdr'` (HDR on an HDR display; SDR by default).
+    if (const auto* dr = parsed.value.find("dynamicRange"); dr != nullptr && dr->isString()) {
+      popts.keepHdr = dr->string == "keepHdr";
+    }
+    // E23: `canvas.background.color` as written; `ParseFraming` parses it.
+    if (const auto* cc = parsed.value.find("canvasColor"); cc != nullptr && cc->isString()) {
+      popts.framing.canvasColor = cc->string;
+    }
+    const auto* t = parsed.value.find("textsJson");
+    if (t != nullptr && t->isString() && !t->string.empty()) {
+      auto texts = sherpa_onnx::video::compose::text::ParseTexts(t->string);
+      if (!texts.ok()) {
+        return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT", texts.status.errorMessage.c_str());
       }
-      // E23: `canvas.background.color` as written; `ParseFraming` parses it.
-      if (const auto* cc = parsed.value.find("canvasColor"); cc != nullptr && cc->isString()) {
-        popts.framing.canvasColor = cc->string;
-      }
-      const auto* t = parsed.value.find("textsJson");
-      if (t != nullptr && t->isString() && !t->string.empty()) {
-        auto texts = sherpa_onnx::video::compose::text::ParseTexts(t->string);
-        if (!texts.ok()) {
-          return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT", texts.status.errorMessage.c_str());
+      if (!texts.value.empty()) {
+        if (popts.renderer == sherpa_onnx::video::preview::RendererMode::Platform) {
+          return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT",
+                          "texts are drawn by the compositor renderer, not renderer: 'platform'");
         }
-        if (!texts.value.empty()) {
-          if (popts.renderer == sherpa_onnx::video::preview::RendererMode::Platform) {
-            return ErrorMap(env, "VIDEO_PREVIEW_INVALID_ARGUMENT",
-                            "texts are drawn by the compositor renderer, not renderer: 'platform'");
-          }
-          popts.textsJson = t->string;
-        }
+        popts.textsJson = t->string;
       }
     }
   }

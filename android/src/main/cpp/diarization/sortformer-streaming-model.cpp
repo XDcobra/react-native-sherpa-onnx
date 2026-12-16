@@ -1,3 +1,4 @@
+#include "../common/SoJson.h"
 #include "sortformer-streaming-model.h"
 #include "../common/SoReleaseNoThrow.h"
 #include "ort/ApplyOrtProvider.h"
@@ -67,68 +68,11 @@ bool ParseIntFromStr(const std::string& str, int32_t* out) {
   }
 }
 
-int32_t ExtractJsonInt(const std::string& json, const std::string& key,
-                       int32_t fallback) {
-  std::string needle = "\"" + key + "\"";
-  size_t pos = json.find(needle);
-  if (pos == std::string::npos) return fallback;
-  pos = json.find(':', pos + needle.size());
-  if (pos == std::string::npos) return fallback;
-  pos++;
-  while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t' ||
-                               json[pos] == '\r' || json[pos] == '\n')) {
-    pos++;
-  }
-  size_t end = pos;
-  while (end < json.size() &&
-         ((json[end] >= '0' && json[end] <= '9') || json[end] == '-')) {
-    end++;
-  }
-  if (end > pos) {
-    int32_t val = 0;
-    if (ParseIntFromStr(json.substr(pos, end - pos), &val)) {
-      return val;
-    }
-  }
-  return fallback;
-}
-
-std::string ExtractJsonObjectSlice(const std::string& json,
-                                   const std::string& key) {
-  std::string needle = "\"" + key + "\"";
-  size_t pos = json.find(needle);
-  if (pos == std::string::npos) return {};
-  pos = json.find('{', pos + needle.size());
-  if (pos == std::string::npos) return {};
-  int depth = 0;
-  for (size_t i = pos; i < json.size(); ++i) {
-    if (json[i] == '{') {
-      depth++;
-    } else if (json[i] == '}') {
-      depth--;
-      if (depth == 0) {
-        return json.substr(pos, i - pos + 1);
-      }
-    }
-  }
-  return {};
-}
-
-bool ApplyLatencyPresetFromJson(const std::string& json,
-                                const std::string& preset_name,
-                                StreamingDiarizerInfo& info) {
-  if (preset_name.empty()) return false;
-  const std::string presets = ExtractJsonObjectSlice(json, "latency_presets");
-  if (presets.empty()) return false;
-  const std::string preset = ExtractJsonObjectSlice(presets, preset_name);
-  if (preset.empty()) return false;
-  info.chunk_len = ExtractJsonInt(preset, "chunk_len", info.chunk_len);
-  info.right_context =
-      ExtractJsonInt(preset, "right_context", info.right_context);
-  info.fifo_len = ExtractJsonInt(preset, "fifo_len", info.fifo_len);
-  info.spkcache_len =
-      ExtractJsonInt(preset, "spkcache_len", info.spkcache_len);
-  return true;
+void ReadJsonGeometry(const so::JsonValue& object, StreamingDiarizerInfo& info) {
+  if (const auto* chunk = object.find("chunk_len")) chunk->readInt(info.chunk_len);
+  if (const auto* context = object.find("right_context")) context->readInt(info.right_context);
+  if (const auto* fifo = object.find("fifo_len")) fifo->readInt(info.fifo_len);
+  if (const auto* cache = object.find("spkcache_len")) cache->readInt(info.spkcache_len);
 }
 
 void DownsamplePredsToEncoderRate(const float* highres, int32_t encoder_frames,
@@ -267,42 +211,28 @@ Status SortformerStreamingModel::LoadMetadata(const std::string& model_path,
   info_.hop_length = 160;
   info_.pred_upsample = 1;
 
-  std::string json;
-
   // 1. Try reading external metadata.json if provided
   if (!metadata_path.empty()) {
     std::ifstream f(metadata_path);
     if (f.is_open()) {
       std::stringstream ss;
       ss << f.rdbuf();
-      json = ss.str();
-      info_.chunk_len = ExtractJsonInt(json, "chunk_len", info_.chunk_len);
-      info_.right_context =
-          ExtractJsonInt(json, "right_context", info_.right_context);
-      info_.fifo_len = ExtractJsonInt(json, "fifo_len", info_.fifo_len);
-      info_.spkcache_len =
-          ExtractJsonInt(json, "spkcache_len", info_.spkcache_len);
-      info_.max_speakers =
-          ExtractJsonInt(json, "max_speakers", info_.max_speakers);
-      info_.sample_rate =
-          ExtractJsonInt(json, "sample_rate", info_.sample_rate);
-      info_.feature_dim =
-          ExtractJsonInt(json, "feature_dim", info_.feature_dim);
-      info_.subsampling =
-          ExtractJsonInt(json, "subsampling", info_.subsampling);
-      info_.pred_upsample =
-          ExtractJsonInt(json, "pred_upsample", info_.pred_upsample);
-      if (info_.pred_upsample <= 0) {
-        info_.pred_upsample = 1;
-      }
+      const auto parsed = so::ParseJson(ss.str());
+      if (parsed.ok && parsed.value.isObject()) {
+        const auto& metadata = parsed.value;
+        ReadJsonGeometry(metadata, info_);
+        if (const auto* speakers = metadata.find("max_speakers")) speakers->readInt(info_.max_speakers);
+        if (const auto* rate = metadata.find("sample_rate")) rate->readInt(info_.sample_rate);
+        if (const auto* dim = metadata.find("feature_dim")) dim->readInt(info_.feature_dim);
+        if (const auto* sub = metadata.find("subsampling")) sub->readInt(info_.subsampling);
+        if (const auto* up = metadata.find("pred_upsample")) up->readInt(info_.pred_upsample);
+        if (info_.pred_upsample <= 0) info_.pred_upsample = 1;
 
-      std::string preset = config_.latency_preset;
-      if (preset.empty()) {
-        // Keep flat top-level geometry unless caller asks for a named preset.
-        preset.clear();
-      }
-      if (!preset.empty()) {
-        ApplyLatencyPresetFromJson(json, preset, info_);
+        if (!config_.latency_preset.empty()) {
+          const auto* presets = metadata.find("latency_presets");
+          const auto* preset = presets ? presets->find(config_.latency_preset) : nullptr;
+          if (preset && preset->isObject()) ReadJsonGeometry(*preset, info_);
+        }
       }
       return Status::Ok();
     }

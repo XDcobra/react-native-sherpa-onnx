@@ -5,9 +5,15 @@
 #include "VideoTypes.h"
 #include "preview/PreviewPlayer.h"
 
+namespace so {
+struct JsonValue;
+}
+
 namespace sherpa_onnx {
 namespace video {
 namespace preview {
+
+inline constexpr int kPreviewOptionsMaxJsonDepth = 32;
 
 /** Whether the buffer's sound can play: off on request, absent, undecodable or a track. */
 AudioDecision DecidePreviewAudio(const VideoBufferInfo& info, bool off);
@@ -19,6 +25,9 @@ AudioDecision DecidePreviewAudio(const VideoBufferInfo& info, bool off);
  * are ignored; malformed JSON gives the defaults.
  */
 PreviewPlayerOptions ParsePreviewCreateOptions(const std::string& json,
+                                               const VideoBufferInfo& info);
+
+PreviewPlayerOptions ParsePreviewCreateOptions(const so::JsonValue& options,
                                                const VideoBufferInfo& info);
 
 }  // namespace preview

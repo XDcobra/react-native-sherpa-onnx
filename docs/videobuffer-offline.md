@@ -288,6 +288,8 @@ What `dynamicRange: 'keepHdr'` can write on this device. Call it before offering
 | `hlgEncoder` / `pqEncoder` | The HEVC encoder that export would use (they can differ); `''` when the format is not possible. |
 | `reason` | Why a format is not possible. |
 
+HDR support reasons and video export report strings preserve control characters through JSON escaping.
+
 An Android encoder that declares 10-bit HEVC but writes 8 bits is found by the export, which then fails with `VIDEO_HDR_EXPORT_UNSUPPORTED`; from then on `getHdrExportSupport()` and the export leave that encoder out for the rest of the app's run.
 
 #### `getMaxConcurrentVideoDecoders(stream?)` / `getVideoDecoderBudget(stream?)`

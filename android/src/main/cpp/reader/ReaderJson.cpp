@@ -1,3 +1,4 @@
+#include "../common/SoJsonEscape.h"
 #include "ReaderJson.h"
 
 #include "ReaderSentences.h"
@@ -9,47 +10,20 @@
 namespace sherpa_onnx {
 namespace reader {
 
-std::string JsonEscape(const std::string& s) {
-  std::string out;
-  out.reserve(s.size() + 2);
-  out.push_back('"');
-  for (unsigned char c : s) {
-    switch (c) {
-      case '"': out += "\\\""; break;
-      case '\\': out += "\\\\"; break;
-      case '\n': out += "\\n"; break;
-      case '\r': out += "\\r"; break;
-      case '\t': out += "\\t"; break;
-      case '\b': out += "\\b"; break;
-      case '\f': out += "\\f"; break;
-      default:
-        if (c < 0x20) {
-          char buf[8];
-          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-          out += buf;
-        } else {
-          out.push_back(static_cast<char>(c));
-        }
-    }
-  }
-  out.push_back('"');
-  return out;
-}
-
 namespace {
 
 void Field(std::string* out, const char* key, const std::string& value, bool* first) {
   if (!*first) out->push_back(',');
   *first = false;
-  *out += JsonEscape(key);
+  *out += so::SoJsonString(key);
   out->push_back(':');
-  *out += JsonEscape(value);
+  *out += so::SoJsonString(value);
 }
 
 void Field(std::string* out, const char* key, long long value, bool* first) {
   if (!*first) out->push_back(',');
   *first = false;
-  *out += JsonEscape(key);
+  *out += so::SoJsonString(key);
   out->push_back(':');
   *out += std::to_string(value);
 }
@@ -57,7 +31,7 @@ void Field(std::string* out, const char* key, long long value, bool* first) {
 void FieldBool(std::string* out, const char* key, bool value, bool* first) {
   if (!*first) out->push_back(',');
   *first = false;
-  *out += JsonEscape(key);
+  *out += so::SoJsonString(key);
   *out += value ? ":true" : ":false";
 }
 
@@ -210,9 +184,9 @@ std::string TocJson(const ReaderSnapshot& snap) {
   auto entry = [&](const std::string& title, int level, int block) {
     if (any) out.push_back(',');
     any = true;
-    out += "{\"title\":" + JsonEscape(title) + ",\"level\":" + std::to_string(level) +
-           ",\"sectionId\":" + JsonEscape(snap.sections[snap.blocks[block].section].id) +
-           ",\"blockId\":" + JsonEscape(snap.blocks[block].id) + "}";
+    out += "{\"title\":" + so::SoJsonString(title) + ",\"level\":" + std::to_string(level) +
+           ",\"sectionId\":" + so::SoJsonString(snap.sections[snap.blocks[block].section].id) +
+           ",\"blockId\":" + so::SoJsonString(snap.blocks[block].id) + "}";
   };
   if (!snap.toc.empty()) {
     for (const auto& e : snap.toc) {
@@ -232,8 +206,8 @@ std::string TocJson(const ReaderSnapshot& snap) {
 namespace {
 
 std::string LocatorJson(const ReaderSnapshot& snap, int block, int offset) {
-  return "{\"sectionId\":" + JsonEscape(snap.sections[snap.blocks[block].section].id) +
-         ",\"blockId\":" + JsonEscape(snap.blocks[block].id) +
+  return "{\"sectionId\":" + so::SoJsonString(snap.sections[snap.blocks[block].section].id) +
+         ",\"blockId\":" + so::SoJsonString(snap.blocks[block].id) +
          ",\"offset\":" + std::to_string(offset) + "}";
 }
 
@@ -278,7 +252,7 @@ std::string SliceJson(const ReaderSnapshot& snap, const ReaderTextSlice& slice,
   const ReaderSliceEntry& last = slice.entries.back();
   const int a = snap.BlockIndex(first.blockId);
   const int z = snap.BlockIndex(last.blockId);
-  return "{\"bufferId\":" + JsonEscape(bufferId) + ",\"length\":" + std::to_string(slice.length) +
+  return "{\"bufferId\":" + so::SoJsonString(bufferId) + ",\"length\":" + std::to_string(slice.length) +
          ",\"from\":" + LocatorJson(snap, a, first.blockOffset) +
          ",\"to\":" + LocatorJson(snap, z, last.blockOffset + last.length) + "}";
 }
@@ -297,7 +271,7 @@ bool SentencesJson(const ReaderSnapshot& snap, const std::vector<std::string>& b
     for (size_t i = 0; i < sents.size(); ++i) {
       if (!first) out += ',';
       first = false;
-      out += "{\"blockId\":" + JsonEscape(id) + ",\"index\":" + std::to_string(i) +
+      out += "{\"blockId\":" + so::SoJsonString(id) + ",\"index\":" + std::to_string(i) +
              ",\"utf16Start\":" + std::to_string(sents[i].start) + ",\"utf16End\":" +
              std::to_string(sents[i].end) + "}";
     }

@@ -1,3 +1,4 @@
+#include "../../common/SoJson.h"
 #include <jni.h>
 #include "jni/jni_coded.h"
 #include "jni/jni_utf8.h"
@@ -156,12 +157,9 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateOfflineFromSamp
                                       &errCode, &errMsg)) {
     return nullptr;
   }
-  // Return bufferId only — parse from json roughly
-  auto pos = json.find("\"bufferId\":\"");
-  if (pos == std::string::npos) return nullptr;
-  pos += 12;
-  auto end = json.find('"', pos);
-  return utf8ToJstring(env, json.substr(pos, end - pos));
+  const auto parsed = so::ParseJson(json);
+  const auto* id = parsed.ok ? parsed.value.find("bufferId") : nullptr;
+  return id && id->isString() ? utf8ToJstring(env, id->string) : nullptr;
 }
 
 JNIEXPORT jstring JNICALL

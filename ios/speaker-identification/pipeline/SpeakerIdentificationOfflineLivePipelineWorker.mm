@@ -1,3 +1,4 @@
+#include "common/SoJsonEscape.h"
 #include "SpeakerIdentificationOfflineLivePipelineWorker.h"
 #include "ort/ProviderError.h"
 
@@ -14,15 +15,7 @@ std::string BuildSidPayloadJson(const std::string &speakerNameOrEmpty) {
   if (speakerNameOrEmpty.empty()) {
     return "{\"source\":\"sid\",\"speakerName\":null}";
   }
-  std::string escaped;
-  escaped.reserve(speakerNameOrEmpty.size());
-  for (char c : speakerNameOrEmpty) {
-    if (c == '\\' || c == '"') {
-      escaped.push_back('\\');
-    }
-    escaped.push_back(c);
-  }
-  return std::string("{\"source\":\"sid\",\"speakerName\":\"") + escaped + "\"}";
+  return "{\"source\":\"sid\",\"speakerName\":" + so::SoJsonString(speakerNameOrEmpty) + "}";
 }
 
 }  // namespace

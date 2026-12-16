@@ -1,45 +1,21 @@
-/**
- * DB postprocess for doctr/OnnxTR det output.
- * Sigmoid on logits + threshold + dilate + CC + unclip.
- * Maps boxes from fixed det input size (e.g. 1024×1024) back to source image coords.
- */
 #pragma once
 
-#include <vector>
+#include "../OcrDetPostprocess.h"
 
-namespace sherpa_onnx {
-namespace ocr {
-namespace doctr {
+namespace sherpa_onnx::ocr::doctr {
 
-struct DetBox {
-  float quad[8] = {};  // tl,tr,br,bl in source image coords
-  float score = 0.f;
-};
+using ::sherpa_onnx::ocr::DetBox;
+using ::sherpa_onnx::ocr::SortDetBoxesReadingOrder;
 
-/**
- * DB postprocess for doctr.
- * @param logits  Raw det output (NOT sigmoid'd); shape [H, W].
- * @param pred_h  Height of det output map.
- * @param pred_w  Width of det output map.
- * @param src_w   Original source image width.
- * @param src_h   Original source image height.
- * @param box_thresh       Binary threshold on sigmoid output.
- * @param box_score_thresh  Min mean-score for a CC to produce a box.
- * @param unclip_ratio     Expansion ratio for boxes.
- */
-std::vector<DetBox> DoctrDbPostprocess(
-    const float* logits,
-    int pred_h,
-    int pred_w,
-    int src_w,
-    int src_h,
-    float box_thresh,
-    float box_score_thresh,
-    float unclip_ratio);
+/** Convert the model's logits to source image boxes. */
+inline std::vector<DetBox> DoctrDbPostprocess(
+    const float* pred, int pred_h, int pred_w, int src_w, int src_h,
+    float box_thresh, float box_score_thresh, float unclip_ratio) {
+  if (pred_h <= 0 || pred_w <= 0) return {};
+  const OcrDetScale mapping{src_w, src_h, static_cast<float>(src_w) / pred_w,
+                            static_cast<float>(src_h) / pred_h, false};
+  return OcrDetPostprocess(pred, pred_h, pred_w, mapping, true,
+                           box_thresh, box_score_thresh, unclip_ratio);
+}
 
-/** Sort boxes top-to-bottom, then left-to-right. */
-void SortDetBoxesReadingOrder(std::vector<DetBox>& boxes);
-
-}  // namespace doctr
-}  // namespace ocr
-}  // namespace sherpa_onnx
+}  // namespace sherpa_onnx::ocr::doctr

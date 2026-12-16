@@ -1,3 +1,4 @@
+#include "../common/SoJsonEscape.h"
 #include "ort/ProviderProbe.h"
 #include "ort/QnnRuntime.h"
 
@@ -83,29 +84,6 @@ bool PlacementUnknownForTesting() {
 double TestOffset() {
   std::lock_guard<std::mutex> lock(OffsetMutex());
   return OffsetStorage();
-}
-
-std::string JsonString(const std::string& text) {
-  const std::string valid = ValidUtf8(text);
-  std::string out = "\"";
-  for (const unsigned char c : valid) {
-    switch (c) {
-      case '"': out += "\\\""; break;
-      case '\\': out += "\\\\"; break;
-      case '\n': out += "\\n"; break;
-      case '\r': out += "\\r"; break;
-      case '\t': out += "\\t"; break;
-      default:
-        if (c < 0x20) {
-          char buf[8];
-          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-          out += buf;
-        } else {
-          out += static_cast<char>(c);
-        }
-    }
-  }
-  return out + "\"";
 }
 
 bool HasProvider(const std::string& ep) {
@@ -497,8 +475,8 @@ std::string ProviderProbeResult::ToJson() const {
   std::string out = std::string("{\"providerCompiled\":") + (provider_compiled ? "true" : "false") +
                     ",\"hasAccelerator\":" + (has_accelerator ? "true" : "false") +
                     ",\"canInit\":" + (can_init ? "true" : "false");
-  if (!reason.empty()) out += ",\"reason\":" + JsonString(reason);
-  if (!message.empty()) out += ",\"message\":" + JsonString(message);
+  if (!reason.empty()) out += ",\"reason\":" + so::SoJsonString(reason);
+  if (!message.empty()) out += ",\"message\":" + so::SoJsonString(message);
   return out + "}";
 }
 

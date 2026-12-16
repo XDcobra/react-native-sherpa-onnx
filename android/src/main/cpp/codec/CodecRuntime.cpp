@@ -1,3 +1,4 @@
+#include "../common/SoJsonEscape.h"
 #include "codec/CodecRuntime.h"
 
 #include <sstream>
@@ -139,9 +140,9 @@ std::string CodecRuntime::InfoJson() const {
     const auto& p = providers[i];
     if (i) os << ",";
     os << "{\"media\":\"" << MediaName(p.media) << "\",\"direction\":\""
-       << DirectionName(p.dir) << "\",\"codec\":\"" << EscapeJson(p.codec)
+       << DirectionName(p.dir) << "\",\"codec\":\"" << so::SoJsonEscape(p.codec)
        << "\",\"tier\":\"" << TierName(p.tier) << "\",\"origin\":\""
-       << OriginName(p.origin) << "\",\"provider\":\"" << EscapeJson(p.name)
+       << OriginName(p.origin) << "\",\"provider\":\"" << so::SoJsonEscape(p.name)
        << "\",\"available\":" << (p.available ? "true" : "false");
     if (!p.available) {
       os << ",\"reason\":\"" << ReasonName(p.unavailableReason) << "\"";

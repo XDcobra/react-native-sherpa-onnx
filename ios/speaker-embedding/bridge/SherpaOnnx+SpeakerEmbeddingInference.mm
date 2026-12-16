@@ -1,5 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
+#include "common/SoJsonEscape.h"
 #include "SoLifecycleGuard.h"
 #import <React/RCTLog.h>
 
@@ -825,9 +826,8 @@ std::vector<float> NSArrayToFloatVector(NSArray *arr) {
 
         SegRecord r = span;
         if (!speakerName.empty()) {
-          NSString *nsSpeaker = [NSString stringWithUTF8String:speakerName.c_str()];
-          NSString *escaped = [nsSpeaker stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
-          r.payloadJson = std::string("{\"source\":\"sid\",\"speakerName\":\"") + [escaped UTF8String] + "\"}";
+          r.payloadJson = "{\"source\":\"sid\",\"speakerName\":\"" +
+                          so::SoJsonEscape(speakerName, so::JsonUtf8::ReplaceInvalidSequence) + "\"}";
         } else {
           r.payloadJson = "{\"source\":\"sid\"}";
         }

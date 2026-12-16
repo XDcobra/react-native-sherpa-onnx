@@ -14,7 +14,10 @@ set(AUDIO_CONVERSION_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/audio_conversion")
 set(MODEL_DETECT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni/model_detect")
 set(JNI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/jni")
 
+set(SO_JSON_SOURCE "${JNI_DIR}/../common/SoJson.cpp")
+
 set(PRODUCTION_SOURCES
+  "${SO_JSON_SOURCE}"
   "${MODEL_DETECT_DIR}/common/sherpa-onnx-model-detect-helper.cpp"
   "${MODEL_DETECT_DIR}/common/sherpa-onnx-model-detect-unified.cpp"
   "${MODEL_DETECT_DIR}/common/sherpa-onnx-model-path-fill.cpp"
@@ -520,6 +523,7 @@ else()
 endif()
 
 add_executable(diarization_core_test
+  "${SO_JSON_SOURCE}"
   "${DIARIZATION_TEST_DIR}/diarization_core_test.cpp"
   "${DIARIZATION_TEST_DIR}/clean_speech_clustering_test.cpp"
   "${DIARIZATION_TEST_DIR}/sortformer_fbank_test.cpp"
@@ -801,6 +805,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
 
   set(ALIGNMENT_CPP "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/sherpa_onnx_ctc_alignment.cpp")
   add_executable(ctc_alignment_host_test
+    "${SO_JSON_SOURCE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/alignment/ctc_alignment_host_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/alignment-options.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/apply_ort_provider_host_test.cpp"
@@ -863,6 +868,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
   # --- OCR PpocrBackend host tests (unit + real ppocrv6-tiny golden) ---
   set(OCR_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ocr")
   set(OCR_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ocr")
+  set(SO_BPE_SOURCE "${OCR_CPP_ROOT}/../common/SoBpeTokenizer.cpp")
   set(OCR_CONTEXT_SOURCE "${OCR_CPP_ROOT}/OcrRecognizeContext.cpp")
   set(OCR_ORT_ENV_SOURCE "${OCR_CPP_ROOT}/OcrOrtEnv.cpp")
   set(NEMOTRON_PARSE_SOURCES
@@ -890,6 +896,8 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${OCR_CPP_ROOT}/OcrCrop.cpp"
   )
   add_executable(ppocr_host_test
+    "${SO_JSON_SOURCE}"
+    "${SO_BPE_SOURCE}"
     "${OCR_TEST_DIR}/ppocr_host_test.cpp"
     "${OCR_TEST_DIR}/ocr_pdf_pages_host_test.cpp"
     "${OCR_TEST_DIR}/ocr_reader_pages_host_test.cpp"
@@ -913,11 +921,10 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     ${PADDLEOCR_VL_SOURCES}
     "${OCR_CPP_ROOT}/ppocr/PpocrBackend.cpp"
     "${OCR_CPP_ROOT}/ppocr/PpocrCtcDecoder.cpp"
-    "${OCR_CPP_ROOT}/ppocr/PpocrDbPostprocess.cpp"
+    "${OCR_CPP_ROOT}/OcrDetPostprocess.cpp"
+    "${OCR_CPP_ROOT}/OcrImageOps.cpp"
     "${OCR_CPP_ROOT}/ppocr/PpocrImageOps.cpp"
     "${OCR_CPP_ROOT}/doctr/DoctrBackend.cpp"
-    "${OCR_CPP_ROOT}/doctr/DoctrDbPostprocess.cpp"
-    "${OCR_CPP_ROOT}/doctr/DoctrImageOps.cpp"
     "${OCR_CPP_ROOT}/doctr/DoctrManifest.cpp"
     "${OCR_CPP_ROOT}/doctr/DoctrRecDecode.cpp"
     "${OCR_CPP_ROOT}/OcrTextUtils.cpp"
@@ -1014,6 +1021,8 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
 
   # --- OCR DoctrBackend host tests (unit + real doctr-mobile golden) ---
   add_executable(doctr_host_test
+    "${SO_JSON_SOURCE}"
+    "${SO_BPE_SOURCE}"
     "${OCR_TEST_DIR}/doctr_host_test.cpp"
     "${OCR_TEST_DIR}/ocr_test_image.cpp"
     ${OCR_CONTEXT_SOURCE}
@@ -1022,11 +1031,10 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     ${PADDLEOCR_VL_SOURCES}
     "${OCR_CPP_ROOT}/ppocr/PpocrBackend.cpp"
     "${OCR_CPP_ROOT}/ppocr/PpocrCtcDecoder.cpp"
-    "${OCR_CPP_ROOT}/ppocr/PpocrDbPostprocess.cpp"
+    "${OCR_CPP_ROOT}/OcrDetPostprocess.cpp"
+    "${OCR_CPP_ROOT}/OcrImageOps.cpp"
     "${OCR_CPP_ROOT}/ppocr/PpocrImageOps.cpp"
     "${OCR_CPP_ROOT}/doctr/DoctrBackend.cpp"
-    "${OCR_CPP_ROOT}/doctr/DoctrDbPostprocess.cpp"
-    "${OCR_CPP_ROOT}/doctr/DoctrImageOps.cpp"
     "${OCR_CPP_ROOT}/doctr/DoctrManifest.cpp"
     "${OCR_CPP_ROOT}/doctr/DoctrRecDecode.cpp"
     "${OCR_CPP_ROOT}/OcrTextUtils.cpp"
@@ -1080,6 +1088,8 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
 
   # --- OCR DocVlmBackend host tests (unit + granite-docling smoke) ---
   add_executable(doc_vlm_host_test
+    "${SO_JSON_SOURCE}"
+    "${SO_BPE_SOURCE}"
     "${OCR_TEST_DIR}/doc_vlm_host_test.cpp"
     "${OCR_TEST_DIR}/ocr_test_image.cpp"
     ${OCR_CONTEXT_SOURCE}
@@ -1095,6 +1105,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${OCR_CPP_ROOT}/doc_vlm/DocVlmTokenizer.cpp"
     "${OCR_CPP_ROOT}/OcrGeometry.cpp"
     "${OCR_CPP_ROOT}/markup/OcrOtsl.cpp"
+    "${OCR_CPP_ROOT}/markup/OcrTable.cpp"
     "${OCR_CPP_ROOT}/markup/OcrElementKind.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp"
@@ -1137,6 +1148,8 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
   message(STATUS "OCR doc_vlm_host_test enabled (ORT lib: ${_ORT_HOST_LIBDIR})")
 
   add_executable(nemotron_parse_host_test
+    "${SO_JSON_SOURCE}"
+    "${SO_BPE_SOURCE}"
     "${OCR_TEST_DIR}/nemotron_parse_host_test.cpp"
     "${OCR_TEST_DIR}/ocr_test_image.cpp"
     ${OCR_CONTEXT_SOURCE}
@@ -1188,6 +1201,8 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
   message(STATUS "OCR nemotron_parse_host_test enabled (ORT lib: ${_ORT_HOST_LIBDIR})")
 
   add_executable(paddleocr_vl_host_test
+    "${SO_JSON_SOURCE}"
+    "${SO_BPE_SOURCE}"
     "${OCR_TEST_DIR}/paddleocr_vl_host_test.cpp"
     "${OCR_TEST_DIR}/ocr_test_image.cpp"
     ${OCR_CONTEXT_SOURCE}
@@ -1420,7 +1435,7 @@ set(TEXTBUFFER_HOST_SOURCES
 if(APPLE)
   list(APPEND TEXTBUFFER_HOST_SOURCES "${TEXTBUFFER_IOS_ROOT}/TxtJetsamCaps.mm")
 endif()
-add_executable(textbuffer_host_test ${TEXTBUFFER_HOST_SOURCES})
+add_executable(textbuffer_host_test ${TEXTBUFFER_HOST_SOURCES} "${SO_JSON_SOURCE}")
 target_include_directories(textbuffer_host_test PRIVATE
   "${TEXTBUFFER_CPP_ROOT}"
 )
@@ -1463,6 +1478,7 @@ endif()
 find_package(ZLIB REQUIRED)
 add_executable(segmentbuffer_host_test
   "${SEGMENTBUFFER_TEST_DIR}/segmentbuffer_registry_test.cpp"
+  "${SO_JSON_SOURCE}"
   "${SEGMENTBUFFER_CPP_ROOT}/SegJson.cpp"
   "${SEGMENTBUFFER_CPP_ROOT}/SegPayloadValidate.cpp"
   "${SEGMENTBUFFER_CPP_ROOT}/SegmentRegistry.cpp"
@@ -1483,6 +1499,7 @@ set(TEXTBUFFER_CPP_ROOT_SEG "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/
 add_executable(segengine_host_test
   "${SEGMENTBUFFER_TEST_DIR}/segengine_registry_test.cpp"
   "${SEGMENTBUFFER_CPP_ROOT}/SegEngine.cpp"
+  "${SO_JSON_SOURCE}"
   "${SEGMENTBUFFER_CPP_ROOT}/SegJson.cpp"
   "${SEGMENTBUFFER_CPP_ROOT}/SegPayloadValidate.cpp"
   "${SEGMENTBUFFER_CPP_ROOT}/SegmentRegistry.cpp"
@@ -1535,6 +1552,7 @@ add_executable(bufaccess_host_test
   "${WAV_HEADER_SOURCE}"
   "${AUDIOBUFFER_CPP_ROOT_SEG}/PaResample.cpp"
   "${TEXTBUFFER_CPP_ROOT_SEG}/TextRegistry.cpp"
+  "${SO_JSON_SOURCE}"
   "${SEGMENTBUFFER_CPP_ROOT}/SegJson.cpp"
   "${SEGMENTBUFFER_CPP_ROOT}/SegPayloadValidate.cpp"
   "${SEGMENTBUFFER_CPP_ROOT}/SegmentRegistry.cpp"
@@ -1719,6 +1737,7 @@ endif()
 # document extractor for fixture-based tests.
 set(READER_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
 add_executable(reader_host_test
+  "${SO_JSON_SOURCE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/reader/reader_host_test.cpp"
   "${READER_CPP_ROOT}/reader/ReaderTextHash.cpp"
   "${READER_CPP_ROOT}/reader/ReaderRegistry.cpp"
@@ -1929,7 +1948,7 @@ set(COMPOSE_SOURCES
   "${VIDEO_CPP_ROOT}/compose/DecoderBudget.cpp"
   "${VIDEO_CPP_ROOT}/compose/ImageDecode.cpp"
   "${VIDEO_CPP_ROOT}/compose/CompositionSpec.cpp"
-  "${VIDEO_CPP_ROOT}/compose/text/MiniJson.cpp"
+  "${SO_JSON_SOURCE}"
   "${VIDEO_CPP_ROOT}/compose/text/TextSpec.cpp"
   "${VIDEO_CPP_ROOT}/compose/text/TextRuns.cpp"
   "${VIDEO_CPP_ROOT}/compose/text/TextAtlas.cpp"
@@ -2420,7 +2439,7 @@ if(APPLE)
   add_executable(compose_text_host_test
     "${COMPOSE_TEST_DIR}/compose_text_apple_test.mm"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/videobuffer/compose/CoreTextRasterizer.mm"
-    "${VIDEO_CPP_ROOT}/compose/text/MiniJson.cpp"
+    "${SO_JSON_SOURCE}"
     "${VIDEO_CPP_ROOT}/compose/text/TextSpec.cpp"
     "${VIDEO_CPP_ROOT}/compose/text/TextRuns.cpp"
   )
