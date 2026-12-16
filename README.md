@@ -115,6 +115,7 @@ Full step-by-step: [Download manager – Setup (iOS & Android)](docs/download-ma
   - [Video to Text Comparison App](#video-to-text-comparison-app)
 - [Contributing](#contributing)
 - [License](#license)
+- [Built with SubQ Savant](#built-with-subq-savant)
 
 ## Bundled sherpa-onnx version
 
@@ -349,6 +350,20 @@ https://softwarecenter.qualcomm.com/
 ### Responsibility
 
 By using this SDK, you are responsible for complying with all third-party licenses included in this project.
+
+## Built with SubQ Savant
+
+We review this SDK with [SubQ Savant](https://subq.ai), a reasoning model with a context window of several million tokens. That lets one request hold the TypeScript API, the Android and iOS bridges and the shared C++ core together, so it finds bugs where these layers disagree.
+
+### How we use it
+
+- **Whole-SDK analysis.** We pack the source files of one slice of the SDK into a single request of about 2.4 million tokens. Savant reports bugs, duplicated logic and platform differences with file references.
+- **Reviews of large change sets.** Savant reads a full branch diff with its plan in one request (up to about 1.5 million tokens), in addition to our regular code review.
+- **Verification.** We check every finding against the code before changing anything.
+
+### Results so far
+
+Two whole-SDK analyses produced 36 findings that held up after verification. The fixes are part of the 1.0 work on the `refactor/refactor-before-release-1-0` branch.
 
 ---
 
