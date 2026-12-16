@@ -1,15 +1,10 @@
 import { reportProgress } from '../pipeline/operationProgress';
 import { DownloadTaskErrorCode } from './sources/errors';
 import { sdkError } from '../sdkError';
-import {
-  DocumentDirectoryPath,
-  exists,
-  readDir,
-  stat,
-} from '@dr.pogodin/react-native-fs';
+import { exists, getFSInfo, readDir, stat } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { removeFileTree } from './removeFileTree';
-import { ACTIVE_TEMP_DIR_TOKEN, getSourceModelsBaseDir } from './paths';
+import { ACTIVE_TEMP_DIR_TOKEN, getModelSourceDir } from './paths';
 import type { ModelCategory } from './types';
 
 export type ValidationError =
@@ -53,7 +48,7 @@ export async function removeModelTempDirs(
   sourceId: string
 ): Promise<void> {
   try {
-    const baseDir = getSourceModelsBaseDir(category, sourceId);
+    const baseDir = getModelSourceDir(category, modelId, sourceId);
     if (!(await exists(baseDir))) {
       return;
     }
@@ -304,44 +299,37 @@ export async function resolveActualModelDir(
   }
 }
 
-export async function getAvailableDiskSpace(): Promise<number> {
+export async function getAvailableDiskSpace(): Promise<number | undefined> {
   try {
-    const dirExists = await exists(DocumentDirectoryPath);
-    if (dirExists) {
-      return 10 * 1024 * 1024 * 1024;
-    }
+    // Model and lexicon downloads both live under DocumentDirectoryPath.
+    const { freeSpace } = await getFSInfo();
+    if (Number.isFinite(freeSpace) && freeSpace >= 0) return freeSpace;
+    console.warn('Skipping disk space check, invalid free space', freeSpace);
   } catch (error) {
-    console.warn('Failed to check disk space:', error);
+    console.warn('Skipping disk space check, filesystem query failed', error);
   }
-
-  return 10 * 1024 * 1024 * 1024;
+  return undefined;
 }
 
 export async function checkDiskSpace(
   requiredBytes: number
 ): Promise<ValidationResult> {
-  try {
-    const available = await getAvailableDiskSpace();
-    const buffer = requiredBytes * 0.2;
-    const totalRequired = requiredBytes + buffer;
+  const available = await getAvailableDiskSpace();
+  if (available === undefined) return new ValidationResult(true);
 
-    if (available < totalRequired) {
-      const availableGB = (available / (1024 * 1024 * 1024)).toFixed(2);
-      const requiredGB = (totalRequired / (1024 * 1024 * 1024)).toFixed(2);
+  const buffer = requiredBytes * 0.2;
+  const totalRequired = requiredBytes + buffer;
 
-      return new ValidationResult(
-        false,
-        'DOWNLOAD_DISK_SPACE_INSUFFICIENT',
-        `Insufficient disk space. Available: ${availableGB}GB, Required: ${requiredGB}GB`
-      );
-    }
+  if (available < totalRequired) {
+    const availableGB = (available / (1024 * 1024 * 1024)).toFixed(2);
+    const requiredGB = (totalRequired / (1024 * 1024 * 1024)).toFixed(2);
 
-    return new ValidationResult(true);
-  } catch (error) {
     return new ValidationResult(
       false,
       'DOWNLOAD_DISK_SPACE_INSUFFICIENT',
-      `Failed to check disk space: ${String(error)}`
+      `Insufficient disk space. Available: ${availableGB}GB, Required: ${requiredGB}GB`
     );
   }
+
+  return new ValidationResult(true);
 }

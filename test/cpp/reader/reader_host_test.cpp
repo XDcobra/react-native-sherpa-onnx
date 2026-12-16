@@ -1,3 +1,4 @@
+#include "DocHtmlText.h"
 #include "DocumentExtractor.h"
 #include "PdfFeatureGuard.h"
 #include "PdfTextLayerExtractor.h"
@@ -769,6 +770,36 @@ TEST(ReaderOcrText, AttachRejectsOtherBuffersAndPlainText) {
 }
 
 // ---- Text slices for reading aloud ----------------------------------------
+
+TEST(ReaderTextSlice, MalformedPrefixKeepsHtmlStyleAndReaderOffsetsAligned) {
+  // An isolated Latin-1 byte before a styled run, then a second block.
+  const std::string text = "\xe9le😀海";
+  std::vector<uint8_t> flags(text.size(), 1);
+  flags[0] = 0;
+  const auto runs = sherpa_onnx::document::StyleRunsFromByteFlags(text, flags);
+  ASSERT_EQ(runs.size(), 1u);
+  EXPECT_EQ(runs[0].start, 1);
+  EXPECT_EQ(runs[0].end, 6);
+  ReaderSnapshot snap;
+  snap.blocks.resize(2);
+  auto& first = snap.blocks[0];
+  auto& second = snap.blocks[1];
+  first.utf16Start = 0;
+  first.utf16End = sherpa_onnx::document::Utf16LengthOfUtf8(text);
+  second.utf16Start = first.utf16End + 2;
+  second.utf16End = second.utf16Start + 1;
+  std::vector<ReaderBlock*> blocks{&first, &second};
+  ResolveByteRanges(std::make_shared<const std::string>(text + "\n\n尾"), &blocks);
+  EXPECT_EQ(snap.BlockText(0), text);
+  EXPECT_EQ(snap.BlockText(1), "尾");
+  ReaderTextSlice slice;
+  ASSERT_TRUE(BuildTextSlice(snap, 0, runs[0].start, 0, 0, &slice));
+  EXPECT_EQ(slice.text, "le😀海");
+  EXPECT_EQ(slice.length, runs[0].end - runs[0].start);
+  ASSERT_TRUE(BuildTextSlice(snap, 0, 4, 0, 0, &slice));  // Inside the emoji.
+  EXPECT_EQ(slice.text, "海");
+  EXPECT_EQ(slice.entries.front().blockOffset, 5);
+}
 
 TEST(ReaderTextSlice, FromAnOffsetAcrossBlocksAndBack) {
   const std::string id = CreateDoc("structure.epub");

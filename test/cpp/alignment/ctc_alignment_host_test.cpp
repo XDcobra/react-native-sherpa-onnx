@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <memory>
 #include <new>
 #include <regex>
@@ -36,12 +37,45 @@ namespace fs = std::filesystem;
 
 #include "onnxruntime/core/session/onnxruntime_c_api.h"
 #include "alignment-engine.h"
+#include "alignment-options.h"
 #include "init/SoEngineRegistry.h"
 #include "sherpa_onnx_alignment_engine.hpp"
 #include "sherpa_onnx_ctc_alignment.hpp"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/OomInjection.h"
 #include "ort/ProviderLadder.h"
+
+TEST(AlignmentOptions, SampleCountsClampBeforeConversion) {
+  using sherpaonnx::alignment::SanitizeSampleCount;
+  EXPECT_EQ(SanitizeSampleCount(-2.0), 0);
+  EXPECT_EQ(SanitizeSampleCount(5.9), 5);
+  EXPECT_EQ(SanitizeSampleCount(3e9), std::numeric_limits<int32_t>::max());
+  EXPECT_EQ(SanitizeSampleCount(std::numeric_limits<double>::infinity()), 0);
+  EXPECT_EQ(SanitizeSampleCount(std::numeric_limits<double>::quiet_NaN()), 0);
+}
+
+TEST(AlignmentOptions, PcmBoundsAreCheckedBeforeConversion) {
+  using sherpaonnx::alignment::ValidatePcmSlice;
+  constexpr auto max = std::numeric_limits<int32_t>::max();
+  EXPECT_EQ(ValidatePcmSlice("off_audio", max - 1.0, 1.0), max);
+  EXPECT_THROW(ValidatePcmSlice("off_audio", max, 1), SoCodedError);
+  EXPECT_THROW(ValidatePcmSlice("off_audio", 0, 3e9), SoCodedError);
+  EXPECT_THROW(ValidatePcmSlice("off_audio", 1.25, 2), SoCodedError);
+  EXPECT_THROW(ValidatePcmSlice("off_audio", 0, 0), SoCodedError);
+  EXPECT_THROW(ValidatePcmSlice("off_audio", -1, 2), SoCodedError);
+  EXPECT_THROW(ValidatePcmSlice("off_audio", std::numeric_limits<double>::quiet_NaN(), 2), SoCodedError);
+}
+
+TEST(AlignmentOptions, ModeAndGranularityNormalizeTheSameKeywords) {
+  using sherpaonnx::alignment::NormalizeAlignmentGranularity;
+  using sherpaonnx::alignment::NormalizeAlignmentMode;
+  EXPECT_EQ(NormalizeAlignmentMode("  EstiMated\t"), "estimated");
+  EXPECT_EQ(NormalizeAlignmentMode("VaD"), "vad");
+  EXPECT_EQ(NormalizeAlignmentGranularity("  "), "sentence");
+  EXPECT_EQ(NormalizeAlignmentGranularity("CHAracter"), "character");
+  EXPECT_THROW(NormalizeAlignmentMode("automatic"), std::invalid_argument);
+  EXPECT_THROW(NormalizeAlignmentGranularity("line"), std::invalid_argument);
+}
 
 namespace {
 
@@ -295,6 +329,11 @@ TEST(CtcAlignmentCore, PipelineWithTinyLinearModel) {
 
   ASSERT_FALSE(result.chars.empty());
   ASSERT_FALSE(result.words.empty());
+  EXPECT_GT(result.blank_ratio, 0.0);
+  EXPECT_LT(result.blank_ratio, 1.0);
+  const auto forced = sherpa_onnx::alignment::AlignAccurateForcedCtcFromPcm(
+      *session, "A", samples.data(), samples.size(), 16000, "word", "");
+  EXPECT_DOUBLE_EQ(forced.diagnostics.ctc_blank_ratio, result.blank_ratio);
   for (const auto& w : result.words) {
     EXPECT_GE(w.start_s, 0.0);
     EXPECT_GE(w.end_s, w.start_s);

@@ -3,9 +3,11 @@
  */
 
 #include "alignment/AlignmentJsValue.h"
+#include "alignment/AlignmentOfflineInput.h"
+#include "alignment/alignment-options.h"
 #include <jni.h>
 
-#include <cstring>
+#include <algorithm>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -55,7 +57,7 @@ std::vector<int32_t> JIntArrayToVector(JNIEnv* env, jintArray array) {
     return {};
   }
   const jsize n = env->GetArrayLength(array);
-  if (n <= 0) {
+  if (env->ExceptionCheck() || n <= 0) {
     return {};
   }
   std::vector<jint> tmp(static_cast<size_t>(n));
@@ -67,6 +69,35 @@ std::vector<int32_t> JIntArrayToVector(JNIEnv* env, jintArray array) {
     out.push_back(static_cast<int32_t>(v));
   }
   return out;
+}
+
+// Match the iOS PCM option error without changing inference failures.
+std::string NormalizePcmGranularity(const std::string& raw) {
+  try {
+    return sherpaonnx::alignment::NormalizeAlignmentGranularity(raw);
+  } catch (const std::invalid_argument& e) {
+    throw SoCodedError("ALIGNMENT_NATIVE_UNKNOWN", e.what());
+  }
+}
+
+std::vector<int32_t> ReadSampleCounts(JNIEnv* env, jdoubleArray array) {
+  using namespace sherpaonnx::alignment;
+  if (array == nullptr) {
+    throw SoCodedError("ALIGNMENT_CHUNKS_MISSING", kMissingSegmentSampleCounts);
+  }
+  const jsize size = env->GetArrayLength(array);
+  if (env->ExceptionCheck() || size <= 0) return {};
+  std::vector<int32_t> counts;
+  counts.reserve(static_cast<size_t>(size));
+  jdouble values[128];
+  for (jsize offset = 0; offset < size;) {
+    const jsize count = std::min<jsize>(128, size - offset);
+    env->GetDoubleArrayRegion(array, offset, count, values);
+    if (env->ExceptionCheck()) return {};
+    for (jsize i = 0; i < count; ++i) counts.push_back(SanitizeSampleCount(values[i]));
+    offset += count;
+  }
+  return counts;
 }
 
 // The one crossing of a failed alignment run: NativeCodedException with code and message apart.
@@ -93,22 +124,17 @@ void ThrowAlignmentFailure(JNIEnv* env, const char* fallbackCode, const std::str
   sherpaonnx::JniThrowCoded(env, provider.empty() ? fallbackCode : provider.c_str(), message);
 }
 
-// The audio input of a run (common/OfflineRunCodes.h): the codes of every module. A slice of the
-// buffer that holds no samples lies outside it (ALIGNMENT_ANCHOR_OUT_OF_RANGE, as on iOS); the
-// whole buffer being empty is ALIGNMENT_BUFFER_EMPTY.
-void AcquireAlignAudio(JNIEnv* env, jstring bufferId, jint startSample, jint endSampleExclusive,
-                       PaOfflineSampleView* view) {
+void AcquireAlignAudio(JNIEnv* env, jstring bufferId, bool wholeBuffer, double start,
+                       double count, jint sampleRate, PaOfflineSampleView* view) {
+  using namespace sherpaonnx::alignment;
   const auto id = JStringToUtf8(env, bufferId);
   if (env->ExceptionCheck()) return;
-  const SoError err = so_acquire_offline_input(so_offline_run::kAlignment, id,
-                                               static_cast<int>(startSample),
-                                               static_cast<int>(endSampleExclusive), view);
-  if (!err) return;
-  if (startSample >= 0 && std::strcmp(err.code, so_offline_run::kAlignment.bufferEmpty) == 0) {
-    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE",
-                       "failed to resolve pcm slice from offline buffer.");
+  const int end = wholeBuffer ? -1 : ValidatePcmSlice(id, start, count);
+  const SoError err = AcquireAlignmentAudio(id, wholeBuffer ? -1 : static_cast<int>(start), end, view);
+  if (err) throw SoCodedError(err);
+  if (sampleRate > 0 && view->sampleRate != sampleRate) {
+    throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "sampleRate mismatch for pcm slice.");
   }
-  throw SoCodedError(err);
 }
 
 std::string ResolveAlignText(JNIEnv* env, jstring jText, jstring jTextBufferId) {
@@ -157,13 +183,44 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeInitialize(
       });
 }
 
-// Throws coded ALIGNMENT_INVALID_ARGUMENT / ALIGNMENT_INSTANCE_NOT_FOUND when the id has no usable
-// engine (the instance first, before a run reads its buffers), so the check and the answer are
-// one call.
-JNIEXPORT void JNICALL
+// The existing instance check also prepares the options for Kotlin's offline dispatch.
+JNIEXPORT jobjectArray JNICALL
 Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeCheckInstance(
-    JNIEnv* env, jclass /* clazz */, jstring instanceId) {
-  AcquireOrThrow(env, instanceId);
+    JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring mode, jstring granularity) {
+  auto lease = AcquireOrThrow(env, instanceId);
+  if (!lease || mode == nullptr) return nullptr;
+  try {
+    const auto rawMode = JStringToUtf8(env, mode);
+    if (env->ExceptionCheck()) return nullptr;
+    const auto rawGranularity = JStringToUtf8(env, granularity);
+    if (env->ExceptionCheck()) return nullptr;
+    std::string normalizedMode;
+    std::string normalizedGranularity;
+    std::string optionError;
+    try {
+      normalizedMode = sherpaonnx::alignment::NormalizeAlignmentMode(rawMode);
+      normalizedGranularity = sherpaonnx::alignment::NormalizeAlignmentGranularity(rawGranularity);
+    } catch (const std::invalid_argument& e) {
+      // Kotlin reports the option error after checking the buffers, as on iOS.
+      optionError = e.what();
+    }
+    auto stringClass = env->FindClass("java/lang/String");
+    if (stringClass == nullptr) return nullptr;
+    auto result = env->NewObjectArray(3, stringClass, nullptr);
+    if (result == nullptr) return nullptr;
+    const std::string* fields[] = {&normalizedMode, &normalizedGranularity, &optionError};
+    for (jsize i = 0; i < 3; ++i) {
+      auto value = env->NewStringUTF(fields[i]->c_str());
+      if (value == nullptr) return nullptr;
+      env->SetObjectArrayElement(result, i, value);
+      env->DeleteLocalRef(value);
+      if (env->ExceptionCheck()) return nullptr;
+    }
+    return result;
+  } catch (const std::bad_alloc&) {
+    sherpaonnx::JniThrowCoded(env, kAlignmentCodes.outOfMemory, "alignment options out of memory");
+    return nullptr;
+  }
 }
 
 // Destroy, deferred-free: the id is gone at once (a new use is ALIGNMENT_INSTANCE_NOT_FOUND), the
@@ -182,10 +239,58 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeShutdownAll
   sherpaonnx::JniShutdownAll(ALIGNMENT_JNI_TAG, g_alignment);
 }
 
+// VAD anchors live in the platform segment registry. Convert the whole mapped batch once,
+// keeping anchor indices private and counting only the records that will be written.
+JNIEXPORT jobject JNICALL
+Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeVadAlignmentResult(
+    JNIEnv* env, jclass, jstring jOutputId, jstring jGranularity, jobjectArray groups, jintArray mappedCounts) {
+  return sherpaonnx::JniResult(env, "Alignment", [&]() -> so::Value {
+    using so::Value;
+    const auto id = JStringToUtf8(env, jOutputId);
+    if (env->ExceptionCheck()) return {};
+    const auto granularity = JStringToUtf8(env, jGranularity);
+    if (env->ExceptionCheck()) return {};
+    const auto counts = JIntArrayToVector(env, mappedCounts);
+    if (env->ExceptionCheck()) return {};
+    const auto n = env->GetArrayLength(groups);
+    if (env->ExceptionCheck()) return {};
+    if (counts.size() != static_cast<size_t>(n)) throw std::invalid_argument("VAD anchor count mismatch");
+    size_t units = 0;
+    size_t unmapped = 0;
+    for (const auto count : counts) {
+      if (count < 0) throw std::invalid_argument("Invalid VAD mapped unit count");
+      units += count;
+      if (!count) ++unmapped;
+    }
+    auto rows = Value::MakeArray();
+    rows.Reserve(counts.size() - unmapped);
+    for (jsize i = 0; i < n; ++i) {
+      if (!counts[i]) continue;
+      auto group = static_cast<jstring>(env->GetObjectArrayElement(groups, i));
+      if (env->ExceptionCheck() || !group) {
+        if (group) env->DeleteLocalRef(group);
+        throw std::runtime_error("Missing VAD text group");
+      }
+      auto text = JStringToUtf8(env, group);
+      env->DeleteLocalRef(group);
+      if (env->ExceptionCheck()) return {};
+      if (text.empty()) continue;
+      auto row = Value::MakeMap();
+      row.Set("anchorIndex", Value::Int(i));
+      row.Set("payload", sherpaonnx::BuildVadAlignmentSegmentJsValue(
+          text, granularity, units, counts.size(), counts[i], unmapped));
+      rows.Push(std::move(row));
+    }
+    auto out = sherpaonnx::BuildAlignmentWrittenJsValue(id, rows.AsArray().size());
+    out.Set("segmentsToWrite", std::move(rows));
+    return out;
+  });
+}
+
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignProportional(
     JNIEnv* env, jclass /* clazz */, jstring jInstanceId, jstring jText, jint jTotalSamples, jint jSampleRate,
-    jstring jGranularity, jstring jTextBufferId) {
+    jstring jGranularity, jstring jTextBufferId, jstring jOutputId) {
   // The instance first (blank id, no usable engine: coded), under a lease for the whole run (the
   // engine may have no model: proportional needs none).
   AlignmentLease engine = AcquireOrThrow(env, jInstanceId);
@@ -200,7 +305,11 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignPropor
         static_cast<int32_t>(jTotalSamples),
         static_cast<int32_t>(jSampleRate),
         granularity);
-    return sherpaonnx::JniResult(env, [&] { return sherpaonnx::BuildAlignmentResultValue(result); });
+    const auto outputId = JStringToUtf8(env, jOutputId);
+    if (env->ExceptionCheck()) return nullptr;
+    return sherpaonnx::JniResult(env, [&] {
+      return sherpaonnx::BuildAlignmentResultValue(result, outputId, granularity, "proportional");
+    });
   } catch (const std::bad_alloc&) {
     sherpaonnx::JniThrowCoded(env, "ALIGNMENT_OUT_OF_MEMORY", "proportional alignment out of memory");
     return nullptr;
@@ -218,8 +327,8 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignPropor
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignEstimated(
-    JNIEnv* env, jclass /* clazz */, jstring jInstanceId, jstring jText, jintArray jSegmentSampleCounts,
-    jint jSampleRate, jstring jGranularity, jstring jTextBufferId) {
+    JNIEnv* env, jclass /* clazz */, jstring jInstanceId, jstring jText, jdoubleArray jSegmentSampleCounts,
+    jdouble jSampleRate, jstring jGranularity, jstring jTextBufferId, jstring jOutputId) {
   AlignmentLease engine = AcquireOrThrow(env, jInstanceId);
   if (!engine) return nullptr;
   try {
@@ -227,15 +336,19 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignEstima
     if (env->ExceptionCheck()) return nullptr;
     const std::string granularity = JStringToUtf8(env, jGranularity);
     if (env->ExceptionCheck()) return nullptr;
-    const std::vector<int32_t> counts = JIntArrayToVector(env, jSegmentSampleCounts);
+    const std::vector<int32_t> counts = ReadSampleCounts(env, jSegmentSampleCounts);
     if (env->ExceptionCheck()) return nullptr;
 
     auto result = sherpa_onnx::alignment::AlignEstimated(
         text,
         counts,
-        static_cast<int32_t>(jSampleRate),
+        sherpaonnx::alignment::SanitizeSampleCount(jSampleRate),
         granularity);
-    return sherpaonnx::JniResult(env, [&] { return sherpaonnx::BuildAlignmentResultValue(result); });
+    const auto outputId = JStringToUtf8(env, jOutputId);
+    if (env->ExceptionCheck()) return nullptr;
+    return sherpaonnx::JniResult(env, [&] {
+      return sherpaonnx::BuildAlignmentResultValue(result, outputId, granularity, "estimated");
+    });
   } catch (const std::bad_alloc&) {
     sherpaonnx::JniThrowCoded(env, "ALIGNMENT_OUT_OF_MEMORY", "estimated alignment out of memory");
     return nullptr;
@@ -253,8 +366,9 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignEstima
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccurateFromBuffer(
-    JNIEnv* env, jclass /* clazz */, jstring jInstanceId, jstring jText, jstring jBufferId, jint jStartSample,
-    jint jEndSampleExclusive, jint jSampleRate, jstring jGranularity, jstring jTextBufferId) {
+    JNIEnv* env, jclass /* clazz */, jstring jInstanceId, jstring jText, jstring jBufferId,
+    jboolean jWholeBuffer, jdouble jStartSample, jdouble jSampleCount, jint jSampleRate,
+    jstring jGranularity, jstring jTextBufferId, jstring jOutputId) {
   // One lease for the whole run: the model check, the buffer reads and the align call.
   AlignmentLease engine = AcquireOrThrow(env, jInstanceId);
   if (!engine) return nullptr;
@@ -264,22 +378,25 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     }
     // ALIGNMENT_MODEL_MISSING when the engine was created without a model.
     auto& session = engine->RequireSession();
-    const std::string granularity = JStringToUtf8(env, jGranularity);
+    const auto rawGranularity = JStringToUtf8(env, jGranularity);
     if (env->ExceptionCheck()) return nullptr;
+    const auto granularity = jWholeBuffer ? rawGranularity :
+        NormalizePcmGranularity(rawGranularity);
 
     // The audio first, then the text (the one order of the offline runs).
     PaOfflineSampleView view;
-    AcquireAlignAudio(env, jBufferId, jStartSample, jEndSampleExclusive, &view);
+    AcquireAlignAudio(env, jBufferId, jWholeBuffer, jStartSample, jSampleCount, jSampleRate, &view);
     if (env->ExceptionCheck()) return nullptr;
     const std::string text = ResolveAlignText(env, jText, jTextBufferId);
     if (env->ExceptionCheck()) return nullptr;
-    if (jSampleRate > 0 && view.sampleRate != static_cast<int>(jSampleRate)) {
-      throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "sampleRate mismatch for pcm slice.");
-    }
 
     auto result = sherpa_onnx::alignment::AlignAccurateFromPcm(
         session, text, view.data, view.count, view.sampleRate, granularity);
-    return sherpaonnx::JniResult(env, [&] { return sherpaonnx::BuildAlignmentResultValue(result); });
+    const auto outputId = JStringToUtf8(env, jOutputId);
+    if (env->ExceptionCheck()) return nullptr;
+    return sherpaonnx::JniResult(env, [&] {
+      return sherpaonnx::BuildAlignmentResultValue(result, outputId, granularity, "accurate");
+    });
   } catch (const std::bad_alloc&) {
     // Nothing is allocated in here; the exception follows after the chain.
   } catch (const SoCodedError& e) {
@@ -299,7 +416,7 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccurateForcedCtcFromBuffer(
     JNIEnv* env, jclass /* clazz */, jstring jInstanceId, jstring jWindowText, jstring jBufferId,
-    jint jStartSample, jint jEndSampleExclusive, jint jSampleRate, jstring jGranularity, jstring jLanguage) {
+    jdouble jStartSample, jdouble jSampleCount, jint jSampleRate, jstring jGranularity, jstring jLanguage) {
   AlignmentLease engine = AcquireOrThrow(env, jInstanceId);
   if (!engine) return nullptr;
   try {
@@ -309,17 +426,16 @@ Java_com_sherpaonnx_alignment_facade_SherpaOnnxAlignmentHelper_nativeAlignAccura
     auto& session = engine->RequireSession();
     const std::string windowText = JStringToUtf8(env, jWindowText);
     if (env->ExceptionCheck()) return nullptr;
-    const std::string granularity = JStringToUtf8(env, jGranularity);
+    const auto rawGranularity = JStringToUtf8(env, jGranularity);
     if (env->ExceptionCheck()) return nullptr;
+    auto granularity = NormalizePcmGranularity(rawGranularity);
+    if (granularity == "character") granularity = "word";
     const std::string language = JStringToUtf8(env, jLanguage);
     if (env->ExceptionCheck()) return nullptr;
 
     PaOfflineSampleView view;
-    AcquireAlignAudio(env, jBufferId, jStartSample, jEndSampleExclusive, &view);
+    AcquireAlignAudio(env, jBufferId, false, jStartSample, jSampleCount, jSampleRate, &view);
     if (env->ExceptionCheck()) return nullptr;
-    if (jSampleRate > 0 && view.sampleRate != static_cast<int>(jSampleRate)) {
-      throw SoCodedError("ALIGNMENT_ANCHOR_OUT_OF_RANGE", "sampleRate mismatch for pcm slice.");
-    }
 
     auto result = sherpa_onnx::alignment::AlignAccurateForcedCtcFromPcm(
         session, windowText, view.data, view.count, view.sampleRate, granularity, language);

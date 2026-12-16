@@ -9,7 +9,7 @@
 #include "options/TtsGenerationOptionsHelpers.h"
 #include "SoOptionMap.h"
 #include "sherpa-onnx-tts-engine-wrapper.h"
-#include "sherpa-onnx-tts-generate-error.h"
+#include "tts/TtsResultJsValue.h"
 #include "sherpa-onnx-tts-generation-options.h"
 #include "AudioRegistry.h"
 #include "OfflineRunCodes.h"
@@ -58,11 +58,9 @@ static void RejectTtsGenerateError(RCTPromiseRejectBlock reject,
         reject(kOfflineOomCode, kOfflineTtsOomMessage, nil);
         return;
     }
-    NSString *message = audio.errorMessage.empty()
-        ? nil
-        : [NSString stringWithUTF8String:audio.errorMessage.c_str()];
-    SherpaRejectRun(reject, @"TTS_GENERATE_FAILED", audio.errorCode,
-                    message ?: @"TTS generated empty audio", executionProvider);
+    const auto failure = sherpaonnx::TtsGenerationFailure(audio);
+    SherpaRejectRun(reject, @"TTS_GENERATE_FAILED", failure.code,
+                    NSStringFromUtf8(failure.message), executionProvider);
 }
 
 /**
@@ -325,7 +323,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
                     streamCb,
                     &finalAudio);
             }
-            if (ok && !finalAudio.samples.empty() && finalAudio.sampleRate > 0) {
+            if (ok && sherpaonnx::HasGeneratedAudio(finalAudio)) {
                 result = std::move(finalAudio);
             } else {
                 if (isCancelled()) {
@@ -353,7 +351,7 @@ static dispatch_queue_t TtsSynthesisQueue() {
             reject(kTtsCancelledCode, @"TTS synthesis was cancelled", nil);
             return;
         }
-        if (result.samples.empty() || result.sampleRate == 0) {
+        if (!sherpaonnx::HasGeneratedAudio(result)) {
             RejectTtsGenerateError(reject, result, wrapper->executionProvider());
             return;
         }

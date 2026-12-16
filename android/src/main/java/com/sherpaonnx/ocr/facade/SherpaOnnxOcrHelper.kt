@@ -1,5 +1,6 @@
 package com.sherpaonnx.ocr.facade
 
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
@@ -99,6 +100,10 @@ class SherpaOnnxOcrHelper(
           return
         }
       promise.resolve(JniWritables.soValueMap(raw, OcrErrorCodes.DETECT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OcrErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(OcrErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(TAG, "detectOcrModel failed", e)
       promise.reject(OcrErrorCodes.DETECT_FAILED, e.message, e)
@@ -158,6 +163,10 @@ class SherpaOnnxOcrHelper(
       out.putBoolean("supportsCrop", (result["supportsCrop"] as? Boolean) ?: true)
       out.putBoolean("producesElements", (result["producesElements"] as? Boolean) ?: false)
       promise.resolve(out)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OcrErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(OcrErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(TAG, "initializeOcr failed", e)
       promise.reject(OcrErrorCodes.INIT_FAILED, "OCR init failed: ${e.message}", e)
@@ -349,6 +358,10 @@ class SherpaOnnxOcrHelper(
     } catch (e: NativeCodedException) {
       Log.e(TAG, "ocrRecognize result conversion failed", e)
       promise.reject(e.code, e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(OcrErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(OcrErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(TAG, "ocrRecognize failed", e)
       promise.reject(OcrErrorCodes.RECOGNIZE_FAILED, e.message, e)

@@ -7,11 +7,13 @@
 #include "jni/audiobuffer/pinned_live.h"
 #include "common/OfflineRunCodes.h"
 
+#include <mutex>
 #include <string>
 #include <vector>
 
 namespace {
 
+std::mutex gAudioCallbackInitMutex;
 JavaVM *gAudioVm = nullptr;
 jclass gAudioNativeClass = nullptr;
 jmethodID gFramesAppendedMid = nullptr;
@@ -116,15 +118,22 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeInit(JNIEnv *env, jcl
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeInstallFramesAppendedSink(JNIEnv *env,
                                                                                     jclass cls) {
+  std::lock_guard<std::mutex> lock(gAudioCallbackInitMutex);
   if (gAudioNativeClass != nullptr) return;
-  env->GetJavaVM(&gAudioVm);
-  gAudioNativeClass = static_cast<jclass>(env->NewGlobalRef(cls));
-  gFramesAppendedMid = env->GetStaticMethodID(gAudioNativeClass, "onNativeFramesAppended",
-                                              "(Ljava/lang/String;IIIIIJ)V");
-  if (gFramesAppendedMid == nullptr) {
+  JavaVM *vm = nullptr;
+  if (env->GetJavaVM(&vm) != JNI_OK || vm == nullptr) return;
+  const jmethodID method = env->GetStaticMethodID(cls, "onNativeFramesAppended",
+                                                 "(Ljava/lang/String;IIIIIJ)V");
+  if (method == nullptr) {
     if (env->ExceptionCheck()) env->ExceptionClear();
     return;
   }
+  const auto globalClass = static_cast<jclass>(env->NewGlobalRef(cls));
+  if (globalClass == nullptr) return;
+  // The sink mutex publishes these values to event producers. They stay fixed after registration.
+  gAudioVm = vm;
+  gFramesAppendedMid = method;
+  gAudioNativeClass = globalClass;
   pa_set_live_frames_appended_sink(ForwardFramesAppended);
 }
 
@@ -178,7 +187,7 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateLive(
   return utf8ToJstring(env, id);
 }
 
-// The two float appends answer a jlong: (samples put into the buffer << 1) | (1 when the append
+// The Kotlin appends answer a jlong: (samples put into the buffer << 1) | (1 when the append
 // went through completely). The count is the exact one of this call, also for an append that
 // ended early (a cancel, a finalize or a release between two ring-sized parts), so concurrent
 // producers never see each other's samples in it.
@@ -266,28 +275,29 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLiveWa
   return packAppendResult(ok, written);
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT jlong JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendInt16SamplesToLive(
     JNIEnv *env, jclass, jstring bufferId, jshortArray samples, jint sampleRate) {
   // Pin short[] via Critical (no GetShortArrayRegion + heap vector).
   // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — Int16 Critical JNI).
-  if (!samples) return JNI_FALSE;
+  if (!samples) return packAppendResult(false, 0);
   const jsize n = env->GetArrayLength(samples);
-  if (n <= 0) return JNI_FALSE;
+  if (n <= 0) return packAppendResult(false, 0);
 
   // Resolve id before critical — no other JNI calls while array is pinned.
   const std::string id = sherpaonnx::JStringToUtf8(env, bufferId);
   jshort *elems = static_cast<jshort *>(env->GetPrimitiveArrayCritical(samples, nullptr));
-  if (!elems) return JNI_FALSE;
+  if (!elems) return packAppendResult(false, 0);
   std::string errCode, errMsg;
   bool ok = false;
+  size_t written = 0;
   {
     CallerSendsAppendEvent callerSends;
     ok = pa_append_int16_samples_to_live(id, reinterpret_cast<const int16_t *>(elems),
-                                         (size_t)n, sampleRate, &errCode, &errMsg);
+                                         (size_t)n, sampleRate, &errCode, &errMsg, &written);
   }
   env->ReleasePrimitiveArrayCritical(samples, elems, JNI_ABORT);
-  return ok ? JNI_TRUE : JNI_FALSE;
+  return packAppendResult(ok, written);
 }
 
 JNIEXPORT jboolean JNICALL

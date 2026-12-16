@@ -1,7 +1,7 @@
 /**
- * Sample/frame <-> microsecond helpers. Samples/frames -> µs floors to whole µs, exactly as the
- * native buffers compute `durationUs` and segment times, so JS-side spans, progress and metadata
- * agree with native to the microsecond. µs -> frames rounds to the nearest frame.
+ * Sample/frame <-> microsecond helpers. Samples/frames -> µs floors to whole µs.
+ * The shared vectors are in test/fixtures/audiobuffer/frames-to-us.json.
+ * µs -> frames rounds to the nearest frame.
  */
 
 /** Whole µs of a sample position (floor). 0 for a non-positive rate. */

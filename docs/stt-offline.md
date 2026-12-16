@@ -10,6 +10,8 @@ For live/real-time recognition, see [Streaming STT](stt-streaming.md).
 
 ## Quick start
 
+Offline STT requires mono PCM. A buffer with more than one channel rejects with `AUDIO_INVALID_ARGUMENT`.
+
 ### `createStt`, `modelOptions`, and `setConfig`
 
 This example skips most buffer ceremony; it shows **how to initialize** the offline engine and **where model-specific knobs live**. Only the `modelOptions.*` block that matches **`modelType`** is applied (e.g. `modelOptions.whisper` is ignored for a paraformer pack).
@@ -248,6 +250,9 @@ console.log(det.success, det.modelType, det.detectedModels, det.paths);
 ### `createStt(options)`
 
 Creates an offline `SttEngine`. Accepts `SttInitializeOptions` (full config) or a bare `FileSource` (auto-detect shorthand). Each engine gets a unique `instanceId`; call **`destroy()`** when done.
+
+The initialization result's `modelType` identifies the selected recognizer family when the
+model directory matches more than one family.
 
 ```ts
 function createStt(options: SttInitializeOptions | FileSource): Promise<SttEngine>;

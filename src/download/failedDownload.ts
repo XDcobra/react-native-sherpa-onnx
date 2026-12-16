@@ -1,10 +1,5 @@
-import {
-  exists,
-  readDir,
-  readFile,
-  writeFile,
-} from '@dr.pogodin/react-native-fs';
-import { getDownloadFailedPath, getSourceModelsBaseDir } from './paths';
+import { exists, readFile, writeFile } from '@dr.pogodin/react-native-fs';
+import { getDownloadFailedPath, listSourceStorageNames } from './paths';
 import {
   type DownloadFailedStep,
   type DownloadResumeFrom,
@@ -102,13 +97,9 @@ export async function listFailedDownloads(
   category: ModelCategory,
   sourceId: string
 ): Promise<FailedDownloadRecord[]> {
-  const baseDir = getSourceModelsBaseDir(category, sourceId);
   let names: string[];
   try {
-    if (!(await exists(baseDir))) {
-      return [];
-    }
-    names = (await readDir(baseDir)).map((entry) => entry.name);
+    names = await listSourceStorageNames(category, sourceId);
   } catch {
     return [];
   }

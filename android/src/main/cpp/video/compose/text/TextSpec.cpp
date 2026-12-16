@@ -1,3 +1,4 @@
+#include "../../../common/Utf8.h"
 #include "compose/text/TextSpec.h"
 
 #include <algorithm>
@@ -239,45 +240,23 @@ Status ReadWords(const JsonValue& arr, size_t i, TextSpec* spec) {
 bool Utf8ToUtf16(const std::string& in, std::u16string* out) {
   out->clear();
   size_t i = 0;
-  const size_t n = in.size();
-  while (i < n) {
-    const unsigned char c = static_cast<unsigned char>(in[i]);
-    uint32_t cp = 0;
-    int extra = 0;
-    if (c < 0x80) {
-      cp = c;
-    } else if ((c >> 5) == 0x6) {
-      cp = c & 0x1F;
-      extra = 1;
-    } else if ((c >> 4) == 0xE) {
-      cp = c & 0x0F;
-      extra = 2;
-    } else if ((c >> 3) == 0x1E) {
-      cp = c & 0x07;
-      extra = 3;
-    } else {
-      return false;
-    }
-    if (extra > 0 && i + static_cast<size_t>(extra) > n - 1) return false;
-    for (int k = 1; k <= extra; ++k) {
-      const unsigned char cc = static_cast<unsigned char>(in[i + static_cast<size_t>(k)]);
-      if ((cc >> 6) != 0x2) return false;
-      cp = (cp << 6) | (cc & 0x3F);
-    }
-    i += static_cast<size_t>(extra) + 1;
-    // Java's modified UTF-8 (GetStringUTFChars) writes a supplementary character
-    // as two 3-byte surrogates: accepted as the UTF-16 code units they are.
-    if (cp > 0x10FFFF || (cp >= 0xD800 && cp < 0xE000 && extra != 2)) return false;
-    if (cp >= 0xD800 && cp < 0xE000) {
-      out->push_back(static_cast<char16_t>(cp));
+  while (i < in.size()) {
+    char32_t cp;
+    if (sherpaonnx::Utf8DecodeOne(in, i, cp)) {
+      sherpaonnx::Utf16Append(*out, cp);
       continue;
     }
-    if (cp >= 0x10000) {
-      cp -= 0x10000;
-      out->push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
-      out->push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
+    // This parser also accepts Java modified UTF-8 (encoded NUL and surrogate units).
+    const auto* p = reinterpret_cast<const unsigned char*>(in.data() + i);
+    const size_t left = in.size() - i;
+    if (left >= 2 && p[0] == 0xc0 && p[1] == 0x80) {
+      out->push_back(0);
+      i += 2;
+    } else if (left >= 3 && p[0] == 0xed && (p[1] & 0xe0) == 0xa0 && (p[2] & 0xc0) == 0x80) {
+      out->push_back(static_cast<char16_t>(0xd000 | ((p[1] & 0x3f) << 6) | (p[2] & 0x3f)));
+      i += 3;
     } else {
-      out->push_back(static_cast<char16_t>(cp));
+      return false;
     }
   }
   return true;

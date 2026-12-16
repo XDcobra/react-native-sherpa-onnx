@@ -1,5 +1,6 @@
 #include "sherpa-onnx-punctuation-init.h"
 
+#include "init/SoInitErrors.h"
 #include "init/SoInitRequest.h"
 #include "init/SoRequiredPaths.h"
 #include "sherpa-onnx-model-path-fill.h"
@@ -30,27 +31,25 @@ SoInitError ResolveModel(const SoInitRequest& envelope, PunctuationModelKind exp
   const bool autoType = !envelope.modelType.has_value() || model_kinds::IsAutoModelType(*envelope.modelType);
   const std::string expectedName = PunctuationModelKindToString(expected);
   if (!autoType && ParsePunctuationModelType(*envelope.modelType) != expected) {
-    return SoInitError::Invalid("modelType", "option 'modelType' must be " + expectedName + (custom ? "" : " (or auto)"));
+    return so_init::BadModelType(expectedName, !custom);
   }
 
   ResolvedModel resolved;
   if (custom) {
     if (autoType) {
-      return SoInitError::Invalid("modelType", "a custom init needs a concrete modelType: " + expectedName);
+      return so_init::CustomNeedsConcreteType(expectedName);
     }
-    if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
+    if (envelope.modelPaths.empty()) return so_init::CustomNeedsPaths();
     FillPunctuationModelPathsFromStringMap(envelope.modelPaths, resolved.paths);
     const PunctuationValidationResult validation = ValidatePunctuationPaths(expected, resolved.paths, "modelPaths");
     if (!validation.ok) return SoInitError::Invalid("modelPaths", validation.error);
     resolved.detectedModels.push_back({expectedName, "custom"});
   } else {
-    if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
+    if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     const PunctuationDetectResult detect =
         DetectPunctuationModel(envelope.modelDir, std::nullopt, expectedName, envelope.quantization.value_or(""));
     if (!detect.ok) {
-      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                             detect.error.empty() ? "no " + expectedName + " punctuation model detected in " + *envelope.modelDir
-                                                  : detect.error);
+      return so_init::DetectFailed(*envelope.modelDir, detect.error, expectedName + " punctuation model");
     }
     // The online engine needs the streaming layout; the offline one a CT-Transformer.
     if (detect.selectedKind != expected ||

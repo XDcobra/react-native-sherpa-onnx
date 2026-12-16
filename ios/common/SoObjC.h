@@ -10,22 +10,13 @@
 #import <Foundation/Foundation.h>
 
 #include <cstring>
+#include <exception>
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 
 #include "jni/utf8_lenient.h"  // JNI-free; the same lenient UTF-16 -> UTF-8 as Android's JStringToUtf8
-
-/**
- * True for the "auto" sentinel of a `modelType` input: nil, empty, or "auto" in any case with
- * surrounding whitespace. The native detect functions read the sentinel the same way
- * (model_kinds::IsAutoModelType).
- */
-static inline BOOL SoIsAutoModelType(NSString *value) {
-  NSString *t = [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-  return t.length == 0 || [t caseInsensitiveCompare:@"auto"] == NSOrderedSame;
-}
 
 /**
  * Null-safe std::string -> NSString. Invalid or truncated UTF-8 is converted leniently, each bad
@@ -40,6 +31,22 @@ static inline NSString *NSStringFromUtf8(std::string_view value) {
   const std::u16string units = sherpaonnx::Utf8ToUtf16Lenient(value.data(), value.size());
   return [NSString stringWithCharacters:reinterpret_cast<const unichar *>(units.data())
                                  length:units.size()];
+}
+
+// Called inside @catch (...) after the NSException handler. Objective-C @catch
+// cannot name a C++ type. Keep the native cause when one is available.
+static inline NSString *SoCaughtExceptionMessage(NSString *fallback) noexcept {
+  const auto error = std::current_exception();
+  if (!error) return fallback;
+  try {
+    std::rethrow_exception(error);
+  } catch (const std::exception &e) {
+    const char *message = e.what();
+    if (message && *message) return [NSString stringWithUTF8String:message] ?: fallback;
+  } catch (...) {
+    return fallback;
+  }
+  return fallback;
 }
 
 /**

@@ -1,7 +1,9 @@
 #pragma once
 
+#include <new>
 #include <stdexcept>
 
+#include "jni/jni_native_guard.h"
 #include "jni/jni_so_value.h"
 
 namespace sherpaonnx {
@@ -22,7 +24,13 @@ inline jobject JniInitSuccess(JNIEnv* env, so::Value payload) {
     hasSuccess = true;
   }
   if (!hasSuccess) payload.Set("success", so::Value::Bool(true));
-  jobject result = SoValueToJObject(env, payload);
+  bool oom = false;
+  jobject result = SoValueToJObject(env, payload, nullptr, &oom);
+  if (oom) {
+    JniThrowOutOfMemory(env, "Out of memory converting native init result");
+    // Unwind the load callback too, so the registry discards the candidate.
+    throw std::bad_alloc();
+  }
   if (!result) throw std::runtime_error("Could not convert native init result");
   return result;
 }

@@ -88,8 +88,13 @@ inline jobject JniInitFailure(JNIEnv* env, const SoModuleCodes& codes, const SoI
   out.Set("code", so::Value::String(codes.codeFor(error.kind)));
   if (!error.message.empty()) out.Set("error", so::Value::String(error.message));
   if (!report.empty()) out.Set("providerReport", so::Value::String(report));
-  auto map = SoValueToJObject(env, out);
-  return map ? map : JniInitExceptionResult(env, codes, false);
+  bool oom = false;
+  auto map = SoValueToJObject(env, out, nullptr, &oom);
+  if (oom) {
+    JniThrowOutOfMemory(env, "Out of memory converting native init failure");
+    return nullptr;
+  }
+  return map ? map : JniInitExceptionResult(env, codes, error.kind == SoInitErrorKind::kOutOfMemory);
 }
 
 /**

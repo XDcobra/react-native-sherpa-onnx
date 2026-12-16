@@ -15,13 +15,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-void AppendUniqueSource(std::vector<sherpaonnx::DetectionSource>& out,
-                        sherpaonnx::DetectionSource s) {
-    if (std::find(out.begin(), out.end(), s) == out.end()) {
-        out.push_back(s);
-    }
-}
-
 std::string FindDetOnnx(const std::vector<FileEntry>& files,
                         const std::string& quantization) {
     return FindOnnxByAnyTokenExcluding(
@@ -534,7 +527,7 @@ sherpaonnx::OcrDetectResult DetectOcrModelFromFiles(
         isAuto ? OK::kUnknown : sherpaonnx::ParseOcrModelType(reqRaw);
 
     if (files.empty()) {
-        AppendUniqueSource(result.detectionSources, DS::kNameOnly);
+        AppendUniqueDetectionSource(result.detectionSources, DS::kNameOnly);
         static constexpr const char* kNameOnlyErr =
             "OCR: name-only heuristics cannot validate files; use "
             "directory-backed detection.";
@@ -543,7 +536,7 @@ sherpaonnx::OcrDetectResult DetectOcrModelFromFiles(
                 result.error = "OCR: unknown model type: " + reqRaw;
                 return result;
             }
-            AppendUniqueSource(result.detectionSources, DS::kExplicitModelType);
+            AppendUniqueDetectionSource(result.detectionSources, DS::kExplicitModelType);
             result.selectedKind = requestedExplicit;
             result.detectedModels.push_back(
                 {sherpaonnx::OcrModelKindToString(result.selectedKind), modelDir});
@@ -572,13 +565,13 @@ sherpaonnx::OcrDetectResult DetectOcrModelFromFiles(
                 "(name-only mode).";
             return result;
         }
-        AppendUniqueSource(result.detectionSources, DS::kDirName);
+        AppendUniqueDetectionSource(result.detectionSources, DS::kDirName);
         result.ok = false;
         result.error = kNameOnlyErr;
         return result;
     }
 
-    AppendUniqueSource(result.detectionSources, DS::kFileListing);
+    AppendUniqueDetectionSource(result.detectionSources, DS::kFileListing);
 
     const std::string det = FindDetOnnx(files, quantization);
     const std::string rec = FindRecOnnx(files, quantization);
@@ -630,7 +623,7 @@ sherpaonnx::OcrDetectResult DetectOcrModelFromFiles(
             return result;
         }
         selected = requestedExplicit;
-        AppendUniqueSource(result.detectionSources, DS::kExplicitModelType);
+        AppendUniqueDetectionSource(result.detectionSources, DS::kExplicitModelType);
         if (!LayoutPresent(selected, canNemotronParse, canDocVlm, canPaddleocrVl,
                            canPpocr, canDoctr)) {
             result.error = LayoutMissingError(selected, modelDir);
@@ -652,19 +645,19 @@ sherpaonnx::OcrDetectResult DetectOcrModelFromFiles(
             }
         } else if (canNemotronParse) {
             selected = OK::kNemotronParse;
-            AppendUniqueSource(result.detectionSources, DS::kFallbackOrder);
+            AppendUniqueDetectionSource(result.detectionSources, DS::kFallbackOrder);
         } else if (canDocVlm) {
             selected = OK::kDocVlm;
-            AppendUniqueSource(result.detectionSources, DS::kFallbackOrder);
+            AppendUniqueDetectionSource(result.detectionSources, DS::kFallbackOrder);
         } else if (canPaddleocrVl) {
             selected = OK::kPaddleocrVl;
-            AppendUniqueSource(result.detectionSources, DS::kFallbackOrder);
+            AppendUniqueDetectionSource(result.detectionSources, DS::kFallbackOrder);
         } else if (canPpocr) {
             selected = OK::kPpocr;
-            AppendUniqueSource(result.detectionSources, DS::kFallbackOrder);
+            AppendUniqueDetectionSource(result.detectionSources, DS::kFallbackOrder);
         } else if (canDoctr) {
             selected = OK::kDoctr;
-            AppendUniqueSource(result.detectionSources, DS::kFallbackOrder);
+            AppendUniqueDetectionSource(result.detectionSources, DS::kFallbackOrder);
         } else {
             result.error =
                 "OCR: unrecognized pack layout (need a complete "

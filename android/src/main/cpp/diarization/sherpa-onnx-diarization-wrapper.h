@@ -26,7 +26,6 @@ struct DiarizationInitializeResult {
   /** The core rejected a value of the config (kInvalidOption). */
   bool invalidArgument = false;
   int32_t sampleRate = 0;
-  int32_t embeddingDim = 0;
   /** The execution provider that runs: the bare name of the attempt that created the engine. */
   std::string executionProvider = "cpu";
   /**

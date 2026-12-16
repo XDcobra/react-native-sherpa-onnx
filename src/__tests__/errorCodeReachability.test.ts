@@ -229,7 +229,6 @@ const NATIVE_NON_CODES: Record<string, string> = {
   STORAGE_FILES: 'asset location kind name',
   UNCHECKED_CAST: '@Suppress argument',
   UNUSED_PARAMETER: '@Suppress argument',
-  UTF_8: 'charset name',
   VERY_HIGH: 'quality level name',
   VIDEO_EXPORT_RESTART:
     'internal C++ result that restarts an export attempt; never delivered to a caller',

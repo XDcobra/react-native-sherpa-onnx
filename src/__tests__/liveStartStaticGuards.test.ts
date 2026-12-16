@@ -63,7 +63,7 @@ const ALLOWED: Record<string, Record<string, number>> = {
   [`${J}/vad/facade/SherpaOnnxVadHelper.kt`]: {
     'SegmentPipelineRegistry.getLive(': 1,
   },
-  'ios/alignment/bridge/SherpaOnnx+Alignment.mm': { '_BUFFER_NOT_FOUND"': 5 },
+  'ios/alignment/bridge/SherpaOnnx+Alignment.mm': { '_BUFFER_NOT_FOUND"': 3 },
   'ios/audio/bridge/SherpaOnnx+PipelineAudio.mm': {
     'pa_get_live_entry(': 1,
     'g_pa_live.find(': 6,
@@ -91,7 +91,7 @@ const ALLOWED: Record<string, Record<string, number>> = {
   'ios/kws/bridge/SherpaOnnx+KeywordSpotting.mm': { '_BUFFER_NOT_FOUND"': 2 },
   'ios/pcm/SherpaOnnx+PcmPlayer.mm': { '_BUFFER_NOT_FOUND"': 1 },
   'ios/punctuation/bridge/SherpaOnnx+OfflinePunctuation.mm': {
-    '_BUFFER_NOT_FOUND"': 2,
+    '_BUFFER_NOT_FOUND"': 1,
   },
   'ios/segmentbuffer/bridge/SherpaOnnx+SegmentBuffer.mm': {
     'seg_get_live_entry(': 5,
@@ -114,7 +114,6 @@ const ALLOWED: Record<string, Record<string, number>> = {
   },
   'ios/tts/bridge/SherpaOnnx+TTSBatch.mm': { '_BUFFER_NOT_FOUND"': 4 },
   'ios/tts/bridge/SherpaOnnx+TTSOnline.mm': { '_BUFFER_NOT_FOUND"': 2 },
-  'ios/vad/bridge/SherpaOnnx+VAD.mm': { '_BUFFER_NOT_FOUND"': 1 },
 };
 
 /**

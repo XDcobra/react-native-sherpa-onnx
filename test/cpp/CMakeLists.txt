@@ -286,7 +286,7 @@ if(TARGET PkgConfig::LIBAV)
     "${AUDIO_JNI_DIR}/FfmpegFormatGuard.cpp"
     "${AUDIO_JNI_DIR}/../diagnostic/NativeDiagnostic.cpp"
   )
-  target_include_directories(audio_decode_session_host_test PRIVATE "${AUDIO_JNI_DIR}")
+  target_include_directories(audio_decode_session_host_test PRIVATE "${AUDIO_JNI_DIR}" "${JNI_DIR}/..")
   target_compile_definitions(audio_decode_session_host_test PRIVATE HAVE_FFMPEG=1)
   target_link_libraries(audio_decode_session_host_test PRIVATE PkgConfig::LIBAV ${AUDIO_GTEST_LIBS})
 else()
@@ -301,6 +301,17 @@ add_test(NAME model_detect_test COMMAND $<TARGET_FILE:model_detect_test>)
 set_tests_properties(model_detect_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
+
+# Parse the actual native snapshot at the JS boundary, independent of FFmpeg.
+find_program(SHERPA_HOST_NODE node)
+if(SHERPA_HOST_NODE)
+  add_executable(native_diagnostic_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/diagnostic/native_diagnostic_test.cpp"
+    "${JNI_DIR}/diagnostic/NativeDiagnostic.cpp")
+  target_include_directories(native_diagnostic_test PRIVATE "${JNI_DIR}/diagnostic" "${JNI_DIR}/..")
+  add_test(NAME native_diagnostic_test COMMAND "${SHERPA_HOST_NODE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/diagnostic/check_snapshot.mjs" $<TARGET_FILE:native_diagnostic_test>)
+endif()
 
 # --- PDFium for host tests (pdfium-binaries, same chromium/<N> pin as the app prebuilts) ---
 # ON by default so the PDF text layer, rasterizer, lazy session and the reader PDF paths run
@@ -601,6 +612,13 @@ set_tests_properties(speaker_embedding_core_test PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 
+add_executable(path_inside_test "${CMAKE_CURRENT_SOURCE_DIR}/common/path_inside_test.cpp")
+target_include_directories(path_inside_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
+)
+target_link_libraries(path_inside_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} Threads::Threads)
+add_test(NAME path_inside_test COMMAND $<TARGET_FILE:path_inside_test>)
+
 # The one cancel registry (common/SoCancel.h, header-only).
 add_executable(so_cancel_test "${CMAKE_CURRENT_SOURCE_DIR}/common/so_cancel_test.cpp")
 target_include_directories(so_cancel_test PRIVATE
@@ -733,6 +751,21 @@ else()
 endif()
 if(APPLE)
   enable_language(OBJCXX)
+  # Foundation-only bridge tests. The download uses a local NSURLProtocol,
+  # and the ODR service (unavailable on macOS) is replaced by a request double.
+  add_executable(foreground_download_test download/foreground_download_test.mm)
+  target_include_directories(foreground_download_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/download/stubs" "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/download")
+  target_compile_options(foreground_download_test PRIVATE -fobjc-arc)
+  target_link_libraries(foreground_download_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} "-framework Foundation")
+  add_test(NAME foreground_download_test COMMAND $<TARGET_FILE:foreground_download_test>)
+
+  add_executable(odr_delivery_test assets/odr_delivery_test.mm)
+  target_include_directories(odr_delivery_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/assets/core")
+  target_compile_options(odr_delivery_test PRIVATE -fobjc-arc)
+  target_link_libraries(odr_delivery_test PRIVATE ${SPEAKER_EMBEDDING_GTEST_LIBS} "-framework Foundation")
+  add_test(NAME odr_delivery_test COMMAND $<TARGET_FILE:odr_delivery_test>)
+
   add_executable(so_value_objc_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/so_value/so_value_objc_host_test.mm"
     ${LIVE_EVENT_BUILDER_SOURCES})
@@ -766,6 +799,7 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
   set(ALIGNMENT_CPP "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/sherpa_onnx_ctc_alignment.cpp")
   add_executable(ctc_alignment_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/alignment/ctc_alignment_host_test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/alignment-options.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/apply_ort_provider_host_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/provider_ladder_host_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/provider_probe_host_test.cpp"
@@ -1211,6 +1245,8 @@ add_executable(imagebuffer_host_test
   "${IMAGEBUFFER_TEST_DIR}/imagebuffer_export_test.cpp"
   "${IMAGEBUFFER_TEST_DIR}/imagebuffer_encode_select_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/common/codec_catalog_isolation.cpp"
+)
+add_library(imagebuffer_host_core OBJECT
   "${IMAGE_CPP_ROOT}/ImageMmapThreshold.cpp"
   "${IMAGE_CPP_ROOT}/ImageRegistry.cpp"
   "${IMAGE_CPP_ROOT}/ImageFileLazyBackend.cpp"
@@ -1230,17 +1266,30 @@ add_executable(imagebuffer_host_test
   "${PDF_CPP_ROOT}/PdfPageRasterizer.cpp"
   "${PDF_CPP_ROOT}/PdfLazySession.cpp"
 )
-target_include_directories(imagebuffer_host_test PRIVATE
+target_include_directories(imagebuffer_host_core PUBLIC
   "${IMAGE_CPP_ROOT}"
   "${IMAGE_CPP_ROOT}/decode"
   "${IMAGE_CPP_ROOT}/.."
   "${PDF_CPP_ROOT}"
   "${IMAGEBUFFER_TEST_DIR}"
 )
-target_link_libraries(imagebuffer_host_test PRIVATE ${IMAGEBUFFER_GTEST_LIBS})
+target_link_libraries(imagebuffer_host_test PRIVATE imagebuffer_host_core ${IMAGEBUFFER_GTEST_LIBS})
+if(APPLE)
+  set(IMAGEBUFFER_IOS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/imagebuffer")
+  # This process owns its singleton registry and once flag, independent of catalog fixtures.
+  add_executable(image_registry_init_test
+    "${IMAGEBUFFER_IOS_ROOT}/ImageRegistryInit.mm"
+    "${IMAGEBUFFER_TEST_DIR}/image_registry_init_test.mm")
+  target_include_directories(image_registry_init_test PRIVATE
+    "${IMAGEBUFFER_IOS_ROOT}" "${IMAGEBUFFER_IOS_ROOT}/../common")
+  target_compile_options(image_registry_init_test PRIVATE -fobjc-arc)
+  target_link_libraries(image_registry_init_test PRIVATE imagebuffer_host_core ${IMAGEBUFFER_GTEST_LIBS}
+    "-framework Foundation" "-framework CoreGraphics" "-framework ImageIO")
+  add_test(NAME image_registry_init_test COMMAND $<TARGET_FILE:image_registry_init_test>)
+endif()
 # Threads for ImageRegistry neighbor prefetch (std::thread).
 find_package(Threads REQUIRED)
-target_link_libraries(imagebuffer_host_test PRIVATE Threads::Threads)
+target_link_libraries(imagebuffer_host_core PUBLIC Threads::Threads)
 
 # Optional libwebp for WebP decode tests
 find_package(PkgConfig QUIET)
@@ -1248,8 +1297,8 @@ set(_IMAGEBUFFER_HAS_LIBWEBP OFF)
 if(PkgConfig_FOUND)
   pkg_check_modules(LIBWEBP IMPORTED_TARGET libwebp)
   if(TARGET PkgConfig::LIBWEBP)
-    target_link_libraries(imagebuffer_host_test PRIVATE PkgConfig::LIBWEBP)
-    target_compile_definitions(imagebuffer_host_test PRIVATE HAVE_LIBWEBP=1)
+    target_link_libraries(imagebuffer_host_core PUBLIC PkgConfig::LIBWEBP)
+    target_compile_definitions(imagebuffer_host_core PUBLIC HAVE_LIBWEBP=1)
     set(_IMAGEBUFFER_HAS_LIBWEBP ON)
   endif()
 endif()
@@ -1260,15 +1309,15 @@ if(NOT _IMAGEBUFFER_HAS_LIBWEBP)
   find_library(LIBWEBP_LIBRARY webp
     HINTS /opt/homebrew/lib /usr/local/lib /usr/lib)
   if(LIBWEBP_INCLUDE_DIR AND LIBWEBP_LIBRARY)
-    target_include_directories(imagebuffer_host_test PRIVATE "${LIBWEBP_INCLUDE_DIR}")
-    target_link_libraries(imagebuffer_host_test PRIVATE "${LIBWEBP_LIBRARY}")
+    target_include_directories(imagebuffer_host_core PUBLIC "${LIBWEBP_INCLUDE_DIR}")
+    target_link_libraries(imagebuffer_host_core PUBLIC "${LIBWEBP_LIBRARY}")
     # libwebp often needs sharpyuv on modern builds
     find_library(LIBSHARPYUV_LIBRARY sharpyuv
       HINTS /opt/homebrew/lib /usr/local/lib /usr/lib)
     if(LIBSHARPYUV_LIBRARY)
-      target_link_libraries(imagebuffer_host_test PRIVATE "${LIBSHARPYUV_LIBRARY}")
+      target_link_libraries(imagebuffer_host_core PUBLIC "${LIBSHARPYUV_LIBRARY}")
     endif()
-    target_compile_definitions(imagebuffer_host_test PRIVATE HAVE_LIBWEBP=1)
+    target_compile_definitions(imagebuffer_host_core PUBLIC HAVE_LIBWEBP=1)
     set(_IMAGEBUFFER_HAS_LIBWEBP ON)
   endif()
 endif()
@@ -1360,9 +1409,14 @@ target_include_directories(textbuffer_host_test PRIVATE
   "${TEXTBUFFER_CPP_ROOT}"
 )
 if(APPLE)
-  target_include_directories(textbuffer_host_test PRIVATE "${TEXTBUFFER_IOS_ROOT}")
+  target_sources(textbuffer_host_test PRIVATE "${TEXTBUFFER_TEST_DIR}/text_bridge_utf8_test.mm")
+  target_include_directories(textbuffer_host_test PRIVATE
+    "${TEXTBUFFER_IOS_ROOT}" "${TEXTBUFFER_IOS_ROOT}/../common"
+    "${TEXTBUFFER_IOS_ROOT}/../punctuation/core" "${TEXTBUFFER_CPP_ROOT}/.."
+    "${TEXTBUFFER_CPP_ROOT}/../punctuation")
+  target_link_libraries(textbuffer_host_test PRIVATE "-framework Foundation")
   set_source_files_properties(
-    "${TEXTBUFFER_IOS_ROOT}/TxtJetsamCaps.mm"
+    "${TEXTBUFFER_IOS_ROOT}/TxtJetsamCaps.mm" "${TEXTBUFFER_TEST_DIR}/text_bridge_utf8_test.mm"
     PROPERTIES COMPILE_FLAGS "-fobjc-arc"
   )
 endif()
@@ -1468,6 +1522,7 @@ add_executable(bufaccess_host_test
   "${SEGMENTBUFFER_CPP_ROOT}/SegmentRegistry.cpp"
 )
 target_include_directories(bufaccess_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
   "${COMMON_CPP_ROOT}"
   "${SEGMENTBUFFER_CPP_ROOT}"
   "${AUDIOBUFFER_CPP_ROOT_SEG}"
@@ -1701,7 +1756,9 @@ if(SHERPA_ONNX_HOST_ENABLE_LEXBOR AND LIBARCHIVE_INCLUDE_DIR AND LIBARCHIVE_LIBR
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
   )
 else()
-  message(STATUS "reader_host_test: needs lexbor + libarchive (skipped)")
+  # Offset and slicing tests that construct the reader snapshot without an EPUB fixture.
+  add_test(NAME reader_host_test COMMAND $<TARGET_FILE:reader_host_test>
+    --gtest_filter=ReaderTextSlice.MalformedPrefixKeepsHtmlStyleAndReaderOffsetsAligned:ReaderTextHash.*)
 endif()
 
 # --- Shared codec layer (no video/image includes) ---
@@ -3106,9 +3163,12 @@ add_test(NAME stt_model_options_host_test COMMAND $<TARGET_FILE:stt_model_option
 add_executable(init_core_host_test
   "${CMAKE_CURRENT_SOURCE_DIR}/init/init_core_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/init/start_reservations_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/init/instance_pipelines_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/init/run_tracker_test.cpp"
 )
 target_include_directories(init_core_host_test PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/livePipeline"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/common"
 )
 target_link_libraries(init_core_host_test PRIVATE ${SEGMENTBUFFER_GTEST_LIBS})
@@ -3148,6 +3208,9 @@ set(RUN_EXC_DETECT_DIR "${RUN_EXC_REAL_ROOT}/jni/model_detect")
 add_executable(native_run_exception_test
   "${CMAKE_CURRENT_SOURCE_DIR}/run_exceptions/native_run_exception_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/run_exceptions/fake_engine.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/run_exceptions/diarization_cancel_test.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/diarization/sherpa-onnx-diarization-wrapper.cpp"
+  "${RUN_EXC_WRAPPER_ROOT}/diarization/agglomerative-clustering.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/punctuation/sherpa-onnx-punct-engine-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/enhancement/sherpa-onnx-enhancement-wrapper.cpp"
   "${RUN_EXC_WRAPPER_ROOT}/audio_tagging/sherpa-onnx-audio-tagging-wrapper.cpp"
@@ -3174,6 +3237,7 @@ target_include_directories(native_run_exception_test PRIVATE
   "${RUN_EXC_WRAPPER_ROOT}/vad"
   "${RUN_EXC_WRAPPER_ROOT}/separation"
   "${RUN_EXC_WRAPPER_ROOT}/speaker-embedding"
+  "${RUN_EXC_WRAPPER_ROOT}/diarization"
   "${RUN_EXC_DETECT_DIR}/common"
   "${RUN_EXC_DETECT_DIR}/enhancement"
   "${RUN_EXC_DETECT_DIR}/stt"
@@ -3200,7 +3264,8 @@ endif()
 sherpa_add_ort_provider(native_run_exception_test LINK_ORT)
 # The debug-only OOM fault injection (ort/OomInjection.h) is compiled in on the host
 # for this test; -UNDEBUG keeps it on in a Release host build.
-target_compile_definitions(native_run_exception_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1)
+target_compile_definitions(native_run_exception_test PRIVATE SHERPAONNX_OOM_INJECTION_HOST_TEST=1
+  SHERPAONNX_EMBEDDING_WAIT_HOST_TEST=1)
 target_compile_options(native_run_exception_test PRIVATE -UNDEBUG)
 add_test(NAME native_run_exception_test COMMAND $<TARGET_FILE:native_run_exception_test>)
 

@@ -1,24 +1,12 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
 import { resolveFileSource } from '../detect/resolveModelInput';
+import { mapDetectResult } from '../detect/mapDetectResult';
 import type { QuantizationPreference } from '../download/types';
 import type { AlignmentModelType } from './types';
-import {
-  isDetectionSource,
-  normalizeQuantization,
-  type DetectionSource,
-  type DetectedModelEntry,
-  type AlignmentDetectModelResult,
-} from '../types/modelDetect';
-import {
-  publicLanguageHintsFromNative,
-  readPublicLanguageRows,
-} from '../model-languages';
+import type { AlignmentDetectModelResult } from '../types/modelDetect';
 import { ModelCategory } from '../download/types';
-import {
-  pickDetectPaths,
-  ALIGNMENT_DETECT_PATH_KEYS,
-} from '../detect/detectPathKeys';
+import { ALIGNMENT_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
 export { createAlignment } from './engine';
 export { ALIGNMENT_MODEL_TYPES } from './types';
@@ -112,42 +100,10 @@ export async function detectAlignmentModel(
     options?.modelType,
     options?.quantization ?? null
   );
-  const err = typeof raw.error === 'string' ? raw.error.trim() : '';
-  const detectedModels: DetectedModelEntry[] = (raw.detectedModels ?? []).map(
-    (m) => ({
-      type: m.type,
-      modelDir: m.modelDir,
-    })
+  return mapDetectResult(
+    raw,
+    ModelCategory.Alignment,
+    ALIGNMENT_DETECT_PATH_KEYS,
+    { isStreaming: false }
   );
-  const detectionSources: DetectionSource[] = [];
-  const rawSources = raw.detectionSources;
-  if (Array.isArray(rawSources)) {
-    for (const s of rawSources) {
-      if (typeof s === 'string' && isDetectionSource(s)) {
-        detectionSources.push(s);
-      }
-    }
-  }
-  const modelType =
-    typeof raw.modelType === 'string' && raw.modelType !== ''
-      ? raw.modelType
-      : undefined;
-  const resolvedLanguages = publicLanguageHintsFromNative({
-    domain: ModelCategory.Alignment,
-    modelType,
-    rawRows: readPublicLanguageRows(raw.languages),
-  });
-  const quantization = normalizeQuantization(raw.quantization);
-  const paths = pickDetectPaths(raw.paths, ALIGNMENT_DETECT_PATH_KEYS);
-  return {
-    success: raw.success,
-    isStreaming: false,
-    ...(err.length > 0 ? { error: err } : {}),
-    detectedModels,
-    ...(modelType != null ? { modelType } : {}),
-    ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
-    ...(quantization != null ? { quantization } : {}),
-    ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(paths != null ? { paths } : {}),
-  };
 }

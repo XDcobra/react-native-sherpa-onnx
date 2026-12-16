@@ -135,6 +135,21 @@ class Tracker {
     for (const auto& run : toStop) run->Stop();
   }
 
+  /** A per-instance cancel must also match the operation id, even if other instances reuse it. */
+  void StopOperation(const std::string& instanceId, const std::string& operationId) {
+    if (operationId.empty()) return;
+    std::vector<RunPtr> toStop;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      const auto it = runs_.find(instanceId);
+      if (it == runs_.end()) return;
+      for (const auto& run : it->second) {
+        if (run->operationId == operationId) toStop.push_back(run);
+      }
+    }
+    for (const auto& run : toStop) run->Stop();
+  }
+
   /** Cancels every registered run of every instance (module shutdown). */
   void StopEverything() {
     std::vector<RunPtr> toStop;

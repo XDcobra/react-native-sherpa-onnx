@@ -44,6 +44,15 @@ std::string SpanText(const OcrResult& r, size_t i) {
 
 }  // namespace
 
+TEST(OcrReadingOrder, MalformedPrefixDoesNotConsumeTheNextBox) {
+  auto result = Lines({{"\xe9le", 0, 0, 20, 20}, {"😀海", 25, 0, 60, 20}});
+  ArrangeLinesIntoParagraphs(&result, OcrReadingDirection::kLtr);
+  EXPECT_EQ(result.text_utf8, "\xe9le 😀海");
+  ASSERT_EQ(result.spans.size(), 2u);
+  EXPECT_EQ(result.spans[1].utf16_start, 4);
+  EXPECT_EQ(result.spans[1].utf16_end, 7);
+}
+
 TEST(OcrReadingOrder, ParagraphsFromGapsIndentAndShortLines) {
   // Line height 20; a 30 px gap or an indented line starts a paragraph.
   OcrResult r = Lines({

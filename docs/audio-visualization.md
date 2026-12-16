@@ -195,6 +195,13 @@ Returns:
 | Only `frameDurationUs` | `frameCount=ceil(durationUs/frameDurationUs)` |
 | Both set | `frameCount` wins; `frameDurationUs` derived from duration |
 
+If the requested spacing would produce more than 512 frames, the result has 512 frames
+with `frameDurationUs=durationUs/512`. For example, a ten-minute recording at the default
+spacing produces 512 frames of 1,171,875 µs each. Use the returned spacing for playback.
+
+Native analysis merges nearby STFT windows as the input grows to bound memory. A peak
+near a frame boundary can appear in the neighboring frame.
+
 ## Transport model (TurboModule + JSI)
 
 Compute stays async in TurboModule; large timeline payload is transferred via JSI `ArrayBuffer`.

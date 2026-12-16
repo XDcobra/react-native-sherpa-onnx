@@ -28,6 +28,7 @@ struct AlignmentInterval {
 struct CtcAlignmentResult {
   std::vector<AlignmentInterval> words;
   std::vector<AlignmentInterval> chars;
+  double blank_ratio = 0.0;
 };
 
 enum class CaseMode {

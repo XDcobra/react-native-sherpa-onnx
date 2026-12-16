@@ -18,15 +18,6 @@ using sherpaonnx::enhancement::online_guard::IsStreamingCandidate;
 using sherpaonnx::enhancement::online_guard::LooksLikeAbsolutePath;
 using sherpaonnx::enhancement::online_guard::RunOnlineCompatibilityGuard;
 
-void AppendUniqueDetectionSource(
-    std::vector<sherpaonnx::DetectionSource>& out,
-    sherpaonnx::DetectionSource s
-) {
-    if (std::find(out.begin(), out.end(), s) == out.end()) {
-        out.push_back(s);
-    }
-}
-
 std::vector<sherpaonnx::EnhancementModelKind> GetKindsFromDirNameEnhancement(
     const std::string& modelDir
 ) {

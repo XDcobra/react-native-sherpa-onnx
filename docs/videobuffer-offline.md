@@ -697,6 +697,8 @@ Each video decodes in a session of its own, open from shortly before its first f
 
 `overlays` (`ExportVideoOverlay[]`) blend images into the picture, for example pre-rendered captions: `{ image, fromUs, toUs, x, y, w, h, opacity? }`. `image` is a `FileSource` (PNG keeps alpha; JPEG, BMP, TGA). Times are on the **output** timeline, `[fromUs, toUs)`. `x`, `y`, `w`, `h` are fractions (`0..1`) of the output frame; the image is scaled into that rectangle, so render it at that pixel size for the sharpest result. Later entries draw on top.
 
+On iOS, cached stream copies for composition images, overlays, fonts and LUTs become eligible for cache eviction when the export or still render finishes.
+
 ### Texts and captions
 
 `texts` (`VideoText[]`) draws text and captions into the picture, laid out by the platform's text engine on the native side, never in JS. The same description goes to the preview (`texts`) and `exportVideoFrame`, so the preview shows what the export burns in. Times are on the output timeline.

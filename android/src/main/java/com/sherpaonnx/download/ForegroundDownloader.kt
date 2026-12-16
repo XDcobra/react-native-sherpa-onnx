@@ -1,8 +1,11 @@
 package com.sherpaonnx.download
 
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.InetAddress
@@ -317,13 +320,16 @@ object ForegroundDownloader {
           }
         }
         416 -> {
+          val total = completedRangeLength(response.header("Content-Range"), destFile)
           if (
-            destFile.exists() &&
-            state.bytesTotal > 0 &&
-            destFile.length() >= state.bytesTotal
+            state.sessionId.get() != expectedSessionId || state.isCancelled.get() ||
+            !activeDownloads.remove(state.id, state)
           ) {
-            activeDownloads.remove(state.id)
-            val total = state.bytesTotal
+            return DownloadResult.SessionInvalidated(state.id)
+          }
+          if (total != null) {
+            state.bytesTotal = total
+            state.bytesDownloaded.set(total)
             listener.onComplete(state.id, state.destination, total, total)
             return DownloadResult.Success(state.id, state.destination, total, total)
           }
@@ -418,8 +424,14 @@ object ForegroundDownloader {
         return DownloadResult.Cancelled(state.id)
       }
       val message = e.message ?: e.javaClass.simpleName
-      listener.onError(state.id, message, -1)
-      return DownloadResult.Error(state.id, message, -1)
+      // FileOutputStream may wrap ErrnoException or only retain the errno name.
+      val noSpace = generateSequence<Throwable>(e) { it.cause }.take(16).any {
+        (it is ErrnoException && it.errno == OsConstants.ENOSPC) ||
+          (it is IOException && it.message?.contains("ENOSPC") == true)
+      }
+      val code = if (noSpace) -OsConstants.ENOSPC else -1
+      listener.onError(state.id, message, code)
+      return DownloadResult.Error(state.id, message, code)
     } finally {
       try {
         inputStream?.close()
@@ -460,4 +472,14 @@ object ForegroundDownloader {
     }
     return map
   }
+}
+
+// The 416 body describes the error, not the resource. A previous response's
+// length may be stale or unknown after a restart.
+private val unsatisfiedRange = Regex("""bytes \*/([0-9]+)""", RegexOption.IGNORE_CASE)
+
+internal fun completedRangeLength(header: String?, file: File): Long? {
+  val match = unsatisfiedRange.matchEntire(header?.trim() ?: return null) ?: return null
+  val total = match.groupValues[1].toLongOrNull() ?: return null
+  return total.takeIf { it > 0 && file.isFile && file.length() == it }
 }

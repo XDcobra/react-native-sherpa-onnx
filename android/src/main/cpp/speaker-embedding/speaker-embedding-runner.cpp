@@ -1,4 +1,5 @@
 #include "speaker-embedding-runner.h"
+#include "../common/ModelFileResolve.h"
 #include "../common/SoReleaseNoThrow.h"
 #include "../ort/ProviderError.h"
 #include "../ort/ProviderLadder.h"
@@ -12,14 +13,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <future>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include <sys/stat.h>
-#if !defined(_WIN32)
-#include <dirent.h>
-#endif
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -30,10 +29,12 @@
 #endif
 
 namespace sherpaonnx::speaker_embedding {
+#ifdef SHERPAONNX_EMBEDDING_WAIT_HOST_TEST
+void OnPendingExtractorWait();
+#endif
 namespace {
 
 struct SharedExtractor {
-  RegistryKey key;
   const SherpaOnnxSpeakerEmbeddingExtractor* extractor = nullptr;
   int32_t dim = 0;
   /** The execution provider that runs (the attempt that created the engine). */
@@ -50,54 +51,99 @@ struct SharedExtractor {
   }
 };
 
+using ExtractorPtr = std::shared_ptr<SharedExtractor>;
+struct RegistryEntry {
+  std::weak_ptr<SharedExtractor> cached;
+  std::shared_future<ExtractorPtr> loading;
+};
 std::mutex g_registry_mutex;
-std::unordered_map<RegistryKey, std::weak_ptr<SharedExtractor>, RegistryKeyHash>
-    g_registry;
+std::unordered_map<RegistryKey, RegistryEntry, RegistryKeyHash> g_registry;
 
-std::string ResolveEmbeddingModelFile(const std::string& path) {
-  if (path.empty()) return path;
-  struct stat st;
-  if (stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
-    for (const char* name : {
-        "model.onnx",
-        "model.ort",
-        "model.int8.onnx",
-        "model.int8.ort",
-        "model.fp16.onnx",
-        "model.fp16.ort",
-        "model.int4.onnx",
-        "model.int4.ort",
-        "model.uint8.onnx",
-        "model.uint8.ort",
-        "model.bf16.onnx",
-        "model.bf16.ort"
-    }) {
-      std::string candidate = path + "/" + name;
-      if (stat(candidate.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
-        return candidate;
-      }
-    }
-#if !defined(_WIN32)
-    DIR* dir = opendir(path.c_str());
-    if (dir) {
-      std::vector<std::string> onnxFiles;
-      while (auto* entry = readdir(dir)) {
-        if (entry->d_name[0] == '\0') continue;
-        std::string name = entry->d_name;
-        if ((name.size() > 5 && name.substr(name.size() - 5) == ".onnx") ||
-            (name.size() > 4 && name.substr(name.size() - 4) == ".ort")) {
-          onnxFiles.push_back(path + "/" + name);
+ExtractorPtr CreateExtractor(const RegistryKey& key) {
+  SherpaOnnxSpeakerEmbeddingExtractorConfig config;
+  std::memset(&config, 0, sizeof(config));
+  config.model = key.model_path.c_str();
+  config.num_threads = key.num_threads;
+  config.debug = key.debug ? 1 : 0;
+
+  auto created = std::make_shared<SharedExtractor>();
+  auto& extractor = created->extractor;
+  created->provider_result = sherpa_onnx::RunProviderLadder(
+      key.provider, "speaker embedding",
+      [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
+        config.provider = step.engine_provider.c_str();
+        if (!GuardNativeRunRethrowOom("SherpaOnnxCreateSpeakerEmbeddingExtractor", error, [&] {
+              SHERPAONNX_INJECT_OOM("speaker_embedding", kInit);
+              extractor = SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
+            })) {
+          extractor = nullptr;
+          return false;
         }
-      }
-      closedir(dir);
-      if (!onnxFiles.empty()) {
-        std::sort(onnxFiles.begin(), onnxFiles.end());
-        return onnxFiles.front();
-      }
+        if (extractor == nullptr) {
+          *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateSpeakerEmbeddingExtractor");
+          return false;
+        }
+        return true;
+      },
+      sherpa_onnx::EngineKind::kSherpa);
+  if (created->provider_result.ok) {
+    created->dim = SherpaOnnxSpeakerEmbeddingExtractorDim(extractor);
+    created->execution_provider = created->provider_result.execution_provider;
+  }
+  return created;
+}
+
+// Only the creator owns the promise. Waiters keep their own future so the
+// registry can revert to a weak cache as soon as creation finishes.
+ExtractorPtr AcquireExtractor(const RegistryKey& key, bool* cache_hit) {
+  std::shared_future<ExtractorPtr> pending;
+  std::optional<std::promise<ExtractorPtr>> creator;
+  {
+    std::lock_guard<std::mutex> lock(g_registry_mutex);
+    auto& entry = g_registry[key];
+    if (auto shared = entry.cached.lock()) return shared;
+    if (entry.loading.valid()) {
+      pending = entry.loading;
+    } else {
+      creator.emplace();
+      entry.loading = creator->get_future().share();
+    }
+  }
+  if (!creator) {
+#ifdef SHERPAONNX_EMBEDDING_WAIT_HOST_TEST
+    if (pending.wait_for(std::chrono::seconds(0)) == std::future_status::timeout) {
+      OnPendingExtractorWait();
     }
 #endif
+    return pending.get();
   }
-  return path;
+
+  *cache_hit = false;
+  ExtractorPtr created;
+  try {
+    created = CreateExtractor(key);
+  } catch (...) {
+    {
+      std::lock_guard<std::mutex> lock(g_registry_mutex);
+      g_registry.erase(key);
+    }
+    creator->set_exception(std::current_exception());
+    throw;
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(g_registry_mutex);
+    if (created->provider_result.ok && created->dim > 0) {
+      auto& entry = g_registry.at(key);
+      entry.cached = created;
+      entry.loading = {};
+    } else {
+      // Share this failure with existing waiters, but let a later call retry.
+      g_registry.erase(key);
+    }
+  }
+  creator->set_value(created);
+  return created;
 }
 
 bool EmbeddingHasNaN(const std::vector<float>& v) {
@@ -159,69 +205,25 @@ Status SpeakerEmbeddingRunner::Acquire(const EmbeddingRunnerOptions& options) {
   }
 
   EmbeddingRunnerOptions resolved_options = options;
-  resolved_options.model_path = ResolveEmbeddingModelFile(options.model_path);
+  resolved_options.model_path = ResolveModelFileInDir(options.model_path);
 
   const RegistryKey key = MakeRegistryKey(resolved_options);
 
-  std::lock_guard<std::mutex> lock(g_registry_mutex);
-  auto it = g_registry.find(key);
-  if (it != g_registry.end()) {
-    if (auto existing = it->second.lock()) {
-      impl_->shared = std::move(existing);
-      impl_->provider_result = impl_->shared->provider_result;
-      SE_RUNNER_LOGI(
-          "Acquire cache-hit model=%s provider=%s threads=%d debug=%d dim=%d",
-          key.model_path.c_str(), key.provider.c_str(), key.num_threads,
-          key.debug ? 1 : 0, impl_->shared->dim);
-      return Status::Ok();
-    }
-    g_registry.erase(it);
-  }
-
-  SherpaOnnxSpeakerEmbeddingExtractorConfig config;
-  std::memset(&config, 0, sizeof(config));
-  config.model = key.model_path.c_str();
-  config.num_threads = key.num_threads;
-  config.debug = key.debug ? 1 : 0;
-
-  const SherpaOnnxSpeakerEmbeddingExtractor* extractor = nullptr;
-  const auto ladder = sherpa_onnx::RunProviderLadder(
-      key.provider, "speaker embedding",
-      [&](const sherpa_onnx::ProviderStep& step, std::string* error) {
-        config.provider = step.engine_provider.c_str();
-        if (!GuardNativeRunRethrowOom("SherpaOnnxCreateSpeakerEmbeddingExtractor", error, [&] {
-              SHERPAONNX_INJECT_OOM("speaker_embedding", kInit);
-              extractor = SherpaOnnxCreateSpeakerEmbeddingExtractor(&config);
-            })) {
-          extractor = nullptr;
-          return false;
-        }
-        if (extractor == nullptr) {
-          *error = sherpaonnx::NativeCreateNullMessage("SherpaOnnxCreateSpeakerEmbeddingExtractor");
-          return false;
-        }
-        return true;
-      },
-          sherpa_onnx::EngineKind::kSherpa);
-  impl_->provider_result = ladder;
+  bool cache_hit = true;
+  auto shared = AcquireExtractor(key, &cache_hit);
+  impl_->provider_result = shared->provider_result;
+  const auto& ladder = impl_->provider_result;
   if (!ladder.ok) {
     return Status::Fail(ladder.out_of_memory ? kErrOutOfMemory : kErrInit, ladder.error);
   }
-
-  auto created = std::make_shared<SharedExtractor>();
-  created->key = key;
-  created->extractor = extractor;
-  created->dim = SherpaOnnxSpeakerEmbeddingExtractorDim(extractor);
-  created->execution_provider = ladder.execution_provider;
-  created->provider_result = ladder;
-  if (created->dim <= 0) {
+  if (shared->dim <= 0) {
     return Status::Fail(kErrInit, "embedding dim is invalid");
   }
 
-  g_registry[key] = created;
-  impl_->shared = std::move(created);
+  impl_->shared = std::move(shared);
   SE_RUNNER_LOGI(
-      "Acquire cache-miss create model=%s provider=%s threads=%d debug=%d dim=%d",
+      "Acquire %s model=%s provider=%s threads=%d debug=%d dim=%d",
+      cache_hit ? "cache-hit" : "cache-miss create",
       key.model_path.c_str(), key.provider.c_str(), key.num_threads,
       key.debug ? 1 : 0, impl_->shared->dim);
   return Status::Ok();

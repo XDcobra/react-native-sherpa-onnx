@@ -29,7 +29,6 @@
 #include "sherpa-onnx-stt-init.h"
 #include "sherpa-onnx-stt-model-options.h"
 #include "init/SoEngineRegistry.h"
-#include "sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx/c-api/cxx-api.h"
 #include <atomic>

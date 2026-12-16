@@ -29,7 +29,7 @@
 #include <string>
 #include <vector>
 
-#include "stt/sherpa-onnx-stt-native-guard.h"
+#include "ort/NativeRunGuard.h"
 #include "sherpa-onnx/c-api/c-api.h"
 
 namespace {
@@ -102,13 +102,12 @@ int main(int argc, char** argv) {
   RunArg big{denoiser, samples.data(), 0x20000000, rate};
   expect_typed("run, count 0x20000000 (ulimit -v)", Classify(RunDenoiser, &big), "bad_alloc:");
 
-  // 3. The SDK's STT guard maps the same failure to STT_OUT_OF_MEMORY.
-  sherpaonnx::SttNativeFailure failure;
-  const bool ok = sherpaonnx::GuardSttNativeRun(&failure, [&] { RunDenoiser(&big); });
-  std::printf("%-34s -> ok=%d code=[%s] msg=[%s]%s\n", "GuardSttNativeRun, 0x20000000", ok ? 1 : 0,
-              failure.code.c_str(), failure.message.c_str(),
-              failure.code == sherpaonnx::kSttErrorOutOfMemory ? "" : "   <== FAIL");
-  if (failure.code != sherpaonnx::kSttErrorOutOfMemory) ++failures;
+  // 3. The shared run guard used by STT must classify the same failure as OOM.
+  sherpaonnx::NativeRunFailure failure;
+  const bool ok = sherpaonnx::GuardNativeRunReport("Decode", &failure, [&] { RunDenoiser(&big); });
+  std::printf("GuardNativeRunReport -> ok=%d oom=%d msg=[%s]\n", ok, failure.outOfMemory,
+              failure.message.c_str());
+  if (ok || !failure.outOfMemory) ++failures;
 
   SherpaOnnxDestroyOfflineSpeechDenoiser(denoiser);
   return failures == 0 ? 0 : 1;

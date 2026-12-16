@@ -2,7 +2,9 @@ package com.sherpaonnx.bridge
 
 import com.facebook.react.bridge.JavaOnlyArray
 import com.facebook.react.bridge.JavaOnlyMap
+import com.sherpaonnx.alignment.core.AlignmentWrittenResult
 import com.sherpaonnx.diarization.core.DiarizationWrittenResult
+import com.sherpaonnx.tts.nativeapi.TtsNative
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.ProviderErrors
@@ -26,6 +28,18 @@ class JniWritablesTest {
     val ints = map.getArray("ints")!!
     assertEquals(Int.MIN_VALUE, ints.getInt(0))
     assertEquals(Int.MAX_VALUE, ints.getInt(1))
+  }
+
+  @Test fun packedMicrosecondsKeepDoublePrecisionAndEmptyLists() {
+    val times = longArrayOf(16_777_217L, 4_294_967_297L)
+    val raw = hashMapOf<String, Any>("success" to true, "timestampsUs" to times, "rows" to listOf(times, longArrayOf()))
+    val result = converter.soValueMap(computePayload(raw), "CODE")
+    assertFalse(result.hasKey("success"))
+    assertSame(times, raw["timestampsUs"])
+    assertEquals(16_777_217.0, result.getArray("timestampsUs")!!.getDouble(0), 0.0)
+    val rows = result.getArray("rows")!!
+    assertEquals(4_294_967_297.0, rows.getArray(0)!!.getDouble(1), 0.0)
+    assertEquals(0, rows.getArray(1)!!.size())
   }
 
   @Test fun nestedPackedAndEmptyArraysKeepTheirPositions() {
@@ -158,6 +172,37 @@ class JniWritablesTest {
     assertEquals(0, rows.getMap(1)!!.getArray("embedding")!!.size())
     assertEquals(0, converter.soValueMapArray(emptyList(), "CODE").size())
     assertTrue(converter.soValueMapArray(listOf(mapOf("key" to null)), "CODE").getMap(0)!!.hasKey("key"))
+  }
+
+  @Test fun generatedAudioKeepsTheBufferAndConsumesSuccess() {
+    val samples = floatArrayOf(-0.5f, 0f, 1f)
+    val raw = hashMapOf<String, Any>("samples" to samples, "sampleRate" to 22050, "success" to true)
+    val audio = TtsNative.readAudioResult(raw)!!
+    assertSame(samples, audio.first)
+    assertEquals(22050, audio.second)
+    assertFalse(raw.containsKey("success"))
+    val stopped = hashMapOf<String, Any>("success" to false, "errorCode" to "TTS_CANCELLED", "error" to "cancelled")
+    val silent = hashMapOf<String, Any>("success" to true, "samples" to floatArrayOf(), "sampleRate" to 22050)
+    assertNull(TtsNative.readAudioResult(silent))
+    assertEquals(true, silent["success"])
+    assertNull(TtsNative.readAudioResult(stopped))
+    assertEquals(false, stopped["success"])
+    assertEquals("TTS_CANCELLED" to "cancelled", TtsNative.generateError(stopped))
+  }
+
+  @Test fun writtenAlignmentStripsPrivateRowsAndComparesCountsNumerically() {
+    val row = mapOf("anchorIndex" to 1, "payload" to mapOf("text" to "abc"))
+    fun raw(count: Number) = hashMapOf<String, Any>(
+      "segmentsToWrite" to listOf(row), "outputSegmentBufferId" to "seg_off_1", "segmentsWritten" to count,
+    )
+    for (count in listOf<Number>(1, 1L)) {
+      val written = AlignmentWrittenResult(raw(count))
+      assertSame(row, written.segments.single())
+      val out = converter.soValueMap(written.payload, "CODE")
+      assertEquals(setOf("outputSegmentBufferId", "segmentsWritten"), out.toHashMap().keys)
+    }
+    assertThrows(IllegalStateException::class.java) { AlignmentWrittenResult(raw(0x1_0000_0001L)) }
+    assertThrows(IllegalStateException::class.java) { AlignmentWrittenResult(raw(0)) }
   }
 
   @Test fun alignmentConsumesOnlyPrivateSuccess() {

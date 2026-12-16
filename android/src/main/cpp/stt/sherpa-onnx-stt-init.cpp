@@ -1,8 +1,9 @@
 #include "sherpa-onnx-stt-init.h"
 
+#include "init/SoInitErrors.h"
 #include "init/SoInitRequest.h"
 #include "sherpa-onnx-model-path-fill.h"
-#include "sherpa-onnx-stt-native-guard.h"
+#include "sherpa-onnx-stt-codes.h"
 #include "sherpa-onnx-stt-text-options.h"
 #include "sherpa-onnx-stt-qnn.h"
 #include "sherpa-onnx-validate-stt.h"
@@ -29,50 +30,43 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
   const bool autoType = !envelope.modelType.has_value() || model_kinds::IsAutoModelType(*envelope.modelType);
   SttModelKind kind = SttModelKind::kUnknown;
   if (!autoType) {
-    kind = ParseSttModelType(*envelope.modelType);
-    if (kind == SttModelKind::kUnknown) {
-      return SoInitError::Invalid("modelType", "option 'modelType' must be " + SttModelKindChoices() +
-                                                   (custom ? "" : " (or auto)"));
+    if (auto e = so_init::ParseKindOrError(*envelope.modelType, ParseSttModelType,
+                                           SttModelKindChoices, !custom, &kind); e.failed()) {
+      return e;
     }
   }
 
   config.custom = custom;
   if (custom) {
     if (autoType) {
-      return SoInitError::Invalid("modelType", "a custom init needs a concrete modelType: " + SttModelKindChoices());
+      return so_init::CustomNeedsConcreteType(SttModelKindChoices());
     }
-    if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
+    if (envelope.modelPaths.empty()) return so_init::CustomNeedsPaths();
     FillSttModelPathsFromStringMap(envelope.modelPaths, config.paths);
     const SttValidationResult validation = ValidateSttPaths(kind, config.paths, "modelPaths");
     // A missing required custom path (a QNN set mixed with ONNX keys or missing a role too) is an
     // option the caller can fix: the same as the TS validation.
     if (!validation.ok) return SoInitError::Invalid("modelPaths", validation.error);
     config.detectedModels.push_back({SttModelKindToString(kind), "custom"});
-    config.modelType = SttModelKindToString(kind);
   } else {
-    if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
+    if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     const SttDetectResult detect =
         DetectSttModel(envelope.modelDir, std::nullopt, autoType ? std::string("auto") : SttModelKindToString(kind),
                        envelope.quantization.value_or(""), config.debug);
     if (!detect.ok || detect.selectedKind == SttModelKind::kUnknown) {
-      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                             detect.error.empty() ? "No compatible model type detected in " + *envelope.modelDir
-                                                  : detect.error);
+      return so_init::DetectFailed(*envelope.modelDir, detect.error, "compatible model type");
     }
     kind = detect.selectedKind;
     config.paths = detect.paths;
     config.detectedModels = detect.detectedModels;
     config.modelDir = *envelope.modelDir;
-    config.modelType = detect.detectedModels.empty() ? std::string(SttModelKindToString(kind))
-                                                     : detect.detectedModels[0].type;
   }
   // Value and kind checks of the options, before an engine is released or loaded (the load keeps
   // only what needs the model files' metadata).
   if (!OfflineConfigSupportsKind(kind)) {
     return custom ? SoInitError::Invalid("modelType", "Unsupported custom STT model kind: " +
                                                           std::string(SttModelKindToString(kind)))
-                  : SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                                    "No compatible model type detected in " + config.modelDir);
+                  : so_init::DetectFailed(config.modelDir, "", "compatible model type");
   }
   if (const auto textError =
           CheckSttTextOptions(kind, config.paths, config.hotwordsFile, config.modelingUnit, config.bpeVocab)) {
@@ -84,6 +78,7 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
     if (!files.empty()) return SoInitError::Invalid(custom ? "modelPaths" : "modelDir", files);
   }
   config.kind = kind;
+  config.modelType = SttModelKindToString(kind);
   *out = std::move(config);
   return {};
 }
@@ -91,8 +86,8 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
 SoInitError SttLoadError(const SttInitializeResult& result) {
   const std::string message = result.error.empty() ? "STT engine load failed" : result.error;
   // The QNN file rule of the load: the same invalid path an init finds before it.
-  if (result.errorCode == kSttErrorInvalidArgument) return SoInitError::Invalid("modelPaths", message);
-  return SoLoadError(result.errorCode == kSttErrorOutOfMemory, result.providerFailed, message);
+  if (result.errorCode == kSttCodes.invalidArgument) return SoInitError::Invalid("modelPaths", message);
+  return SoLoadError(result.errorCode == kSttCodes.outOfMemory, result.providerFailed, message);
 }
 
 SoInitError ResolveSttSetConfig(const OptionMap& options, SttRuntimeConfigOptions* out) {

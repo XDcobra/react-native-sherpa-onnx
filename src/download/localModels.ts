@@ -16,11 +16,18 @@ import {
   getExtractionStatePath,
   getManifestPath,
   getModelDir,
+  getModelSourceDir,
   getModelsBaseDir,
   getReadyMarkerPath,
   getSourceModelsBaseDir,
+  getSourceStorageDirs,
   sanitizeSourceId,
 } from './paths';
+import {
+  ensureQnnStorage,
+  forgetLegacyQnnModel,
+  getQnnSourcesRoots,
+} from './qnnStorage';
 import { clearMemoryCacheForCategory } from './registry';
 import { resolveSourceIdForCategory } from './sourceResolution';
 import {
@@ -45,6 +52,7 @@ async function resolveInstalledSourceId(
   id: string,
   source?: string | 'default'
 ): Promise<string> {
+  await ensureQnnStorage(category);
   const defaultSourceId = resolveSourceIdForCategory(category, source);
   if (source && source !== 'default') {
     return defaultSourceId;
@@ -57,7 +65,7 @@ async function resolveInstalledSourceId(
     if (
       name &&
       name !== sanitizeSourceId(defaultSourceId) &&
-      (await exists(`${sourceDir}/${id}/.ready`))
+      (await exists(getReadyMarkerPath(category, id, name)))
     ) {
       return name;
     }
@@ -66,15 +74,54 @@ async function resolveInstalledSourceId(
 }
 
 async function listSourceDirs(category: ModelCategory): Promise<string[]> {
-  const sourcesRoot = `${getModelsBaseDir(category)}/sources`;
-  if (!(await exists(sourcesRoot))) {
-    return [];
+  const roots =
+    category === ModelCategory.Qnn
+      ? getQnnSourcesRoots()
+      : [`${getModelsBaseDir(category)}/sources`];
+  const dirs: string[] = [];
+  for (const root of roots) {
+    if (!(await exists(root))) continue;
+    const entries = await readDir(root);
+    dirs.push(
+      ...entries
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.path)
+    );
   }
+  return dirs;
+}
 
-  const entries = await readDir(sourcesRoot);
-  return entries
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.path);
+export async function listInstalledSourceIds(
+  category: ModelCategory
+): Promise<string[]> {
+  return [
+    ...new Set(
+      (await listSourceDirs(category)).map(
+        (dir) => dir.replace(/\/+$/, '').split('/').pop()!
+      )
+    ),
+  ];
+}
+
+function isSelectedStorageDir(
+  category: ModelCategory,
+  baseDir: string,
+  id: string
+): boolean {
+  if (category !== ModelCategory.Qnn) return true;
+  return getModelSourceDir(category, id, baseDir.split('/').pop()!) === baseDir;
+}
+
+async function getListSourceDirs(
+  category: ModelCategory,
+  source?: string
+): Promise<string[]> {
+  await ensureQnnStorage(category);
+  if (!source) return listSourceDirs(category);
+  const sourceId = resolveSourceIdForCategory(category, source);
+  return category === ModelCategory.Qnn
+    ? getSourceStorageDirs(category, sourceId)
+    : [getSourceModelsBaseDir(category, sourceId)];
 }
 
 /**
@@ -101,7 +148,10 @@ async function listDownloadedModelsAtBase(
   const models: ModelMeta[] = [];
 
   for (const entry of entries) {
-    if (!entry.isDirectory()) {
+    if (
+      !entry.isDirectory() ||
+      !isSelectedStorageDir(category, baseDir, entry.name)
+    ) {
       continue;
     }
 
@@ -134,20 +184,8 @@ export async function listDownloadedModels(
   category: ModelCategory,
   options?: SourceSelectorOptions
 ): Promise<ModelMeta[]> {
-  const sourceId = options?.source;
-
-  if (sourceId) {
-    return listDownloadedModelsAtBase(
-      category,
-      getSourceModelsBaseDir(
-        category,
-        resolveSourceIdForCategory(category, sourceId)
-      )
-    );
-  }
-
   const models: ModelMeta[] = [];
-  const sourceDirs = await listSourceDirs(category);
+  const sourceDirs = await getListSourceDirs(category, options?.source);
   for (const sourceDir of sourceDirs) {
     const group = await listDownloadedModelsAtBase(category, sourceDir);
     models.push(...group);
@@ -217,19 +255,8 @@ export async function listDownloadedModelsWithMetadata(
   category: ModelCategory,
   options?: SourceSelectorOptions
 ): Promise<ModelWithMetadata[]> {
-  if (options?.source) {
-    return listWithMetadataAtBase(
-      category,
-      getSourceModelsBaseDir(
-        category,
-        resolveSourceIdForCategory(category, options.source)
-      )
-    );
-  }
-
-  // Without a source, every source (as listDownloadedModels does).
   const models: ModelWithMetadata[] = [];
-  for (const sourceDir of await listSourceDirs(category)) {
+  for (const sourceDir of await getListSourceDirs(category, options?.source)) {
     models.push(...(await listWithMetadataAtBase(category, sourceDir)));
   }
   return models;
@@ -247,7 +274,10 @@ async function listWithMetadataAtBase(
   const modelsWithMetadata: ModelWithMetadata[] = [];
 
   for (const entry of entries) {
-    if (!entry.isDirectory()) {
+    if (
+      !entry.isDirectory() ||
+      !isSelectedStorageDir(category, baseDir, entry.name)
+    ) {
       continue;
     }
 
@@ -356,10 +386,11 @@ export async function deleteModel(
   assertSafeModelId(id); // before anything is resolved or deleted
   const sourceId = await resolveInstalledSourceId(category, id, source);
   const modelDir = getModelDir(category, id, sourceId);
-  const legacyArchivePath = `${getSourceModelsBaseDir(
-    category,
-    sourceId
-  )}/${id}.tar.bz2`;
+  const sourceDir =
+    category === ModelCategory.Qnn
+      ? getModelSourceDir(category, id, sourceId)
+      : getSourceModelsBaseDir(category, sourceId);
+  const legacyArchivePath = `${sourceDir}/${id}.tar.bz2`;
   const legacyOnnxPath = `${modelDir}/${id}.onnx`;
   const downloadStatePath = getDownloadStatePath(category, id, sourceId);
   const extractionStatePath = getExtractionStatePath(category, id, sourceId);
@@ -372,6 +403,24 @@ export async function deleteModel(
   await removeFileTree(extractionStatePath);
   await clearFailedDownload(category, id, sourceId);
   await removeModelTempDirs(category, id, sourceId);
+
+  if (category === ModelCategory.Qnn) {
+    // A conflicting directory may exist in both roots after an upgrade or restore.
+    for (const dir of getSourceStorageDirs(category, sourceId)) {
+      if (dir === sourceDir) continue;
+      for (const path of [
+        modelDir,
+        legacyArchivePath,
+        downloadStatePath,
+        extractionStatePath,
+      ]) {
+        await removeFileTree(dir + path.slice(sourceDir.length));
+      }
+      await removeFileTree(`${dir}/.download-failed-${id}.json`);
+      await removeFileTree(`${dir}/.tmp-${id}-active`);
+    }
+    forgetLegacyQnnModel(sanitizeSourceId(sourceId), id);
+  }
 
   const list = await listDownloadedModels(category, { source: sourceId });
   emitModelsListUpdated(category, list);
@@ -414,6 +463,7 @@ export async function clearModelsCache(
   clearMemoryCacheForCategory(category);
 }
 
+/** Documents directory. Use getModelsBaseDir for the QNN no-backup location. */
 export async function getStorageBasePath(): Promise<string> {
   return DocumentDirectoryPath;
 }

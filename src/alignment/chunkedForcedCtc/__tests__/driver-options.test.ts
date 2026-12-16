@@ -169,14 +169,16 @@ describe('chunkedForcedCtc/driver options', () => {
     ).rejects.toMatchObject({ code: 'ALIGNMENT_ANCHOR_OUT_OF_RANGE' });
   });
 
-  test('propagates ALIGNMENT_FORCED_CTC_FAILED from native forced CTC calls', async () => {
+  test.each([
+    'ALIGNMENT_BUFFER_NOT_FOUND',
+    'ALIGNMENT_BUFFER_KIND_MISMATCH',
+    'AUDIO_INVALID_ARGUMENT',
+    'AUDIO_BUFFER_SOURCE_MODIFIED',
+    'ALIGNMENT_ANCHOR_OUT_OF_RANGE',
+    'ALIGNMENT_FORCED_CTC_FAILED',
+  ])('propagates %s from native forced CTC calls', async (code) => {
     native.alignAccurateForcedCtcFromPcm.mockRejectedValueOnce(
-      Object.assign(
-        new Error('ALIGNMENT_FORCED_CTC_FAILED: native forced ctc failed'),
-        {
-          code: 'ALIGNMENT_FORCED_CTC_FAILED',
-        }
-      )
+      Object.assign(new Error('Native forced CTC failed'), { code })
     );
 
     await expect(
@@ -191,7 +193,7 @@ describe('chunkedForcedCtc/driver options', () => {
         },
         granularity: 'word',
       })
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_FORCED_CTC_FAILED' });
+    ).rejects.toMatchObject({ code });
   });
 
   test('a run that failed off cpu keeps ALIGNMENT_PROVIDER_FAILED and userInfo.provider', async () => {

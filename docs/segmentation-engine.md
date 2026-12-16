@@ -554,13 +554,18 @@ import {
   getSegmentLinkMapInfo, // link-map metadata
   releaseSegmentLinkMap, // free link-map resources
   segmentFromJson, // JSON → Segment
-  segmentToJson, // Segment → JSON
+  segmentToJson, // Segment → detached plain JSON object
   segmentLinkFromJson,
   segmentLinkToJson,
   validateSegment, // runtime validation helper
   validateSegmentLink,
 } from 'react-native-sherpa-onnx/segment';
 ```
+
+`segmentToJson` returns a detached object. Metadata accepts plain records, arrays,
+strings, booleans, finite numbers and `null`. Nested `Date` values become ISO strings
+or `null` for invalid dates. Unsupported values such as `undefined`, `BigInt`,
+non-finite numbers and circular references throw an SDK error with code `SEGMENT_INVALID`.
 
 ## Error codes
 

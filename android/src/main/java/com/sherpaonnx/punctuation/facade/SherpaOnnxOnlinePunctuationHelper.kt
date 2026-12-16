@@ -149,6 +149,10 @@ class SherpaOnnxOnlinePunctuationHelper internal constructor(
         return
       }
       promise.resolve(JniWritables.soValueMap(raw, PunctuationErrorCodes.INIT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(PunctuationErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(PunctuationErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e("SherpaOnnxPunct", "initializeStreamingPunctuation", e)
       promise.reject(PunctuationErrorCodes.INIT_FAILED, "Failed to initialize online punctuation: ${e.message}", e)
@@ -185,6 +189,8 @@ class SherpaOnnxOnlinePunctuationHelper internal constructor(
         "Not enough memory for streaming punctuation (${e.message})",
         e
       )
+    } catch (e: OutOfMemoryError) {
+      promise.reject(PunctuationErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       if (ProviderErrors.rejectIfProviderFailure(promise, e)) return
       promise.reject(PunctuationErrorCodes.PUNCTUATE_FAILED, e.message ?: "Punctuation failed", e)

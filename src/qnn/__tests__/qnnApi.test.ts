@@ -87,13 +87,26 @@ describe('QNN simulation spec', () => {
     expect(buildDebugQnnSimulationSpec({})).toBe('');
   });
 
+  it.each(['system_library_missing', 'adsp_path_failed'] as const)(
+    'passes prepare failure %s to native',
+    async (runtime) => {
+      native.setDebugQnnSimulation!.mockResolvedValue(true);
+      await expect(setDebugQnnSimulation({ runtime })).resolves.toBe(true);
+      expect(native.setDebugQnnSimulation).toHaveBeenLastCalledWith(
+        `runtime=${runtime}`
+      );
+    }
+  );
+
   it('rejects bad fields before the native call', async () => {
     native.setDebugQnnSimulation!.mockClear();
     await expect(setDebugQnnSimulation({ soc: 'SM;86' })).rejects.toBeTruthy();
     await expect(setDebugQnnSimulation({ api: 0 })).rejects.toBeTruthy();
     await expect(
       setDebugQnnSimulation({ runtime: 'maybe' as never })
-    ).rejects.toBeTruthy();
+    ).rejects.toMatchObject({
+      code: 'DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT',
+    });
     expect(native.setDebugQnnSimulation).not.toHaveBeenCalled();
   });
 

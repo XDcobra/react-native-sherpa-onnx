@@ -10,6 +10,7 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.bridge.JniWritables
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.fileio.FileIOHelper
 import com.sherpaonnx.fileio.SeekableOpenedSource
 import com.sherpaonnx.pdf.PdfNative
@@ -42,6 +43,10 @@ class SherpaOnnxPdfHelper(
       } catch (e: NativeCodedException) {
         Log.e(TAG, "extractPdfTextLayer failed", e)
         promise.reject(e.code, e.message, e)
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(ERR_INTERNAL, e.message ?: "Not enough memory for PDF processing", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(ERR_INTERNAL, e.message ?: "Not enough memory for PDF processing", e)
       } catch (e: Exception) {
         Log.e(TAG, "extractPdfTextLayer failed", e)
         promise.reject(ERR_INTERNAL, e.message, e)
@@ -57,6 +62,10 @@ class SherpaOnnxPdfHelper(
     executor.execute {
       try {
         doRasterize(source, options, promise)
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(ERR_INTERNAL, e.message ?: "Not enough memory for PDF processing", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(ERR_INTERNAL, e.message ?: "Not enough memory for PDF processing", e)
       } catch (e: Exception) {
         Log.e(TAG, "rasterizePdfPages failed", e)
         promise.reject(ERR_INTERNAL, e.message, e)

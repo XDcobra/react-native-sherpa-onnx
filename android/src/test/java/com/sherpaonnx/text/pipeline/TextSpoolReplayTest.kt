@@ -101,7 +101,7 @@ class TextSpoolReplayTest {
 
   @Test
   fun replayFullText_readsCheckpointAndJournalFromDisk() {
-    val dir = createTempDir(prefix = "txt_spool_replay_test_")
+    val dir = kotlin.io.path.createTempDirectory("txt_spool_replay_test_").toFile()
     val basePath = File(dir, "spool").absolutePath
     val committed = "alpha bravo charlie delta"
     val checkpointPayload = TextSpoolReplay.buildCheckpointPayload(

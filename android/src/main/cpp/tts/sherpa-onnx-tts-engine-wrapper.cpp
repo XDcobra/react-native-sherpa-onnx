@@ -7,6 +7,7 @@
 
 #include "sherpa-onnx-tts-engine-wrapper.h"
 #include "../common/SoReleaseNoThrow.h"
+#include "../common/SoAvailableMemory.h"
 #include "../ort/OomInjection.h"
 #include "sherpa-onnx-tts-generate-error.h"
 #include "sherpa-onnx-tts-lexicon.h"
@@ -157,27 +158,6 @@ bool TtsEngineConfigInvariants(const TtsEngineConfig& config, std::string* error
 
 namespace {
 
-/** Free memory in bytes the system reports (Linux / Android MemAvailable); -1 when unknown. */
-int64_t AvailableMemoryBytes() {
-#if defined(__ANDROID__) || defined(__linux__)
-    std::FILE* f = std::fopen("/proc/meminfo", "r");
-    if (f == nullptr) return -1;
-    char line[256];
-    int64_t result = -1;
-    while (std::fgets(line, sizeof(line), f) != nullptr) {
-        long long kb = 0;
-        if (std::sscanf(line, "MemAvailable: %lld kB", &kb) == 1) {
-            result = static_cast<int64_t>(kb) * 1024;
-            break;
-        }
-    }
-    std::fclose(f);
-    return result;
-#else
-    return -1;
-#endif
-}
-
 /** Free memory Zipvoice needs at load (encoder, decoder and vocoder next to each other). */
 constexpr int64_t kZipvoiceMinFreeBytes = 800LL * 1024 * 1024;
 
@@ -274,7 +254,7 @@ TtsInitializeResult TtsWrapper::initialize(const TtsEngineConfig& config) {
         if (config.kind == TtsModelKind::kZipvoice) {
             // The three Zipvoice models next to each other need free memory: say so before the
             // load runs the device out of it.
-            const int64_t available = AvailableMemoryBytes();
+            const int64_t available = SoAvailableMemory();
             if (available >= 0 && available < kZipvoiceMinFreeBytes) {
                 result.outOfMemory = true;
                 result.error =

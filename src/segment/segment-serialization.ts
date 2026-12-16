@@ -18,6 +18,9 @@ function parseTextSegment(raw: Record<string, unknown>): TextSegment {
     createdAtMs: Number(raw.createdAtMs ?? 0),
     segmentIndex: Number(raw.segmentIndex ?? 0),
     text: String(raw.text ?? ''),
+    ...(typeof raw.textTruncated === 'boolean'
+      ? { textTruncated: raw.textTruncated }
+      : {}),
     utf16Length: Number(raw.utf16Length ?? 0),
     ...(Array.isArray(raw.tokens) ? { tokens: raw.tokens.map(String) } : {}),
     ...(Array.isArray(raw.timestampsUs)
@@ -27,6 +30,8 @@ function parseTextSegment(raw: Record<string, unknown>): TextSegment {
       ? { startTimeUs: raw.startTimeUs }
       : {}),
     ...(typeof raw.lang === 'string' ? { lang: raw.lang } : {}),
+    ...(typeof raw.emotion === 'string' ? { emotion: raw.emotion } : {}),
+    ...(typeof raw.event === 'string' ? { event: raw.event } : {}),
     ...(isRecord(raw.meta) ? { meta: raw.meta } : {}),
   };
 }
@@ -83,9 +88,71 @@ export function segmentFromJson(raw: unknown): Segment {
   return parsed;
 }
 
+// Copy only metadata recursively. The domain parsers already rebuild the
+// typed fields (including token arrays and speech VAD information).
+function copyMetadata(value: unknown, ancestors: Set<object>): unknown {
+  if (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value))
+  ) {
+    return value;
+  }
+  if (value instanceof Date) return value.toJSON();
+  if (typeof value !== 'object') {
+    throw sdkError(
+      'SEGMENT_INVALID',
+      `Invalid metadata value of type ${typeof value}`
+    );
+  }
+  if (ancestors.has(value)) {
+    throw sdkError('SEGMENT_INVALID', 'Circular metadata reference');
+  }
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return Array.from(value, (item) => copyMetadata(item, ancestors));
+    }
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw sdkError('SEGMENT_INVALID', 'Expected a plain metadata object');
+    }
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        copyMetadata(item, ancestors),
+      ])
+    );
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
 export function segmentToJson(segment: Segment): Segment {
   validateSegment(segment);
-  return segment;
+  try {
+    const copy = segmentFromJson(segment);
+    if (copy.meta) {
+      const meta = copyMetadata(copy.meta, new Set());
+      if (!isRecord(meta)) {
+        throw sdkError('SEGMENT_INVALID', 'Expected a metadata object');
+      }
+      copy.meta = meta;
+    }
+    return copy;
+  } catch (cause) {
+    if (
+      cause instanceof Error &&
+      'code' in cause &&
+      cause.code === 'SEGMENT_INVALID'
+    ) {
+      throw cause;
+    }
+    throw sdkError('SEGMENT_INVALID', 'segment must be JSON serializable', {
+      cause,
+    });
+  }
 }
 
 export function segmentLinkFromJson(raw: unknown): SegmentLink {

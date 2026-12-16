@@ -120,11 +120,12 @@ internal object TtsNative {
 
   fun readAudioResult(raw: HashMap<String, Any>?): Pair<FloatArray, Int>? {
     if (raw == null) return null
-    val ok = raw["success"] as? Boolean ?: false
-    if (!ok) return null
+    if (raw["success"] != true) return null
     val samples = raw["samples"] as? FloatArray ?: return null
     val rate = (raw["sampleRate"] as? Number)?.toInt() ?: 0
     if (samples.isEmpty() || rate <= 0) return null
+    // Keep the flag on silent results so the live worker can distinguish them from failures.
+    raw.remove("success")
     return samples to rate
   }
 

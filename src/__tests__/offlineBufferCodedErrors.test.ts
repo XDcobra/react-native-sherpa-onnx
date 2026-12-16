@@ -36,13 +36,29 @@ describe('coded failures of offline feature buffers', () => {
     }
   );
 
-  it.each([
-    'tts/sherpa-onnx-tts-jni.cpp',
-    'alignment/sherpa-onnx-alignment-jni.cpp',
-  ])('%s takes its audio through the shared check', (file) => {
-    const src = read(C + file);
+  it('TTS takes its audio through the shared check', () => {
+    const src = read(C + 'tts/sherpa-onnx-tts-jni.cpp');
     expect(src).toContain('so_acquire_offline_input(');
     expect(src).not.toMatch(/pa_acquire_offline_sample_view\(/);
+  });
+
+  it('both PCM alignment bridges use the shared exact-slice check', () => {
+    const shared = read(
+      'android/src/main/cpp/alignment/AlignmentOfflineInput.h'
+    );
+    expect(shared).toContain(
+      'so_acquire_offline_input(so_offline_run::kAlignment,'
+    );
+    for (const file of [
+      C + 'alignment/sherpa-onnx-alignment-jni.cpp',
+      'ios/alignment/bridge/SherpaOnnx+Alignment.mm',
+    ]) {
+      const src = read(file);
+      expect(src).toContain('AcquireAlignmentAudio(');
+      expect(src).not.toMatch(
+        /pa_(get_offline_metadata|acquire_offline_sample_view)\(/
+      );
+    }
   });
 
   it('the alignment and punctuation JNI throw coded errors, not "CODE: message" text', () => {

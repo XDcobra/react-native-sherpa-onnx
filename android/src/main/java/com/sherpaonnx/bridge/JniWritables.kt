@@ -47,6 +47,7 @@ internal open class WritableConverter(
         is Number -> out.putDouble(key, v.toDouble())
         is Map<*, *> -> out.putMap(key, map(v, internalCode, keepNulls))
         is FloatArray -> out.putArray(key, array(v))
+        is LongArray -> out.putArray(key, array(v))
         is IntArray -> out.putArray(key, array(v))
         is List<*> -> out.putArray(key, array(v, internalCode, keepNulls))
         else -> throw unsupported(internalCode, "value of '$key'", v)
@@ -66,6 +67,7 @@ internal open class WritableConverter(
         is Number -> out.pushDouble(v.toDouble())
         is Map<*, *> -> out.pushMap(map(v, internalCode, keepNulls))
         is FloatArray -> out.pushArray(array(v))
+        is LongArray -> out.pushArray(array(v))
         is IntArray -> out.pushArray(array(v))
         is List<*> -> out.pushArray(array(v, internalCode, keepNulls))
         else -> throw unsupported(internalCode, "list element", v)
@@ -75,6 +77,10 @@ internal open class WritableConverter(
   }
 
   private fun array(raw: FloatArray) = newArray().apply {
+    for (v in raw) pushDouble(v.toDouble())
+  }
+
+  private fun array(raw: LongArray) = newArray().apply {
     for (v in raw) pushDouble(v.toDouble())
   }
 

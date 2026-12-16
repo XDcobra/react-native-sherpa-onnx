@@ -1,20 +1,21 @@
 package com.sherpaonnx.fileio
 
-import android.util.Log
-import com.facebook.react.bridge.ReactApplicationContext
 import java.io.File
 
 /**
  * LRU + age cache for stream-only FileSources materialized under
  * `<cache>/fileio_nofd/`. Pinned paths (open demuxers) are never deleted.
  */
-internal class NoFdCache(private val context: ReactApplicationContext) {
+internal class NoFdCache(
+  private val cacheDir: File,
+  private val log: (String) -> Unit,
+) {
 
   companion object {
     const val DIR_NAME = "fileio_nofd"
     const val DEFAULT_MAX_BYTES = 512L * 1024L * 1024L
     const val DEFAULT_MAX_AGE_MS = 24L * 60L * 60L * 1000L
-    private const val TAG = "SherpaOnnxFileIO"
+    private const val TEMP_MAX_AGE_MS = 60L * 60L * 1000L
   }
 
   @Volatile
@@ -28,7 +29,7 @@ internal class NoFdCache(private val context: ReactApplicationContext) {
   private val mu = Any()
   private val pins = HashMap<String, Int>()
 
-  fun root(): File = File(context.cacheDir, DIR_NAME).canonicalFile
+  fun root(): File = File(cacheDir, DIR_NAME).canonicalFile
 
   fun isCachePath(path: String): Boolean {
     return try {
@@ -48,7 +49,7 @@ internal class NoFdCache(private val context: ReactApplicationContext) {
       pins[key] = n
       n
     }
-    Log.i(TAG, "nofd pin path=$key count=$count")
+    log("nofd pin path=$key count=$count")
   }
 
   fun unpin(path: String) {
@@ -57,7 +58,7 @@ internal class NoFdCache(private val context: ReactApplicationContext) {
     synchronized(mu) {
       val n = (pins[key] ?: 0) - 1
       if (n <= 0) pins.remove(key) else pins[key] = n
-      Log.i(TAG, "nofd unpin path=$key count=${pins[key] ?: 0}")
+      log("nofd unpin path=$key count=${pins[key] ?: 0}")
     }
     evict()
   }
@@ -88,7 +89,7 @@ internal class NoFdCache(private val context: ReactApplicationContext) {
       }
       this.maxAgeMs = maxAgeMs
     }
-    Log.i(TAG, "nofd policy maxBytes=${this.maxBytes} maxAgeMs=${this.maxAgeMs}")
+    log("nofd policy maxBytes=${this.maxBytes} maxAgeMs=${this.maxAgeMs}")
     evict()
   }
 
@@ -103,11 +104,11 @@ internal class NoFdCache(private val context: ReactApplicationContext) {
     val ageLimit = maxAgeMs
     val cap = maxBytes
 
-    fun entries(): List<Ent> {
+    fun entries(includeTemp: Boolean): List<Ent> {
       val files = dir.listFiles() ?: return emptyList()
       return synchronized(mu) {
         files.mapNotNull { f ->
-          if (!f.isFile || f.name.endsWith(".tmp")) {
+          if (!f.isFile || (!includeTemp && f.name.endsWith(".tmp"))) {
             return@mapNotNull null
           }
           val key = canonical(f.absolutePath) ?: f.absolutePath
@@ -116,11 +117,17 @@ internal class NoFdCache(private val context: ReactApplicationContext) {
       }
     }
 
-    for (e in entries()) {
+    for (e in entries(includeTemp = true)) {
       if (e.pinned) continue
-      val expired = if (ageLimit == 0L) true else now - e.mtime > ageLimit
+      // A crash can strand a unique staging file. Give recent writers a full
+      // hour regardless of the age and size policy for completed entries.
+      val expired = if (e.file.name.endsWith(".tmp")) {
+        now - e.mtime > TEMP_MAX_AGE_MS
+      } else {
+        ageLimit == 0L || now - e.mtime > ageLimit
+      }
       if (expired) {
-        Log.i(TAG, "nofd evict age path=${e.file.absolutePath} ageMs=${now - e.mtime}")
+        log("nofd evict age path=${e.file.absolutePath} ageMs=${now - e.mtime}")
         try {
           e.file.delete()
         } catch (_: Exception) {
@@ -128,14 +135,13 @@ internal class NoFdCache(private val context: ReactApplicationContext) {
       }
     }
 
-    val live = entries()
+    val live = entries(includeTemp = false)
     var total = live.sumOf { it.size }
     if (total <= cap) return
     val unpinned = live.filter { !it.pinned }.sortedBy { it.mtime }
     for (e in unpinned) {
       if (total <= cap) break
-      Log.i(
-        TAG,
+      log(
         "nofd evict lru path=${e.file.absolutePath} size=${e.size} total=$total cap=$cap",
       )
       try {

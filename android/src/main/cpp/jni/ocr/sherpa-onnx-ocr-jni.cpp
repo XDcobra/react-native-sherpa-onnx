@@ -12,6 +12,7 @@
 #include "jni/jni_engine_registry.h"
 #include "OcrRecognizeJsValue.h"
 #include "OcrTextPopulate.h"
+#include "jni/jni_result.h"
 #include "jni/jni_so_value.h"
 #include "OcrTypes.h"
 #include "SoCancel.h"
@@ -165,8 +166,10 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeDetect(JNIEnv* env, jclass /*clazz*/,
   if (env->ExceptionCheck()) return nullptr;
   const auto quant = sherpaonnx::JStringToUtf8(env, quantization);
   if (env->ExceptionCheck()) return nullptr;
-  auto detect = sherpa_onnx::ocr::DetectOcrModel(dir, type.empty() ? "auto" : type, quant);
-  return sherpaonnx::SoValueToJObject(env, sherpaonnx::BuildDetectResultValue(detect));
+  return sherpaonnx::JniResult(env, [&] {
+    return sherpaonnx::BuildDetectResultValue(
+        sherpa_onnx::ocr::DetectOcrModel(dir, type.empty() ? "auto" : type, quant));
+  });
 } catch (...) {
   return nullptr;
 }
@@ -279,10 +282,11 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
     so::Value payload = sherpa_onnx::ocr::BuildOcrRecognizeSuccessValue(
         outcome.family, std::move(outcome.result));
     bool converted = false;
-    jpayload = sherpaonnx::SoValueToJObject(env, payload, &converted);
+    bool oom = false;
+    jpayload = sherpaonnx::SoValueToJObject(env, payload, &converted, &oom);
     if (!converted) {
       outcome.ok = false;
-      outcome.errorCode = "OCR_INTERNAL_ERROR";
+      outcome.errorCode = oom ? kOcrCodes.outOfMemory : "OCR_INTERNAL_ERROR";
       outcome.errorMessage = "recognize result could not be converted for the bridge";
     }
   }

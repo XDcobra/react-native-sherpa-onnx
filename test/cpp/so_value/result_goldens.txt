@@ -89,3 +89,26 @@ enhance_stream_blank_init {"executionProvider"=s:"cpu","frameShiftInSamples"=i:1
 tag_blank_init {"executionProvider"=s:"cpu","modelType"=s:"unknown","providerAttempts"=[],"success"=b:1,"topK"=i:5}
 punct_blank_init {"detectedModels"=[],"executionProvider"=s:"cpu","modelType"=s:"unknown","providerAttempts"=[],"success"=b:1}
 stt_blank_init {"decodingMethod"=s:"","detectedModels"=[],"executionProvider"=s:"cpu","modelType"=s:"unknown","providerAttempts"=[],"success"=b:1}
+# d79494c36 and b1cfea002. STT/TTS are worker maps, never promise payloads.
+# PutString kept empty scalars as null. Token strings (including empty ones) keep their positions.
+stt_offline {"durationsUs"=[i:125000,i:0],"emotion"=s:"happy","event"=s:"speech","lang"=s:"en","text"=s:"hi","timestampsUs"=[i:16777217,i:4294967297],"tokens"=[s:"hi",s:""]}
+stt_empty {"durationsUs"=[],"emotion"=null,"event"=null,"lang"=null,"text"=null,"timestampsUs"=[],"tokens"=[]}
+stt_online {"startTimeUs"=i:0,"text"=s:"a b","timestampsUs"=[i:0,i:16777217],"tokens"=[s:"a",s:" b"]}
+stt_online_empty {"text"=null,"timestampsUs"=[],"tokens"=[]}
+stt_info {"sampleRate"=i:16000}
+tts_info {"acceptsText"=b:1,"modelType"=s:"vits","numSpeakers"=i:0,"sampleRate"=i:22050}
+tts_generated {"sampleRate"=i:22050,"samples"=[d:0.5,d:0,d:-0.25]}
+tts_empty {"error"=s:"TTS generated empty audio","errorCode"=s:"TTS_EMPTY_OUTPUT","success"=b:0}
+tts_cancelled {"error"=s:"TTS synthesis was cancelled","errorCode"=s:"TTS_CANCELLED","success"=b:0}
+# Alignment slice, forced CTC, written result and stored segment payloads.
+# Android emitted "aligned" for an accurate slice, iOS "accurate" as in the segment contract.
+# framesProcessed was double on Android and int on iOS. Keep the Android double.
+align_slice {"subtitles"=[{"end"=d:0.5,"start"=d:0,"text"=s:"one"},{"end"=d:1,"start"=d:0.5,"text"=s:"two"}],"timingMode"=s:"accurate"}
+align_empty {"subtitles"=[],"timingMode"=s:"accurate"}
+align_ctc {"consumedTokenCount"=i:1,"diagnostics"={"ctcBlankRatio"=d:0.25,"framesProcessed"=d:2},"tokens"=[{"endMs"=d:3,"startMs"=d:1,"text"=s:"word"},{"endMs"=d:4,"startMs"=d:3,"text"=s:""}]}
+align_ctc_empty {"consumedTokenCount"=i:0,"diagnostics"={"ctcBlankRatio"=d:0,"framesProcessed"=d:0},"tokens"=[]}
+align_written {"outputSegmentBufferId"=s:"seg_off_1","segmentsWritten"=i:2}
+align_written_empty {"outputSegmentBufferId"=s:"seg_off_1","segmentsWritten"=i:0}
+align_segment {"granularity"=s:"word","text"=s:"one","timingMode"=s:"proportional"}
+align_vad {"granularity"=s:"sentence","text"=s:"A. B.","timingMode"=s:"vad","tokenMetadata"={"mappedUnitCount"=i:2,"mappingStrategy"=s:"vadMonotonicWeightDP","textUnitCount"=i:3,"unmappedVadAnchorCount"=i:1,"vadAnchorCount"=i:3}}
+document_structure {"blockCount"=i:1,"format"=s:"pdf","metadata"={"creator"=s:"Author","language"=s:"en","title"=s:"Title"},"sections"=[{"blockCount"=i:1,"firstBlock"=i:0,"href"=s:"","kind"=s:"text","label"=s:"iv","sectionIndex"=i:0,"title"=s:"Chapter","titleSource"=s:"heading","utf16End"=i:6,"utf16Start"=i:0}],"version"=i:1}

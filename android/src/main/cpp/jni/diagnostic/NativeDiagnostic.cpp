@@ -1,4 +1,5 @@
 #include "NativeDiagnostic.h"
+#include "common/Utf8.h"
 
 #include <atomic>
 #include <chrono>
@@ -47,8 +48,12 @@ void CopyTrunc(char* dst, size_t dstSize, const char* src) {
     dst[0] = '\0';
     return;
   }
-  std::snprintf(dst, dstSize, "%s", src);
-  dst[dstSize - 1] = '\0';
+  // If the first excluded byte is a continuation, omit the whole partial
+  // character. Keep the record path bounded and allocation-free.
+  size_t n = strnlen(src, dstSize - 1);
+  while (n > 0 && (static_cast<unsigned char>(src[n]) & 0xc0) == 0x80) --n;
+  std::memcpy(dst, src, n);
+  dst[n] = '\0';
 }
 
 uint64_t MonotonicMs() {
@@ -232,12 +237,19 @@ void AppendJsonEscaped(std::string& out, const char* value) {
   if (!value) {
     return;
   }
-  for (const char* p = value; *p != '\0'; ++p) {
-    const char c = *p;
-    if (c == '\\' || c == '"') {
-      out += '\\';
+  constexpr char hex[] = "0123456789abcdef";
+  const std::string_view text(value);
+  for (size_t i = 0; i < text.size();) {
+    // OS thread names and filesystem bytes may already be malformed.
+    const char32_t c = sherpaonnx::Utf8DecodeLenient(text, i);
+    if (c < 0x20) {
+      out += "\\u00";
+      out += hex[c >> 4];
+      out += hex[c & 15];
+    } else {
+      if (c == '\\' || c == '"') out += '\\';
+      sherpaonnx::Utf8Append(out, c);
     }
-    out += c;
   }
 }
 

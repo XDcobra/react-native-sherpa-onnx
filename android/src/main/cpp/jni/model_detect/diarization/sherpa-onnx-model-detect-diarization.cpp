@@ -13,15 +13,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-void AppendUniqueDetectionSource(
-    std::vector<sherpaonnx::DetectionSource>& out,
-    sherpaonnx::DetectionSource s
-) {
-    if (std::find(out.begin(), out.end(), s) == out.end()) {
-        out.push_back(s);
-    }
-}
-
 std::string BasenameLower(const std::string& modelDir) {
     return ToLower(sherpaonnx::model_detect::DirLeafName(modelDir));
 }

@@ -1,4 +1,5 @@
 #import "OdrDelivery.h"
+#include <time.h>
 
 static void *kOdrProgressKvoContext = &kOdrProgressKvoContext;
 
@@ -10,16 +11,25 @@ static void *kOdrProgressKvoContext = &kOdrProgressKvoContext;
 @implementation SherpaOnnxOdrEnsureWaiter
 @end
 
+// One watchdog for all ensure callers waiting on the same request.
+@interface SherpaOnnxOdrWatchdog : NSObject
+@property(nonatomic) NSTimeInterval timeout;
+@property(nonatomic) double fraction;
+@property(nonatomic) int64_t completedUnits;
+@property(nonatomic) uint64_t lastProgressNs;
+@property(nonatomic, copy) SherpaOnnxOdrProgressHandler progressHandler;
+@end
+
+@implementation SherpaOnnxOdrWatchdog
+@end
+
+// The main queue owns all mutable delivery state, including observer registration.
 @interface SherpaOnnxOdrDelivery ()
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSBundleResourceRequest *> *activeRequests;
 @property(nonatomic, strong) NSMutableSet<NSString *> *accessingTags;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSError *> *lastErrors;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSMutableArray<SherpaOnnxOdrEnsureWaiter *> *> *ensureWaiters;
-@property(nonatomic, strong) NSMutableSet<NSString *> *progressObservedTags;
-@property(nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *lastProgressFraction;
-@property(nonatomic, strong) NSMutableDictionary<NSString *, id> *stallTimers;
-@property(nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *stallTimeoutSecondsByTag;
-@property(nonatomic, copy) SherpaOnnxOdrProgressHandler progressHandler;
+@property(nonatomic, strong) NSMutableDictionary<NSString *, SherpaOnnxOdrWatchdog *> *watchdogs;
 @end
 
 static const NSTimeInterval kOdrDefaultStallTimeoutSeconds = 60.0;
@@ -41,10 +51,7 @@ static const NSTimeInterval kOdrDefaultStallTimeoutSeconds = 60.0;
     _accessingTags = [NSMutableSet set];
     _lastErrors = [NSMutableDictionary dictionary];
     _ensureWaiters = [NSMutableDictionary dictionary];
-    _progressObservedTags = [NSMutableSet set];
-    _lastProgressFraction = [NSMutableDictionary dictionary];
-    _stallTimers = [NSMutableDictionary dictionary];
-    _stallTimeoutSecondsByTag = [NSMutableDictionary dictionary];
+    _watchdogs = [NSMutableDictionary dictionary];
   }
   return self;
 }
@@ -106,14 +113,15 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
 }
 
 - (void)clearAccessForTag:(NSString *)tag {
-  [self.accessingTags removeObject:tag];
   NSBundleResourceRequest *request = self.activeRequests[tag];
-  if (!request) {
-    return;
-  }
   [self stopObservingProgressForTag:tag];
-  [request endAccessingResources];
   [self.activeRequests removeObjectForKey:tag];
+  if ([self.accessingTags containsObject:tag]) {
+    [self.accessingTags removeObject:tag];
+    [request endAccessingResources];
+  } else {
+    [request.progress cancel];
+  }
 }
 
 - (NSDictionary *)probeDictionaryForPath:(NSString *)path {
@@ -163,6 +171,7 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
 }
 
 - (NSDictionary *)odrSnapshotForTag:(NSString *)tag bundle:(NSBundle *)bundle {
+  dispatch_assert_queue(dispatch_get_main_queue());
   NSBundle *resolvedBundle = bundle ?: [NSBundle mainBundle];
   NSString *tagFolder = OdrTaggedFolderPathForTag(tag, resolvedBundle);
   NSString *expected =
@@ -240,6 +249,7 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
 #endif
 
 - (nullable NSString *)assetPackModelsPath:(NSString *)tag {
+  dispatch_assert_queue(dispatch_get_main_queue());
   NSBundle *bundle = [self bundleForTag:tag];
   NSString *path = [self odrModelsDirectoryForTag:tag bundle:bundle];
   if (path.length > 0) {
@@ -254,12 +264,8 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
   return nil;
 }
 
-- (nullable NSString *)assetPackModelsPath:(NSString *)tag request:(NSBundleResourceRequest *)request {
-  NSBundle *bundle = request.bundle ?: [NSBundle mainBundle];
-  return [self odrModelsDirectoryForTag:tag bundle:bundle];
-}
-
 - (BOOL)isTagReady:(NSString *)tag {
+  dispatch_assert_queue(dispatch_get_main_queue());
   if (![self hasOdrAccessForTag:tag]) {
     return NO;
   }
@@ -283,17 +289,16 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
 }
 
 - (void)emitProgressForTag:(NSString *)tag {
-  NSDictionary *state = [self stateDictionaryForTag:tag];
-  if (self.progressHandler) {
-    self.progressHandler(state);
+  SherpaOnnxOdrProgressHandler handler = self.watchdogs[tag].progressHandler;
+  if (handler) {
+    handler([self stateDictionaryForTag:tag]);
   }
 }
 
 - (void)startObservingProgressForTag:(NSString *)tag request:(NSBundleResourceRequest *)request {
-  if ([self.progressObservedTags containsObject:tag]) {
-    return;
-  }
-  [self.progressObservedTags addObject:tag];
+  SherpaOnnxOdrWatchdog *watchdog = self.watchdogs[tag];
+  watchdog.fraction = request.progress.fractionCompleted;
+  watchdog.completedUnits = request.progress.completedUnitCount;
   [request.progress addObserver:self
                      forKeyPath:@"fractionCompleted"
                         options:NSKeyValueObservingOptionNew
@@ -305,7 +310,7 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
 }
 
 - (void)stopObservingProgressForTag:(NSString *)tag {
-  if (![self.progressObservedTags containsObject:tag]) {
+  if (!self.watchdogs[tag]) {
     return;
   }
   NSBundleResourceRequest *request = self.activeRequests[tag];
@@ -316,7 +321,7 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
     } @catch (__unused NSException *e) {
     }
   }
-  [self.progressObservedTags removeObject:tag];
+  [self.watchdogs removeObjectForKey:tag];
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath
@@ -327,86 +332,60 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
     [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
     return;
   }
-  for (NSString *tag in self.activeRequests) {
-    NSBundleResourceRequest *request = self.activeRequests[tag];
-    if (request.progress == object) {
-      dispatch_async(dispatch_get_main_queue(), ^{
-        double fraction = request.progress.fractionCompleted;
-        NSNumber *prev = self.lastProgressFraction[tag];
-        if (prev == nil || fraction > prev.doubleValue + 0.0001) {
-          self.lastProgressFraction[tag] = @(fraction);
-          [self armStallWatchdogForTag:tag];
-        }
-        [self emitProgressForTag:tag];
-      });
+  // KVO can run on any thread. Resolve the object on main so a queued
+  // notification from a removed or superseded request is harmless.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    for (NSString *tag in self.watchdogs) {
+      NSProgress *progress = self.activeRequests[tag].progress;
+      if (progress != object) continue;
+      SherpaOnnxOdrWatchdog *watchdog = self.watchdogs[tag];
+      double fraction = progress.fractionCompleted;
+      int64_t units = progress.completedUnitCount;
+      if (units > watchdog.completedUnits || fraction > watchdog.fraction) {
+        watchdog.completedUnits = MAX(units, watchdog.completedUnits);
+        watchdog.fraction = MAX(fraction, watchdog.fraction);
+        watchdog.lastProgressNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+      }
+      [self emitProgressForTag:tag];
       break;
     }
-  }
+  });
 }
 
-- (void)armStallWatchdogForTag:(NSString *)tag {
-  id existing = self.stallTimers[tag];
-  if (existing) {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                             selector:@selector(stallTimeoutFired:)
-                                               object:existing];
-    [self.stallTimers removeObjectForKey:tag];
-  }
-  NSTimeInterval timeoutSec =
-      self.stallTimeoutSecondsByTag[tag] != nil
-          ? self.stallTimeoutSecondsByTag[tag].doubleValue
-          : kOdrDefaultStallTimeoutSeconds;
-  NSString *token = [tag copy];
-  self.stallTimers[tag] = token;
-  [self performSelector:@selector(stallTimeoutFired:)
-             withObject:token
-             afterDelay:timeoutSec];
-}
-
-- (void)clearStallWatchdogForTag:(NSString *)tag {
-  id existing = self.stallTimers[tag];
-  if (existing) {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                             selector:@selector(stallTimeoutFired:)
-                                               object:existing];
-    [self.stallTimers removeObjectForKey:tag];
-  }
-  [self.lastProgressFraction removeObjectForKey:tag];
-  [self.stallTimeoutSecondsByTag removeObjectForKey:tag];
-}
-
-- (void)stallTimeoutFired:(NSString *)token {
-  NSString *tag = nil;
-  for (NSString *key in self.stallTimers) {
-    if ([self.stallTimers[key] isEqual:token]) {
-      tag = key;
-      break;
+// The watchdog instance is the generation token. Keep only one delayed
+// check outstanding per request, even during a burst of progress events.
+// CLOCK_UPTIME_RAW excludes sleep, matching dispatch_time's delay.
+- (void)scheduleStallCheckForTag:(NSString *)tag afterNs:(int64_t)delay {
+  __weak SherpaOnnxOdrWatchdog *token = self.watchdogs[tag];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay), dispatch_get_main_queue(), ^{
+    SherpaOnnxOdrWatchdog *watchdog = token;
+    if (!watchdog || self.watchdogs[tag] != watchdog) return;
+    uint64_t elapsed = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - watchdog.lastProgressNs;
+    uint64_t timeout = (uint64_t)(watchdog.timeout * NSEC_PER_SEC);
+    if (elapsed < timeout) {
+      [self scheduleStallCheckForTag:tag afterNs:(int64_t)(timeout - elapsed)];
+    } else {
+      [self stallTimeoutFiredForTag:tag];
     }
-  }
-  if (tag.length == 0) {
-    return;
-  }
-  NSTimeInterval timeoutSec =
-      self.stallTimeoutSecondsByTag[tag] != nil
-          ? self.stallTimeoutSecondsByTag[tag].doubleValue
-          : kOdrDefaultStallTimeoutSeconds;
-  NSLog(@"[SherpaOnnx ODR] branch=stall_timeout tag=%@ timeoutSec=%.0f",
+  });
+}
+
+- (void)stallTimeoutFiredForTag:(NSString *)tag {
+  NSTimeInterval timeoutSec = self.watchdogs[tag].timeout;
+  NSLog(@"[SherpaOnnx ODR] branch=stall_timeout tag=%@ timeoutSec=%g",
         tag,
         timeoutSec);
-  [self.stallTimers removeObjectForKey:tag];
-  [self stopObservingProgressForTag:tag];
   [self clearAccessForTag:tag];
   [self rejectEnsureWaitersForTag:tag
                              code:@"ODR_STALLED"
                           message:[NSString stringWithFormat:
-                                       @"ODR tag \"%@\" stalled (no progress for %.0fs)",
+                                       @"ODR tag \"%@\" stalled (no progress for %gs)",
                                        tag,
                                        timeoutSec]
                             error:nil];
 }
 
 - (void)resolveEnsureWaitersForTag:(NSString *)tag {
-  [self clearStallWatchdogForTag:tag];
   NSArray<SherpaOnnxOdrEnsureWaiter *> *waiters = [self.ensureWaiters[tag] copy];
   [self.ensureWaiters removeObjectForKey:tag];
   NSDictionary *state = [self stateDictionaryForTag:tag];
@@ -419,7 +398,6 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
                              code:(NSString *)code
                           message:(NSString *)message
                             error:(NSError *_Nullable)error {
-  [self clearStallWatchdogForTag:tag];
   NSArray<SherpaOnnxOdrEnsureWaiter *> *waiters = [self.ensureWaiters[tag] copy];
   [self.ensureWaiters removeObjectForKey:tag];
   NSLog(@"[SherpaOnnx ODR] branch=reject code=%@ tag=%@ msg=%@",
@@ -431,67 +409,64 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
   }
 }
 
-- (void)finishEnsureForTag:(NSString *)tag error:(NSError *_Nullable)error {
-  dispatch_async(dispatch_get_main_queue(), ^{
-    NSBundleResourceRequest *request = self.activeRequests[tag];
-    [self stopObservingProgressForTag:tag];
-
-    if (error) {
-      NSLog(@"[SherpaOnnx ODR] ensureReady tag=%@ accessFailed domain=%@ code=%ld %@",
-            tag ?: @"",
-            error.domain ?: @"",
-            (long)error.code,
-            error.localizedDescription ?: @"");
-      [self clearAccessForTag:tag];
-      self.lastErrors[tag] = error;
-      [self rejectEnsureWaitersForTag:tag
-                                  code:@"ODR_FETCH_FAILED"
-                               message:error.localizedDescription ?: @"ODR fetch failed"
-                                 error:error];
-      return;
-    }
-
-    NSBundle *accessBundle = request.bundle ?: [NSBundle mainBundle];
-    NSString *modelsPath = [self resolveModelsDirectoryForTag:tag bundle:accessBundle];
-    if (modelsPath.length == 0) {
-      [self logPathResolutionFailureForTag:tag bundle:accessBundle request:request];
-      [self clearAccessForTag:tag];
-      [self rejectEnsureWaitersForTag:tag
-                                  code:@"ODR_PATH_NOT_FOUND"
-                               message:OdrModelsPathNotFoundMessage(tag)
-                                 error:nil];
-      return;
-    }
-
-    [self.accessingTags addObject:tag];
-    NSLog(@"[SherpaOnnx ODR] ensureReady tag=%@ path=%@ bundle=%@",
-          tag ?: @"",
-          modelsPath,
-          [accessBundle bundlePath] ?: @"");
-#if DEBUG
-    [self logOdrDiagnosticsForTag:tag bundle:accessBundle];
-#endif
-    [self emitProgressForTag:tag];
-    [self resolveEnsureWaitersForTag:tag];
-  });
+- (void)beginAccessForTag:(NSString *)tag request:(NSBundleResourceRequest *)request {
+  [self.lastErrors removeObjectForKey:tag];
+  __weak NSBundleResourceRequest *weakRequest = request;
+  [request beginAccessingResourcesWithCompletionHandler:^(NSError *_Nullable error) {
+    NSBundleResourceRequest *completed = weakRequest;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (!completed || self.activeRequests[tag] != completed) {
+        // Removal or timeout won, possibly followed by a retry of the same tag.
+        if (!error) [completed endAccessingResources];
+        return;
+      }
+      [self finishAccessForTag:tag request:completed error:error];
+    });
+  }];
 }
 
-- (void)beginEnsureDownloadForTag:(NSString *)tag {
-  [self.lastErrors removeObjectForKey:tag];
-  NSBundleResourceRequest *request = [self requestForTag:tag create:YES];
-  NSLog(@"[SherpaOnnx ODR] ensureAssetPackReady tag=%@ beginAccessingResources", tag ?: @"");
-  [self startObservingProgressForTag:tag request:request];
-  [self emitProgressForTag:tag];
-  [self armStallWatchdogForTag:tag];
+- (void)finishAccessForTag:(NSString *)tag
+                   request:(NSBundleResourceRequest *)request
+                     error:(NSError *_Nullable)error {
+  if (error) {
+    NSLog(@"[SherpaOnnx ODR] ensureReady tag=%@ accessFailed domain=%@ code=%ld %@",
+          tag ?: @"",
+          error.domain ?: @"",
+          (long)error.code,
+          error.localizedDescription ?: @"");
+    [self stopObservingProgressForTag:tag];
+    [self.activeRequests removeObjectForKey:tag];
+    self.lastErrors[tag] = error;
+    [self rejectEnsureWaitersForTag:tag
+                                code:@"ODR_FETCH_FAILED"
+                             message:error.localizedDescription ?: @"ODR fetch failed"
+                               error:error];
+    return;
+  }
 
-  __weak SherpaOnnxOdrDelivery *weakSelf = self;
-  [request beginAccessingResourcesWithCompletionHandler:^(NSError *_Nullable accessError) {
-    SherpaOnnxOdrDelivery *strongSelf = weakSelf;
-    if (!strongSelf) {
-      return;
-    }
-    [strongSelf finishEnsureForTag:tag error:accessError];
-  }];
+  [self.accessingTags addObject:tag];
+  NSBundle *accessBundle = request.bundle ?: [NSBundle mainBundle];
+  NSString *modelsPath = [self resolveModelsDirectoryForTag:tag bundle:accessBundle];
+  if (modelsPath.length == 0) {
+    [self logPathResolutionFailureForTag:tag bundle:accessBundle request:request];
+    [self clearAccessForTag:tag];
+    [self rejectEnsureWaitersForTag:tag
+                                code:@"ODR_PATH_NOT_FOUND"
+                             message:OdrModelsPathNotFoundMessage(tag)
+                               error:nil];
+    return;
+  }
+
+  NSLog(@"[SherpaOnnx ODR] ensureReady tag=%@ path=%@ bundle=%@",
+        tag ?: @"",
+        modelsPath,
+        [accessBundle bundlePath] ?: @"");
+#if DEBUG
+  [self logOdrDiagnosticsForTag:tag bundle:accessBundle];
+#endif
+  [self emitProgressForTag:tag];
+  [self stopObservingProgressForTag:tag];
+  [self resolveEnsureWaitersForTag:tag];
 }
 
 - (void)enqueueEnsureWaiter:(NSString *)tag
@@ -513,92 +488,69 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
            progressHandler:(SherpaOnnxOdrProgressHandler)progressHandler
                    resolve:(void (^)(id))resolve
                     reject:(void (^)(NSString *code, NSString *message, NSError *_Nullable error))reject {
-  if (tag.length == 0) {
-    reject(@"ODR_INVALID_TAG", @"ODR tag is empty", nil);
-    return;
-  }
-
-  NSTimeInterval timeoutSec =
-      stallTimeoutMs > 0 ? (stallTimeoutMs / 1000.0) : kOdrDefaultStallTimeoutSeconds;
-  self.stallTimeoutSecondsByTag[tag] = @(timeoutSec);
-
-  if (progressHandler) {
-    self.progressHandler = progressHandler;
-  }
-
-  if ([self.accessingTags containsObject:tag] && ![self isTagReady:tag]) {
-    [self clearAccessForTag:tag];
-  }
-
-  if (self.activeRequests[tag] != nil && [self isTagReady:tag]) {
-    [self.accessingTags addObject:tag];
-    NSDictionary *state = [self stateDictionaryForTag:tag];
-    if (progressHandler) {
-      progressHandler(state);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (tag.length == 0) {
+      reject(@"ODR_INVALID_TAG", @"ODR tag is empty", nil);
+      return;
     }
-    resolve(state);
-    return;
-  }
 
-  [self enqueueEnsureWaiter:tag resolve:resolve reject:reject];
+    if ([self.accessingTags containsObject:tag] && ![self isTagReady:tag]) {
+      [self clearAccessForTag:tag];
+    }
 
-  if (self.activeRequests[tag] != nil) {
+    if ([self isTagReady:tag]) {
+      NSDictionary *state = [self stateDictionaryForTag:tag];
+      if (progressHandler) {
+        progressHandler(state);
+      }
+      resolve(state);
+      return;
+    }
+
+    [self enqueueEnsureWaiter:tag resolve:resolve reject:reject];
+
+    BOOL needsRequest = self.activeRequests[tag] == nil;
+    NSBundleResourceRequest *request = [self requestForTag:tag create:YES];
+    // An ensure can join a plain fetch, which has no observer or timer yet.
+    // Additional waiters must not reset the no-progress interval.
+    if (!self.watchdogs[tag]) {
+      SherpaOnnxOdrWatchdog *watchdog = [SherpaOnnxOdrWatchdog new];
+      watchdog.timeout = stallTimeoutMs > 0 && stallTimeoutMs < INT64_MAX / NSEC_PER_MSEC
+          ? stallTimeoutMs / 1000.0 : kOdrDefaultStallTimeoutSeconds;
+      self.watchdogs[tag] = watchdog;
+      [self startObservingProgressForTag:tag request:request];
+      watchdog.lastProgressNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+      [self scheduleStallCheckForTag:tag afterNs:(int64_t)(watchdog.timeout * NSEC_PER_SEC)];
+    }
+    if (progressHandler) self.watchdogs[tag].progressHandler = progressHandler;
+    if (needsRequest) [self beginAccessForTag:tag request:request];
     [self emitProgressForTag:tag];
-    return;
-  }
-
-  [self beginEnsureDownloadForTag:tag];
+  });
 }
 
 - (void)fetchAssetPack:(NSString *)tag
                resolve:(void (^)(id result))resolve
                 reject:(void (^)(NSString *code, NSString *message, NSError *_Nullable error))reject {
-  if (tag.length == 0) {
-    reject(@"ODR_INVALID_TAG", @"ODR tag is empty", nil);
-    return;
-  }
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (tag.length == 0) {
+      reject(@"ODR_INVALID_TAG", @"ODR tag is empty", nil);
+      return;
+    }
 
-  if ([self.accessingTags containsObject:tag] && ![self isTagReady:tag]) {
-    [self clearAccessForTag:tag];
-  }
+    if ([self.accessingTags containsObject:tag] && ![self isTagReady:tag]) {
+      [self clearAccessForTag:tag];
+    }
 
-  if (self.activeRequests[tag] != nil && [self isTagReady:tag]) {
-    [self.accessingTags addObject:tag];
-    resolve(@YES);
-    return;
-  }
-
-  if (self.activeRequests[tag] != nil) {
-    resolve(@YES);
-    return;
-  }
-
-  [self.lastErrors removeObjectForKey:tag];
-  NSBundleResourceRequest *request = [self requestForTag:tag create:YES];
-  [request beginAccessingResourcesWithCompletionHandler:^(NSError *_Nullable error) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-      if (error) {
-        [self clearAccessForTag:tag];
-        self.lastErrors[tag] = error;
-        reject(@"ODR_FETCH_FAILED", error.localizedDescription ?: @"ODR fetch failed", error);
-        return;
-      }
-      NSBundle *accessBundle = request.bundle ?: [NSBundle mainBundle];
-      NSString *modelsPath = [self resolveModelsDirectoryForTag:tag bundle:accessBundle];
-      if (modelsPath.length == 0) {
-        [self logPathResolutionFailureForTag:tag bundle:accessBundle request:request];
-        [self clearAccessForTag:tag];
-        reject(@"ODR_PATH_NOT_FOUND", OdrModelsPathNotFoundMessage(tag), nil);
-        return;
-      }
-      [self.accessingTags addObject:tag];
-      NSLog(@"[SherpaOnnx ODR] fetchAssetPack tag=%@ path=%@", tag ?: @"", modelsPath);
-#if DEBUG
-      [self logOdrDiagnosticsForTag:tag bundle:accessBundle];
-#endif
+    if (self.activeRequests[tag] != nil) {
       resolve(@YES);
-    });
-  }];
+      return;
+    }
+
+    [self enqueueEnsureWaiter:tag resolve:^(__unused id state) {
+      resolve(@YES);
+    } reject:reject];
+    [self beginAccessForTag:tag request:[self requestForTag:tag create:YES]];
+  });
 }
 
 - (NSDictionary *)stateDictionaryForTag:(NSString *)tag {
@@ -645,50 +597,48 @@ static NSString *OdrTaggedFolderPathForTag(NSString *tag, NSBundle *bundle) {
 - (void)getAssetPackState:(NSString *)tag
                   resolve:(void (^)(id result))resolve
                    reject:(void (^)(NSString *code, NSString *message, NSError *_Nullable error))reject {
-  if (tag.length == 0) {
-    reject(@"ODR_INVALID_TAG", @"ODR tag is empty", nil);
-    return;
-  }
-  resolve([self stateDictionaryForTag:tag]);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (tag.length == 0) {
+      reject(@"ODR_INVALID_TAG", @"ODR tag is empty", nil);
+      return;
+    }
+    resolve([self stateDictionaryForTag:tag]);
+  });
 }
 
 - (void)removeAssetPack:(NSString *)tag
                 resolve:(void (^)(id result))resolve
                  reject:(void (^)(NSString *code, NSString *message, NSError *_Nullable error))reject {
-  if (tag.length == 0) {
-    reject(@"ODR_INVALID_TAG", @"ODR tag is empty", nil);
-    return;
-  }
-  NSBundleResourceRequest *request = self.activeRequests[tag];
-  if (request) {
-    [self stopObservingProgressForTag:tag];
-    [request endAccessingResources];
-    [self.activeRequests removeObjectForKey:tag];
-  }
-  [self.accessingTags removeObject:tag];
-  [self.lastErrors removeObjectForKey:tag];
-  if (self.ensureWaiters[tag].count > 0) {
-    NSLog(@"[SherpaOnnx ODR] branch=remove_rejects_waiters tag=%@", tag);
-    [self rejectEnsureWaitersForTag:tag
-                               code:@"ODR_REMOVED"
-                            message:[NSString stringWithFormat:
-                                         @"ODR tag \"%@\" access ended while ensure was pending",
-                                         tag]
-                              error:nil];
-  } else {
-    [self clearStallWatchdogForTag:tag];
-  }
-  resolve(@0);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (tag.length == 0) {
+      reject(@"ODR_INVALID_TAG", @"ODR tag is empty", nil);
+      return;
+    }
+    [self clearAccessForTag:tag];
+    [self.lastErrors removeObjectForKey:tag];
+    if (self.ensureWaiters[tag].count > 0) {
+      NSLog(@"[SherpaOnnx ODR] branch=remove_rejects_waiters tag=%@", tag);
+      [self rejectEnsureWaitersForTag:tag
+                                 code:@"ODR_REMOVED"
+                              message:[NSString stringWithFormat:
+                                           @"ODR tag \"%@\" access ended while ensure was pending",
+                                           tag]
+                                error:nil];
+    }
+    resolve(@0);
+  });
 }
 
 - (void)listOdrDeliverySnapshot:(NSString *)tag
                         resolve:(void (^)(id result))resolve
                          reject:(void (^)(NSString *code, NSString *message, NSError *_Nullable error))reject {
-  if (tag.length == 0) {
-    reject(@"ODR_INVALID_TAG", @"ODR tag is empty", nil);
-    return;
-  }
-  resolve([self odrSnapshotForTag:tag bundle:[self bundleForTag:tag]]);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (tag.length == 0) {
+      reject(@"ODR_INVALID_TAG", @"ODR tag is empty", nil);
+      return;
+    }
+    resolve([self odrSnapshotForTag:tag bundle:[self bundleForTag:tag]]);
+  });
 }
 
 @end

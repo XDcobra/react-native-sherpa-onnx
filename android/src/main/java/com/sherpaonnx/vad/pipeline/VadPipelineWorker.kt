@@ -5,7 +5,10 @@ import com.sherpaonnx.audio.pipeline.LiveFramesAppendedEvent
 import com.sherpaonnx.audio.pipeline.StreamingPipelineStatus
 import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.livePipeline.LiveAudioInput
+import com.sherpaonnx.livePipeline.PipelineCommand
 import com.sherpaonnx.livePipeline.PipelineFailures
+import com.sherpaonnx.livePipeline.PipelineFailureException
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.livePipeline.cursorDone
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
@@ -63,7 +66,7 @@ class VadPipelineWorker internal constructor(
   private val dataAvailable = lock.newCondition()
   private var appendListener: ((LiveFramesAppendedEvent) -> Unit)? = null
   private val drainScratch = FloatArray(chunkSize)
-  private val pendingCommands = LinkedBlockingQueue<Cmd>()
+  private val pendingCommands = LinkedBlockingQueue<PipelineCommand>()
   private val cmdLock = Any()
   private val queueDepth = AtomicInteger(0)
 
@@ -85,11 +88,6 @@ class VadPipelineWorker internal constructor(
   private var segmentCount = 0
   private val vadFrameSize = config.windowSize.coerceAtLeast(1)
   private var pendingVadSamples = FloatArray(0)
-
-  private sealed class Cmd {
-    class Flush(val done: CompletableFuture<Unit>) : Cmd()
-    class Reset(val done: CompletableFuture<Unit>) : Cmd()
-  }
 
   override fun start() {
     // Every runtime call leases the engine natively (an id without a usable engine throws coded).
@@ -114,6 +112,17 @@ class VadPipelineWorker internal constructor(
     }
   }
 
+  private fun recordFailure(failure: PipelineFailureException) {
+    error = failure.message
+    errorCode = failure.code
+    errorBuffer = failure.errorBuffer
+    val provider = StreamingPipelineEvents.errorProviderOf(errorCode, error)
+    emitEvent(
+      "pipeline.error",
+      mapOf("error" to error, "errorCode" to errorCode) + (provider?.let { mapOf("errorProvider" to it) } ?: emptyMap()),
+    )
+  }
+
   private fun runLoop() {
     try {
       while (loopActive) {
@@ -132,6 +141,10 @@ class VadPipelineWorker internal constructor(
         processChunk(chunk)
       }
       emitCompleted()
+    } catch (e: NativeOutOfMemoryException) {
+      recordFailure(PipelineFailures.outOfMemory(VadErrorCodes.OUT_OF_MEMORY, e, "voice activity detection"))
+    } catch (e: OutOfMemoryError) {
+      recordFailure(PipelineFailures.outOfMemory(VadErrorCodes.OUT_OF_MEMORY, e, "voice activity detection"))
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
       // A refused write: a finalized output ends the pipeline normally, a released one fails it.
@@ -147,14 +160,7 @@ class VadPipelineWorker internal constructor(
       } else {
         val failure = (refusal as? OutputRefusal.Gone)?.failure
           ?: PipelineFailures.classify(e, VadErrorCodes.OUT_OF_MEMORY, VadErrorCodes.INTERNAL_ERROR, "voice activity detection")
-        error = failure.message
-        errorCode = failure.code
-        errorBuffer = failure.errorBuffer
-        val provider = StreamingPipelineEvents.errorProviderOf(errorCode, error)
-        emitEvent(
-          "pipeline.error",
-          mapOf("error" to error, "errorCode" to errorCode) + (provider?.let { mapOf("errorProvider" to it) } ?: emptyMap()),
-        )
+        recordFailure(failure)
       }
     } finally {
       input.close()
@@ -164,10 +170,7 @@ class VadPipelineWorker internal constructor(
         while (true) {
           val cmd = pendingCommands.poll() ?: break
           queueDepth.updateAndGet { (it - 1).coerceAtLeast(0) }
-          when (cmd) {
-            is Cmd.Flush -> cmd.done.complete(Unit)
-            is Cmd.Reset -> cmd.done.complete(Unit)
-          }
+          PipelineFailures.finishFlush(cmd.completion, VadErrorCodes.OUT_OF_MEMORY, errorCode, error)
         }
         loopActive = false
         isRunning = false
@@ -264,23 +267,17 @@ class VadPipelineWorker internal constructor(
       val cmd = pendingCommands.poll() ?: return
       queueDepth.decrementAndGet()
       when (cmd) {
-        is Cmd.Flush -> {
-          try {
-            flushInternal()
-            cmd.done.complete(Unit)
-          } catch (e: Throwable) {
-            cmd.done.completeExceptionally(e)
-          }
+        is PipelineCommand.Flush -> PipelineFailures.completeFlush(
+          cmd.completion, VadErrorCodes.OUT_OF_MEMORY, "voice activity detection",
+        ) {
+          flushInternal()
         }
-        is Cmd.Reset -> {
-          try {
-            config.runtime.reset()
-            speech = false
-            pendingVadSamples = FloatArray(0)
-            cmd.done.complete(Unit)
-          } catch (e: Throwable) {
-            cmd.done.completeExceptionally(e)
-          }
+        is PipelineCommand.Reset -> PipelineFailures.completeReset(
+          cmd.completion, VadErrorCodes.OUT_OF_MEMORY, "voice activity detection",
+        ) {
+          config.runtime.reset()
+          speech = false
+          pendingVadSamples = FloatArray(0)
         }
       }
     }
@@ -304,11 +301,11 @@ class VadPipelineWorker internal constructor(
     val f = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        f.complete(Unit)
+        PipelineFailures.finishFlush(f, VadErrorCodes.OUT_OF_MEMORY, errorCode, error)
         return f
       }
       queueDepth.incrementAndGet()
-      pendingCommands.put(Cmd.Flush(f))
+      pendingCommands.put(PipelineCommand.Flush(f))
     }
     lock.withLock { dataAvailable.signal() }
     return f
@@ -318,11 +315,11 @@ class VadPipelineWorker internal constructor(
     val f = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        f.complete(Unit)
+        PipelineFailures.finishFlush(f, VadErrorCodes.OUT_OF_MEMORY, errorCode, error)
         return f
       }
       queueDepth.incrementAndGet()
-      pendingCommands.put(Cmd.Reset(f))
+      pendingCommands.put(PipelineCommand.Reset(f))
     }
     lock.withLock { dataAvailable.signal() }
     return f

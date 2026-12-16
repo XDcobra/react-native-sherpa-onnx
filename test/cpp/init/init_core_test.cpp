@@ -6,6 +6,7 @@
 #include "init/SoEngineRegistry.h"
 #include "init/SoGuardedReinit.h"
 #include "init/SoInitError.h"
+#include "init/SoInitErrors.h"
 #include "init/SoInitOptionTable.h"
 #include "init/SoInitRequest.h"
 #include "init/SoInitScalars.h"
@@ -1706,4 +1707,18 @@ TEST(EngineRegistry, GuardedDestroyDistinguishesAllocationAndReleaseFailures) {
   EXPECT_TRUE(failure.outOfMemory);
   EXPECT_FALSE(reg.registered("b"));
   EXPECT_EQ(reg.reinit("next", [](auto&) { return true; }), SoRegistryStatus::kOk);
+}
+
+
+TEST(SoInitErrors, UsesSharedWordingAndKeepsDetectorDetail) {
+  using namespace sherpaonnx::so_init;
+  EXPECT_EQ(CustomNeedsConcreteType("ced").message, "a custom init needs a concrete modelType: ced");
+  EXPECT_EQ(CustomNeedsPaths().message, "a custom init needs modelPaths");
+  EXPECT_EQ(AutoNeedsModelDir().message, "an auto init needs modelDir");
+  EXPECT_EQ(BadModelType("ced", true).message, "option 'modelType' must be ced (or auto)");
+  EXPECT_EQ(BadModelType("ced", false).message, "option 'modelType' must be ced");
+  EXPECT_EQ(DetectFailed("/models", "", "audio tagging model").message,
+            "no audio tagging model detected in /models");
+  EXPECT_EQ(DetectFailed("/models", "Detector detail", "audio tagging model").message,
+            "Detector detail");
 }

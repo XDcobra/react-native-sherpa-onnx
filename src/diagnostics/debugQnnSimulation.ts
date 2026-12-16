@@ -1,10 +1,12 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { sdkError } from '../sdkError';
 
-/** The runtime-probe outcomes a QNN simulation can force. */
+/** The prepare and probe outcomes a QNN simulation can force. */
 export const DEBUG_QNN_SIMULATION_RUNTIME = [
   'ok',
   'library_missing',
+  'system_library_missing',
+  'adsp_path_failed',
   'symbol_missing',
   'no_provider',
   'backend_create_failed',
@@ -18,7 +20,7 @@ export type DebugQnnSimulationRuntime =
  * What a QNN test simulation replaces. An absent field keeps the device's real value. Test-only:
  * it replaces the native device facts every consumer reads (`getQnnDeviceInfo`, the provider
  * pre-check of a create call that compares a QNN pack's SoC with the device's) and the answers of
- * the QNN runtime probes, as if the device were that Snapdragon, so the code paths behind them run
+ * QNN runtime preparation and probing, as if the device were that Snapdragon, so those paths run
  * on any phone. A create with a QNN pack of the simulated SoC passes the pre-check and really
  * loads the QNN runtime libraries the app ships.
  */
@@ -29,7 +31,7 @@ export type DebugQnnSimulation = {
   manufacturer?: string;
   /** Android API level (below 31 the SoC fields are hidden, as on a real device). */
   api?: number;
-  /** The outcome `probeQnnRuntime` and `prepareQnnRuntime` report, without touching any library. */
+  /** Success or a failure at its corresponding runtime stage, without loading any library. */
   runtime?: DebugQnnSimulationRuntime;
 };
 

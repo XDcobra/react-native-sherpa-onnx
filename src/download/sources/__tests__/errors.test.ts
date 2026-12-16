@@ -4,10 +4,20 @@ import {
   isDownloadError,
   isDownloadErrorCode,
   isPauseCompatibleError,
+  nativeDownloadFailure,
 } from '../errors';
 import { ModelCategory, PauseError, isPauseError } from '../../types';
 
 describe('download source errors', () => {
+  it('distinguishes native disk exhaustion from unrelated numeric errors', () => {
+    expect(nativeDownloadFailure('write failed', -28).code).toBe(
+      'DOWNLOAD_DISK_SPACE_INSUFFICIENT'
+    );
+    expect(nativeDownloadFailure('HTTP 507', 507).code).toBe(
+      'DOWNLOAD_INTERNAL_ERROR'
+    );
+  });
+
   it('exposes the frozen error-code contract', () => {
     expect(Object.values(DOWNLOAD_ERROR_CODES)).toEqual([
       'DOWNLOAD_UNKNOWN_SOURCE',

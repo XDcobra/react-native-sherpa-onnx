@@ -94,7 +94,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   ~PunctuationPipelineWorker() override { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
 
   void start() override {
-    running.store(true);
+    setRunning(true);
     appendListenerToken_ = input_->addAppendListener([this]() {
       {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -105,7 +105,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       thread_ = std::thread([this]() { runLoop(); });
     } catch (...) {
       // The loop never ran: not running, no listener left behind; the original failure wins.
-      running.store(false);
+      setRunning(false);
       try {
         input_->removeAppendListener(appendListenerToken_);
       } catch (...) {
@@ -120,7 +120,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     // a joinable std::thread in the destructor terminates the app.
     // Concurrent stop/release callers must not join the same thread twice: the second waits.
     std::lock_guard<std::mutex> stopLock(stopMutex_);
-    running.store(false);
+    setRunning(false);
     cv_.notify_all();
     if (thread_.joinable()) {
       if (thread_.get_id() == std::this_thread::get_id()) {
@@ -156,6 +156,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   }
 
   StreamingPipelineStatus getStatus() override {
+    std::lock_guard<std::mutex> lock(statusMutex_);
     StreamingPipelineStatus status;
     status.isRunning = running.load();
     status.chunksProcessed = chunksProcessed_;
@@ -163,7 +164,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     status.unitsWritten = unitsWritten_;
     status.error = error_;
     status.errorCode = errorCode_;
-    status.outputFinalized = outputFinalized_.load();
+    status.outputFinalized = outputFinalized_;
     status.errorBuffer = errorBuffer_;
     return status;
   }
@@ -188,6 +189,11 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     std::promise<void> promise;
   };
 
+  void setRunning(bool value) {
+    std::lock_guard<std::mutex> lock(statusMutex_);
+    running.store(value);
+  }
+
   void runLoop() {
     try {
       while (running.load()) {
@@ -209,8 +215,9 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       // A refused write: a finalized output ends the pipeline normally, a released one fails it.
       SoError gone;
       const SoOutputRefusal refusal = so_output_refusal(e, outputs_, &gone);
+      std::lock_guard<std::mutex> lock(statusMutex_);
       if (refusal == SoOutputRefusal::Finalized) {
-        outputFinalized_.store(true);
+        outputFinalized_ = true;
       } else if (refusal == SoOutputRefusal::Gone) {
         so_set_output_gone_failure(gone, &error_, &errorCode_, &errorBuffer_);
       } else {
@@ -219,6 +226,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
         errorBuffer_ = so_error_buffer_of(e);
       }
     } catch (...) {
+      std::lock_guard<std::mutex> lock(statusMutex_);
       error_ = "Unknown error in punctuation pipeline";
       errorCode_ = "PUNCTUATION_PIPELINE_FAILED";
     }
@@ -239,7 +247,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     }
     // The run is over: the engine lease ends, so a re-init or destroy waiting for it goes on.
     engine_.reset();
-    running.store(false);
+    setRunning(false);
     failPendingCommands();
   }
 
@@ -259,7 +267,6 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       NSDictionary *srcMeta =
           segment.metaJson.empty() ? nil : txtMetaDictFromJson(segment.metaJson);
       punctuateSegment(segment, srcMeta, ClosesSentence(srcMeta));
-      chunksProcessed_++;
     }
     return true;
   }
@@ -273,7 +280,10 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   void punctuateSegment(const TextSegment &segment, NSDictionary *srcMeta, bool closeSentence) {
     const std::string normalized =
         punct_text_input_normalization::normalize(segment.text, textInputNormalization_);
-    unitsRead_ += (int64_t)normalized.size();
+    {
+      std::lock_guard<std::mutex> lock(statusMutex_);
+      unitsRead_ += (int64_t)normalized.size();
+    }
     const auto result = engine_->addPunctuation(normalized, closeSentence);
     if (!result.success) {
       const std::string error = result.error.empty() ? "Online punctuation failed" : result.error;
@@ -295,6 +305,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     } catch (const std::runtime_error &e) {
       throw SoOutputWriteError(e.what());
     }
+    std::lock_guard<std::mutex> lock(statusMutex_);
+    ++chunksProcessed_;
     unitsWritten_ += (int64_t)outText.size();
   }
 
@@ -351,6 +363,8 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   std::mutex mutex_;
   std::condition_variable cv_;
   std::deque<std::shared_ptr<Command>> commands_;
+  // Never held across inference, buffer access, or join.
+  std::mutex statusMutex_;
   int64_t chunksProcessed_ = 0;
   int64_t unitsRead_ = 0;
   int64_t unitsWritten_ = 0;
@@ -358,7 +372,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   std::string errorCode_;
   StreamingPipelineErrorBuffer errorBuffer_;
   /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
-  std::atomic<bool> outputFinalized_{false};
+  bool outputFinalized_ = false;
   /** The text output, looked at after a refused write (so_output_refusal). */
   SoLiveOutputs outputs_;
   /// After input is FINISHED, runLoop exits only once a Flush has completed
@@ -478,29 +492,41 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
   // Leased here, on the module queue: a re-init that follows waits for the run (or answers busy),
   // so the run below, off the module queue, keeps its engine; a destroy resolves at once and the
   // engine is released when this run ends.
-  OnlineLease lease = AcquirePunctuationOrReject(InstanceIdOf(instanceId), reject);
-  if (!lease) return;
-  auto engine = std::make_shared<OnlineLease>(std::move(lease));
-  SherpaOnnxRunInference(@"streamingPunctuation", instanceId, ^{
-  const std::string mode = punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOnline);
-  const std::string normalized =
-      punct_text_input_normalization::normalize(text.UTF8String ?: "", mode);
-  CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
-  const auto result = (*engine)->addPunctuation(normalized);
-  if (!result.success) {
-    NSString *msg = result.error.empty()
-        ? @"Punctuation failed"
-        : [NSString stringWithUTF8String:result.error.c_str()];
-    SherpaRejectRun(reject, result.outOfMemory ? kOomErr : kPunctErr, result.errorCode, msg,
-                    (*engine)->executionProvider());
-    return;
+  @try {
+    OnlineLease lease = AcquirePunctuationOrReject(InstanceIdOf(instanceId), reject);
+    if (!lease) return;
+    auto engine = std::make_shared<OnlineLease>(std::move(lease));
+    SherpaOnnxRunInference(@"streamingPunctuation", instanceId, ^{
+      @try {
+        const std::string mode = punct_text_input_normalization::resolve_mode(textInputNormalization, punct_text_input_normalization::kDefaultInputModeOnline);
+        const std::string normalized =
+            punct_text_input_normalization::normalize(Utf8FromNSString(text), mode);
+        CFTimeInterval t0 = CFAbsoluteTimeGetCurrent();
+        const auto result = (*engine)->addPunctuation(normalized);
+        if (!result.success) {
+          NSString *msg = result.error.empty()
+              ? @"Punctuation failed"
+              : NSStringFromUtf8(result.error);
+          SherpaRejectRun(reject, result.outOfMemory ? kOomErr : kPunctErr, result.errorCode, msg,
+                          (*engine)->executionProvider());
+          return;
+        }
+        CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();
+        resolve(@{
+          @"punctuatedText": NSStringFromUtf8(result.text),
+          @"processingTimeMs": @((t1 - t0) * 1000.0),
+        });
+      } @catch (NSException *exception) {
+        reject(kPunctErr, exception.reason ?: @"Punctuation failed", nil);
+      } @catch (...) {
+        reject(kPunctErr, @"Unexpected native punctuation error", nil);
+      }
+    });
+  } @catch (NSException *exception) {
+    reject(kPunctErr, exception.reason ?: @"Punctuation failed", nil);
+  } @catch (...) {
+    reject(kPunctErr, @"Failed to schedule punctuation", nil);
   }
-  CFTimeInterval t1 = CFAbsoluteTimeGetCurrent();
-  resolve(@{
-    @"punctuatedText": [NSString stringWithUTF8String:result.text.c_str()] ?: @"",
-    @"processingTimeMs": @((t1 - t0) * 1000.0),
-  });
-  });
 }
 
 - (void)destroyStreamingPunctuation:(NSString *)instanceId
@@ -554,7 +580,7 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
       {sobuf::BufKind::LiveText, sobuf::Role::In, sobuf::Need::Recording, {}, /*openCursor=*/true},
       {sobuf::BufKind::LiveText, sobuf::Role::Out, sobuf::Need::Recording},
   };
-  const std::string ids[] = {inputBufferId.UTF8String ?: "", outputBufferId.UTF8String ?: ""};
+  const std::string ids[] = {Utf8FromNSString(inputBufferId), Utf8FromNSString(outputBufferId)};
   StartLease lease;
   if (SoRejectIfFailed(buf_acquire_start(so_start_codes::kPunctuation, specs, ids, 2, &lease),
                        reject)) {
@@ -583,7 +609,7 @@ SoInstancePipelines &StreamingPunctuationPipelines() {
     SoRejectInitError(reject, sherpaonnx::kPunctuationCodes, sherpaonnx::SoRegistryError(sherpaonnx::SoRegistryStatus::kNotFound, "punctuation", instanceIdStr));
     return;
   }
-  resolve(@{@"pipelineId": [NSString stringWithUTF8String:pid.c_str()] ?: @""});
+  resolve(@{@"pipelineId": NSStringFromUtf8(pid)});
   });
 }
 

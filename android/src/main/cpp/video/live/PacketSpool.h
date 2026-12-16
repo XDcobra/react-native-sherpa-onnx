@@ -4,7 +4,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "VideoTypes.h"
@@ -41,9 +40,9 @@ class PacketSpool {
               const VideoTrackInfo& track, const SpoolOptions& opts,
               const AudioTrackInfo* audio = nullptr);
   /**
-   * Non-blocking enqueue of the next packet in decode order (the caller
+   * Writes the next packet in decode order (the caller
    * spools exactly the packets its timeline holds, in the order they came).
-   * Overflow drops until next key + discontinuity. A MaxSeconds spool
+   * A MaxSeconds spool
    * deletes its oldest segments here (event `spoolOverflow`).
    */
   Status Enqueue(const EncodedPacket& pkt);
@@ -65,7 +64,6 @@ class PacketSpool {
    * latest one (with B-frames not the last packet's).
    */
   TimeRange rangeUs() const;
-  bool Recover();
   std::vector<SpoolEvent> TakeEvents();
   /** Frames still held (after MaxSeconds deletions). */
   int64_t presentationCount() const;
@@ -108,10 +106,8 @@ class PacketSpool {
   int firstSegmentNo_ = 0;  // absolute number of segments_.front()
   int nextSegmentNo_ = 0;
   std::optional<AudioTrackInfo> audio_;
-  std::vector<EncodedPacket> queue_;
   std::vector<SpoolEvent> events_;
   bool active_ = false;
-  bool overflow_ = false;
   int64_t nextPres_ = 0;
   TimeRange range_{};
 };

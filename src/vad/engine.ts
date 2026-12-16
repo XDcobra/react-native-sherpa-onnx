@@ -8,6 +8,7 @@ import { VadErrorCode } from './customConfig';
 import { NativeEventEmitter, NativeModules } from 'react-native';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveFileSource } from '../detect/resolveModelInput';
+import { mapDetectResult } from '../detect/mapDetectResult';
 import { buildVadInitBridgeOptions } from './vadNativeBridge';
 import {
   createStreamingPipelineCompletionPromise,
@@ -15,12 +16,7 @@ import {
   normalizeErrorProvider,
 } from '../audiobuffer/streamingPipelineCompletion';
 import { pipelineFailureError } from '../audiobuffer/streamingPipelineControl';
-import {
-  publicLanguageHintsFromNative,
-  readPublicLanguageRows,
-} from '../model-languages';
 import { ModelCategory, type QuantizationPreference } from '../download/types';
-import { normalizeQuantization } from '../types/modelDetect';
 import {
   createOfflineAudioBufferFromSamples,
   getOfflineAudioBufferSamplesSlice,
@@ -45,8 +41,6 @@ import {
 } from '../segmentbuffer';
 import { validateSegmentationConfig } from '../segment/validation';
 import type {
-  DetectedModelEntry,
-  DetectionSource,
   OrchestrationProgress,
   VadDetectModelResult,
   VadEngine,
@@ -59,16 +53,12 @@ import type {
   VadSummary,
 } from './types';
 import type { FileSource } from '../fileio/types';
-import { isDetectionSource } from './types';
 import { sdkError } from '../sdkError';
 import { executionProviderOf, providerAttemptsOf } from '../provider';
 import { samplesToUs } from '../pipeline/time';
 import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 import { assertCallbackOption } from '../utils/assertCallbackOption';
-import {
-  pickDetectPaths,
-  VAD_DETECT_PATH_KEYS,
-} from '../detect/detectPathKeys';
+import { VAD_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
 const nextVadInstanceId = createInstanceIdFactory('vad');
 const SEGMENT_PAGE_SIZE = 4096;
@@ -248,42 +238,7 @@ export async function detectVadModel(
     options?.modelType ?? null,
     options?.quantization ?? null
   );
-  const err = typeof raw.error === 'string' ? raw.error.trim() : '';
-  const detectedModels: DetectedModelEntry[] = (raw.detectedModels ?? []).map(
-    (m) => ({
-      type: m.type,
-      modelDir: m.modelDir,
-    })
-  );
-  const detectionSources: DetectionSource[] = [];
-  const rawSources = raw.detectionSources;
-  if (Array.isArray(rawSources)) {
-    for (const s of rawSources) {
-      if (typeof s === 'string' && isDetectionSource(s)) {
-        detectionSources.push(s);
-      }
-    }
-  }
-  const resolvedLanguages = publicLanguageHintsFromNative({
-    domain: ModelCategory.Vad,
-    modelType: raw.modelType,
-    rawRows: readPublicLanguageRows(raw.languages),
-  });
-  const quantization = normalizeQuantization(raw.quantization);
-  const paths = pickDetectPaths(raw.paths, VAD_DETECT_PATH_KEYS);
-  return {
-    success: raw.success,
-    isStreaming: raw.isStreaming === true,
-    ...(err.length > 0 ? { error: err } : {}),
-    detectedModels,
-    ...(raw.modelType != null && raw.modelType !== ''
-      ? { modelType: raw.modelType }
-      : {}),
-    ...(paths ? { paths } : {}),
-    ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
-    ...(quantization != null ? { quantization } : {}),
-    ...(detectionSources.length > 0 ? { detectionSources } : {}),
-  };
+  return mapDetectResult(raw, ModelCategory.Vad, VAD_DETECT_PATH_KEYS);
 }
 
 /**

@@ -17,13 +17,29 @@
 #include "jni/jni_engine_registry.h"
 #include "jni/jni_utf8.h"
 
-using sherpaonnx::NewHashMap;
+#include "jni/jni_result.h"
+#include "punct-text-input-mode.h"
 
 #define PUNCT_JNI_TAG "SherpaOnnx:punctuation"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, PUNCT_JNI_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, PUNCT_JNI_TAG, __VA_ARGS__)
 
 namespace {
+
+// This runs once per offline input, on a Java entry thread. Local references
+// belong to that JNI frame. Preserve the original Java exception on failure.
+bool LowercaseBuffer(JNIEnv* env, const std::string& text, std::string* out) {
+  jclass cls = env->FindClass("com/sherpaonnx/punctuation/core/PunctuationTextInputNormalization");
+  if (!cls || env->ExceptionCheck()) return false;
+  jmethodID lower = env->GetStaticMethodID(cls, "lowercase", "(Ljava/lang/String;)Ljava/lang/String;");
+  if (!lower || env->ExceptionCheck()) return false;
+  jstring input = sherpaonnx::NewJStringUtf8(env, text);
+  if (!input || env->ExceptionCheck()) return false;
+  auto result = static_cast<jstring>(env->CallStaticObjectMethod(cls, lower, input));
+  if (env->ExceptionCheck() || !result) return false;
+  *out = sherpaonnx::JStringToUtf8(env, result);
+  return !env->ExceptionCheck();
+}
 
 // Instance id -> engine, with leases (common/init/SoEngineRegistry.h): every entry point below
 // holds a lease while it touches the engine. One registry per engine, so an offline and a
@@ -53,65 +69,6 @@ jobject InitializeEngine(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& regi
       [](const Config& config, const sherpaonnx::PunctuationInitializeResult& load) {
         return sherpaonnx::BuildPunctuationInitJsValue(load, config.modelType, config.detectedModels);
       });
-}
-
-/** The result map of an engine run: success, text, the failure kind and the provider code (and the language of a buffer). */
-jobject RunResultMap(JNIEnv* env, const sherpaonnx::PunctuationAddResult& result, const char* lang = nullptr) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  const bool complete =
-      sherpaonnx::PutBoolean(env, map, mapPut, "success", result.success) &&
-      (result.errorCode.empty() || sherpaonnx::PutString(env, map, mapPut, "errorCode", result.errorCode)) &&
-      sherpaonnx::PutString(env, map, mapPut, "error", result.error) &&
-      (!result.outOfMemory || sherpaonnx::PutBoolean(env, map, mapPut, sherpaonnx::kJniOutOfMemoryKey, true)) &&
-      sherpaonnx::PutString(env, map, mapPut, "text", result.text) &&
-      (!lang || sherpaonnx::PutString(env, map, mapPut, "lang", lang));
-  return sherpaonnx::FinishMap(env, map, complete);
-}
-
-std::string JavaToLowercaseUtf8(JNIEnv* env, const std::string& utf8) {
-  if (utf8.empty() || env == nullptr) return utf8;
-  jbyteArray bytes = env->NewByteArray(static_cast<jsize>(utf8.size()));
-  if (!bytes) return utf8;
-  env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(utf8.size()),
-                          reinterpret_cast<const jbyte*>(utf8.data()));
-  jclass charsetClass = env->FindClass("java/nio/charset/StandardCharsets");
-  jclass stringClass = env->FindClass("java/lang/String");
-  if (!charsetClass || !stringClass) {
-    env->DeleteLocalRef(bytes);
-    return utf8;
-  }
-  jfieldID utf8Field =
-      env->GetStaticFieldID(charsetClass, "UTF_8", "Ljava/nio/charset/Charset;");
-  jmethodID ctor =
-      env->GetMethodID(stringClass, "<init>", "([BLjava/nio/charset/Charset;)V");
-  jmethodID toLower =
-      env->GetMethodID(stringClass, "toLowerCase", "()Ljava/lang/String;");
-  jmethodID getBytes =
-      env->GetMethodID(stringClass, "getBytes", "(Ljava/nio/charset/Charset;)[B");
-  if (!utf8Field || !ctor || !toLower || !getBytes) {
-    env->DeleteLocalRef(bytes);
-    return utf8;
-  }
-  jobject charset = env->GetStaticObjectField(charsetClass, utf8Field);
-  jobject jstr = env->NewObject(stringClass, ctor, bytes, charset);
-  env->DeleteLocalRef(bytes);
-  if (!jstr) return utf8;
-  jobject lower = env->CallObjectMethod(jstr, toLower);
-  env->DeleteLocalRef(jstr);
-  if (!lower) return utf8;
-  auto lowerBytes =
-      static_cast<jbyteArray>(env->CallObjectMethod(lower, getBytes, charset));
-  env->DeleteLocalRef(lower);
-  if (!lowerBytes) return utf8;
-  const jsize n = env->GetArrayLength(lowerBytes);
-  std::string out(static_cast<size_t>(n), '\0');
-  if (n > 0) {
-    env->GetByteArrayRegion(lowerBytes, 0, n, reinterpret_cast<jbyte*>(&out[0]));
-  }
-  env->DeleteLocalRef(lowerBytes);
-  return out;
 }
 
 }  // namespace
@@ -173,8 +130,11 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunc
     JNIEnv* env, jclass /* clazz */, jstring instanceId, jstring text) {
   OfflineLease inst = AcquireOrThrow(env, g_punct_offline, instanceId);
   if (!inst) return nullptr;
-  const std::string in = sherpaonnx::JStringToUtf8(env, text);
-  return RunResultMap(env, inst->addPunctuation(in));
+  return sherpaonnx::JniResult(env, "Offline punctuation", [&] {
+    const std::string in = sherpaonnx::JStringToUtf8(env, text);
+    if (env->ExceptionCheck()) return so::Value{};
+    return sherpaonnx::BuildPunctuationRunValue(inst->addPunctuation(in));
+  });
 }
 
 JNIEXPORT jobject JNICALL
@@ -183,25 +143,28 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxPunctuationHelper_nativeAddPunc
     jstring textInputNormalization) {
   OfflineLease inst = AcquireOrThrow(env, g_punct_offline, instanceId);
   if (!inst) return nullptr;
-  const std::string bufferId = sherpaonnx::JStringToUtf8(env, textInBufferId);
-  const std::string mode = sherpaonnx::JStringToUtf8(env, textInputNormalization);
+  return sherpaonnx::JniResult(env, "Offline punctuation", [&] {
+    const std::string bufferId = sherpaonnx::JStringToUtf8(env, textInBufferId);
+    if (env->ExceptionCheck()) return so::Value{};
+    const std::string mode = sherpaonnx::JStringToUtf8(env, textInputNormalization);
+    if (env->ExceptionCheck()) return so::Value{};
 
-  TxtOfflineTextView view;
-  std::string errCode;
-  std::string errMsg;
-  if (!txt_acquire_offline_text_view(bufferId, /*allowEmpty=*/false, &view, &errCode, &errMsg)) {
-    // The text buffer's own code (TEXT_BUFFER_NOT_FOUND, TEXT_BUFFER_EMPTY), as on iOS.
-    sherpaonnx::JniThrowCoded(env, errCode.empty() ? "TEXT_BUFFER_NOT_FOUND" : errCode.c_str(),
-                              errMsg.empty() ? "Offline text buffer not found: " + bufferId
-                                             : errMsg + ": " + bufferId);
-    return nullptr;
-  }
-
-  std::string plain(view.data, view.bytes);
-  if (mode != "none") {
-    plain = JavaToLowercaseUtf8(env, plain);
-  }
-  return RunResultMap(env, inst->addPunctuation(plain), view.lang ? view.lang : "");
+    TxtOfflineTextView view;
+    std::string errCode;
+    std::string errMsg;
+    if (!txt_acquire_offline_text_view(bufferId, /*allowEmpty=*/false, &view, &errCode, &errMsg)) {
+      sherpaonnx::JniThrowCoded(env, errCode.empty() ? "TEXT_BUFFER_NOT_FOUND" : errCode.c_str(),
+                                errMsg.empty() ? "Offline text buffer not found: " + bufferId
+                                               : errMsg + ": " + bufferId);
+      return so::Value{};
+    }
+    const auto& text = view.entry->text;
+    std::string normalized;
+    const bool lower = mode == sherpaonnx::punct_text::kInputModeLower;
+    if (lower && !LowercaseBuffer(env, text, &normalized)) return so::Value{};
+    auto result = inst->addPunctuation(lower ? normalized : text);
+    return sherpaonnx::BuildPunctuationRunValue(std::move(result), &view.entry->lang);
+  });
 }
 
 // Destroy, deferred-free: the id is gone at once (a new use is PUNCTUATION_INSTANCE_NOT_FOUND),
@@ -241,8 +204,11 @@ Java_com_sherpaonnx_punctuation_facade_SherpaOnnxOnlinePunctuationHelper_nativeA
     jboolean closeFinalSentence) {
   OnlineLease inst = AcquireOrThrow(env, g_punct_online, instanceId);
   if (!inst) return nullptr;
-  const std::string in = sherpaonnx::JStringToUtf8(env, text);
-  return RunResultMap(env, inst->addPunctuation(in, closeFinalSentence == JNI_TRUE));
+  return sherpaonnx::JniResult(env, "Streaming punctuation", [&] {
+    const std::string in = sherpaonnx::JStringToUtf8(env, text);
+    if (env->ExceptionCheck()) return so::Value{};
+    return sherpaonnx::BuildPunctuationRunValue(inst->addPunctuation(in, closeFinalSentence == JNI_TRUE));
+  });
 }
 
 JNIEXPORT void JNICALL

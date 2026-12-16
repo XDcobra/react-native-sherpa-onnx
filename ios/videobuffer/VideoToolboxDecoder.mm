@@ -231,15 +231,21 @@ Status VideoToolboxDecoder::Submit(const EncodedPacket& packet) {
   if (!configured_ || session_ == nullptr || format_ == nullptr) {
     return Status::Fail(kErrDecoderUnavailable, "vt");
   }
+  const size_t sampleSize = packet.payload.size();
   CMBlockBufferRef block = nullptr;
+  // The asynchronous decoder can retain the sample after the packet goes away.
   OSStatus err = CMBlockBufferCreateWithMemoryBlock(
-      kCFAllocatorDefault, (void*)packet.payload.data(), packet.payload.size(),
-      kCFAllocatorNull, nullptr, 0, packet.payload.size(), 0, &block);
+      kCFAllocatorDefault, nullptr, sampleSize, kCFAllocatorDefault, nullptr,
+      0, sampleSize, kCMBlockBufferAssureMemoryNowFlag, &block);
   if (err != noErr) {
     return Status::Fail(kErrDecodeFailed, "block");
   }
+  err = CMBlockBufferReplaceDataBytes(packet.payload.data(), block, 0, sampleSize);
+  if (err != noErr) {
+    CFRelease(block);
+    return Status::Fail(kErrDecodeFailed, "block payload");
+  }
   CMSampleBufferRef sample = nullptr;
-  const size_t sampleSize = packet.payload.size();
   CMSampleTimingInfo timing;
   timing.duration = kCMTimeInvalid;
   timing.presentationTimeStamp = CMTimeMake(packet.ptsUs, 1000000);

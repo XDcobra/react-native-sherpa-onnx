@@ -31,6 +31,7 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   __esModule: true,
   default: {
     resolveAppBaseDir: jest.fn(),
+    punctuateOfflineTextBuffers: jest.fn(),
   },
 }));
 
@@ -42,6 +43,7 @@ import {
   runOfflineTextPipeline,
 } from '../offlineOrchestrator';
 import SherpaOnnx from '../../NativeSherpaOnnx';
+import { runPunctuationPipeline } from '../../punctuation/orchestrate';
 
 describe('offline orchestrator', () => {
   const audio = jest.requireMock('../../audiobuffer') as any;
@@ -362,6 +364,114 @@ describe('offline orchestrator', () => {
     expect(result.skippedSegments).toHaveLength(1);
     expect(text.createEmptyOfflineTextBuffer).toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      second: 'TAIL, next.',
+      split: 4,
+      overlapChars: 20,
+      output: 'Tail. next.',
+    },
+    { second: 'TAIL, next.', split: 4, overlapChars: 4, output: 'Tail. next.' },
+    { second: 'TAIL, next.', split: 5, overlapChars: 5, output: 'Tail. next.' },
+    {
+      second: ' Next.',
+      split: 4,
+      overlapChars: 4,
+      output: 'Tail. Next.',
+      warn: true,
+    },
+    {
+      first: 'Tale.',
+      second: 'Tale. Next.',
+      split: 4,
+      overlapChars: 4,
+      output: 'Tale. Next.',
+    },
+    {
+      second: 'rewritten next.',
+      split: 4,
+      overlapChars: 4,
+      output: 'Tail. rewritten next.',
+      warn: true,
+    },
+    {
+      first: 'Tail',
+      second: 'TAIL. Next.',
+      split: 4,
+      overlapChars: 4,
+      output: 'Tail. Next.',
+    },
+    {
+      first: 'Tail ',
+      second: 'TAIL. Next.',
+      split: 5,
+      overlapChars: 5,
+      output: 'Tail. Next.',
+    },
+    {
+      input: '🌍世界再见',
+      first: '🌍世界',
+      second: '世界。再见！',
+      split: 4,
+      overlapChars: 3,
+      output: '🌍世界。再见！',
+      supplied: '世界再见',
+    },
+  ])(
+    'strips punctuation context from joined text ($overlapChars, $second)',
+    async ({
+      first = 'Tail.',
+      second,
+      split,
+      overlapChars,
+      output,
+      input = 'tail next',
+      supplied = input,
+      warn = false,
+    }) => {
+      const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      segment.getSegments.mockResolvedValue([
+        {
+          segmentId: 'left',
+          domain: 'text',
+          startOffset: 0,
+          endOffset: split,
+          segmentIndex: 0,
+          text: input.slice(0, split),
+        },
+        {
+          segmentId: 'right',
+          domain: 'text',
+          startOffset: split,
+          endOffset: input.length,
+          segmentIndex: 1,
+          text: input.slice(split),
+        },
+      ]);
+      text.getOfflineTextBufferTextSlice
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(second);
+
+      const result = await runPunctuationPipeline('txt_in', 'punct', {
+        overlapChars,
+        segmentation: { mode: 'auto' },
+      });
+
+      const warningCount = warning.mock.calls.length;
+      warning.mockRestore();
+      expect(warningCount).toBe(warn ? 1 : 0);
+      expect(result.status).toBe('complete');
+      expect(SherpaOnnx.punctuateOfflineTextBuffers).toHaveBeenCalledTimes(2);
+      expect(text.createOfflineTextBufferFromText).toHaveBeenNthCalledWith(
+        2,
+        supplied
+      );
+      expect(text.createOfflineTextBufferFromText).toHaveBeenLastCalledWith(
+        output
+      );
+    }
+  );
 
   it('uses deterministic orch_* temp retention path for audio accumulator', async () => {
     audio.getPipelineAudioBufferInfo.mockImplementation((id: string) => {

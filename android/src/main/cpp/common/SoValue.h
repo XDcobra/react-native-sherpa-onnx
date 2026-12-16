@@ -8,7 +8,7 @@
  * hand-written per-platform field lists.
  *
  * Kinds: Null, Bool, Int (64 bit), Double, String (UTF-8), packed Float32Array /
- * Int32Array (one node each), Array, Map (insertion ordered, keys
+ * Int32Array / Int64Array (one node each), Array, Map (insertion ordered, keys
  * unique by the builder's contract). A Null map entry is not converted (the key is absent on the
  * platform side). ExplicitNull keeps a map key with a null value (NSNull on iOS, a present
  * Java null on Android). Always use JniWritables.soValueMap for converted maps so those keys
@@ -31,7 +31,7 @@ namespace so {
 class Value {
  public:
   enum class Kind : uint8_t {
-    Null, Bool, Int, Double, String, Array, Map, Float32Array, Int32Array, ExplicitNull
+    Null, Bool, Int, Double, String, Array, Map, Float32Array, Int32Array, ExplicitNull, Int64Array
   };
 
   using Array = std::vector<Value>;
@@ -58,6 +58,11 @@ class Value {
     return Value(Storage(std::in_place_index<8>, std::move(items)));
   }
 
+  // Microsecond timelines must survive a trip through a worker without rounding.
+  static Value Int64Array(std::vector<int64_t> items) {
+    return Value(Storage(std::in_place_index<10>, std::move(items)));
+  }
+
   Kind kind() const { return static_cast<Kind>(storage_.index()); }
   bool IsNull() const { return kind() == Kind::Null; }
 
@@ -70,6 +75,8 @@ class Value {
 
   const std::vector<float>& AsFloat32Array() const { return std::get<7>(storage_); }
   const std::vector<int32_t>& AsInt32Array() const { return std::get<8>(storage_); }
+
+  const std::vector<int64_t>& AsInt64Array() const { return std::get<10>(storage_); }
 
   /** Appends to an Array value. */
   void Push(Value v) { std::get<5>(storage_).push_back(std::move(v)); }
@@ -105,7 +112,7 @@ class Value {
  private:
   using Storage =
       std::variant<std::monostate, bool, int64_t, double, std::string, Array, Map,
-                   std::vector<float>, std::vector<int32_t>, std::nullptr_t>;
+                   std::vector<float>, std::vector<int32_t>, std::nullptr_t, std::vector<int64_t>>;
   explicit Value(Storage storage) : storage_(std::move(storage)) {}
   Storage storage_;
 };

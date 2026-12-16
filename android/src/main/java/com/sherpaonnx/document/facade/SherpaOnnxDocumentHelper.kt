@@ -10,6 +10,7 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.bridge.JniWritables
 import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.document.DocumentNative
 import com.sherpaonnx.document.NativeDocProgress
 import com.sherpaonnx.fileio.FileIOHelper
@@ -36,6 +37,10 @@ class SherpaOnnxDocumentHelper(
       } catch (e: NativeCodedException) {
         Log.e(TAG, "extractDocumentText failed", e)
         promise.reject(e.code, e.message, e)
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(ERR_OPEN, e.message ?: "Not enough memory for document processing", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(ERR_OPEN, e.message ?: "Not enough memory for document processing", e)
       } catch (e: Exception) {
         Log.e(TAG, "extractDocumentText failed", e)
         promise.reject(ERR_OPEN, e.message, e)
@@ -59,6 +64,10 @@ class SherpaOnnxDocumentHelper(
           return@execute
         }
         promise.resolve(raw["format"] as? String ?: "")
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(ERR_OPEN, e.message ?: "Not enough memory for document processing", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(ERR_OPEN, e.message ?: "Not enough memory for document processing", e)
       } catch (e: Exception) {
         Log.e(TAG, "detectDocumentFormat failed", e)
         promise.reject(ERR_OPEN, e.message, e)
@@ -74,6 +83,10 @@ class SherpaOnnxDocumentHelper(
     executor.execute {
       try {
         doExtractImages(source, options, promise)
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(ERR_OPEN, e.message ?: "Not enough memory for document processing", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(ERR_OPEN, e.message ?: "Not enough memory for document processing", e)
       } catch (e: Exception) {
         Log.e(TAG, "extractDocumentImages failed", e)
         promise.reject(ERR_OPEN, e.message, e)

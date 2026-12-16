@@ -1,6 +1,7 @@
 import { readFile } from '@dr.pogodin/react-native-fs';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveFileSource } from '../detect/resolveModelInput';
+import { readDetectError } from '../detect/detectModelOutput';
 import { resolveAlignmentCustomConfigPaths } from './customConfig';
 import {
   applyVocabRomanizerToProfile,
@@ -108,10 +109,9 @@ export async function resolveAlignmentOnnxPath(
   const onnxPath = detPaths?.model ?? '';
   if (!det.success || !onnxPath) {
     const err =
-      typeof det.error === 'string' && det.error.trim().length > 0
-        ? det.error.trim()
-        : 'Alignment model detection failed: no ONNX path.';
-    throw sdkError('ALIGNMENT_MODEL_LOAD_FAILED', `${err}`);
+      readDetectError(det.error) ??
+      'Alignment model detection failed: no ONNX path.';
+    throw sdkError('ALIGNMENT_MODEL_LOAD_FAILED', err);
   }
   const vocabPath = detPaths?.vocab ?? '';
   const profileHint = modelDir;

@@ -18,6 +18,7 @@ import com.sherpaonnx.livePipeline.LiveStartSpec
 import com.sherpaonnx.livePipeline.OfflineLivePipelineWorker
 import com.sherpaonnx.livePipeline.StreamingPipelineEvents
 import com.sherpaonnx.livePipeline.withLiveStart
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.InstancePipelines
 import com.sherpaonnx.livePipeline.rejectCoded
@@ -182,6 +183,10 @@ internal class SherpaOnnxTtsCoordinator(
           promise,
         )
       }
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(TtsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(TtsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("TTS_OFFLINE_LIVE_PIPELINE_FAILED", "Failed to start offline live TTS pipeline: ${e.message}", e)
     }

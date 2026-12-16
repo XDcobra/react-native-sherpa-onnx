@@ -1,3 +1,4 @@
+#include "../../common/Utf8.h"
 #include "DocVlmTokenizer.h"
 
 #include <algorithm>
@@ -29,58 +30,11 @@ struct PairHash {
   }
 };
 
-void AppendUtf8(std::string& out, uint32_t cp) {
-  if (cp < 0x80) {
-    out.push_back(static_cast<char>(cp));
-  } else if (cp < 0x800) {
-    out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  } else if (cp < 0x10000) {
-    out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  } else {
-    out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-    out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  }
-}
-
 uint32_t NextCodepoint(const std::string& s, size_t& i) {
-  if (i >= s.size()) {
-    throw std::runtime_error("DocVlmTokenizer: truncated utf-8");
+  char32_t cp;
+  if (!sherpaonnx::Utf8DecodeOne(s, i, cp)) {
+    throw std::runtime_error("DocVlmTokenizer: invalid or truncated utf-8");
   }
-  const auto c0 = static_cast<unsigned char>(s[i]);
-  if (c0 < 0x80) {
-    ++i;
-    return c0;
-  }
-  size_t len = 0;
-  uint32_t cp = 0;
-  if ((c0 & 0xE0) == 0xC0) {
-    len = 2;
-    cp = c0 & 0x1F;
-  } else if ((c0 & 0xF0) == 0xE0) {
-    len = 3;
-    cp = c0 & 0x0F;
-  } else if ((c0 & 0xF8) == 0xF0) {
-    len = 4;
-    cp = c0 & 0x07;
-  } else {
-    throw std::runtime_error("DocVlmTokenizer: bad utf-8");
-  }
-  if (i + len > s.size()) {
-    throw std::runtime_error("DocVlmTokenizer: truncated utf-8");
-  }
-  for (size_t k = 1; k < len; ++k) {
-    const auto ck = static_cast<unsigned char>(s[i + k]);
-    if ((ck & 0xC0) != 0x80) {
-      throw std::runtime_error("DocVlmTokenizer: bad utf-8");
-    }
-    cp = (cp << 6) | (ck & 0x3F);
-  }
-  i += len;
   return cp;
 }
 
@@ -220,7 +174,7 @@ class Json {
           case 'u': {
             if (i + 4 > s.size()) Fail("short unicode escape");
             const uint32_t cp = ParseHex4();
-            AppendUtf8(out, cp);
+            sherpaonnx::Utf8Append(out, cp);
             break;
           }
           default: Fail("unknown escape");
@@ -326,7 +280,7 @@ struct DocVlmTokenizer::Impl {
   std::string BytesToUnicode(const std::string& bytes) const {
     std::string out;
     out.reserve(bytes.size() * 2);
-    for (unsigned char b : bytes) AppendUtf8(out, static_cast<uint32_t>(byte_to_cp[b]));
+    for (unsigned char b : bytes) sherpaonnx::Utf8Append(out, static_cast<uint32_t>(byte_to_cp[b]));
     return out;
   }
 

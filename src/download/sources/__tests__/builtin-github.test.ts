@@ -265,6 +265,9 @@ describe('builtin github providers', () => {
     expect(githubXdcobraProvider.supportsCategory(ModelCategory.Tts)).toBe(
       false
     );
+    expect(githubXdcobraProvider.supportsCategory(ModelCategory.Qnn)).toBe(
+      false
+    );
   });
 
   it('lists diarization models from XDcobra release tag and fetches checksums', async () => {

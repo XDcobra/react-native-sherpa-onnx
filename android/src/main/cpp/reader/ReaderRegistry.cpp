@@ -55,32 +55,12 @@ void ResolveByteRanges(const std::shared_ptr<const std::string>& source,
   std::stable_sort(bs.begin(), bs.end(), [](const ReaderBlock* x, const ReaderBlock* y) {
     return x->utf16Start < y->utf16Start;
   });
-  const std::string& s = *source;
-  size_t byte = 0;
-  int u16 = 0;
-  auto advance_to = [&](int target) {
-    while (u16 < target && byte < s.size()) {
-      const unsigned char c = static_cast<unsigned char>(s[byte]);
-      int len = 1;
-      int units = 1;
-      if (c >= 0xF0) {
-        len = 4;
-        units = 2;
-      } else if (c >= 0xE0) {
-        len = 3;
-      } else if (c >= 0xC0) {
-        len = 2;
-      }
-      byte = std::min(s.size(), byte + static_cast<size_t>(len));
-      u16 += units;
-    }
-    return static_cast<int>(byte);
-  };
+  sherpaonnx::Utf16Walker walk(*source);
   // Starts and ends interleave in buffer order (blocks do not overlap).
   for (ReaderBlock* b : bs) {
     b->textSource = source;
-    b->textByteStart = advance_to(b->utf16Start);
-    b->textByteEnd = advance_to(b->utf16End);
+    b->textByteStart = static_cast<int>(walk.ByteAt(b->utf16Start));
+    b->textByteEnd = static_cast<int>(walk.ByteAt(b->utf16End));
     b->textUtf16Len = std::max(0, b->utf16End - b->utf16Start);
   }
 }

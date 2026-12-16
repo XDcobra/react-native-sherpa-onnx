@@ -459,18 +459,22 @@ async function resolveOfflineTextSegmentInput(
     segmentIndex: number;
     previousSegment?: TextSegment;
   }
-): Promise<string> {
+): Promise<{ text: string; overlapLength: number }> {
   const materialized =
     typeof seg.text === 'string' && seg.text.length > 0 ? seg.text : null;
 
   if (options.overlapChars > 0 && options.segmentIndex > 0) {
     const prevText = options.previousSegment?.text ?? '';
-    const tail = prevText.slice(-options.overlapChars);
+    // A UTF-16 limit can fall between the halves of a supplementary character.
+    const start = Math.max(0, prevText.length - options.overlapChars);
+    const tail = prevText.slice(
+      /[\uDC00-\uDFFF]/.test(prevText[start] ?? '') ? start + 1 : start
+    );
     if (materialized != null) {
-      return tail.length > 0 ? tail + materialized : materialized;
+      return { text: tail + materialized, overlapLength: tail.length };
     }
   } else if (materialized != null) {
-    return materialized;
+    return { text: materialized, overlapLength: 0 };
   }
 
   const overlapStart =
@@ -479,9 +483,91 @@ async function resolveOfflineTextSegmentInput(
       : seg.startOffset;
   const span = Math.max(0, seg.endOffset - overlapStart);
   if (span <= 0) {
-    return '';
+    return { text: '', overlapLength: 0 };
   }
-  return getOfflineTextBufferTextSlice(input, overlapStart, span);
+  const text = await getOfflineTextBufferTextSlice(input, overlapStart, span);
+  return { text, overlapLength: Math.max(0, seg.startOffset - overlapStart) };
+}
+
+const whitespace = /^\s$/u;
+const punctuation = /^\p{P}$/u;
+
+function stripTextOverlap(
+  output: string,
+  input: string,
+  length: number,
+  previousOutput?: string
+): string {
+  if (length === 0) return output;
+
+  // Punctuation can add marks and change spacing or casing. Only cut an
+  // output prefix if its contents match the context we actually supplied.
+  const context = input.slice(0, length).trimEnd();
+  const previous = previousOutput ?? '';
+  const unmatched = () => {
+    // A consumer may rewrite the context the same way on both passes.
+    // Only remove a repeated result if the entire new text is accounted for.
+    const left = previous.trimEnd();
+    if (left && output.startsWith(left)) {
+      const rest = output.slice(left.length);
+      const content = (text: string) =>
+        text.replace(/[\s\p{P}]/gu, '').toLowerCase();
+      const current = content(input.slice(length));
+      if (current && content(rest) === current) {
+        return /\s$/u.test(previous) ? rest.trimStart() : rest;
+      }
+    }
+    // Otherwise a consumer can rewrite or omit context. Never guess how much to cut.
+    console.warn(
+      'Could not match text overlap, preserving the consumer output'
+    );
+    const hadSpace =
+      /\s$/u.test(input.slice(0, length)) || /^\s/u.test(input.slice(length));
+    return hadSpace &&
+      previous &&
+      !/\s$/u.test(previous) &&
+      /^[^\s\p{P}]/u.test(output)
+      ? ' ' + output
+      : output;
+  };
+  const expected = context[Symbol.iterator]();
+  let next = expected.next();
+  let end = 0;
+  for (const char of output) {
+    if (next.done) break;
+    while (
+      !next.done &&
+      whitespace.test(next.value) &&
+      !whitespace.test(char) &&
+      (!punctuation.test(char) || char === input[length])
+    ) {
+      next = expected.next();
+    }
+    if (next.done) break;
+    if (
+      char.toLowerCase() === next.value.toLowerCase() ||
+      (whitespace.test(char) && whitespace.test(next.value))
+    ) {
+      next = expected.next();
+    } else if (!punctuation.test(char) && !whitespace.test(char)) {
+      return unmatched();
+    }
+    end += char.length;
+  }
+  if (!next.done) return unmatched();
+
+  // The second pass can see the words on both sides of the boundary. Keep
+  // its inserted marks unless the previous output already supplied a mark.
+  const inserted = /^\p{P}+/u.exec(output.slice(end))?.[0] ?? '';
+  if (
+    inserted &&
+    !/^\p{P}/u.test(input.slice(length)) &&
+    /\p{P}\s*$/u.test(previous)
+  ) {
+    end += inserted.length;
+  }
+  const rest = output.slice(end);
+  return /\s$/u.test(previous) ? rest.trimStart() : rest;
 }
 
 type SegmentTimeRange = { startUs: number; endUs: number };
@@ -1473,11 +1559,12 @@ export async function runOfflineTextPipeline(
         let tempIn: OfflineTextBufferRef | undefined;
         let tempOut: OfflineTextBufferRef | undefined;
         try {
-          const segText = await resolveOfflineTextSegmentInput(input, seg, {
-            overlapChars,
-            segmentIndex: i,
-            previousSegment: i > 0 ? segments[i - 1] : undefined,
-          });
+          const { text: segText, overlapLength } =
+            await resolveOfflineTextSegmentInput(input, seg, {
+              overlapChars,
+              segmentIndex: i,
+              previousSegment: i > 0 ? segments[i - 1] : undefined,
+            });
 
           if (!hasSynthesizableText(segText)) {
             session.addCompletedSegment();
@@ -1502,7 +1589,17 @@ export async function runOfflineTextPipeline(
                     outInfo.utf16Length
                   )
                 : '';
-            chunks.push(outText);
+            const previous = chunks[chunks.length - 1];
+            const chunk = stripTextOverlap(
+              outText,
+              segText,
+              overlapLength,
+              previous
+            );
+            if (overlapLength && previous && /^\p{P}/u.test(chunk)) {
+              chunks[chunks.length - 1] = previous.trimEnd();
+            }
+            chunks.push(chunk);
             session.addCompletedSegment();
             completed = true;
           }
@@ -1781,11 +1878,15 @@ export async function runOfflineTextToAudioPipeline(
         let tempIn: OfflineTextBufferRef | undefined;
         let tempOut: OfflineAudioBufferRef | undefined;
         try {
-          const segText = await resolveOfflineTextSegmentInput(input, seg, {
-            overlapChars,
-            segmentIndex: i,
-            previousSegment: i > 0 ? segments[i - 1] : undefined,
-          });
+          const { text: segText } = await resolveOfflineTextSegmentInput(
+            input,
+            seg,
+            {
+              overlapChars,
+              segmentIndex: i,
+              previousSegment: i > 0 ? segments[i - 1] : undefined,
+            }
+          );
 
           if (!hasSynthesizableText(segText)) {
             try {

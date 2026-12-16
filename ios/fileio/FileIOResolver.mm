@@ -6,6 +6,7 @@
 #include <string>
 
 #include "PaFileIdentity.h"
+#include "PathInside.h"
 
 // Error code constants
 NSString * const kFIOErrInvalidArgument       = @"FILEIO_INVALID_ARGUMENT";
@@ -68,8 +69,8 @@ static void nofdPin(NSString *path) {
   NSLog(@"[SherpaOnnxFileIO] nofd pin path=%@ count=%ld", key, (long)n);
 }
 
-static void nofdUnpin(NSString *path) {
-  if (!nofdIsCachePath(path)) return;
+static BOOL nofdUnpinWithoutEviction(NSString *path) {
+  if (!nofdIsCachePath(path)) return NO;
   NSString *key = nofdCanonical(path);
   nofdEnsureLocks();
   [gNoFdLock lock];
@@ -81,7 +82,18 @@ static void nofdUnpin(NSString *path) {
   }
   [gNoFdLock unlock];
   NSLog(@"[SherpaOnnxFileIO] nofd unpin path=%@ count=%ld", key, (long)MAX(n, 0));
-  nofdEvict();
+  return YES;
+}
+
+static void nofdUnpin(NSString *path) {
+  if (nofdUnpinWithoutEviction(path)) nofdEvict();
+}
+
+static BOOL nofdRemoveIfUnpinned(NSFileManager *fm, NSString *path) {
+  [gNoFdLock lock];
+  BOOL removed = gNoFdPins[path].integerValue <= 0 && [fm removeItemAtPath:path error:nil];
+  [gNoFdLock unlock];
+  return removed;
 }
 
 static void nofdTouch(NSString *path) {
@@ -124,7 +136,7 @@ static void nofdEvict(void) {
     BOOL expired = ageLimit == 0 ? YES : ageMs > (NSTimeInterval)ageLimit;
     if (expired) {
       NSLog(@"[SherpaOnnxFileIO] nofd evict age path=%@ ageMs=%.0f", e[@"path"], ageMs);
-      [fm removeItemAtPath:e[@"path"] error:nil];
+      nofdRemoveIfUnpinned(fm, e[@"path"]);
     }
   }
 
@@ -162,7 +174,7 @@ static void nofdEvict(void) {
     unsigned long long size = [e[@"size"] unsignedLongLongValue];
     NSLog(@"[SherpaOnnxFileIO] nofd evict lru path=%@ size=%llu total=%llu cap=%llu",
           e[@"path"], size, total, cap);
-    if ([fm removeItemAtPath:e[@"path"] error:nil]) {
+    if (nofdRemoveIfUnpinned(fm, e[@"path"])) {
       if (total >= size) total -= size;
       else total = 0;
     }
@@ -252,15 +264,40 @@ static NSString *resolveAppBaseDir(NSString *base, NSString * _Nullable * _Nulla
   return nil;
 }
 
+// Resolving symlinks on the full string alone misses an existing symlinked
+// parent when the destination (or several of its parents) does not yet exist.
+static NSString *canonicalAppPath(NSString *path) {
+  NSString *prefix = path.stringByStandardizingPath;
+  NSString *suffix = @"";
+  char resolved[PATH_MAX];
+  while (prefix.length > 0) {
+    const char *name = prefix.fileSystemRepresentation;
+    if (!name) return nil;
+    if (realpath(name, resolved)) {
+      NSString *dir = [[NSFileManager defaultManager]
+          stringWithFileSystemRepresentation:resolved length:strlen(resolved)];
+      return suffix.length ? [dir stringByAppendingPathComponent:suffix] : dir;
+    }
+    // Only a missing component can be appended later. Reject dangling links.
+    if (errno != ENOENT || [prefix isEqualToString:@"/"]) return nil;
+    struct stat info;
+    if (lstat(name, &info) == 0 || errno != ENOENT) return nil;
+    suffix = [prefix.lastPathComponent stringByAppendingPathComponent:suffix];
+    prefix = prefix.stringByDeletingLastPathComponent;
+  }
+  return nil;
+}
+
 static NSString *resolveAppPath(NSString *base, NSString *relativePath, NSString * _Nullable * _Nullable errCode, NSString * _Nullable * _Nullable errMsg) {
   NSString *baseDir = resolveAppBaseDir(base, errCode, errMsg);
   if (!baseDir) return nil;
 
   NSString *fullPath = [baseDir stringByAppendingPathComponent:relativePath];
-  NSString *canonical = [fullPath stringByStandardizingPath];
-  NSString *canonicalBase = [baseDir stringByStandardizingPath];
-
-  if (![canonical hasPrefix:canonicalBase]) {
+  NSString *canonical = canonicalAppPath(fullPath);
+  NSString *canonicalBase = canonicalAppPath(baseDir);
+  const char *root = canonicalBase.fileSystemRepresentation;
+  const char *file = canonical.fileSystemRepresentation;
+  if (!root || !file || !sherpaonnx::PathInside(root, file)) {
     if (errCode) *errCode = kFIOErrPathTraversalBlocked;
     if (errMsg) *errMsg = @"Path escapes base directory";
     return nil;
@@ -644,13 +681,17 @@ static NSString *extensionHint(NSDictionary *source) {
   NSString *key = sha256Hex(demuxCacheIdentity(source ?: @{}));
   NSString *outPath = [cacheRoot stringByAppendingPathComponent:
                        [key stringByAppendingString:extensionHint(source ?: @{})]];
+  // Reserve the path before the lookup so another reader's unpin cannot
+  // evict a cache hit before this caller gets its own pin.
+  nofdPin(outPath);
   if ([fm fileExistsAtPath:outPath]) {
     NSDictionary *attrs = [fm attributesOfItemAtPath:outPath error:nil];
     unsigned long long size = [attrs fileSize];
     int64_t known = handle.length;
     if (size > 0 && (known <= 0 || (unsigned long long)known == size)) {
       NSLog(@"[SherpaOnnxFileIO] nofd cache hit path=%@", outPath);
-      nofdAdopt(outPath);
+      nofdTouch(outPath);
+      nofdEvict();
       return outPath;
     }
     NSLog(@"[SherpaOnnxFileIO] nofd cache stale path=%@ size=%llu expected=%lld — recopy",
@@ -671,6 +712,7 @@ static NSString *extensionHint(NSDictionary *source) {
   [out close];
   if (bytesRead < 0 || streamErr) {
     [fm removeItemAtPath:tmpPath error:nil];
+    nofdUnpinWithoutEviction(outPath);
     if (errorCode) *errorCode = kFIOErrReadError;
     if (errorMessage) *errorMessage = @"Failed to materialize stream source for demux";
     return nil;
@@ -679,6 +721,7 @@ static NSString *extensionHint(NSDictionary *source) {
   NSError *mvErr = nil;
   if (![fm moveItemAtPath:tmpPath toPath:outPath error:&mvErr]) {
     [fm removeItemAtPath:tmpPath error:nil];
+    nofdUnpinWithoutEviction(outPath);
     if (errorCode) *errorCode = kFIOErrWriteError;
     if (errorMessage) {
       *errorMessage = [NSString stringWithFormat:
@@ -686,7 +729,8 @@ static NSString *extensionHint(NSDictionary *source) {
     }
     return nil;
   }
-  nofdAdopt(outPath);
+  nofdTouch(outPath);
+  nofdEvict();
   return outPath;
 }
 
@@ -696,6 +740,12 @@ static NSString *extensionHint(NSDictionary *source) {
 
 + (void)unpinNofdPath:(NSString *)path {
   nofdUnpin(path);
+}
+
++ (void)unpinNofdPaths:(NSArray<NSString *> *)paths {
+  if (paths.count == 0) return;
+  for (NSString *path in paths) nofdUnpinWithoutEviction(path);
+  nofdEvict();
 }
 
 + (void)retainNofdPinForBuffer:(NSString *)bufferId path:(NSString *)path {

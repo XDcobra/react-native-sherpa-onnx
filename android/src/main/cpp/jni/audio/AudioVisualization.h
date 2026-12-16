@@ -84,7 +84,7 @@ class AudioVisualizationAccumulator {
   void processFrame(const float *frame);
   void ensureWorkBuffers();
   void ensureTimelineBucket(size_t bucketIndex);
-  void appendTimelineWindowFrame(int64_t centerSample, const std::vector<float> &barPowers);
+  void appendTimelineUnit(int64_t unitIndex, const std::vector<float> &barPowers);
 
   static int nextPowerOfTwo(int value);
   static bool isPowerOfTwo(int value);
@@ -125,12 +125,10 @@ class AudioVisualizationAccumulator {
   std::vector<BinRange> barBins_;
   std::vector<float> aggregateLevels_;
 
-  // Timeline-by-duration mode: flattened [frame][bar] max-hold powers.
+  // Max-hold buckets combine adjacent units as the input grows. A unit is
+  // one STFT window in count mode or 1/8 of the requested duration otherwise.
   std::vector<float> timelineBuckets_;
-
-  // Timeline-by-count mode: keep per-window bar powers for final rebucketing.
-  std::vector<int64_t> timelineWindowCenterSamples_;
-  std::vector<std::vector<float>> timelineWindowBars_;
+  int64_t timelineUnitsPerBucket_ = 1;
 
   std::vector<double> fftRe_;
   std::vector<double> fftIm_;

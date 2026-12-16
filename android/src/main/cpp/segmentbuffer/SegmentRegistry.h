@@ -75,7 +75,7 @@ std::vector<SegRecord> seg_offline_get_segments(const std::string &offlineBuffer
 std::vector<SegRecord> seg_live_get_window_segments(const std::string &liveBufferId, int start,
                                                     int maxCount);
 bool seg_offline_populate(const std::string &offlineBufferId,
-                          const std::vector<SegRecord> &records, std::string *error = nullptr);
+                          std::vector<SegRecord> records, std::string *error = nullptr);
 
 /** TurboModule segment getter page size (align TS / Android / iOS). */
 constexpr int SEG_TM_DEFAULT_PAGE_COUNT = 4096;

@@ -35,6 +35,10 @@ object ProviderErrors {
    */
   internal var providerReader: (String) -> String = { ProviderFailureNative.nativeProviderOf(it) }
 
+  /** A JVM test supplies a JavaOnlyMap because the React Native map requires a native runtime. */
+  @Volatile
+  internal var newMap: () -> WritableMap = { Arguments.createMap() }
+
   /** A run that failed under a provider other than cpu. */
   class ProviderFailedException(
     val code: String,
@@ -92,7 +96,7 @@ object ProviderErrors {
 
   /** `userInfo` of a provider failure: the provider, the phase (`init` or `run`) and, at init, the attempts. */
   fun userInfo(provider: String, phase: String = "run", attempts: WritableArray? = null): WritableMap {
-    val map = Arguments.createMap()
+    val map = newMap()
     map.putString("provider", provider)
     map.putString("phase", phase)
     if (attempts != null) map.putArray("attempts", attempts)

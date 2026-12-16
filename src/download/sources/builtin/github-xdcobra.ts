@@ -57,10 +57,6 @@ export const githubXdcobraProvider: SourceProvider = {
     return buildSourceModelsFromGithubReleaseAssets(category, assets);
   },
   async getChecksums(category, ctx) {
-    if (category === ModelCategory.Qnn) {
-      return new Map<string, string>();
-    }
-
     const tag = getXdcobraCategoryTag(category);
     const base = ctx.baseUrl ?? DEFAULT_BASE;
     let response: Response;

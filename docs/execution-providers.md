@@ -429,6 +429,17 @@ When you simulate `runtime`, preparation validates both directories and records 
 
 Test-only, in a debuggable Android app (it resolves `false` and does nothing in release builds and on iOS). It replaces the device facts every consumer reads (`getQnnDeviceInfo` and the provider pre-check of a create call), and with `runtime` the answer of `probeQnnRuntime` and `prepareQnnRuntime` (no library is touched; the result says `simulated: true`), so the Snapdragon paths of your own code run on any phone. With the SoC of a QNN pack simulated, a create with `['qnn']` passes the pre-check and really loads the QNN runtime your app ships: on a phone without a Hexagon HTP it then ends `failed` / `create_failed`, and the process stays alive. A field you leave out keeps the real value. A bad field rejects with `DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT`; `DIAGNOSTICS_QNN_SIMULATION_FAILED` is a native failure. An `api` below 31 hides the real SoC fields too, and the simulated `api` is also the API level the NNAPI pre-check reads (`os_version`) while the simulation is on. `getDebugQnnSimulation()` returns the spec in effect.
 
+Once the device check passes, `runtime` controls the status of each call.
+
+| `runtime` | `prepareQnnRuntime()` | `probeQnnRuntime()` |
+| --- | --- | --- |
+| `ok` | Succeeds | Succeeds |
+| `library_missing` | Fails with `library_missing` | Fails with `library_missing` |
+| `system_library_missing`, `adsp_path_failed` | Fails with the selected reason | Succeeds if called separately |
+| `symbol_missing`, `no_provider`, `backend_create_failed`, `device_create_failed` | Succeeds | Fails with the selected reason |
+
+A simulated prepare success marks the process as prepared. The context-binary metadata reader uses the real, CPU-only `libQnnSystem.so` API independently of the runtime simulation. Unknown `runtime` values reject with `DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT`.
+
 ---
 
 ### `getAvailableProviders()`
@@ -555,6 +566,8 @@ Pass `['qnn']`, not `['qnn', 'cpu']`: the files of a QNN pack cannot run on cpu,
 | `whisper`, `moonshine` | `qnnEncoder`, `qnnDecoder` |
 
 Auto-detection and a custom init end in the same configuration: detection fills these keys from the pack's files, and a custom init takes them with `tokens` instead of the model type's ONNX keys ([STT customConfig](stt-offline.md)). Mixing them with ONNX keys rejects with `STT_INVALID_ARGUMENT`, and so does a context binary path that is not a regular file, such as a folder (sherpa-onnx would otherwise try to build one there); a path that does not exist rejects with `FILEIO_NOT_FOUND`, as for every `customConfig` file. A streaming pack is one whose `info.txt` states a chunk size; `createStreamingStt` with `modelType: 'auto'` finds its `encoder.bin`, `decoder.bin` and `joiner.bin`, and `createStt` refuses it before anything is created (`STT_MODEL_NOT_OFFLINE`, as for an ONNX streaming transducer). Its chunk size in milliseconds (from the `info.txt` next to `encoder.bin`, for auto-detected and custom paths alike) sets the session's tail padding: max(0.8 s, chunk + 20 ms).
+
+Before downloading, use `qnnReleaseMatchesDevice(model, info)` from `react-native-sherpa-onnx/download` to compare a catalog entry's release-name hint with `getQnnDeviceInfo()`. At create time the pre-check has the final say. It verifies the files and returns `model_mismatch` when their SoC differs from the device's.
 
 Before anything is built, the pre-check decides from the files and the device, in this order:
 

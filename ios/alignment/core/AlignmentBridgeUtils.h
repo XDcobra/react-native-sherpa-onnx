@@ -16,8 +16,6 @@ typedef struct NSDictionary NSDictionary;
 
 #ifdef __cplusplus
 
-#include "../../../android/src/main/cpp/alignment/sherpa_onnx_alignment_engine.hpp"
-
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -26,16 +24,8 @@ namespace sherpaonnx {
 namespace alignment {
 namespace bridge {
 
-struct PcmSliceDescriptor {
-	std::string audioBufferId;
-	int32_t startSample;
-	int32_t sampleCount;
-};
-
 std::vector<int32_t> ParseSegmentSampleCounts(NSDictionary *options);
-std::vector<float> ParseFloatSamples(NSArray *samples);
 int32_t ParseEstimatedSampleRate(NSDictionary *options, int32_t fallbackSampleRate);
-PcmSliceDescriptor ParsePcmSliceDescriptor(NSDictionary *pcm);
 std::string ParseSegmentationBufferId(NSDictionary *options);
 std::string NormalizeMode(NSString *mode);
 std::string NormalizeGranularity(NSString *granularity);

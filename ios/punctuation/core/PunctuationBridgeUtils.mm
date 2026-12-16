@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import "PunctuationBridgeUtils.h"
+#include "SoObjC.h"
 
 namespace sherpaonnx {
 namespace punctuation {
@@ -9,7 +10,7 @@ std::string ModelTypeOrAuto(NSString *modelType) {
   if (modelType == nil || [modelType length] == 0) {
     return "auto";
   }
-  return std::string([modelType UTF8String]);
+  return Utf8FromNSString(modelType);
 }
 
 }  // namespace bridge

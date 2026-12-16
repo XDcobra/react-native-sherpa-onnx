@@ -221,15 +221,8 @@ std::string LookupMetadataValue(
     const char* key,
     OrtAllocator* allocator
 ) {
-#if ORT_API_VERSION >= 12
     auto value = metaData.LookupCustomMetadataMapAllocated(key, allocator);
     return value ? std::string(value.get()) : std::string();
-#else
-    char* value = metaData.LookupCustomMetadataMap(key, allocator);
-    std::string ans = value ? value : "";
-    allocator->Free(allocator, value);
-    return ans;
-#endif
 }
 
 bool ReadRequiredMetadataString(

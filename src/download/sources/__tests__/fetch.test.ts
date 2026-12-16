@@ -161,6 +161,58 @@ describe('sourceFetch', () => {
 
     const never = () => new Promise<Response>(() => {});
 
+    it('removes each backoff listener when the delay elapses', async () => {
+      const ac = new AbortController();
+      const add = jest.spyOn(ac.signal, 'addEventListener');
+      const remove = jest.spyOn(ac.signal, 'removeEventListener');
+      global.fetch = jest
+        .fn()
+        .mockResolvedValueOnce({ ok: false, status: 503 })
+        .mockResolvedValueOnce({ ok: true, status: 200 });
+      const request = sourceFetch(
+        'https://example.invalid',
+        makeContext({
+          signal: ac.signal,
+          requestPolicy: { retries: 1, initialDelayMs: 10, timeoutMs: 0 },
+        })
+      );
+      await jest.advanceTimersByTimeAsync(10);
+      await expect(request).resolves.toMatchObject({ attempt: 1 });
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0]?.[1]);
+    });
+
+    it.each([true, false])(
+      'cancels retry without leaving a timer (already aborted: %s)',
+      async (early) => {
+        const ac = new AbortController();
+        const add = jest.spyOn(ac.signal, 'addEventListener');
+        const remove = jest.spyOn(ac.signal, 'removeEventListener');
+        global.fetch = jest.fn().mockImplementation(async () => {
+          if (early) ac.abort();
+          return { ok: false, status: 503 };
+        });
+        const request = sourceFetch(
+          'https://example.invalid',
+          makeContext({
+            signal: ac.signal,
+            requestPolicy: { retries: 1, initialDelayMs: 1000, timeoutMs: 0 },
+          })
+        );
+        const failure = request.catch((error: unknown) => error);
+        await jest.advanceTimersByTimeAsync(0);
+        if (!early) ac.abort();
+        expect(await failure).toMatchObject({ code: 'DOWNLOAD_CANCELLED' });
+        expect(jest.getTimerCount()).toBe(0);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        if (early) {
+          expect(add).not.toHaveBeenCalled();
+        } else {
+          expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0]?.[1]);
+        }
+      }
+    );
+
     it('bounds a never-resolving fetch by default as NETWORK_FAILED', async () => {
       global.fetch = jest.fn(never) as unknown as typeof fetch;
       const p = sourceFetch('https://example.invalid', makeContext());

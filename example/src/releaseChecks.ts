@@ -4893,6 +4893,29 @@ async function streamingSttRun(
     await finalizeLiveTextBuffer(textOut);
     if (events && opts.eventChecks) {
       opts.eventChecks.push(...(await events.checks('stt_stream')));
+      const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+      const stream = await native.getLiveTextBufferSegments(
+        textOut.bufferId,
+        0,
+        64,
+        { includeTokens: true, includeTimestamps: true }
+      );
+      opts.eventChecks.push({
+        name: 'stt_stream_buffer_result_fields',
+        ok:
+          hasOnlyResultKeys(stream, ['segments']) &&
+          Array.isArray(stream.segments) &&
+          stream.segments.length > 0 &&
+          stream.segments.every(
+            (row: any) =>
+              typeof row.text === 'string' &&
+              Array.isArray(row.tokens) &&
+              row.tokens.every((token: unknown) => typeof token === 'string') &&
+              Array.isArray(row.timestampsUs) &&
+              row.timestampsUs.every(Number.isSafeInteger) &&
+              (!('startTimeUs' in row) || Number.isSafeInteger(row.startTimeUs))
+          ),
+      });
     }
     const liveInfo = await getPipelineTextBufferInfo(textOut);
     const segmentCount =
@@ -5027,6 +5050,37 @@ async function sttModelOptionsChecks(): Promise<CaseResult[]> {
       );
       textOut = await createEmptyOfflineTextBuffer();
       await engine.transcribe(clip, textOut);
+      if (modelOptions === undefined) {
+        const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
+        const id = textOut.bufferId;
+        const tokens = await native.getOfflineTextBufferTokensSlice(id, 0, 64);
+        const times = await native.getOfflineTextBufferTimestampsSlice(
+          id,
+          0,
+          64
+        );
+        const durations = await native.getOfflineTextBufferDurationsSlice(
+          id,
+          0,
+          64
+        );
+        const labels = [
+          await native.getOfflineTextBufferLang(id),
+          await native.getOfflineTextBufferEmotion(id),
+          await native.getOfflineTextBufferEvent(id),
+        ];
+        cases.push({
+          name: 'stt_offline_buffer_result_fields',
+          ok:
+            Array.isArray(tokens) &&
+            tokens.every((token: unknown) => typeof token === 'string') &&
+            Array.isArray(times) &&
+            times.every(Number.isSafeInteger) &&
+            Array.isArray(durations) &&
+            durations.every(Number.isSafeInteger) &&
+            labels.every((label) => typeof label === 'string'),
+        });
+      }
       const info = await getPipelineTextBufferInfo(textOut);
       const length = info.kind === 'offlineTextBuffer' ? info.utf16Length : 0;
       return length > 0
@@ -6377,14 +6431,24 @@ async function ttsInitChecks(): Promise<CaseResult[]> {
       const text = await createOfflineTextBufferFromText(sentences);
       const audio = await createEmptyOfflineAudioBuffer(sampleRate);
       try {
-        await native.synthesizeTts(
+        const result = await native.synthesizeTts(
           targetId,
           idOf(text),
           idOf(audio),
           generationOptions
         );
         const info = await getPipelineAudioBufferInfo(idOf(audio));
-        return (info as { numSamples?: number }).numSamples ?? 0;
+        if (targetId === id && generationOptions.silenceScale === 3) {
+          cases.push({
+            name: 'tts_generation_buffer_result_fields',
+            ok:
+              result == null &&
+              info.sampleRate === sampleRate &&
+              Number.isSafeInteger(info.numSamples) &&
+              info.numSamples > 0,
+          });
+        }
+        return info.numSamples ?? 0;
       } finally {
         await releasePipelineTextBuffer(text).catch(() => undefined);
         await releasePipelineAudioBuffer(audio).catch(() => undefined);
@@ -7489,6 +7553,18 @@ async function separationInitChecks(): Promise<CaseResult[]> {
       } as Parameters<typeof createSeparation>[0]),
     // The stem count of the engine of an id, from the native lease registry: resolves on a usable engine.
     use: (native, id) => native.getSeparationNumStems(id),
+    resultChecks: async (native, id) => {
+      const rate = await native.getSeparationSampleRate(id);
+      const count = await native.getSeparationNumStems(id);
+      return [
+        {
+          name: 'separation_stem_metadata',
+          ok: count === 2 && rate === 44100,
+          rate,
+          count,
+        },
+      ];
+    },
     nativeInit: async (native, id, extra, modelPath) => {
       const vocals = modelPath;
       const accompaniment = (
@@ -8039,7 +8115,8 @@ async function diarizationResultChecks(
       input.bufferId,
       out.bufferId,
       true,
-      null
+      null,
+      false
     );
     const rows = await native.getDiarizationClusterEmbeddings(id);
     const inline = await native.reclusterDiarization(id, -1, 0.5, false);
@@ -8208,7 +8285,8 @@ async function diarizationInitChecks(): Promise<CaseResult[]> {
           input.bufferId,
           out.bufferId,
           false,
-          null
+          null,
+          false
         );
       } finally {
         await releasePipelineAudioBuffer(input).catch(() => undefined);
@@ -8710,6 +8788,46 @@ async function alignmentInitChecks(): Promise<CaseResult[]> {
       ok: proportional === 'resolved',
       proportional,
     });
+    await withBuffers(1, 'hello world', async (b) => {
+      const receipt = await native.alignOfflineTextToAudio(
+        id,
+        b.text,
+        b.audio,
+        b.seg,
+        'proportional',
+        'word',
+        {}
+      );
+      const { segments } = await native.getOfflineSegmentBufferSegments(
+        b.seg,
+        0,
+        10
+      );
+      cases.push({
+        name: name('written_result_and_segment_fields'),
+        ok:
+          hasOnlyResultKeys(receipt, [
+            'outputSegmentBufferId',
+            'segmentsWritten',
+          ]) &&
+          receipt.outputSegmentBufferId === b.seg &&
+          receipt.segmentsWritten === 2 &&
+          segments.length === 2 &&
+          segments.every(
+            (row: any) =>
+              row.kind === 'alignment' &&
+              hasOnlyResultKeys(row.payload, [
+                'text',
+                'timingMode',
+                'granularity',
+              ]) &&
+              row.payload.timingMode === 'proportional' &&
+              row.payload.granularity === 'word' &&
+              typeof row.payload.text === 'string' &&
+              row.endSample >= row.startSample
+          ),
+      });
+    });
     const missingJs = await outcome(
       withBuffers(1, 'hello world', (b) =>
         engine!.alignTextToAudio(b.text, b.audio, b.seg, { mode: 'accurate' })
@@ -8850,16 +8968,68 @@ async function alignmentInitChecks(): Promise<CaseResult[]> {
   try {
     sliceEngine = await createAlignment({ model: { modelSource: source } });
     const slice = await outcome(
-      withBuffers(2, 'hello world', (b) =>
-        native.alignAccurateForcedCtcFromPcm(
+      withBuffers(2, 'hello world', async (b) => {
+        const pcm = {
+          audioBufferId: b.audio,
+          startSample: 0,
+          sampleCount: 16000,
+        };
+        const subtitles = await native.alignAccurateFromPcm(
           sliceEngine!.instanceId,
           'hello world',
-          { audioBufferId: b.audio, startSample: 0, sampleCount: 16000 },
+          pcm,
           16000,
           'word',
           'en'
-        )
-      )
+        );
+        cases.push({
+          name: name('accurate_slice_result_fields'),
+          ok:
+            hasOnlyResultKeys(subtitles, ['subtitles', 'timingMode']) &&
+            subtitles.timingMode === 'accurate' &&
+            Array.isArray(subtitles.subtitles) &&
+            subtitles.subtitles.every(
+              (row: any) =>
+                hasOnlyResultKeys(row, ['text', 'start', 'end']) &&
+                typeof row.text === 'string' &&
+                Number.isFinite(row.start) &&
+                Number.isFinite(row.end) &&
+                row.end >= row.start
+            ),
+        });
+        const result = await native.alignAccurateForcedCtcFromPcm(
+          sliceEngine!.instanceId,
+          'hello world',
+          pcm,
+          16000,
+          'word',
+          'en'
+        );
+        cases.push({
+          name: name('forced_ctc_result_fields'),
+          ok:
+            hasOnlyResultKeys(result, [
+              'tokens',
+              'consumedTokenCount',
+              'diagnostics',
+            ]) &&
+            Number.isInteger(result.consumedTokenCount) &&
+            Array.isArray(result.tokens) &&
+            result.tokens.every(
+              (token: any) =>
+                hasOnlyResultKeys(token, ['text', 'startMs', 'endMs']) &&
+                typeof token.text === 'string' &&
+                Number.isFinite(token.startMs) &&
+                Number.isFinite(token.endMs)
+            ) &&
+            hasOnlyResultKeys(result.diagnostics, [
+              'ctcBlankRatio',
+              'framesProcessed',
+            ]) &&
+            Number.isFinite(result.diagnostics.ctcBlankRatio) &&
+            Number.isInteger(result.diagnostics.framesProcessed),
+        });
+      })
     );
     cases.push({
       name: name('forced_ctc_native_slice_runs_under_a_lease'),
@@ -9994,7 +10164,7 @@ function offlineRunRows(): OfflineRunRow[] {
       segmentOutput: async (e, populatedSeg, validIn) =>
         e.diarize(validIn, populatedSeg),
       native: async (native, iid, input, outs) =>
-        native.diarizeOffline(iid, input, await outs.seg(), false, null),
+        native.diarizeOffline(iid, input, await outs.seg(), false, null, false),
     },
     {
       name: 'vad',

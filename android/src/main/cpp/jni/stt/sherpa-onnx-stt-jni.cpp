@@ -1,8 +1,9 @@
+#include "stt/SttResultJsValue.h"
+#include "jni/jni_result.h"
 #include "stt/SttInitJsValue.h"
 #include "sherpa-onnx-stt-engine-wrapper.h"
 #include "sherpa-onnx-stt-init.h"
 #include "sherpa-onnx-stt-model-options.h"
-#include "sherpa-onnx-stt-native-guard.h"
 #include "OptionMap.h"
 #include "init/SoEngineRegistry.h"
 #include "init/SoGuardedReinit.h"
@@ -50,18 +51,7 @@ bool ThrowIfFailed(JNIEnv* env, const sherpaonnx::SoInitError& error) {
 
 /** The lease of `instanceId`, or none after throwing STT_INVALID_ARGUMENT / STT_INSTANCE_NOT_FOUND. */
 SttLease AcquireOrThrow(JNIEnv* env, jstring instanceId) {
-  const std::string id = JStringToUtf8(env, instanceId);
-  sherpaonnx::SoRegistryStatus status = sherpaonnx::SoRegistryStatus::kOk;
-  SttLease lease = g_stt.acquire(id, &status);
-  if (!lease) ThrowIfFailed(env, sherpaonnx::SoRegistryError(status, "STT", id));
-  return lease;
-}
-
-[[nodiscard]] bool PutSttFailure(JNIEnv* env, jobject map, jmethodID mapPut,
-                                 const sherpaonnx::SttNativeFailure& failure) {
-  return sherpaonnx::PutBoolean(env, map, mapPut, "success", false) &&
-         sherpaonnx::PutString(env, map, mapPut, "error", failure.message) &&
-         (failure.code.empty() || sherpaonnx::PutString(env, map, mapPut, "errorCode", failure.code));
+  return sherpaonnx::JniAcquireOrThrow(env, g_stt, sherpaonnx::kSttCodes, "STT", instanceId);
 }
 
 /** Reads one `modelOptions.<block>` map (an absent or empty block stays empty). */
@@ -73,17 +63,17 @@ bool ReadBlock(JNIEnv* env, const char* name, jobject map, sherpaonnx::OptionMap
   return false;
 }
 
-/** The recognition result of an offline run as the Kotlin helper reads it. */
-[[nodiscard]] bool PutRecognition(JNIEnv* env, jobject map, jmethodID mapPut,
-                                  const sherpaonnx::SttRecognitionResult& result) {
-  return sherpaonnx::PutBoolean(env, map, mapPut, "success", true) &&
-         sherpaonnx::PutString(env, map, mapPut, "text", result.text) &&
-         sherpaonnx::PutString(env, map, mapPut, "lang", result.lang) &&
-         sherpaonnx::PutString(env, map, mapPut, "emotion", result.emotion) &&
-         sherpaonnx::PutString(env, map, mapPut, "event", result.event) &&
-         sherpaonnx::PutStringList(env, map, mapPut, "tokens", result.tokens) &&
-         sherpaonnx::PutLongArray(env, map, mapPut, "timestampsUs", result.timestampsUs) &&
-         sherpaonnx::PutLongArray(env, map, mapPut, "durationsUs", result.durationsUs);
+// JniResult guards recognition and conversion together. Provider failures cross as
+// NativeCodedException, allocation failures as NativeOutOfMemoryException.
+template <class Run>
+jobject RecognitionResult(JNIEnv* env, Run&& run) {
+  return sherpaonnx::JniResult(env, "STT recognition", [&] {
+    auto result = run();
+    if (env->ExceptionCheck()) return so::Value{};
+    auto out = sherpaonnx::BuildSttRecognitionJsValue(std::move(result));
+    out.Set("success", so::Value::Bool(true));
+    return out;
+  });
 }
 
 }  // namespace
@@ -138,21 +128,13 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeSamples(
     jint sampleRate) {
   SttLease lease = AcquireOrThrow(env, instanceId);
   if (!lease) return nullptr;
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  bool complete = false;
-  sherpaonnx::SttNativeFailure failure;
-  const bool ok = sherpaonnx::GuardSttNativeRun(&failure, [&] {
+  return RecognitionResult(env, [&] {
     const auto pcm = CopyFloatArray(env, samples);
-    if (env->ExceptionCheck()) return;
-    const auto result = lease->transcribeSamples(
+    if (env->ExceptionCheck()) return sherpaonnx::SttRecognitionResult{};
+    return lease->transcribeSamples(
         pcm.empty() ? nullptr : pcm.data(), static_cast<int32_t>(pcm.size()),
         sampleRate);
-    complete = PutRecognition(env, map, mapPut, result);
   });
-  if (!ok) complete = PutSttFailure(env, map, mapPut, failure);
-  return sherpaonnx::FinishMap(env, map, complete);
 }
 
 // The whole offline run under one lease: the buffer's samples, then the recognition.
@@ -167,19 +149,11 @@ Java_com_sherpaonnx_stt_facade_SherpaOnnxSttHelper_nativeTranscribeFromBuffer(
   if (!JniAcquireOfflineInputOrThrow(env, so_offline_run::kStt, bufferId, startSample, endSampleExclusive, &view)) {
     return nullptr;
   }
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) return nullptr;
-  bool complete = false;
-  sherpaonnx::SttNativeFailure failure;
-  const bool ok = sherpaonnx::GuardSttNativeRun(&failure, [&] {
-    const auto result = lease->transcribeSamples(
+  return RecognitionResult(env, [&] {
+    return lease->transcribeSamples(
         view.count > 0 ? view.data : nullptr, static_cast<int32_t>(view.count),
         view.sampleRate);
-    complete = PutRecognition(env, map, mapPut, result);
   });
-  if (!ok) complete = PutSttFailure(env, map, mapPut, failure);
-  return sherpaonnx::FinishMap(env, map, complete);
 }
 
 // setConfig: the instance first (STT_INVALID_ARGUMENT for a blank id, STT_INSTANCE_NOT_FOUND

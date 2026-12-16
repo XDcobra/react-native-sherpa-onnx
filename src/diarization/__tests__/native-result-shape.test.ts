@@ -59,6 +59,25 @@ it('preserves cluster order and both levels of empty arrays', () => {
   expectNativeShape('diar_clusters_empty', []);
 });
 
+it('rejects a cancelled queued run before either worker acquires PCM', () => {
+  const android = section(
+    'android/src/main/cpp/jni/diarization/sherpa-onnx-diarization-jni.cpp',
+    '_nativeProcessDiarizationFromBuffer(',
+    'JniAcquireOfflineInputOrThrow('
+  );
+  const ios = section(
+    'ios/diarization/bridge/SherpaOnnx+DiarizationOffline.mm',
+    'dispatch_async(SherpaOnnxInstanceQueue(@"diarization", instanceId)',
+    'so_acquire_offline_input('
+  );
+  expect(android).toMatch(
+    /if\s*\(run->IsStopped\(\)\)\s*\{\s*sherpaonnx::JniThrowCoded\(env, "DIARIZATION_CANCELLED"[^;]*;\s*return nullptr;/
+  );
+  expect(ios).toMatch(
+    /if\s*\(runGuard->IsStopped\(\)\)\s*\{\s*reject\(@"DIARIZATION_CANCELLED"[^;]*;\s*return;/
+  );
+});
+
 it('keeps hand-built process, feed and cluster rows out of the bridges', () => {
   const kt =
     'android/src/main/java/com/sherpaonnx/diarization/facade/SherpaOnnxDiarizationHelper.kt';

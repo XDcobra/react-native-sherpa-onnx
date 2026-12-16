@@ -10,6 +10,7 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.livePipeline.LiveAudioInput
 import com.sherpaonnx.livePipeline.PipelineFailureException
+import com.sherpaonnx.livePipeline.PipelineCommand
 import com.sherpaonnx.livePipeline.PipelineFailures
 import com.sherpaonnx.livePipeline.cursorDone
 import com.sherpaonnx.stt.core.SttErrorCodes
@@ -96,11 +97,6 @@ class SttPipelineWorker internal constructor(
 
   private val commandQueue = LinkedBlockingQueue<PipelineCommand>()
   private val cmdLock = Any()
-
-  private sealed class PipelineCommand {
-    class Flush(val completion: CompletableFuture<Unit>) : PipelineCommand()
-    class Reset(val completion: CompletableFuture<Unit>) : PipelineCommand()
-  }
 
   private data class StreamResult(
     val text: String,
@@ -285,10 +281,7 @@ class SttPipelineWorker internal constructor(
       synchronized(cmdLock) {
         while (true) {
           val cmd = commandQueue.poll() ?: break
-          when (cmd) {
-            is PipelineCommand.Flush -> cmd.completion.complete(Unit)
-            is PipelineCommand.Reset -> cmd.completion.complete(Unit)
-          }
+          PipelineFailures.finishFlush(cmd.completion, SttErrorCodes.STT_OUT_OF_MEMORY, errorCode, error)
         }
         loopActive = false
         isRunning = false
@@ -385,23 +378,16 @@ class SttPipelineWorker internal constructor(
     while (true) {
       val cmd = commandQueue.poll() ?: return
       when (cmd) {
-        is PipelineCommand.Flush -> {
-          try {
-            // Do not call InputFinished: more audio may still arrive.
-            autoFlushAndCommit(endOfAudio = false)
-            cmd.completion.complete(Unit)
-          } catch (e: Exception) {
-            cmd.completion.completeExceptionally(e)
-          }
+        is PipelineCommand.Flush -> PipelineFailures.completeFlush(
+          cmd.completion, SttErrorCodes.STT_OUT_OF_MEMORY, "speech-to-text",
+        ) {
+          autoFlushAndCommit(endOfAudio = false)
         }
-        is PipelineCommand.Reset -> {
-          try {
-            SherpaOnnxOnlineSttHelper.nativeResetStream(instanceId, streamId)
-            outputEntry.writePartial("")
-            cmd.completion.complete(Unit)
-          } catch (e: Exception) {
-            cmd.completion.completeExceptionally(e)
-          }
+        is PipelineCommand.Reset -> PipelineFailures.completeReset(
+          cmd.completion, SttErrorCodes.STT_OUT_OF_MEMORY, "speech-to-text",
+        ) {
+          SherpaOnnxOnlineSttHelper.nativeResetStream(instanceId, streamId)
+          outputEntry.writePartial("")
         }
       }
     }
@@ -427,7 +413,7 @@ class SttPipelineWorker internal constructor(
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        future.complete(Unit)
+        PipelineFailures.finishFlush(future, SttErrorCodes.STT_OUT_OF_MEMORY, errorCode, error)
         return future
       }
       commandQueue.put(PipelineCommand.Flush(future))
@@ -440,7 +426,7 @@ class SttPipelineWorker internal constructor(
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        future.complete(Unit)
+        PipelineFailures.finishFlush(future, SttErrorCodes.STT_OUT_OF_MEMORY, errorCode, error)
         return future
       }
       commandQueue.put(PipelineCommand.Reset(future))

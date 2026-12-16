@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,6 +16,18 @@
 #include "live_event_samples.h"
 #include "so_value_snapshot.h"
 #include "result_samples.h"
+
+TEST(SoObjC, NativeBridgeExceptionKeepsTheCause) {
+  @autoreleasepool {
+    @try {
+      throw std::runtime_error("decode failed");
+    } @catch (NSException *exception) {
+      FAIL() << "unexpected Objective-C exception";
+    } @catch (...) {
+      EXPECT_EQ(Utf8FromNSString(SoCaughtExceptionMessage(@"fallback")), "decode failed");
+    }
+  }
+}
 
 namespace {
 
@@ -115,9 +128,11 @@ TEST(SoValueObjC, PackedRowsAreNumericArrays) {
     map.Set("scores", so::Value::Float32Array({0.125f, -0.1f, 2.f}));
     map.Set("ids", so::Value::Int32Array({INT32_MIN, -1, INT32_MAX}));
     map.Set("empty", so::Value::Float32Array({}));
+    map.Set("times", so::Value::Int64Array({INT64_MIN, 16777217, INT64_MAX}));
     NSDictionary *out = SoValueToNSDictionary(map);
     EXPECT_TRUE([out[@"scores"] isEqualToArray:(@[@0.125f, @(-0.1f), @2.f])]);
     EXPECT_TRUE([out[@"ids"] isEqualToArray:(@[@(INT32_MIN), @(-1), @(INT32_MAX)])]);
+    EXPECT_TRUE([out[@"times"] isEqualToArray:(@[@(INT64_MIN), @16777217, @(INT64_MAX)])]);
     EXPECT_TRUE([out[@"empty"] isEqualToArray:@[]]);
     EXPECT_TRUE([SoValueToObjC(so::Value::Int32Array({})) isEqualToArray:@[]]);
   }

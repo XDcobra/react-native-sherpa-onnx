@@ -1,5 +1,6 @@
 #include "TtsOfflineLivePipelineWorker.h"
 #include "ort/ProviderError.h"
+#include "tts/TtsResultJsValue.h"
 
 #include <stdexcept>
 #include <vector>
@@ -90,12 +91,13 @@ void TtsOfflineLivePipelineWorker::onSegmentCommitted(
     audio.samples = std::move(collected);
     audio.sampleRate = engine_->getSampleRate();
   }
-  if (audio.samples.empty() || audio.sampleRate <= 0) {
+  if (!sherpaonnx::HasGeneratedAudio(audio)) {
     // A failed generate is reported with its code (TTS_OUT_OF_MEMORY stops the pipeline;
     // off cpu TTS_PROVIDER_FAILED, with the provider in the text); an empty-output result
     // stays silent.
-    if (!audio.errorCode.empty() && audio.errorCode != sherpaonnx::kTtsErrorEmptyOutput) {
-      throw SoCodedError(audio.errorCode, audio.errorMessage);
+    const auto failure = sherpaonnx::TtsGenerationFailure(audio);
+    if (failure.code != sherpaonnx::kTtsErrorEmptyOutput) {
+      throw SoCodedError(failure.code, failure.message);
     }
     return;
   }

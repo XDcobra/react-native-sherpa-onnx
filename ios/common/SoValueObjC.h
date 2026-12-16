@@ -60,6 +60,12 @@ static inline id SoValueToObjC(const so::Value &value, SoValueKeyCache &keys) {
       for (int32_t item : items) [out addObject:@(item)];
       return out;
     }
+    case so::Value::Kind::Int64Array: {
+      const auto &items = value.AsInt64Array();
+      NSMutableArray *out = [NSMutableArray arrayWithCapacity:items.size()];
+      for (int64_t item : items) [out addObject:@(item)];
+      return out;
+    }
     case so::Value::Kind::Array: {
       const auto &items = value.AsArray();
       NSMutableArray *out = [NSMutableArray arrayWithCapacity:items.size()];

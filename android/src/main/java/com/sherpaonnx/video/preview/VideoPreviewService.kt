@@ -12,7 +12,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.audio.session.PaAudioSessionCoordinator
 import com.sherpaonnx.video.VideoBufferService
-import org.json.JSONArray
+import com.sherpaonnx.segment.pipeline.JsonToReactUtils
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
@@ -122,23 +122,28 @@ internal object VideoPreviewService : LifecycleEventListener {
     relative: Boolean,
     requestId: String,
     promise: Promise,
-  ) {
-    pendingSeeks[requestId] = promise
-    val raw = VideoPreviewNative.nativeSeek(playerId, positionUs, mode, relative, requestId)
-    rejectIfRefused(requestId, raw)
+  ) = postSeek(requestId, promise) {
+    VideoPreviewNative.nativeSeek(playerId, positionUs, mode, relative, requestId)
   }
 
   /** `stepFrame` / `seekToLiveEdge`: settled like [seek]. */
-  fun seekCommand(playerId: String, command: String, arg: String, requestId: String, promise: Promise) {
-    pendingSeeks[requestId] = promise
-    val raw = VideoPreviewNative.nativeSeekCommand(playerId, command, arg, requestId)
-    rejectIfRefused(requestId, raw)
-  }
+  fun seekCommand(playerId: String, command: String, arg: String, requestId: String, promise: Promise) =
+    postSeek(requestId, promise) {
+      VideoPreviewNative.nativeSeekCommand(playerId, command, arg, requestId)
+    }
 
-  private fun rejectIfRefused(requestId: String, raw: Map<String, Any>?) {
-    val err = raw?.get("errorCode") as? String ?: if (raw == null) "VIDEO_PREVIEW_INVALID_STATE" else null
-    if (err.isNullOrEmpty()) return
-    pendingSeeks.remove(requestId)?.reject(err, raw?.get("message") as? String ?: err)
+  internal inline fun postSeek(requestId: String, promise: Promise, post: () -> Map<String, Any>?) {
+    pendingSeeks[requestId] = promise
+    try {
+      val raw = post()
+      val err = raw?.get("errorCode") as? String ?: if (raw == null) "VIDEO_PREVIEW_INVALID_STATE" else null
+      if (!err.isNullOrEmpty() && pendingSeeks.remove(requestId, promise)) {
+        promise.reject(err, raw?.get("message") as? String ?: err)
+      }
+    } catch (e: Throwable) {
+      pendingSeeks.remove(requestId, promise)
+      throw e
+    }
   }
 
   /** Called by the native player (any thread) when the seek of [requestId] ended. */
@@ -249,59 +254,10 @@ internal object VideoPreviewService : LifecycleEventListener {
     return map
   }
 
-  fun jsonToMap(json: String): WritableMap {
-    val map = Arguments.createMap()
-    return try {
-      putJson(map, JSONObject(json))
-      map
+  fun jsonToMap(json: String): WritableMap =
+    try {
+      JsonToReactUtils.jsonObjectToWritableMap(JSONObject(json))
     } catch (e: Exception) {
-      map.putString("errorCode", "VIDEO_PREVIEW_INVALID_STATE")
-      map.putString("message", e.message ?: json)
-      map
+      errorMap("VIDEO_PREVIEW_INVALID_STATE", e.message ?: json)
     }
-  }
-
-  private fun putJson(map: com.facebook.react.bridge.WritableMap, obj: JSONObject): com.facebook.react.bridge.WritableMap {
-    val keys = obj.keys()
-    while (keys.hasNext()) {
-      val k = keys.next()
-      when (val v = obj.get(k)) {
-        JSONObject.NULL -> map.putNull(k)
-        is Boolean -> map.putBoolean(k, v)
-        is Int -> map.putInt(k, v)
-        is Long -> map.putDouble(k, v.toDouble())
-        is Double -> map.putDouble(k, v)
-        is JSONObject -> {
-          val child = Arguments.createMap()
-          putJson(child, v)
-          map.putMap(k, child)
-        }
-        is JSONArray -> map.putArray(k, toArray(v))
-        else -> map.putString(k, v.toString())
-      }
-    }
-    return map
-  }
-
-  /** Arrays (renderer decoders, thumbnail frames) stay arrays for JS. */
-  private fun toArray(arr: JSONArray): com.facebook.react.bridge.WritableArray {
-    val out = Arguments.createArray()
-    for (i in 0 until arr.length()) {
-      when (val v = arr.get(i)) {
-        JSONObject.NULL -> out.pushNull()
-        is Boolean -> out.pushBoolean(v)
-        is Int -> out.pushInt(v)
-        is Long -> out.pushDouble(v.toDouble())
-        is Double -> out.pushDouble(v)
-        is JSONObject -> {
-          val child = Arguments.createMap()
-          putJson(child, v)
-          out.pushMap(child)
-        }
-        is JSONArray -> out.pushArray(toArray(v))
-        else -> out.pushString(v.toString())
-      }
-    }
-    return out
-  }
 }

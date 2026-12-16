@@ -223,11 +223,12 @@ void WriteNpyF32(const fs::path& path, const std::vector<int64_t>& shape,
 
 TEST(NemotronParseMarkup, HelloWorld) {
   const std::string raw =
-      "<x_0.0><y_0.0>Hello World<x_0.9961><y_0.9938><class_Text></s>";
+      std::string("<x_0.0><y_0.0>Hello World<x_0.9961><y_0.9938><class_Text></s>") + '\0';
   const NemotronParseMarkup parsed = ParseNemotronMarkup(raw, 100, 50, 0);
   EXPECT_EQ(parsed.markdown_utf8, "Hello World");
   EXPECT_EQ(parsed.text_utf8, "Hello World");
   EXPECT_EQ(parsed.raw_utf8.find("</s>"), std::string::npos);
+  EXPECT_EQ(parsed.raw_utf8.find('\0'), std::string::npos);
   ASSERT_EQ(parsed.spans.size(), 1u);
   EXPECT_EQ(parsed.spans[0].level, OcrSpanLevel::kLine);
   EXPECT_EQ(parsed.spans[0].utf16_start, 0);

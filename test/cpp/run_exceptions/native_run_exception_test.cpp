@@ -6,7 +6,10 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
 #include <functional>
+#include <future>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -30,7 +33,6 @@
 #include "ort/ProviderLadder.h"
 #include "SherpaOnnx+StreamingPipeline.h"
 #include "ort/OomInjection.h"
-#include "stt/sherpa-onnx-stt-native-guard.h"
 #include "sherpa-onnx-punct-engine-wrapper.h"
 #include "sherpa-onnx-slid-wrapper.h"
 #include "sherpa-onnx-vad-engine-wrapper.h"
@@ -64,6 +66,13 @@ void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 using fake_engine::S;
 using fake_engine::Throw;
+
+namespace sherpaonnx::speaker_embedding {
+thread_local std::promise<void>* waitingForExtractor = nullptr;
+void OnPendingExtractorWait() {
+  if (waitingForExtractor) waitingForExtractor->set_value();
+}
+}  // namespace sherpaonnx::speaker_embedding
 
 namespace {
 
@@ -188,37 +197,23 @@ TEST_F(NativeRunExceptionTest, GuardKeepsBadAllocTextForStringCallers) {
   EXPECT_TRUE(Contains(error, "Op failed:")) << error;
 }
 
-// ---- STT native guard -------------------------------------------------------
-
-TEST_F(NativeRunExceptionTest, SttGuardMapsBadAllocToOutOfMemory) {
-  sherpaonnx::SttNativeFailure failure;
-  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
-      &failure, [] { fake_engine::ThrowNow(Throw::kBadAlloc); }));
-  EXPECT_EQ(failure.code, sherpaonnx::kSttErrorOutOfMemory);
-  EXPECT_EQ(failure.code, "STT_OUT_OF_MEMORY");
-  EXPECT_TRUE(Contains(failure.message, "memory")) << failure.message;
+TEST_F(NativeRunExceptionTest, SttRecognitionLabelsOrdinaryFailures) {
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport("STT recognition", &failure, [] {
+    throw std::runtime_error("Decode failed");
+  }));
+  EXPECT_EQ(failure.message, "STT recognition failed: Decode failed");
+  EXPECT_TRUE(sherpaonnx::ProviderFailureCode(failure.message).empty());
 }
 
-TEST_F(NativeRunExceptionTest, SttGuardKeepsStdExceptionTextWithoutCode) {
-  sherpaonnx::SttNativeFailure failure;
-  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
-      &failure, [] { fake_engine::ThrowNow(Throw::kRuntimeError); }));
-  EXPECT_TRUE(failure.code.empty());
-  EXPECT_TRUE(Contains(failure.message, fake_engine::kRunMessage)) << failure.message;
-}
-
-TEST_F(NativeRunExceptionTest, SttGuardHandlesNonStdException) {
-  sherpaonnx::SttNativeFailure failure;
-  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
-      &failure, [] { fake_engine::ThrowNow(Throw::kNonStd); }));
-  EXPECT_TRUE(failure.code.empty());
-  EXPECT_FALSE(failure.message.empty());
-}
-
-TEST_F(NativeRunExceptionTest, SttGuardReportsSuccess) {
-  sherpaonnx::SttNativeFailure failure;
-  EXPECT_TRUE(sherpaonnx::GuardSttNativeRun(&failure, [] {}));
-  EXPECT_TRUE(failure.code.empty());
+TEST_F(NativeRunExceptionTest, SttRecognitionPreservesRunCodeAndProvider) {
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport("STT recognition", &failure, [] {
+    sherpa_onnx::RunEngine("STT", "nnapi", [] { throw std::runtime_error("Decode failed"); });
+  }));
+  EXPECT_FALSE(failure.outOfMemory);
+  EXPECT_EQ(sherpaonnx::ProviderFailureCode(failure.message), "STT_PROVIDER_FAILED");
+  EXPECT_EQ(sherpaonnx::ProviderFailureProvider(failure.message), "nnapi");
 }
 
 TEST_F(NativeRunExceptionTest, GuardReportsSuccess) {
@@ -247,6 +242,19 @@ sherpaonnx::PunctuationOnlineEngineConfig PunctOnline(const std::string& cnn, co
 }  // namespace
 
 // ---- offline punctuation (the reported crash) --------------------------------
+
+TEST_F(NativeRunExceptionTest, PunctuationPreservesNulAcrossCStringEngines) {
+  sherpaonnx::OfflinePunctuationWrapper offline;
+  sherpaonnx::OnlinePunctuationWrapper online;
+  ASSERT_TRUE(offline.initialize(PunctOffline("/m/ct.onnx", "cpu")).success);
+  ASSERT_TRUE(online.initialize(PunctOnline("/m/cnn.onnx", "/m/bpe.vocab", "cpu")).success);
+  const std::string input("\0a\0\0b\0", 6);
+  EXPECT_EQ(offline.addPunctuation(input).text, input);
+  EXPECT_EQ(online.addPunctuation(input, false).text, input);
+  EXPECT_EQ(online.addPunctuation(input, true).text, std::string("\0a\0\0b.\0", 7));
+  EXPECT_EQ(online.addPunctuation(std::string("a\0\0", 3), true).text, std::string("a.\0\0", 4));
+  EXPECT_EQ(S().liveResults, 0);
+}
 
 TEST_F(NativeRunExceptionTest, OfflinePunctuationRunErrorRejects) {
   sherpaonnx::OfflinePunctuationWrapper punct;
@@ -1591,10 +1599,10 @@ TEST_F(NativeRunExceptionTest, IsOutOfMemoryMatchesTypeOrText) {
 }
 
 TEST_F(NativeRunExceptionTest, SttGuardMapsAllocationFailureTextToOutOfMemory) {
-  sherpaonnx::SttNativeFailure failure;
-  EXPECT_FALSE(sherpaonnx::GuardSttNativeRun(
-      &failure, [] { fake_engine::ThrowNow(Throw::kOrtBadAllocText); }));
-  EXPECT_EQ(failure.code, sherpaonnx::kSttErrorOutOfMemory);
+  sherpaonnx::NativeRunFailure failure;
+  EXPECT_FALSE(sherpaonnx::GuardNativeRunReport(
+      "STT recognition", &failure, [] { fake_engine::ThrowNow(Throw::kOrtBadAllocText); }));
+  EXPECT_TRUE(failure.outOfMemory);
 }
 
 TEST_F(NativeRunExceptionTest, PunctuationOutOfMemoryFlag) {
@@ -1866,17 +1874,6 @@ TEST_F(NativeRunExceptionTest, GuardSurvivesAllocationFailureWhileReporting) {
   EXPECT_FALSE(failure.message.empty());
 }
 
-TEST_F(NativeRunExceptionTest, SttGuardSurvivesAllocationFailureWhileReporting) {
-  sherpaonnx::SttNativeFailure failure;
-  g_failNewAfterThrow = true;
-  bool ok = true;
-  EXPECT_NO_THROW(ok = sherpaonnx::GuardSttNativeRun(
-                      &failure, [] { throw std::bad_alloc(); }));
-  g_failNewAfterThrow = false;
-  EXPECT_FALSE(ok);
-  EXPECT_EQ(failure.code, sherpaonnx::kSttErrorOutOfMemory);
-}
-
 TEST_F(NativeRunExceptionTest, NativeBadAllocCopiesWithoutAllocating) {
   const sherpaonnx::NativeBadAlloc original(std::string(200, 'y'));
   g_failNewAfterThrow = true;
@@ -2018,4 +2015,58 @@ TEST_F(NativeRunExceptionTest, ASpeakerEmbeddingCacheHitReportsTheSharedExtracto
   EXPECT_EQ(second.executionProvider(), "cpu");
   second.Release();
   first.Release();
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingLoadsOtherKeysWhileSharingOneCreate) {
+  using namespace sherpaonnx::speaker_embedding;
+  using namespace std::chrono_literals;
+  EmbeddingRunnerOptions a, b;
+  a.model_path = "/m/blocked.onnx";
+  b.model_path = "/m/independent.onnx";
+  std::promise<void> entered, resume, joining;
+  auto gate = resume.get_future().share();
+  std::atomic<int> creates{0};
+  S().beforeEmbeddingCreate = [&](const char* path) {
+    if (a.model_path != path) return;
+    if (++creates == 1) entered.set_value();
+    gate.wait();
+  };
+
+  SpeakerEmbeddingRunner first, second, other;
+  auto loading = std::async(std::launch::async, [&] { return first.Acquire(a); });
+  EXPECT_EQ(entered.get_future().wait_for(5s), std::future_status::ready);
+  auto same = std::async(std::launch::async, [&] {
+    waitingForExtractor = &joining;
+    return second.Acquire(a);
+  });
+  EXPECT_EQ(joining.get_future().wait_for(5s), std::future_status::ready);
+  auto different = std::async(std::launch::async, [&] { return other.Acquire(b); });
+  // A global lock across create would block this until the gate opened.
+  EXPECT_EQ(different.wait_for(5s), std::future_status::ready);
+  EXPECT_EQ(same.wait_for(0s), std::future_status::timeout);
+  resume.set_value();
+  EXPECT_TRUE(loading.get().ok);
+  EXPECT_TRUE(same.get().ok);
+  EXPECT_TRUE(different.get().ok);
+  EXPECT_EQ(creates.load(), 1);
+  EXPECT_EQ(first.providerReport(), second.providerReport());
+  first.Release();
+  EXPECT_TRUE(second.isReady());
+  second.Release();
+  EXPECT_TRUE(first.Acquire(a).ok);
+  EXPECT_EQ(creates.load(), 2);  // the completed future did not pin the model
+}
+
+TEST_F(NativeRunExceptionTest, SpeakerEmbeddingFailedLoadCanBeRetried) {
+  using namespace sherpaonnx::speaker_embedding;
+  EmbeddingRunnerOptions opts;
+  opts.model_path = "/m/retry.onnx";
+  SpeakerEmbeddingRunner runner;
+  S().create = Throw::kBadAlloc;
+  EXPECT_EQ(runner.Acquire(opts).code, kErrOutOfMemory);
+  EXPECT_FALSE(runner.isReady());
+  EXPECT_FALSE(runner.providerReport().empty());
+  S().create = Throw::kNone;
+  EXPECT_TRUE(runner.Acquire(opts).ok);
+  EXPECT_EQ(S().createdSteps.size(), 2u);
 }

@@ -165,24 +165,32 @@ const native = SherpaOnnx as unknown as {
 };
 
 describe('asrMediated/driver native errors', () => {
-  test('maps a native rejection to the documented alignment error', async () => {
-    await expect(
-      runAccurateAsrMediated({
-        textIn: 'txt_ref',
-        audioIn: 'off_audio',
-        segmentOut: 'seg_out',
-        anchorSegmentBuffer: 'seg_anchor',
-        hypothesisTextBuffer: 'txt_hyp',
-        native: {
-          instanceId: 'alignment_t',
-          profile: resolveAlignmentPackProfile('/m'),
-        },
-        granularity: 'word',
-        language: 'en',
-      })
-    ).rejects.toMatchObject({ code: 'ALIGNMENT_NATIVE_UNKNOWN' });
-    expect(native.alignAccurateFromPcm).toHaveBeenCalled();
-  });
+  test.each(['ALIGNMENT_NATIVE_UNKNOWN', 'AUDIO_BUFFER_SOURCE_MODIFIED'])(
+    'maps a native rejection to %s',
+    async (code) => {
+      if (code === 'AUDIO_BUFFER_SOURCE_MODIFIED') {
+        native.alignAccurateFromPcm.mockRejectedValueOnce(
+          Object.assign(new Error('source changed'), { code })
+        );
+      }
+      await expect(
+        runAccurateAsrMediated({
+          textIn: 'txt_ref',
+          audioIn: 'off_audio',
+          segmentOut: 'seg_out',
+          anchorSegmentBuffer: 'seg_anchor',
+          hypothesisTextBuffer: 'txt_hyp',
+          native: {
+            instanceId: 'alignment_t',
+            profile: resolveAlignmentPackProfile('/m'),
+          },
+          granularity: 'word',
+          language: 'en',
+        })
+      ).rejects.toMatchObject({ code });
+      expect(native.alignAccurateFromPcm).toHaveBeenCalled();
+    }
+  );
 
   test('a run that failed off cpu keeps ALIGNMENT_PROVIDER_FAILED and userInfo.provider', async () => {
     native.alignAccurateFromPcm.mockRejectedValueOnce(

@@ -11,8 +11,11 @@
 namespace sherpaonnx {
 namespace {
 
+constexpr const char* kOutOfMemoryError = "java/lang/OutOfMemoryError";
+
 /** The Java classes / method ids a conversion needs, resolved once. */
 struct Boxing {
+  jclass outOfMemoryError = nullptr;
   jclass hashMap = nullptr;
   jmethodID hashMapInit = nullptr;
   jmethodID hashMapPut = nullptr;
@@ -31,13 +34,21 @@ struct Boxing {
   bool Init(JNIEnv* env) {
     auto globalClass = [env](const char* name) -> jclass {
       jclass local = env->FindClass(name);
-      if (!local) return nullptr;
+      if (env->ExceptionCheck() || !local) {
+        if (local) env->DeleteLocalRef(local);
+        return nullptr;
+      }
       auto global = static_cast<jclass>(env->NewGlobalRef(local));
       env->DeleteLocalRef(local);
+      if (env->ExceptionCheck()) {
+        if (global) env->DeleteGlobalRef(global);
+        return nullptr;
+      }
       return global;
     };
     // Stop on the first failure. Only ref deletion is safe with a pending exception.
-    return (hashMap = globalClass("java/util/HashMap")) &&
+    return (outOfMemoryError = globalClass(kOutOfMemoryError)) &&
+           (hashMap = globalClass("java/util/HashMap")) &&
            (arrayList = globalClass("java/util/ArrayList")) &&
            (integer = globalClass("java/lang/Integer")) &&
            (longClass = globalClass("java/lang/Long")) &&
@@ -56,7 +67,7 @@ struct Boxing {
   }
 
   void Release(JNIEnv* env) {
-    for (jclass c : {hashMap, arrayList, integer, longClass, doubleClass, boolean}) {
+    for (jclass c : {outOfMemoryError, hashMap, arrayList, integer, longClass, doubleClass, boolean}) {
       if (c) env->DeleteGlobalRef(c);
     }
   }
@@ -143,6 +154,23 @@ bool Convert(JNIEnv* env, const Boxing& b, const so::Value& value, jobject* out)
       if (!boxed(array)) return false;
       if (n) {
         env->SetIntArrayRegion(array, 0, n, items.data());
+        if (env->ExceptionCheck()) {
+          env->DeleteLocalRef(array);
+          *out = nullptr;
+          return false;
+        }
+      }
+      return true;
+    }
+    case so::Value::Kind::Int64Array: {
+      const auto& items = value.AsInt64Array();
+      if (items.size() > std::numeric_limits<jsize>::max()) return false;
+      const auto n = static_cast<jsize>(items.size());
+      auto array = env->NewLongArray(n);
+      if (!boxed(array)) return false;
+      if (n) {
+        static_assert(sizeof(jlong) == sizeof(int64_t));
+        env->SetLongArrayRegion(array, 0, n, reinterpret_cast<const jlong*>(items.data()));
         if (env->ExceptionCheck()) {
           env->DeleteLocalRef(array);
           *out = nullptr;
@@ -301,15 +329,28 @@ void ReleaseSoValueJniCache(JNIEnv* env) {
   g_ready.store(false, std::memory_order_release);
 }
 
-jobject SoValueToJObject(JNIEnv* env, const so::Value& value, bool* ok) {
+jobject SoValueToJObject(JNIEnv* env, const so::Value& value, bool* ok, bool* outOfMemory) {
   jobject out = nullptr;
+  if (outOfMemory) *outOfMemory = false;
   if (env->ExceptionCheck()) {
     if (ok) *ok = false;
     return nullptr;
   }
-  const bool success = EnsureBoxing(env) && Convert(env, g_boxing, value, &out);
-  // A failed conversion leaves no exception behind: the caller reports one coded error.
-  if (!success && env->ExceptionCheck()) env->ExceptionClear();
+  const bool ready = EnsureBoxing(env);
+  const bool success = ready && Convert(env, g_boxing, value, &out);
+  if (!success && env->ExceptionCheck()) {
+    // Save the throwable first. IsInstanceOf may only run once the exception is cleared.
+    jthrowable failure = outOfMemory ? env->ExceptionOccurred() : nullptr;
+    env->ExceptionClear();
+    if (failure) {
+      // Cache initialization itself can fail. Never read a partially initialized cache.
+      jclass oom = ready ? g_boxing.outOfMemoryError : env->FindClass(kOutOfMemoryError);
+      if (!env->ExceptionCheck() && oom) *outOfMemory = env->IsInstanceOf(failure, oom);
+      if (env->ExceptionCheck()) env->ExceptionClear();
+      if (!ready && oom) env->DeleteLocalRef(oom);
+      env->DeleteLocalRef(failure);
+    }
+  }
   if (ok) *ok = success;
   return success ? out : nullptr;
 }

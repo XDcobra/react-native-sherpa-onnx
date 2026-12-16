@@ -72,7 +72,7 @@ class OfflineSegmentEntry(
         item.putDouble("durationUs", r.durationUs.toDouble())
         if (r.confidence != null) item.putDouble("confidence", r.confidence)
         if (!r.payloadJson.isNullOrEmpty()) {
-          item.putMap("payload", jsonStringToWritableMap(r.payloadJson))
+          item.putMap("payload", JsonToReactUtils.jsonObjectToWritableMap(JSONObject(r.payloadJson)))
         }
         arr.pushMap(item)
       }
@@ -120,25 +120,6 @@ class OfflineSegmentEntry(
         )
       }
       return out
-    }
-
-    private fun jsonStringToWritableMap(json: String): WritableMap {
-      val obj = JSONObject(json)
-      val map = Arguments.createMap()
-      val it = obj.keys()
-      while (it.hasNext()) {
-        val key = it.next()
-        when (val value = obj.get(key)) {
-          is String -> map.putString(key, value)
-          is Boolean -> map.putBoolean(key, value)
-          is Int -> map.putInt(key, value)
-          is Long -> map.putDouble(key, value.toDouble())
-          is Double -> map.putDouble(key, value)
-          is JSONObject -> map.putMap(key, jsonStringToWritableMap(value.toString()))
-          else -> map.putString(key, value.toString())
-        }
-      }
-      return map
     }
   }
 }

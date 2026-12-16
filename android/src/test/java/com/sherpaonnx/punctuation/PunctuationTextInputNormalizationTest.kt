@@ -1,6 +1,7 @@
 package com.sherpaonnx.punctuation
 
 import com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization as P
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -27,6 +28,24 @@ class PunctuationTextInputNormalizationTest {
     assertEquals("lower", P.resolve("", P.DEFAULT_MODE_ONLINE))
     assertEquals("lower", P.resolve("upper", P.DEFAULT_MODE_ONLINE))
     assertEquals("none", P.resolve("Lower", P.DEFAULT_MODE_OFFLINE))
+  }
+
+  @Test
+  fun stringAndNativeBufferCasingIgnoreTheDefaultLocale() {
+    val saved = Locale.getDefault()
+    try {
+      for (language in listOf("tr", "az", "lt")) {
+        Locale.setDefault(Locale.forLanguageTag(language))
+        for ((input, expected) in listOf("ÉCOLE" to "école", "I" to "i", "É\u0000I" to "é\u0000i")) {
+          assertEquals(expected, P.lowercase(input))
+          assertEquals(expected, P.normalize(input, "lower", P.DEFAULT_MODE_OFFLINE))
+          assertEquals(expected, P.normalize(input, null, P.DEFAULT_MODE_ONLINE))
+          assertEquals(input, P.normalize(input, "none", P.DEFAULT_MODE_ONLINE))
+        }
+      }
+    } finally {
+      Locale.setDefault(saved)
+    }
   }
 
   @Test

@@ -10,7 +10,10 @@ import com.sherpaonnx.kws.facade.SherpaOnnxKwsHelper
 import com.sherpaonnx.audio.pipeline.StreamingPipelineRegistry
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.LiveAudioInput
+import com.sherpaonnx.livePipeline.PipelineCommand
 import com.sherpaonnx.livePipeline.PipelineFailures
+import com.sherpaonnx.livePipeline.PipelineFailureException
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.livePipeline.cursorDone
 import com.sherpaonnx.text.pipeline.LiveTextEntry
 import java.util.concurrent.CompletableFuture
@@ -102,11 +105,6 @@ class KwsStreamingPipelineWorker internal constructor(
   private val commandQueue = LinkedBlockingQueue<PipelineCommand>()
   private val cmdLock = Any()
 
-  private sealed class PipelineCommand {
-    class Flush(val completion: CompletableFuture<Unit>) : PipelineCommand()
-    class Reset(val completion: CompletableFuture<Unit>) : PipelineCommand()
-  }
-
   override fun start() {
     isRunning = true
     loopActive = true
@@ -130,6 +128,13 @@ class KwsStreamingPipelineWorker internal constructor(
       appendListener = null
       throw e
     }
+  }
+
+  private fun recordFailure(failure: PipelineFailureException) {
+    error = failure.message
+    errorCode = failure.code
+    errorBuffer = failure.errorBuffer
+    Log.e(LOG_TAG, "$PREFIX worker error pipelineId=$pipelineId: $error", failure)
   }
 
   private fun runLoop() {
@@ -195,6 +200,10 @@ class KwsStreamingPipelineWorker internal constructor(
           )
         }
       }
+    } catch (e: NativeOutOfMemoryException) {
+      recordFailure(PipelineFailures.outOfMemory(KwsErrorCodes.OUT_OF_MEMORY, e, "keyword spotting"))
+    } catch (e: OutOfMemoryError) {
+      recordFailure(PipelineFailures.outOfMemory(KwsErrorCodes.OUT_OF_MEMORY, e, "keyword spotting"))
     } catch (e: Throwable) {
       // No Error may end the worker thread unreported: the status carries the failure.
       // A refused write: a finalized output ends the pipeline normally, a released one fails it.
@@ -208,10 +217,7 @@ class KwsStreamingPipelineWorker internal constructor(
       } else {
         val failure = (refusal as? OutputRefusal.Gone)?.failure
           ?: PipelineFailures.classify(e, KwsErrorCodes.OUT_OF_MEMORY, KwsErrorCodes.INTERNAL_ERROR, "keyword spotting")
-        error = failure.message
-        errorCode = failure.code
-        errorBuffer = failure.errorBuffer
-        Log.e(LOG_TAG, "$PREFIX worker error pipelineId=$pipelineId: $error", e)
+        recordFailure(failure)
       }
     } finally {
       finishCleanup()
@@ -329,21 +335,15 @@ class KwsStreamingPipelineWorker internal constructor(
     while (true) {
       val cmd = commandQueue.poll() ?: return
       when (cmd) {
-        is PipelineCommand.Flush -> {
-          try {
-            autoFlushAndCommit(endOfAudio = false)
-            cmd.completion.complete(Unit)
-          } catch (e: Throwable) {
-            cmd.completion.completeExceptionally(e)
-          }
+        is PipelineCommand.Flush -> PipelineFailures.completeFlush(
+          cmd.completion, KwsErrorCodes.OUT_OF_MEMORY, "keyword spotting",
+        ) {
+          autoFlushAndCommit(endOfAudio = false)
         }
-        is PipelineCommand.Reset -> {
-          try {
-            SherpaOnnxKwsHelper.nativeResetStream(instanceId, streamId)
-            cmd.completion.complete(Unit)
-          } catch (e: Throwable) {
-            cmd.completion.completeExceptionally(e)
-          }
+        is PipelineCommand.Reset -> PipelineFailures.completeReset(
+          cmd.completion, KwsErrorCodes.OUT_OF_MEMORY, "keyword spotting",
+        ) {
+          SherpaOnnxKwsHelper.nativeResetStream(instanceId, streamId)
         }
       }
     }
@@ -361,10 +361,7 @@ class KwsStreamingPipelineWorker internal constructor(
     synchronized(cmdLock) {
       while (true) {
         val cmd = commandQueue.poll() ?: break
-        when (cmd) {
-          is PipelineCommand.Flush -> cmd.completion.complete(Unit)
-          is PipelineCommand.Reset -> cmd.completion.complete(Unit)
-        }
+        PipelineFailures.finishFlush(cmd.completion, KwsErrorCodes.OUT_OF_MEMORY, errorCode, error)
       }
       loopActive = false
       isRunning = false
@@ -410,7 +407,7 @@ class KwsStreamingPipelineWorker internal constructor(
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        future.complete(Unit)
+        PipelineFailures.finishFlush(future, KwsErrorCodes.OUT_OF_MEMORY, errorCode, error)
         return future
       }
       commandQueue.put(PipelineCommand.Flush(future))
@@ -423,7 +420,7 @@ class KwsStreamingPipelineWorker internal constructor(
     val future = CompletableFuture<Unit>()
     synchronized(cmdLock) {
       if (!isRunning || !loopActive) {
-        future.complete(Unit)
+        PipelineFailures.finishFlush(future, KwsErrorCodes.OUT_OF_MEMORY, errorCode, error)
         return future
       }
       commandQueue.put(PipelineCommand.Reset(future))

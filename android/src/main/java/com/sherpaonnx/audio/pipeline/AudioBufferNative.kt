@@ -113,7 +113,8 @@ internal object AudioBufferNative {
   ): Long
 
   /**
-   * Int16 append via JNI Critical; C converts ÷32768 (no Kotlin FloatArray).
+   * Int16 append via JNI Critical; C converts ÷32768 and packs the result as
+   * [nativeAppendSamplesToLiveWaiting] does.
    * Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — Int16 Critical JNI).
    */
   @JvmStatic
@@ -121,7 +122,7 @@ internal object AudioBufferNative {
     bufferId: String,
     samples: ShortArray,
     sampleRate: Int,
-  ): Boolean
+  ): Long
 
   @JvmStatic external fun nativeFinalizeLive(bufferId: String): Boolean
   @JvmStatic external fun nativeRelease(bufferId: String): Boolean

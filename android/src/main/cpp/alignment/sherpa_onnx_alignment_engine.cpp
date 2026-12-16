@@ -1,3 +1,4 @@
+#include "alignment-options.h"
 #include "sherpa_onnx_alignment_engine.hpp"
 #include "../common/SoError.h"
 #include "ort/OomInjection.h"
@@ -17,11 +18,8 @@
 #include <utility>
 #include <vector>
 
-#if defined(__ANDROID__) || defined(__APPLE__)
-#include <xlocale.h>
-#elif defined(__linux__)
-#include <locale.h>
-#endif
+#include "AlignmentLocale.h"
+#include "../common/Utf8.h"
 
 #include "sherpa_onnx_ctc_alignment.hpp"
 
@@ -35,78 +33,13 @@ struct CodepointSpan {
   size_t byte_end = 0;
 };
 
-static locale_t AcquireEnUsUtf8Locale() {
-  static locale_t loc = nullptr;
-  if (loc == nullptr) {
-    loc = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", static_cast<locale_t>(0));
-    if (loc == nullptr) {
-      loc = newlocale(LC_CTYPE_MASK, "C.UTF-8", static_cast<locale_t>(0));
-    }
-    if (loc == nullptr) {
-      loc = newlocale(LC_CTYPE_MASK, "C", static_cast<locale_t>(0));
-    }
-  }
-  return loc;
-}
-
-static bool Utf8DecodeOne(const std::string& s, size_t& i, char32_t& out) {
-  const unsigned char* p = reinterpret_cast<const unsigned char*>(s.data());
-  const size_t n = s.size();
-  if (i >= n) {
-    return false;
-  }
-  const unsigned char c0 = p[i];
-  if (c0 < 0x80u) {
-    out = c0;
-    i += 1;
-    return true;
-  }
-  if ((c0 & 0xE0u) == 0xC0u && i + 1 < n) {
-    const unsigned char c1 = p[i + 1];
-    if ((c1 & 0xC0u) != 0x80u) {
-      return false;
-    }
-    out = (static_cast<char32_t>(c0 & 0x1Fu) << 6) | static_cast<char32_t>(c1 & 0x3Fu);
-    i += 2;
-    return true;
-  }
-  if ((c0 & 0xF0u) == 0xE0u && i + 2 < n) {
-    const unsigned char c1 = p[i + 1];
-    const unsigned char c2 = p[i + 2];
-    if ((c1 & 0xC0u) != 0x80u || (c2 & 0xC0u) != 0x80u) {
-      return false;
-    }
-    out = (static_cast<char32_t>(c0 & 0x0Fu) << 12) |
-          (static_cast<char32_t>(c1 & 0x3Fu) << 6) |
-          static_cast<char32_t>(c2 & 0x3Fu);
-    i += 3;
-    return true;
-  }
-  if ((c0 & 0xF8u) == 0xF0u && i + 3 < n) {
-    const unsigned char c1 = p[i + 1];
-    const unsigned char c2 = p[i + 2];
-    const unsigned char c3 = p[i + 3];
-    if ((c1 & 0xC0u) != 0x80u || (c2 & 0xC0u) != 0x80u ||
-        (c3 & 0xC0u) != 0x80u) {
-      return false;
-    }
-    out = (static_cast<char32_t>(c0 & 0x07u) << 18) |
-          (static_cast<char32_t>(c1 & 0x3Fu) << 12) |
-          (static_cast<char32_t>(c2 & 0x3Fu) << 6) |
-          static_cast<char32_t>(c3 & 0x3Fu);
-    i += 4;
-    return true;
-  }
-  return false;
-}
-
 static std::vector<CodepointSpan> DecodeUtf8WithOffsets(const std::string& s) {
   std::vector<CodepointSpan> out;
   size_t i = 0;
   while (i < s.size()) {
     const size_t begin = i;
     char32_t cp = 0;
-    if (!Utf8DecodeOne(s, i, cp)) {
+    if (!sherpaonnx::Utf8DecodeOne(s, i, cp)) {
       throw std::runtime_error("Invalid UTF-8 text in alignment input");
     }
     out.push_back(CodepointSpan{cp, begin, i});
@@ -268,7 +201,7 @@ static bool IsLetterLike(char32_t cp) {
   }
   if (cp <= 0xFFFFu) {
     locale_t L = AcquireEnUsUtf8Locale();
-    return iswalpha_l(static_cast<wint_t>(cp), L) != 0;
+    return L && iswalpha_l(static_cast<wint_t>(cp), L) != 0;
   }
   return false;
 }
@@ -303,7 +236,7 @@ static bool IsUpperSingleLetter(const std::string& token_utf8) {
   }
   if (cp <= 0xFFFFu) {
     locale_t L = AcquireEnUsUtf8Locale();
-    return iswupper_l(static_cast<wint_t>(cp), L) != 0;
+    return L && iswupper_l(static_cast<wint_t>(cp), L) != 0;
   }
   return false;
 }
@@ -819,8 +752,8 @@ static void AssertGranularity(
     const std::string& mode,
     const std::string& granularity) {
   if (mode == "aligned") {
-    if (!IsSentenceGranularity(granularity) && !IsWordGranularity(granularity) &&
-        !IsCharacterGranularity(granularity)) {
+    if (!granularity.empty() &&
+        !sherpaonnx::alignment::IsNormalizedAlignmentGranularity(granularity)) {
       throw std::runtime_error(
           "Alignment granularity must be sentence, word, or character");
     }
@@ -939,13 +872,14 @@ std::shared_ptr<ctc_alignment::CtcAlignmentSession> CreateAlignmentSession(
       model_path, LoadVocabJsonIfPresent(vocab_path), provider, num_threads, provider_info);
 }
 
-AlignmentResult AlignAccurateFromPcm(
+static AlignmentResult AlignAccurateFromPcmWithDiagnostics(
     ctc_alignment::CtcAlignmentSession& session,
     const std::string& text,
     const float* samples,
     size_t sample_count,
     int32_t sample_rate,
-    const std::string& granularity) {
+    const std::string& granularity,
+    double* blank_ratio) {
   AssertGranularity("aligned", granularity);
 
   if (text.empty()) {
@@ -959,6 +893,7 @@ AlignmentResult AlignAccurateFromPcm(
   }
 
   const auto ctc = session.Align(text, samples, sample_count, sample_rate);
+  if (blank_ratio) *blank_ratio = ctc.blank_ratio;
 
   const std::vector<SubtitleItem> word_items = NormalizeIntervals(ctc.words);
   const std::vector<SubtitleItem> char_items = NormalizeIntervals(ctc.chars);
@@ -977,6 +912,17 @@ AlignmentResult AlignAccurateFromPcm(
   return out;
 }
 
+AlignmentResult AlignAccurateFromPcm(
+    ctc_alignment::CtcAlignmentSession& session,
+    const std::string& text,
+    const float* samples,
+    size_t sample_count,
+    int32_t sample_rate,
+    const std::string& granularity) {
+  return AlignAccurateFromPcmWithDiagnostics(
+      session, text, samples, sample_count, sample_rate, granularity, nullptr);
+}
+
 ForcedCtcResult AlignAccurateForcedCtcFromPcm(
     ctc_alignment::CtcAlignmentSession& session,
     const std::string& window_text,
@@ -989,15 +935,16 @@ ForcedCtcResult AlignAccurateForcedCtcFromPcm(
     throw SoCodedError("ALIGNMENT_FORCED_CTC_FAILED", "windowText is required");
   }
 
-  const AlignmentResult aligned = AlignAccurateFromPcm(
+  ForcedCtcResult out;
+  const AlignmentResult aligned = AlignAccurateFromPcmWithDiagnostics(
       session,
       window_text,
       samples,
       sample_count,
       sample_rate,
-      granularity);
+      granularity,
+      &out.diagnostics.ctc_blank_ratio);
 
-  ForcedCtcResult out;
   out.diagnostics.frames_processed =
       static_cast<int32_t>(std::min<size_t>(
         sample_count,
@@ -1022,7 +969,6 @@ ForcedCtcResult AlignAccurateForcedCtcFromPcm(
       out.tokens.size(),
       units.size()));
 
-  out.diagnostics.ctc_blank_ratio = out.tokens.empty() ? 1.0 : 0.0;
   return out;
 }
 

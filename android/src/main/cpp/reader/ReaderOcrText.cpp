@@ -1,3 +1,4 @@
+#include "../common/Utf8.h"
 #include "ReaderOcrText.h"
 
 #include <algorithm>
@@ -10,44 +11,7 @@ namespace reader {
 
 namespace {
 
-/** UTF-8 byte offset ↔ UTF-16 offset walker over one string, forward only. */
-class Utf16Walker {
- public:
-  explicit Utf16Walker(const std::string& s) : s_(s) {}
-
-  /** Byte offset of UTF-16 offset `target` (>= the last one asked). */
-  size_t ByteAt(int target) {
-    while (u16_ < target && byte_ < s_.size()) Step();
-    return byte_;
-  }
-
-  /** UTF-16 offset of byte offset `target` (>= the last one asked). */
-  int Utf16At(size_t target) {
-    while (byte_ < target && byte_ < s_.size()) Step();
-    return u16_;
-  }
-
- private:
-  void Step() {
-    const unsigned char c = static_cast<unsigned char>(s_[byte_]);
-    size_t len = 1;
-    int units = 1;
-    if (c >= 0xF0) {
-      len = 4;
-      units = 2;
-    } else if (c >= 0xE0) {
-      len = 3;
-    } else if (c >= 0xC0) {
-      len = 2;
-    }
-    byte_ = std::min(s_.size(), byte_ + len);
-    u16_ += units;
-  }
-
-  const std::string& s_;
-  size_t byte_ = 0;
-  int u16_ = 0;
-};
+using sherpaonnx::Utf16Walker;
 
 bool IsSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 

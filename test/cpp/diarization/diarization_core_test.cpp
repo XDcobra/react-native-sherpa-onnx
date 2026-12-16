@@ -73,6 +73,31 @@ TEST(DiarizationPowerset, DecodeArgmaxDeterministicTieBreak) {
   EXPECT_EQ(labels.at(0, 1), 0);
 }
 
+TEST(DiarizationClustering, SlotReusePreservesDendrogramOrderOnTies) {
+  // Golden labels from the original 2*n matrix. Duplicates and equal
+  // distances force ties between original points and newly merged clusters.
+  const std::vector<float> rows = {1, 0, 0, 1, -1, 0, 0, -1, 1, 0, 0, -1, 0, 0, 1, 1};
+  auto cut = [&](int k, float threshold) {
+    auto features = rows;
+    return AgglomerativeClusterer({k, threshold}).Cluster(features.data(), 8, 2);
+  };
+  EXPECT_EQ(cut(6, 0), (std::vector<int32_t>{4, 0, 1, 5, 4, 5, 2, 3}));
+  EXPECT_EQ(cut(4, 0), (std::vector<int32_t>{0, 2, 3, 1, 0, 1, 3, 2}));
+  EXPECT_EQ(cut(2, 0), (std::vector<int32_t>{0, 1, 1, 0, 0, 0, 1, 1}));
+  EXPECT_EQ(cut(-1, 0.5f), (std::vector<int32_t>{2, 4, 0, 3, 2, 3, 1, 4}));
+  EXPECT_EQ(cut(-1, 1.f), (std::vector<int32_t>{2, 0, 1, 2, 2, 2, 1, 0}));
+}
+
+TEST(DiarizationClustering, ManyMergesReuseTheOriginalRows) {
+  constexpr int n = 512;
+  std::vector<float> features(n, 1.f);
+  for (int i = 1; i < n; i += 2) features[i] = -1.f;
+  const auto labels = AgglomerativeClusterer({2, 0}).Cluster(features.data(), n, 1);
+  ASSERT_EQ(labels.size(), static_cast<size_t>(n));
+  EXPECT_NE(labels[0], labels[1]);
+  for (int i = 2; i < n; ++i) EXPECT_EQ(labels[i], labels[i % 2]);
+}
+
 TEST(DiarizationClustering, TwoWellSeparatedPoints) {
   AgglomerativeClusterer clusterer(ClusteringConfig{-1, 0.5f});
   // Two opposite unit vectors → cosine dissimilarity ≈ 2

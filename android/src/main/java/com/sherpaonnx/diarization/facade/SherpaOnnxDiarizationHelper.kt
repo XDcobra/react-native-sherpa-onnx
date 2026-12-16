@@ -1,5 +1,6 @@
 package com.sherpaonnx.diarization.facade
 
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.errors.ProviderErrors
@@ -76,6 +77,10 @@ internal class SherpaOnnxDiarizationHelper(
         return
       }
       promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_DETECT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(DiarizationErrorCodes.TAG, "Diarization detection failed", e)
       promise.reject(
@@ -100,7 +105,7 @@ internal class SherpaOnnxDiarizationHelper(
     val optionMap = typedOptionMap(options)
     try {
       @Suppress("UNCHECKED_CAST")
-      val result = nativeInitializeDiarization(instanceId, optionMap, Runnable { nativeCancelDiarization(instanceId) }) as? HashMap<String, Any>
+      val result = nativeInitializeDiarization(instanceId, optionMap, Runnable { nativeCancelDiarization(instanceId, null) }) as? HashMap<String, Any>
       if (result == null) {
         promise.reject(DiarizationErrorCodes.DIARIZATION_INIT_FAILED, "Diarization initialization returned null")
         return
@@ -122,6 +127,10 @@ internal class SherpaOnnxDiarizationHelper(
         "initializeDiarization ok: instanceId=$instanceId sampleRate=${result["sampleRate"]}",
       )
       promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_INIT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(DiarizationErrorCodes.TAG, "Failed to initialize diarization", e)
       promise.reject(
@@ -132,17 +141,41 @@ internal class SherpaOnnxDiarizationHelper(
     }
   }
 
+  // Only the cancellation registration waits in the queue. The engine lease stays on the worker.
+  fun beginRun(instanceId: String, operationId: String?, promise: Promise): Long? =
+    try {
+      nativeBeginDiarization(instanceId, operationId)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      null
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      null
+    } catch (e: Exception) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_FAILED, e.message, e)
+      null
+    }
+
+  fun endRun(handle: Long) = nativeEndDiarization(handle)
+
   fun diarizeOffline(
     instanceId: String,
     audioInBufferId: String,
     segmentsOutBufferId: String,
     includeOverlap: Boolean,
-    operationId: String?,
+    progressId: String?,
+    runHandle: Long,
     promise: Promise,
   ) {
     // The instance first (blank id, no usable engine: coded), then the arguments.
     try {
       nativeCheckInstance(instanceId)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
       return
@@ -194,7 +227,8 @@ internal class SherpaOnnxDiarizationHelper(
           instanceId,
           audioInBufferId,
           includeOverlap,
-          operationId?.let { makeOfflineProgressCallback(instanceId, it) },
+          runHandle,
+          progressId?.let { makeOfflineProgressCallback(instanceId, it) },
         )
         if (result == null) {
           promise.reject(
@@ -262,6 +296,10 @@ internal class SherpaOnnxDiarizationHelper(
         }
 
         promise.resolve(JniWritables.soValueMap(written.payload, DiarizationErrorCodes.DIARIZATION_FAILED))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         // The input buffer itself failed (missing, file changed in place, bad range).
         rejectCoded(promise, e)
@@ -286,6 +324,12 @@ internal class SherpaOnnxDiarizationHelper(
     // The instance first (blank id, no usable engine: coded), then the arguments.
     try {
       nativeCheckInstance(instanceId)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
       return
@@ -318,6 +362,10 @@ internal class SherpaOnnxDiarizationHelper(
           return@run
         }
         promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_FAILED))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         rejectCoded(promise, e)
       } catch (e: Exception) {
@@ -335,6 +383,12 @@ internal class SherpaOnnxDiarizationHelper(
     // The instance first (blank id, no usable engine: coded), then the arguments.
     try {
       nativeCheckInstance(instanceId)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
       return
@@ -347,6 +401,10 @@ internal class SherpaOnnxDiarizationHelper(
           return@run
         }
         promise.resolve(JniWritables.soValueMapArray(list, DiarizationErrorCodes.DIARIZATION_FAILED))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         rejectCoded(promise, e)
       } catch (e: Exception) {
@@ -360,15 +418,19 @@ internal class SherpaOnnxDiarizationHelper(
     }
   }
 
-  fun cancelDiarization(instanceId: String, promise: Promise) {
-    if (instanceId.isBlank()) {
+  fun cancelDiarization(instanceId: String, operationId: String, promise: Promise) {
+    if (instanceId.isBlank() || operationId.isBlank()) {
       promise.resolve(null)
       return
     }
     try {
       // Synchronous so AbortSignal can interrupt an in-flight process on the executor.
-      nativeCancelDiarization(instanceId)
+      nativeCancelDiarization(instanceId, operationId)
       promise.resolve(null)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(DiarizationErrorCodes.TAG, "cancelDiarization failed", e)
       promise.reject(
@@ -384,10 +446,14 @@ internal class SherpaOnnxDiarizationHelper(
       // The deferred-free destroy: native drops the id at once (no new use), the quiesce cancels the
       // offline runs of the id (they reject DIARIZATION_CANCELLED), and the engine is released when
       // the last running use ends. Never waits, never busy.
-      nativeUnloadDiarization(instanceId, Runnable { nativeCancelDiarization(instanceId) })
+      nativeUnloadDiarization(instanceId, Runnable { nativeCancelDiarization(instanceId, null) })
       promise.resolve(null)
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e(DiarizationErrorCodes.TAG, "destroyDiarization failed", e)
       promise.reject(
@@ -435,6 +501,10 @@ internal class SherpaOnnxDiarizationHelper(
         return
       }
       promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_INIT_FAILED))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject(
         DiarizationErrorCodes.DIARIZATION_INIT_FAILED,
@@ -473,6 +543,12 @@ internal class SherpaOnnxDiarizationHelper(
     val modelRate = try {
       @Suppress("UNCHECKED_CAST")
       ((nativeStreamingInstanceInfo(instanceId) as? HashMap<String, Any>)?.get("sampleRate") as? Number)?.toInt() ?: 0
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
       return
@@ -553,6 +629,10 @@ internal class SherpaOnnxDiarizationHelper(
         val map = Arguments.createMap()
         map.putString("pipelineId", pipelineId)
         promise.resolve(map)
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         // The engine went away while the worker started (its first native call is coded).
         rejectCoded(promise, e)
@@ -574,6 +654,12 @@ internal class SherpaOnnxDiarizationHelper(
     // The instance first (blank id, no usable engine: coded), then the arguments.
     try {
       nativeStreamingInstanceInfo(instanceId)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
+    } catch (e: OutOfMemoryError) {
+      promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      return
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
       return
@@ -587,6 +673,10 @@ internal class SherpaOnnxDiarizationHelper(
           return@run
         }
         promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_FAILED))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         // The engine is gone, or the input buffer itself failed (missing, file changed in place, bad range).
         rejectCoded(promise, e)
@@ -609,6 +699,10 @@ internal class SherpaOnnxDiarizationHelper(
           return@run
         }
         promise.resolve(JniWritables.soValueMap(result, DiarizationErrorCodes.DIARIZATION_FAILED))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject(DiarizationErrorCodes.DIARIZATION_OUT_OF_MEMORY, e.message ?: "Out of memory", e)
       } catch (e: NativeCodedException) {
         rejectCoded(promise, e)
       } catch (e: Exception) {
@@ -760,10 +854,17 @@ internal class SherpaOnnxDiarizationHelper(
     private external fun nativeCheckInstance(instanceId: String)
 
     @JvmStatic
+    private external fun nativeBeginDiarization(instanceId: String, operationId: String?): Long
+
+    @JvmStatic
+    private external fun nativeEndDiarization(handle: Long)
+
+    @JvmStatic
     private external fun nativeProcessDiarizationFromBuffer(
       instanceId: String,
       bufferId: String,
       includeOverlap: Boolean,
+      runHandle: Long,
       progressCallback: DiarizationProgressCallback?,
     ): HashMap<String, Any>?
 
@@ -781,7 +882,7 @@ internal class SherpaOnnxDiarizationHelper(
     ): ArrayList<HashMap<String, Any>>?
 
     @JvmStatic
-    private external fun nativeCancelDiarization(instanceId: String)
+    private external fun nativeCancelDiarization(instanceId: String, operationId: String?)
 
     @JvmStatic
     private external fun nativeUnloadDiarization(instanceId: String, quiesce: Runnable)

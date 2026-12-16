@@ -1,18 +1,14 @@
 import { framesToUs, samplesToUs, spanDurationUs, usToFrames } from '../time';
+import framesToUsCases from '../../../test/fixtures/audiobuffer/frames-to-us.json';
 
 describe('pipeline time helpers', () => {
-  it('floors samples to whole µs like native', () => {
-    // 16001 / 16000 s = 1 000 062.5 µs
-    expect(samplesToUs(16001, 16000)).toBe(1_000_062);
-    expect(framesToUs(16001, 16000)).toBe(1_000_062);
-    expect(samplesToUs(48000, 16000)).toBe(3_000_000);
-    expect(samplesToUs(1, 3)).toBe(333_333);
-  });
-
-  it('returns 0 for a non-positive rate', () => {
-    expect(samplesToUs(100, 0)).toBe(0);
-    expect(samplesToUs(100, -1)).toBe(0);
-  });
+  it.each(framesToUsCases)(
+    'converts $frames frames at $sampleRate Hz to $expectedUs whole µs',
+    ({ frames, sampleRate, expectedUs }) => {
+      expect(framesToUs(frames, sampleRate)).toBe(expectedUs);
+      expect(samplesToUs(frames, sampleRate)).toBe(expectedUs);
+    }
+  );
 
   it('rounds µs to the nearest frame', () => {
     expect(usToFrames(1_000_062, 16000)).toBe(16001);

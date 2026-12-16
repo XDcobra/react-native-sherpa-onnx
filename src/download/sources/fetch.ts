@@ -78,21 +78,24 @@ function mergeHeaders(
 }
 
 async function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(resolve, ms);
+  if (signal?.aborted) {
+    throw createDownloadAbortError('Operation aborted');
+  }
 
-    if (!signal) {
-      return;
-    }
-
-    const onAbort = () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', onAbort);
-      reject(createDownloadAbortError('Operation aborted'));
-    };
-
-    signal.addEventListener('abort', onAbort);
-  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timer = setTimeout(resolve, ms);
+      if (signal) {
+        onAbort = () => reject(createDownloadAbortError('Operation aborted'));
+        signal.addEventListener('abort', onAbort);
+      }
+    });
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
+  }
 }
 
 async function fetchWithTimeout(

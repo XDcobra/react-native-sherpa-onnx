@@ -37,6 +37,7 @@ export const DownloadTaskErrorCode = {
   INVALID_ARGUMENT: 'DOWNLOAD_INVALID_ARGUMENT',
   INVALID_URL: 'DOWNLOAD_INVALID_URL',
   PAUSE_FAILED: 'DOWNLOAD_PAUSE_FAILED',
+  QNN_STORAGE_RENAME_FAILED: 'DOWNLOAD_QNN_STORAGE_RENAME_FAILED',
   RESUME_FAILED: 'DOWNLOAD_RESUME_FAILED',
   START_FAILED: 'DOWNLOAD_START_FAILED',
 } as const;
@@ -93,6 +94,13 @@ export function nativeDownloadFailure(
   error: unknown,
   errorCode: unknown
 ): SdkError {
+  // Both foreground downloaders report local out-of-space errors as -ENOSPC.
+  if (errorCode === -28) {
+    return sdkError(
+      DOWNLOAD_ERROR_CODES.DISK_SPACE_INSUFFICIENT,
+      typeof error === 'string' ? error : 'Insufficient disk space'
+    );
+  }
   const code =
     typeof errorCode === 'string' && errorCode.length > 0
       ? errorCode

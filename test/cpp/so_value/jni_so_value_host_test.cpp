@@ -13,6 +13,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -86,6 +87,23 @@ class FakeVm {
     table_.DeleteLocalRef = &DeleteLocalRef;
     table_.ExceptionCheck = &ExceptionCheck;
     table_.ExceptionClear = &ExceptionClear;
+    table_.ExceptionOccurred = [](JNIEnv*) -> jthrowable {
+      if (!g_->pending_) return nullptr;
+      Obj* error = g_->New(K::Class);
+      error->className = g_->exceptionClass_;
+      return reinterpret_cast<jthrowable>(error);
+    };
+    table_.IsInstanceOf = [](JNIEnv*, jobject object, jclass cls) -> jboolean {
+      EXPECT_FALSE(g_->pending_);
+      return reinterpret_cast<Obj*>(object)->className == reinterpret_cast<Obj*>(cls)->className;
+    };
+    table_.ThrowNew = [](JNIEnv*, jclass cls, const char* message) -> jint {
+      EXPECT_FALSE(g_->pending_);
+      g_->pending_ = true;
+      g_->exceptionClass_ = reinterpret_cast<Obj*>(cls)->className;
+      g_->message_ = message ? message : "";
+      return JNI_OK;
+    };
     env_.functions = &table_;
     g_ = this;
   }
@@ -98,7 +116,13 @@ class FakeVm {
   JNIEnv* env() { return &env_; }
 
   /** Fails the n-th fallible call (1-based); 0 = never. */
-  void FailAt(int n) { failAt_ = n; }
+  void FailAt(int n, const char* exception = "java/lang/IllegalStateException") {
+    failAt_ = n;
+    exceptionClass_ = exception;
+  }
+  void FailFloatAllocation() { failFloatAllocation_ = true; }
+  const std::string& message() const { return message_; }
+  const std::string& exceptionClass() const { return exceptionClass_; }
   int calls() const { return calls_; }
   int findClasses() const { return findClasses_; }
   int methodLookups() const { return methodLookups_; }
@@ -255,6 +279,10 @@ class FakeVm {
     return nullptr;  // no previous mapping
   }
   static jfloatArray NewFloatArray(JNIEnv*, jsize n) {
+    if (g_->failFloatAllocation_) {
+      g_->failFloatAllocation_ = false;
+      g_->FailAt(g_->calls_ + 1, "java/lang/OutOfMemoryError");
+    }
     if (g_->Fail()) return nullptr;
     auto* obj = g_->New(K::Floats);
     obj->floats.resize(n);
@@ -320,6 +348,9 @@ class FakeVm {
   int findClasses_ = 0;
   int methodLookups_ = 0;
   bool pending_ = false;
+  bool failFloatAllocation_ = false;
+  std::string exceptionClass_;
+  std::string message_;
   static FakeVm* g_;
 
  public:
@@ -401,7 +432,7 @@ TEST(JniSoValue, ClassesAndMethodIdsAreResolvedOnceAcrossConversions) {
     lookups[n] = vm.methodLookups();
     calls[n] = vm.calls() - before;
   }
-  EXPECT_EQ(classes[0], 6);
+  EXPECT_EQ(classes[0], 7);
   EXPECT_EQ(lookups[0], 8);
   EXPECT_EQ(classes[1], classes[0]);   // not per node
   EXPECT_EQ(lookups[1], lookups[0]);
@@ -417,17 +448,21 @@ static so::Value PackedRows() {
   rows.Push(so::Value::Int32Array({INT32_MIN, -1, INT32_MAX}));
   rows.Push(so::Value::Float32Array({}));
   rows.Push(so::Value::Int32Array({}));
+  rows.Push(so::Value::Int64Array({INT64_MIN, 16777217, INT64_MAX}));
+  rows.Push(so::Value::Int64Array({}));
   return rows;
 }
 
 TEST(JniSoValue, PackedRowsArePrimitiveArrays) {
   FakeVm vm;
   const auto rows = PackedRows();
-  EXPECT_EQ(rows.CountNodes(), 5u);
+  EXPECT_EQ(rows.CountNodes(), 7u);
   auto* result = reinterpret_cast<Obj*>(sherpaonnx::SoValueToJObject(vm.env(), rows));
   ASSERT_NE(result, nullptr);
   EXPECT_EQ(FakeVm::Snapshot(result), so_test::ExpectedSnapshot(rows));
-  ASSERT_EQ(result->items.size(), 4u);
+  ASSERT_EQ(result->items.size(), 6u);
+  EXPECT_EQ(result->items[4]->longs, (std::vector<jlong>{INT64_MIN, 16777217, INT64_MAX}));
+  EXPECT_EQ(result->items[5]->kind, K::Longs);
   EXPECT_EQ(result->items[0]->floats, (std::vector<float>{0.125f, -0.1f, 2.f}));
   EXPECT_EQ(result->items[1]->ints, (std::vector<jint>{INT32_MIN, -1, INT32_MAX}));
   EXPECT_EQ(vm.HeldLocalRefs(), 1);
@@ -476,6 +511,27 @@ TEST(JniSoValue, EmbeddingsAndFrameCountsUsePrimitiveArrayFields) {
   EXPECT_EQ(vm.HeldLocalRefs(), 0);
 }
 
+TEST(JniSoValue, PackedSpeechFieldsKeepTheirPrimitiveTypes) {
+  using namespace sherpaonnx;
+  FakeVm vm;
+  auto value = so::Value::MakeArray();
+  value.Push(BuildSttRecognitionJsValue({"hi", {"hi"}, {4294967297LL}, {}, {}, {}, {16777217}}));
+  value.Push(BuildTtsGeneratedJsValue({{0.25f}, 22050, {}, {}}));
+  value.Push(so::Value::Int32Array({INT32_MIN, 0, INT32_MAX}));
+  auto root = SoValueToJObject(vm.env(), value);
+  ASSERT_NE(root, nullptr);
+  auto* list = reinterpret_cast<Obj*>(root);
+  ASSERT_EQ(list->items.size(), 3u);
+  for (const auto& [key, field] : list->items[0]->entries) {
+    if (key->s == u"timestampsUs" || key->s == u"durationsUs") EXPECT_EQ(field->kind, K::Longs);
+  }
+  ASSERT_EQ(list->items[1]->entries.front().second->kind, K::Floats);
+  EXPECT_EQ(list->items[2]->kind, K::Ints);
+  EXPECT_EQ(FakeVm::Snapshot(list), so_test::ExpectedSnapshot(value));
+  vm.env()->DeleteLocalRef(root);
+  EXPECT_EQ(vm.HeldLocalRefs(), 0);
+}
+
 TEST(JniSoValue, AFailingJniCallFailsTheWholeConversionAtEveryPosition) {
   std::vector<std::pair<std::string, so::Value>> inputs;
   inputs.emplace_back("map_nested", so::Value());
@@ -493,6 +549,11 @@ TEST(JniSoValue, AFailingJniCallFailsTheWholeConversionAtEveryPosition) {
   for (auto& sample : result_test::SpeakerEmbedding()) inputs.push_back(std::move(sample));
   for (auto& sample : result_test::Detect()) inputs.push_back(std::move(sample));
   for (auto& sample : result_test::Init()) inputs.push_back(std::move(sample));
+  for (auto make : {result_test::Stt, result_test::Tts, result_test::Alignment}) {
+    for (auto& sample : make()) inputs.push_back(std::move(sample));
+  }
+  inputs.emplace_back("written", sherpaonnx::BuildAlignmentResultValue(
+      {{{"word", 0, 1}}, "aligned"}, "seg_off_1", "word"));
   inputs.emplace_back("list_of_maps", so_test::ListOfMaps(3));
   for (const auto& input : inputs) {
     int total = 0;
@@ -544,9 +605,9 @@ TEST(JniSoValue, AlignmentListsFailAsAWholeAtEveryJniCall) {
     }
   };
   check(BuildAlignmentResultValue({{{"one", 0, 0.5}, {"", 0.5, 1}}, "estimated"}),
-        R"({"subtitles"=[{"end"=d:0.5,"start"=d:0,"text"=s:"one"},{"end"=d:1,"start"=d:0.5,"text"=null}],)"
+        R"({"subtitles"=[{"end"=d:0.5,"start"=d:0,"text"=s:"one"}],)"
         R"("timingMode"=s:"estimated"})");
-  check(BuildAlignmentResultValue({}), R"({"subtitles"=[],"timingMode"=null})");
+  check(BuildAlignmentResultValue({}), R"({"subtitles"=[],"timingMode"=s:"accurate"})");
   check(BuildForcedCtcResultValue({{{"word", 1, 3}}, 1, {0.25, 2}}),
         R"({"consumedTokenCount"=i:1,"diagnostics"={"ctcBlankRatio"=d:0.25,"framesProcessed"=d:2},)"
         R"("tokens"=[{"endMs"=d:3,"startMs"=d:1,"text"=s:"word"}]})");
@@ -634,6 +695,78 @@ TEST(JniSoValue, ResultsMatchFrozenWire) {
   }
 }
 
+TEST(JniSoValue, RunFailureNamesTheOperationAndPreservesTheCause) {
+  FakeVm vm;
+  auto result = sherpaonnx::JniResult(vm.env(), "STT recognition", []() -> so::Value {
+    throw std::runtime_error("Decode failed");
+  });
+  EXPECT_EQ(result, nullptr);
+  ASSERT_TRUE(vm.pending());
+  EXPECT_EQ(vm.exceptionClass(), "java/lang/RuntimeException");
+  EXPECT_EQ(vm.message(), "STT recognition failed: Decode failed");
+  vm.env()->ExceptionClear();
+}
+
+TEST(JniSoValue, PendingFloatArrayOomIsNotReplacedByTheNativeThrowHelper) {
+  FakeVm vm;
+  vm.FailFloatAllocation();
+  ASSERT_EQ(vm.env()->NewFloatArray(1), nullptr);
+  ASSERT_TRUE(vm.pending());
+  const int calls = vm.calls();
+  sherpaonnx::JniThrowOutOfMemory(vm.env(), "stem allocation failed");
+  EXPECT_TRUE(vm.pending());
+  EXPECT_EQ(vm.exceptionClass(), "java/lang/OutOfMemoryError");
+  EXPECT_EQ(vm.calls(), calls);
+  EXPECT_EQ(vm.HeldLocalRefs(), 0);
+  vm.env()->ExceptionClear();
+}
+
+TEST(JniSoValue, ResultTranslatesOnlyJavaOutOfMemoryToNativeOutOfMemory) {
+  using namespace sherpaonnx;
+  FakeVm vm;
+  const auto generate = [&] {
+    return JniResult(vm.env(), [] {
+      return BuildTtsGeneratedJsValue({{0.25f}, 22050, {}, {}});
+    });
+  };
+  vm.FailFloatAllocation();
+  EXPECT_EQ(generate(), nullptr);
+  ASSERT_TRUE(vm.pending());
+  EXPECT_EQ(vm.exceptionClass(), "com/sherpaonnx/errors/NativeOutOfMemoryException");
+  EXPECT_EQ(vm.HeldLocalRefs(), 0);
+  vm.env()->ExceptionClear();
+
+  vm.FailAt(vm.calls() + 1);  // Cached classes, so the next call allocates the result map.
+  EXPECT_EQ(generate(), nullptr);
+  ASSERT_TRUE(vm.pending());
+  EXPECT_EQ(vm.exceptionClass(), "java/lang/RuntimeException");
+  EXPECT_EQ(vm.HeldLocalRefs(), 0);
+  vm.env()->ExceptionClear();
+  auto retry = generate();
+  ASSERT_NE(retry, nullptr);
+  vm.env()->DeleteLocalRef(retry);
+  EXPECT_EQ(vm.HeldLocalRefs(), 0);
+}
+
+TEST(JniSoValue, OutOfMemoryDuringCacheSetupCanBeReportedAndRetried) {
+  FakeVm vm;
+  vm.FailAt(2, "java/lang/OutOfMemoryError");  // First global ref.
+  bool oom = false;
+  bool ok = true;
+  const auto value = so::Value::MakeMap();
+  EXPECT_EQ(sherpaonnx::SoValueToJObject(vm.env(), value, &ok, &oom), nullptr);
+  EXPECT_FALSE(ok);
+  EXPECT_TRUE(oom);
+  EXPECT_FALSE(vm.pending());
+  EXPECT_EQ(vm.HeldLocalRefs(), 0);
+  auto retry = sherpaonnx::SoValueToJObject(vm.env(), value, &ok, &oom);
+  ASSERT_NE(retry, nullptr);
+  EXPECT_TRUE(ok);
+  EXPECT_FALSE(oom);
+  vm.env()->DeleteLocalRef(retry);
+  EXPECT_EQ(vm.HeldLocalRefs(), 0);
+}
+
 TEST(JniSoValue, ComputeFailuresKeepProviderOomAndFallbackCodes) {
   sherpaonnx::SlidComputeResult failed;
   failed.error = "compute failed";
@@ -696,6 +829,15 @@ TEST(JniSoValue, FailedInitConversionReleasesCandidateBeforePublication) {
   EXPECT_FALSE(vm.pending());
   ASSERT_FALSE(init().failed());
   EXPECT_TRUE(registry.acquire("id"));
+  vm.FailAt(vm.calls() + 1, "java/lang/OutOfMemoryError");
+  EXPECT_EQ(init().kind, sherpaonnx::SoInitErrorKind::kOutOfMemory);
+  EXPECT_EQ(releases, 4);
+  EXPECT_FALSE(registry.acquire("id"));
+  EXPECT_EQ(vm.HeldLocalRefs(), 0);
+  ASSERT_TRUE(vm.pending());
+  EXPECT_EQ(vm.exceptionClass(), "com/sherpaonnx/errors/NativeOutOfMemoryException");
+  vm.env()->ExceptionClear();
+  ASSERT_FALSE(init().failed());
   registry.remove("id");
-  EXPECT_EQ(releases, 3);
+  EXPECT_EQ(releases, 5);
 }

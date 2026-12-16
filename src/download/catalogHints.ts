@@ -11,7 +11,13 @@ import {
   detectModelResultMatchesCategory,
   type DetectModelMatchedResult,
 } from '../detect';
-import type { ModelCategory, ModelMeta, Quantization, SizeTier } from './types';
+import { parseQnnReleaseName } from './qnnRelease';
+import {
+  ModelCategory,
+  type ModelMeta,
+  type Quantization,
+  type SizeTier,
+} from './types';
 
 /** Name-only detect output merged into {@link ModelMeta} at registry refresh. */
 export type CatalogDetectHint = {
@@ -83,6 +89,27 @@ export async function buildCatalogHintsMap(
  */
 const DECLARED_FIELDS_SOURCE_IDS = new Set(['huggingface']);
 
+/** Derive the release hint independently of the native name-only detector. */
+export function deriveQnnRelease<T extends ModelMeta>(
+  category: ModelCategory,
+  model: T
+): T {
+  if (category !== ModelCategory.Qnn) return model;
+
+  const assetName = model.assets?.[0]?.relativePath?.split('/').pop();
+  const qnnRelease = parseQnnReleaseName(assetName || model.id);
+  const old = model.qnnRelease;
+  if (
+    old?.soc === qnnRelease?.soc &&
+    old?.windowSec === qnnRelease?.windowSec &&
+    old?.streaming === qnnRelease?.streaming &&
+    old?.stem === qnnRelease?.stem
+  ) {
+    return model;
+  }
+  return { ...model, qnnRelease };
+}
+
 /**
  * Re-derives the detect fields (`modelType`, `languages`, `quantization`, `sizeTier`,
  * `isStreaming`) of already stored entries (catalog cache, installed manifests) with
@@ -93,11 +120,18 @@ const DECLARED_FIELDS_SOURCE_IDS = new Set(['huggingface']);
  */
 export async function rederiveCatalogFields<T extends ModelMeta>(
   category: ModelCategory,
-  models: T[]
+  storedModels: T[]
 ): Promise<T[]> {
-  if (models.length === 0 || !categoryUsesCatalogDetect(category)) {
-    return models;
+  if (storedModels.length === 0 || !categoryUsesCatalogDetect(category)) {
+    return storedModels;
   }
+  const derived =
+    category === ModelCategory.Qnn
+      ? storedModels.map((model) => deriveQnnRelease(category, model))
+      : storedModels;
+  const models = derived.some((model, i) => model !== storedModels[i])
+    ? derived
+    : storedModels;
 
   const candidates = models.filter(
     (m) => !DECLARED_FIELDS_SOURCE_IDS.has(m.sourceId)

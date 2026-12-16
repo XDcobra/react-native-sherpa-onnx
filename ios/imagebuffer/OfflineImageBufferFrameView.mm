@@ -4,7 +4,8 @@
 #include "ImageRegistry.h"
 
 #include <atomic>
-#include <mutex>
+#include "ImageRegistryInit.h"
+#include "SoObjC.h"
 #include <vector>
 
 @implementation OfflineImageBufferFrameView {
@@ -71,30 +72,20 @@
   const int maxSide = (int)_maxSide;
 
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    static std::once_flag once;
-    std::call_once(once, []() {
-      NSString *cache =
-          [NSTemporaryDirectory() stringByAppendingPathComponent:@"sherpa-image"];
-      [[NSFileManager defaultManager] createDirectoryAtPath:cache
-                                withIntermediateDirectories:YES
-                                                 attributes:nil
-                                                      error:nil];
-      auto &reg = sherpa_onnx::image::ImageRegistry::Instance();
-      reg.SetCacheDir([cache UTF8String]);
-      uint64_t ram = [[NSProcessInfo processInfo] physicalMemory];
-      reg.ConfigureThreshold(sherpa_onnx::image::ImageThresholdPlatform::Ios, ram);
-    });
+    @try {
+    sherpa_onnx::image::EnsureImageRegistryInit();
+    const auto id = Utf8FromNSString(bufferId);
 
     // Ensure off the main thread so PDFium never blocks UI.
     (void)sherpa_onnx::image::ImageRegistry::Instance().EnsureFrame(
-        [bufferId UTF8String], frameIndex);
+        id, frameIndex);
 
     sherpa_onnx::image::RgbFrame scratch;
     const uint8_t *rgb = nullptr;
     int width = 0;
     int height = 0;
     sherpa_onnx::image::ImageRegistry::FramePin pin;
-    if (!sherpa_onnx::image::ResolveFrameRgb([bufferId UTF8String], frameIndex, maxSide,
+    if (!sherpa_onnx::image::ResolveFrameRgb(id, frameIndex, maxSide,
                                               scratch, &rgb, &width, &height, &pin) ||
         !rgb || width <= 0 || height <= 0) {
       dispatch_async(dispatch_get_main_queue(), ^{
@@ -151,6 +142,11 @@
       }
       self.image = image;
     });
+    } @catch (NSException *exception) {
+      NSLog(@"Image frame load failed: %@", exception.reason);
+    } @catch (...) {
+      NSLog(@"Image frame load failed: %@", SoCaughtExceptionMessage(@"Unexpected native error"));
+    }
   });
 }
 

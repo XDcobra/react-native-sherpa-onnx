@@ -1,8 +1,17 @@
-import { DocumentDirectoryPath } from '@dr.pogodin/react-native-fs';
+import {
+  DocumentDirectoryPath,
+  exists,
+  readDir,
+} from '@dr.pogodin/react-native-fs';
 import { ModelCategory } from './types';
 import { sdkError } from '../sdkError';
 import { DownloadTaskErrorCode } from './sources/errors';
 import type { SourceAssetEntry, SourceAssetLayout } from './sources/types';
+import {
+  getLegacyQnnSourceDir,
+  getQnnModelsBaseDir,
+  usesLegacyQnnStorage,
+} from './qnnStorage';
 
 type CategoryConfig = {
   tag: string;
@@ -62,7 +71,9 @@ export const CATEGORY_CONFIG: Record<ModelCategory, CategoryConfig> = {
     tag: 'asr-models-qnn-binary',
     extraTags: ['asr-models-qnn-binary-2', 'asr-models-qnn-binary-3'],
     cacheFile: 'qnn-models.json',
-    baseDir: `${DocumentDirectoryPath}/sherpa-onnx/models/qnn`,
+    get baseDir() {
+      return getQnnModelsBaseDir();
+    },
   },
   [ModelCategory.Alignment]: {
     tag: 'alignment-models',
@@ -140,6 +151,7 @@ export function getLexiconCachePath(sourceId = DEFAULT_SOURCE_ID): string {
   return `${getCacheDir()}/lexicons--${sanitizeSourceId(sourceId)}.json`;
 }
 
+/** Returns the configured root. QNN migration runs on the first async storage operation. */
 export function getModelsBaseDir(category: ModelCategory): string {
   return CATEGORY_CONFIG[category].baseDir;
 }
@@ -148,7 +160,7 @@ export function getModelsBaseDir(category: ModelCategory): string {
  * Folder that holds the models of one source. `sourceId` is the concrete id of the
  * source the model was installed from (`ModelMeta.sourceId`); `'default'` is not
  * a folder, use {@link resolveSourceIdForCategory} to turn it into the category's
- * default source first.
+ * default source first. For QNN this is the configured no-backup destination.
  */
 export function getSourceModelsBaseDir(
   category: ModelCategory,
@@ -156,6 +168,62 @@ export function getSourceModelsBaseDir(
 ): string {
   const sourceSegment = sanitizeSourceId(sourceId);
   return `${getModelsBaseDir(category)}/sources/${sourceSegment}`;
+}
+
+/** Directories to scan for existing artifacts, including legacy QNN entries. */
+export function getSourceStorageDirs(
+  category: ModelCategory,
+  sourceId: string
+): string[] {
+  const primary = getSourceModelsBaseDir(category, sourceId);
+  return category === ModelCategory.Qnn
+    ? [primary, getLegacyQnnSourceDir(sanitizeSourceId(sourceId))]
+    : [primary];
+}
+
+export async function readExistingDir(
+  dir: string
+): Promise<Awaited<ReturnType<typeof readDir>>> {
+  return (await exists(dir)) ? readDir(dir) : [];
+}
+
+export async function listSourceStorageNames(
+  category: ModelCategory,
+  sourceId: string
+): Promise<string[]> {
+  const groups = await Promise.all(
+    getSourceStorageDirs(category, sourceId).map(readExistingDir)
+  );
+  return [...new Set(groups.flat().map((entry) => entry.name))];
+}
+
+export function getModelSourceDir(
+  category: ModelCategory,
+  modelId: string,
+  sourceId: string
+): string {
+  if (category === ModelCategory.Qnn) {
+    const segment = sanitizeSourceId(sourceId);
+    if (usesLegacyQnnStorage(segment, modelId)) {
+      return getLegacyQnnSourceDir(segment);
+    }
+  }
+  return getSourceModelsBaseDir(category, sourceId);
+}
+
+/** Rebase absolute paths from state files moved with a legacy source directory. */
+export function rebaseStoredModelPath(
+  category: ModelCategory,
+  modelId: string,
+  sourceId: string,
+  path: string
+): string {
+  if (category !== ModelCategory.Qnn) return path;
+  const oldSource = getLegacyQnnSourceDir(sanitizeSourceId(sourceId));
+  return path.startsWith(`${oldSource}/`)
+    ? getModelSourceDir(category, modelId, sourceId) +
+        path.slice(oldSource.length)
+    : path;
 }
 
 /**
@@ -182,7 +250,8 @@ export function assertSafeModelId(modelId: string): void {
 }
 
 /**
- * Folder of one model.
+ * Folder of one model. For an existing QNN install use `getModelPath` to wait
+ * for migration and resolve the installed path before using its files.
  *
  * @throws {Error} `DOWNLOAD_INVALID_ARGUMENT` — `modelId` is not a single safe folder name.
  */
@@ -192,7 +261,7 @@ export function getModelDir(
   sourceId: string
 ): string {
   assertSafeModelId(modelId);
-  return `${getSourceModelsBaseDir(category, sourceId)}/${modelId}`;
+  return `${getModelSourceDir(category, modelId, sourceId)}/${modelId}`;
 }
 
 function normalizeRelativePath(relativePath: string): string {
@@ -265,8 +334,9 @@ export function getArchivePath(
 ): string {
   const primaryAssetFilename = getPrimaryAssetFilename(modelId, layout, assets);
   if (layout.kind === 'archive') {
-    return `${getSourceModelsBaseDir(
+    return `${getModelSourceDir(
       category,
+      modelId,
       sourceId
     )}/${primaryAssetFilename}`;
   }
@@ -295,8 +365,9 @@ export function getDownloadStatePath(
   modelId: string,
   sourceId: string
 ): string {
-  return `${getSourceModelsBaseDir(
+  return `${getModelSourceDir(
     category,
+    modelId,
     sourceId
   )}/.download-state-${modelId}.json`;
 }
@@ -307,8 +378,9 @@ export function getDownloadFailedPath(
   modelId: string,
   sourceId: string
 ): string {
-  return `${getSourceModelsBaseDir(
+  return `${getModelSourceDir(
     category,
+    modelId,
     sourceId
   )}/.download-failed-${modelId}.json`;
 }
@@ -322,8 +394,9 @@ export function getTempModelDir(
   tempToken: string,
   sourceId: string
 ): string {
-  return `${getSourceModelsBaseDir(
+  return `${getModelSourceDir(
     category,
+    modelId,
     sourceId
   )}/.tmp-${modelId}-${tempToken}`;
 }
@@ -333,8 +406,9 @@ export function getExtractionStatePath(
   modelId: string,
   sourceId: string
 ): string {
-  return `${getSourceModelsBaseDir(
+  return `${getModelSourceDir(
     category,
+    modelId,
     sourceId
   )}/.extraction-state-${modelId}.json`;
 }

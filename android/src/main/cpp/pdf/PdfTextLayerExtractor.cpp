@@ -1,3 +1,4 @@
+#include "../common/Utf8.h"
 #include "PdfTextLayerExtractor.h"
 #include "PdfDocument.h"
 #include "PdfFeatureGuard.h"
@@ -44,36 +45,14 @@ void BoxToQuadTopLeft(
   out_quad[7] = y1;
 }
 
-void AppendUtf8(std::string* out, uint32_t cp) {
-  if (cp < 0x80) {
-    out->push_back(static_cast<char>(cp));
-  } else if (cp < 0x800) {
-    out->push_back(static_cast<char>(0xC0 | (cp >> 6)));
-    out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  } else if (cp < 0x10000) {
-    out->push_back(static_cast<char>(0xE0 | (cp >> 12)));
-    out->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-    out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  } else {
-    out->push_back(static_cast<char>(0xF0 | (cp >> 18)));
-    out->push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-    out->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-    out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  }
-}
-
 /** UTF-16 → UTF-8; surrogate pairs combined, NULs dropped. */
 std::string Utf16ToUtf8(const unsigned short* w, size_t n) {
   std::string out;
   out.reserve(n * 3);
   for (size_t i = 0; i < n; ++i) {
-    uint32_t cp = w[i];
+    const auto cp = ReadPdfScalar(i, n, [&](size_t j) { return w[j]; });
     if (cp == 0) continue;
-    if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < n && w[i + 1] >= 0xDC00 && w[i + 1] <= 0xDFFF) {
-      cp = 0x10000 + ((cp - 0xD800) << 10) + (w[i + 1] - 0xDC00);
-      ++i;
-    }
-    AppendUtf8(&out, cp);
+    sherpaonnx::Utf8Append(out, cp);
   }
   return out;
 }
@@ -131,14 +110,7 @@ std::vector<PdfLine> ReadPageLines(FPDF_TEXTPAGE tp, double page_height) {
     sizes.clear();
   };
   for (int i = 0; i < n; ++i) {
-    uint32_t cp = FPDFText_GetUnicode(tp, i);
-    if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < n) {
-      const uint32_t lo = FPDFText_GetUnicode(tp, i + 1);
-      if (lo >= 0xDC00 && lo <= 0xDFFF) {
-        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-        ++i;
-      }
-    }
+    auto cp = ReadPdfScalar(i, n, [&](int j) { return FPDFText_GetUnicode(tp, j); });
     if (cp == '\r' || cp == '\n') {
       flush();
       continue;
@@ -192,7 +164,7 @@ std::vector<PdfLine> ReadPageLines(FPDF_TEXTPAGE tp, double page_height) {
       if (!cur.text.empty() && cur.text.back() != ' ') cur.text.push_back(' ');
       continue;
     }
-    AppendUtf8(&cur.text, cp);
+    sherpaonnx::Utf8Append(cur.text, cp);
   }
   flush();
   return lines;
@@ -241,27 +213,7 @@ PdfDocInfo ReadDocInfo(FPDF_DOCUMENT doc) {
 
 /** UTF-16 code unit length of UTF-8 string (matches JS String length for BMP). */
 int Utf16LengthOfUtf8(const std::string& utf8) {
-  int n = 0;
-  for (size_t i = 0; i < utf8.size();) {
-    const unsigned char c = static_cast<unsigned char>(utf8[i]);
-    if (c < 0x80) {
-      i += 1;
-      n += 1;
-    } else if ((c >> 5) == 0x6) {
-      i += 2;
-      n += 1;
-    } else if ((c >> 4) == 0xE) {
-      i += 3;
-      n += 1;
-    } else if ((c >> 3) == 0x1E) {
-      i += 4;
-      n += 2;  // surrogate pair
-    } else {
-      i += 1;
-      n += 1;
-    }
-  }
-  return n;
+  return sherpaonnx::Utf16Length(utf8);
 }
 
 PdfTextLayerResult ExtractWithPdfium(

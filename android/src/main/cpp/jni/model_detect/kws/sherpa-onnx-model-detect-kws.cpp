@@ -13,14 +13,6 @@ namespace {
 
 using namespace sherpaonnx::model_detect;
 
-void AppendUnique(
-    std::vector<sherpaonnx::DetectionSource>& out,
-    sherpaonnx::DetectionSource source) {
-    if (std::find(out.begin(), out.end(), source) == out.end()) {
-        out.push_back(source);
-    }
-}
-
 bool LooksLikeKwsName(const std::string& value) {
     const std::string lower = ToLower(value);
     return lower.find("kws") != std::string::npos ||
@@ -51,7 +43,7 @@ sherpaonnx::KwsDetectResult DetectFromFiles(
     const std::string requested = sherpaonnx::model_kinds::AutoOrModelType(modelType);
 
     if (files.empty()) {
-        AppendUnique(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
+        AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kNameOnly);
         if (requested != "auto" && sherpaonnx::ParseKwsModelType(requested) == sherpaonnx::KwsModelKind::kUnknown) {
             result.error = "KWS: unknown model type: " + requested;
             return result;
@@ -63,7 +55,7 @@ sherpaonnx::KwsDetectResult DetectFromFiles(
         result.selectedKind = sherpaonnx::KwsModelKind::kTransducer;
         result.detectedModels.push_back({sherpaonnx::KwsModelKindToString(sherpaonnx::KwsModelKind::kTransducer), modelDir});
         result.isStreaming = true;
-        AppendUnique(
+        AppendUniqueDetectionSource(
             result.detectionSources,
             requested == "auto" ? sherpaonnx::DetectionSource::kDirName
                                 : sherpaonnx::DetectionSource::kExplicitModelType);
@@ -73,17 +65,17 @@ sherpaonnx::KwsDetectResult DetectFromFiles(
         return result;
     }
 
-    AppendUnique(result.detectionSources, sherpaonnx::DetectionSource::kFileListing);
+    AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kFileListing);
     if (requested != "auto") {
         if (sherpaonnx::ParseKwsModelType(requested) == sherpaonnx::KwsModelKind::kUnknown) {
             result.error = "KWS: unknown model type: " + requested;
             return result;
         }
-        AppendUnique(result.detectionSources, sherpaonnx::DetectionSource::kExplicitModelType);
+        AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kExplicitModelType);
     } else if (LooksLikeKwsName(modelDir)) {
-        AppendUnique(result.detectionSources, sherpaonnx::DetectionSource::kDirName);
+        AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kDirName);
     } else {
-        AppendUnique(result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
+        AppendUniqueDetectionSource(result.detectionSources, sherpaonnx::DetectionSource::kFallbackOrder);
     }
 
     result.paths.encoder = FindOnnxByAnyToken(files, {"encoder"}, quantization);

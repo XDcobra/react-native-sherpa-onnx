@@ -1,12 +1,13 @@
 #include "sherpa-onnx-online-stt-init.h"
 
+#include "init/SoInitErrors.h"
 #include "init/SoInitRequest.h"
 #include "init/SoRequiredPaths.h"
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-qnn-pack-info.h"
 #include "sherpa-onnx-stt-modeling-unit.h"
-#include "sherpa-onnx-stt-native-guard.h"
+#include "sherpa-onnx-stt-codes.h"
 #include "sherpa-onnx-stt-qnn.h"
 
 #include <optional>
@@ -113,15 +114,16 @@ SoInitError ResolveOnlineSttInit(const OptionMap& options, const OptionMap& mode
   const bool custom = envelope.initMode == SoInitMode::kCustom;
   // An unset or blank type is the default; "auto" is not a streaming type (the TS API resolves it).
   const std::string requested = envelope.modelType.value_or(OnlineSttInitDefaults::kModelType);
-  const OnlineSttModelKind kind = ParseOnlineSttModelType(requested);
-  if (kind == OnlineSttModelKind::kUnknown) {
-    return SoInitError::Invalid("modelType", "option 'modelType' must be " + OnlineSttModelKindChoices());
+  OnlineSttModelKind kind;
+  if (auto e = so_init::ParseKindOrError(requested, ParseOnlineSttModelType,
+                                        OnlineSttModelKindChoices, false, &kind); e.failed()) {
+    return e;
   }
   const std::string modelType = OnlineSttModelKindToString(kind);
 
   SttQnnPaths qnn;
   if (custom) {
-    if (envelope.modelPaths.empty()) return SoInitError::Invalid("modelPaths", "a custom init needs modelPaths");
+    if (envelope.modelPaths.empty()) return so_init::CustomNeedsPaths();
     OnlineSttModelPaths paths;
     FillOnlineSttModelPathsFromStringMap(envelope.modelPaths, paths);
     const OnlineSttValidationResult validation = ValidateOnlineSttPaths(kind, paths, "modelPaths");
@@ -131,16 +133,14 @@ SoInitError ResolveOnlineSttInit(const OptionMap& options, const OptionMap& mode
     config.paths = PathsToMap(paths);
     qnn = paths.qnn;
   } else {
-    if (!envelope.modelDir.has_value()) return SoInitError::Invalid("modelDir", "an auto init needs modelDir");
+    if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     const std::string& modelDir = *envelope.modelDir;
     if (!FileExists(modelDir) || !IsDirectory(modelDir)) {
-      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                             "Model directory does not exist or is not a directory: " + modelDir);
+      return so_init::DetectFailed(modelDir, "Model directory does not exist or is not a directory: " + modelDir, "online STT model");
     }
     config.paths = ScanOnlineModelPaths(modelDir, modelType, envelope.quantization.value_or(""));
     if (config.paths.empty()) {
-      return SoInitError::Of(SoInitErrorKind::kDetect, "modelDir",
-                             "Unsupported or invalid online STT model type or missing files: " + modelType);
+      return so_init::DetectFailed(modelDir, "Unsupported or invalid online STT model type or missing files: " + modelType, "online STT model");
     }
     config.modelDir = modelDir;
     qnn.encoder = PathOf(config.paths, "qnnEncoder");
@@ -171,8 +171,8 @@ SoInitError ResolveOnlineSttInit(const OptionMap& options, const OptionMap& mode
 SoInitError OnlineSttLoadError(const OnlineSttInitResult& result) {
   const std::string message = result.error.empty() ? "Streaming STT engine load failed" : result.error;
   // The QNN file rule of the load: the same invalid path an init finds before it.
-  if (result.errorCode == kSttErrorInvalidArgument) return SoInitError::Invalid("modelPaths", message);
-  return SoLoadError(result.errorCode == kSttErrorOutOfMemory, result.providerFailed, message);
+  if (result.errorCode == kSttCodes.invalidArgument) return SoInitError::Invalid("modelPaths", message);
+  return SoLoadError(result.errorCode == kSttCodes.outOfMemory, result.providerFailed, message);
 }
 
 }  // namespace sherpaonnx

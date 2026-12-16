@@ -15,6 +15,9 @@
 #include "jni/jni_so_value.h"
 #include "speaker-embedding/SpeakerEmbeddingJsValue.h"
 #include "so_value_snapshot.h"
+#include "alignment/AlignmentJsValue.h"
+#include "stt/SttResultJsValue.h"
+#include "tts/TtsResultJsValue.h"
 
 namespace {
 using so::Value;
@@ -156,6 +159,59 @@ void MeasureResults(JNIEnv* env, int dim, int n, bool compute, bool checkTiming)
   if (checkTiming) EXPECT_LE(packed, hand * 1.25 + 40 * n);
 }
 
+// Measure construction plus JNI conversion. Make a fresh DTO for each move outside the timer.
+template <class Input, class Build>
+void MeasureWorker(JNIEnv* env, const char* name, const Input& fixture, Build build) {
+  constexpr int reps = 64;
+  std::vector<double> times;
+  for (int round = 0; round < 11; ++round) {
+    std::vector<Input> batch(reps, fixture);
+    const auto start = std::chrono::steady_clock::now();
+    for (auto& input : batch) {
+      auto value = build(std::move(input));
+      auto map = Checked(env, sherpaonnx::SoValueToJObject(env, value));
+      env->DeleteLocalRef(map);
+    }
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    if (round >= 2) times.push_back(std::chrono::duration<double, std::nano>(elapsed).count() / reps);
+  }
+  std::printf("%s ns/result=%.0f nodes=%zu\n", name, Median(times), build(fixture).CountNodes());
+}
+
+void MeasureSpeechResults(JNIEnv* env) {
+  using namespace sherpaonnx;
+  SttRecognitionResult offline;
+  offline.text = "speech";
+  offline.tokens.resize(128, "word");
+  offline.timestampsUs.resize(128, 4294967297LL);
+  offline.durationsUs.resize(128, 125000);
+  MeasureWorker(env, "offline_stt_128", offline, [](SttRecognitionResult result) {
+    auto value = BuildSttRecognitionJsValue(std::move(result));
+    value.Set("success", Value::Bool(true));
+    return value;
+  });
+  OnlineSttStreamResult online{offline.text, offline.tokens, offline.timestampsUs, 0};
+  MeasureWorker(env, "online_stt_128", online, BuildOnlineSttResultJsValue);
+  TtsWrapper::AudioResult audio{std::vector<float>(22050), 22050, {}, {}};
+  MeasureWorker(env, "tts_22050", audio, [](TtsWrapper::AudioResult result) {
+    auto value = BuildTtsGeneratedJsValue(std::move(result));
+    value.Set("success", Value::Bool(true));
+    return value;
+  });
+  sherpa_onnx::alignment::AlignmentResult slice;
+  slice.timing_mode = "aligned";
+  slice.subtitles.resize(32, {"word", 0, 1});
+  MeasureWorker(env, "alignment_slice_32", slice, [](const auto& result) {
+    return BuildAlignmentResultValue(result);
+  });
+  MeasureWorker(env, "alignment_written_32", slice, [](const auto& result) {
+    return BuildAlignmentResultValue(result, "seg_off_1", "word");
+  });
+  sherpa_onnx::alignment::ForcedCtcResult ctc;
+  ctc.tokens.resize(32, {"word", 0, 1});
+  MeasureWorker(env, "alignment_ctc_32", ctc, BuildForcedCtcResultValue);
+}
+
 TEST(SoValuePacked, ConvertRows) {
   // Run SHERPA_ONNX_HOST_CHECK_PACKED_TIMING=1 on an idle host to enforce the time budget.
   // CI still checks array allocation, conversion and node counts on every run.
@@ -226,6 +282,7 @@ TEST(SoValuePacked, ConvertRows) {
       }
     }
   }
+  MeasureSpeechResults(env);
   sherpaonnx::ReleaseSoValueJniCache(env);
   EXPECT_EQ(vm->DestroyJavaVM(), JNI_OK);
 }

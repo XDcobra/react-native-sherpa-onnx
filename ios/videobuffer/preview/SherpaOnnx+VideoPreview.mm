@@ -4,7 +4,6 @@
 #import "SherpaOnnx.h"
 #import "PaAudioSessionCoordinator.h"
 #import "videobuffer/SherpaOnnx+VideoModule.h"
-#import "../../fileio/FileIOResolver.h"
 
 #include "SampleBufferAudioRenderer.h"
 #include "VideoRegistry.h"
@@ -297,7 +296,7 @@ void RemoveBackgroundObserverIfIdle() {
     spec->segments.push_back(r);
   }
   // Overlay images are decoded during this call: resolve every FileSource to a path.
-  NSMutableArray<FileIOReadHandle *> *handles = [NSMutableArray array];
+  __attribute__((objc_precise_lifetime)) SherpaVideoFileScope *images = [SherpaVideoFileScope new];
   NSArray *overlays = [composition[@"overlays"] isKindOfClass:[NSArray class]]
                           ? composition[@"overlays"]
                           : nil;
@@ -306,23 +305,14 @@ void RemoveBackgroundObserverIfIdle() {
     NSDictionary *image = [o[@"image"] isKindOfClass:[NSDictionary class]] ? o[@"image"] : nil;
     NSString *oCode = nil;
     NSString *oMsg = nil;
-    FileIOReadHandle *rh =
-        image ? [FileIOResolver resolveSource:image error:&oCode message:&oMsg] : nil;
-    NSString *imagePath = rh ? [FileIOResolver demuxableFilePathFromHandle:rh
-                                                                    source:image
-                                                                     error:&oCode
-                                                                   message:&oMsg]
-                             : nil;
+    NSString *imagePath = [images resolvePath:image error:&oCode message:&oMsg];
     if (imagePath.length == 0) {
-      [rh cleanup];
-      for (FileIOReadHandle *h in handles) [h cleanup];
       reject(oCode ?: @"VIDEO_INVALID_ARGUMENT",
              oMsg ?: [NSString stringWithFormat:@"overlay %lu: image is required",
                                                 (unsigned long)i],
              nil);
       return;
     }
-    [handles addObject:rh];
     auto num = ^double(NSString *key, double def) {
       id v = o[key];
       return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : def;
@@ -357,16 +347,25 @@ void RemoveBackgroundObserverIfIdle() {
     // E24: further sources and layers; images decoded during this call.
     NSString *cCode = nil;
     NSString *cMsg = nil;
-    NSString *cjson = SherpaVideoCompositionJson(composition[@"composition"], handles, &cCode, &cMsg);
+    SherpaVideoFileScope *lutFiles = [SherpaVideoFileScope new];
+    NSString *cjson = SherpaVideoCompositionJson(composition[@"composition"], images, lutFiles,
+                                                &cCode, &cMsg);
     if (cjson == nil) {
-      for (FileIOReadHandle *h in handles) [h cleanup];
       reject(cCode, cMsg, nil);
       return;
     }
     spec->compositionJson = [cjson UTF8String];
+    // A renderer may attach (or be rebuilt) after this update returns.
+    // The last spec can be dropped on the render thread. Scope teardown unpins
+    // the LUTs and can evict files from disk.
+    spec->lutFileLease = std::shared_ptr<const void>(
+        (__bridge_retained void *)lutFiles, [](const void *files) {
+          dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            CFRelease(files);
+          });
+        });
   }
   auto st = p->SetComposition(spec);
-  for (FileIOReadHandle *h in handles) [h cleanup];
   if (!st.ok) {
     reject(@(st.errorCode.c_str()), @(st.errorMessage.c_str()), nil);
     return;

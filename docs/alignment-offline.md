@@ -23,6 +23,9 @@ Granularity rules:
 
 ### Detailed behavior matrix (mode x granularity)
 
+At the native boundary, an empty or whitespace-only granularity defaults to
+`sentence`. Use an explicit granularity supported by the selected mode in TypeScript.
+
 | Mode | Granularity | Input assumptions | Runtime behavior | Notes |
 | --- | --- | --- | --- | --- |
 | `proportional` | `sentence`, `word` | Offline text + offline audio duration | Splits text by granularity and distributes timing by text weight over full audio duration | No acoustic boundaries; purely duration/text-weight based |
@@ -31,6 +34,9 @@ Granularity rules:
 | `vad` | `sentence`, `word` | Offline text + VAD speech anchors from `seg_off_*` | Splits text by granularity, then maps units monotonically to VAD speech anchors (`vadMonotonicWeightDP`) and writes `alignment` segments only for mapped units | If `textUnits > vadAnchors`, multiple units merge into one output segment |
 | `accurate` + `mappingStrategy: 'asr_mediated'` | `sentence`, `word` | Offline text + offline audio + wav2vec2 + speech anchors + hypothesis text buffer with token timestamps | Linker-assisted per-anchor accurate alignment (asrMediated, row 4a) | Missing timestamps reject with `ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS`; no fallback |
 | `accurate` + `mappingStrategy: 'chunked_forced_ctc'` | `sentence`, `word` | Offline text + offline audio + wav2vec2 + speech anchors | Cursor-driven per-anchor forced CTC (chunkedForcedCtc, row 4b) | Emits deterministic progress/residual warnings; no fallback |
+
+Chunked forced CTC omits link `confidence`. The native diagnostic `ctcBlankRatio` measures
+the fraction of blank frames. Even a correct alignment can have many blank frames.
 
 For `vad` mode, mismatch behavior is deterministic by design:
 - `textUnits > vadAnchors`: multiple text units can be merged into one anchor/segment.
@@ -128,6 +134,8 @@ const write = await engine.alignTextToAudio(textBuf, audioBuf, segmentOut, {
   },
 });
 ```
+
+In estimated mode, sample counts are truncated to whole samples and clamped to the range from 0 to 2,147,483,647. Non-numeric and non-finite entries count as zero.
 
 ### `accurate` (plain)
 
@@ -567,9 +575,11 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 
 ## Error codes
 
+Offline alignment requires mono PCM. A multi-channel buffer rejects with `AUDIO_INVALID_ARGUMENT`. If the file backing an offline audio buffer changes before a slice is read, both segmented strategies propagate `AUDIO_BUFFER_SOURCE_MODIFIED`.
+
 | Code | Meaning |
 | --- | --- |
-| `ALIGNMENT_BUFFER_NOT_FOUND` | text or audio buffer id not found |
+| `ALIGNMENT_BUFFER_NOT_FOUND` | Text or audio buffer id not found, including an offline PCM buffer released before an accurate read. |
 | `ALIGNMENT_PROVIDER_FAILED` | Thrown by `createAlignment`: no provider of `model.provider` could create the model (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them). Thrown by a call: a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a `model.provider` list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `ALIGNMENT_INIT_FAILED` | Thrown by `createAlignment`: the model could not be found, detected or created and the last attempt was `cpu` (or none was made), or the vocabulary it was given is unreadable or not usable; `error.userInfo.attempts` lists the attempts (empty when none was made) |
 | `ALIGNMENT_DESTROYED` | A call on an engine after `engine.destroy()` (rejected in JS, before any native call) |
@@ -584,14 +594,14 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 | `SEGMENT_INVALID_STATE` | output segment buffer already populated (checked before the run) |
 | `ALIGNMENT_MODEL_MISSING` | an `accurate` call on an engine created without `model`; also `createAlignment` when `model.modelSource` resolves to an empty folder |
 | `ALIGNMENT_DESTROY_FAILED` | The native release failed unexpectedly. On both platforms, a destroy that runs out of memory rejects with `ALIGNMENT_OUT_OF_MEMORY`. |
-| `ALIGNMENT_CHUNKS_MISSING` | estimated mode without `segmentSampleCounts` |
+| `ALIGNMENT_CHUNKS_MISSING` | Estimated mode without `segmentSampleCounts` or `chunks.segmentSampleCounts` |
 | `ALIGNMENT_ASR_HYPOTHESIS_MISSING_TIMESTAMPS` | ASR-mediated strategy requires timestamped hypothesis tokens |
 | `ALIGNMENT_LINKER_NO_MAPPING` | `asrMediated` linker produced no usable mapping units |
 | `ALIGNMENT_FORCED_CTC_STUCK` | `chunkedForcedCtc` had no progress on three consecutive anchors |
-| `ALIGNMENT_NATIVE_UNKNOWN` | native bridge returned unknown error shape |
+| `ALIGNMENT_NATIVE_UNKNOWN` | Unknown native error shape or unsupported granularity passed directly to a native PCM alignment call. |
 | `ORCHESTRATION_CANCELLED` | `signal` aborted; `name` is `'AbortError'` |
 | `ALIGNMENT_OUT_OF_MEMORY` | Not enough memory for offline alignment (a call), or for the model (`createAlignment`, with `error.userInfo.attempts`); native message suggests smaller chunks / streaming-friendly pipelines and points to [segmentation-engine.md](./segmentation-engine.md). |
-| `ALIGNMENT_ANCHOR_OUT_OF_RANGE` | An anchor segment points outside the audio buffer (the PCM slice cannot be resolved). |
+| `ALIGNMENT_ANCHOR_OUT_OF_RANGE` | Invalid PCM slice bounds, an anchor outside an existing offline audio buffer, or a slice sample rate that differs from the buffer. |
 | `ALIGNMENT_ASR_HYPOTHESIS_MISSING` | `mappingStrategy: asr_mediated` without `segmentation.asr.hypothesisTextBuffer`. |
 | `ALIGNMENT_DETECT_FAILED` | `detectAlignmentModel`: native model detection failed. |
 | `ALIGNMENT_FAILED` | A run failed in a way no more specific code covers (also an invalid option reported by the native parser). |

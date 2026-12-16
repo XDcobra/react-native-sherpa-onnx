@@ -1,3 +1,4 @@
+#include "../common/Utf8.h"
 #include "ReaderSentences.h"
 
 #include <algorithm>
@@ -19,29 +20,12 @@ struct CodePoint {
 std::vector<CodePoint> Decode(const std::string& s) {
   std::vector<CodePoint> out;
   out.reserve(s.size());
-  const auto* p = reinterpret_cast<const unsigned char*>(s.data());
-  const size_t n = s.size();
-  size_t i = 0;
   int pos = 0;
-  while (i < n) {
-    const unsigned char c = p[i];
-    uint32_t cp = c;
-    size_t adv = 1;
-    if (c >= 0xC0 && c < 0xE0 && i + 1 < n) {
-      cp = ((c & 0x1Fu) << 6) | (p[i + 1] & 0x3Fu);
-      adv = 2;
-    } else if (c >= 0xE0 && c < 0xF0 && i + 2 < n) {
-      cp = ((c & 0x0Fu) << 12) | ((p[i + 1] & 0x3Fu) << 6) | (p[i + 2] & 0x3Fu);
-      adv = 3;
-    } else if (c >= 0xF0 && c < 0xF8 && i + 3 < n) {
-      cp = ((c & 0x07u) << 18) | ((p[i + 1] & 0x3Fu) << 12) | ((p[i + 2] & 0x3Fu) << 6) |
-           (p[i + 3] & 0x3Fu);
-      adv = 4;
-    }
-    const int units = adv == 4 ? 2 : 1;
+  for (size_t i = 0; i < s.size();) {
+    const auto cp = sherpaonnx::Utf8DecodeLenient(s, i);
+    const int units = cp > 0xffff ? 2 : 1;
     out.push_back({cp, pos, units});
     pos += units;
-    i += adv;
   }
   return out;
 }
@@ -171,24 +155,6 @@ bool MatchesEntry(const std::string& word, const char* entry) {
   return false;
 }
 
-void AppendUtf8(std::string* out, uint32_t cp) {
-  if (cp < 0x80) {
-    out->push_back(static_cast<char>(cp));
-  } else if (cp < 0x800) {
-    out->push_back(static_cast<char>(0xC0 | (cp >> 6)));
-    out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  } else if (cp < 0x10000) {
-    out->push_back(static_cast<char>(0xE0 | (cp >> 12)));
-    out->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-    out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  } else {
-    out->push_back(static_cast<char>(0xF0 | (cp >> 18)));
-    out->push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-    out->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-    out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  }
-}
-
 /** A letter, digit or inner dot of the word before a period. */
 bool IsWordChar(uint32_t cp) { return cp == '.' || IsDigit(cp) || IsUpper(cp) || IsLower(cp); }
 
@@ -196,7 +162,7 @@ bool IsWordChar(uint32_t cp) { return cp == '.' || IsDigit(cp) || IsUpper(cp) ||
 std::string LettersAt(const std::vector<CodePoint>& cps, size_t from) {
   std::string out;
   for (size_t k = from; k < cps.size() && (IsUpper(cps[k].cp) || IsLower(cps[k].cp)); ++k) {
-    AppendUtf8(&out, cps[k].cp);
+    sherpaonnx::Utf8Append(out, cps[k].cp);
   }
   return out;
 }
@@ -224,7 +190,7 @@ bool PeriodContinues(const std::vector<CodePoint>& cps, size_t dot) {
   while (begin > 0 && IsWordChar(cps[begin - 1].cp)) --begin;
   if (begin == dot) return false;
   std::string before;
-  for (size_t k = begin; k < dot; ++k) AppendUtf8(&before, cps[k].cp);
+  for (size_t k = begin; k < dot; ++k) sherpaonnx::Utf8Append(before, cps[k].cp);
 
   bool allDigits = true;
   for (size_t k = begin; k < dot; ++k) allDigits = allDigits && IsDigit(cps[k].cp);

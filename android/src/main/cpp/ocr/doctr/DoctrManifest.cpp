@@ -1,3 +1,4 @@
+#include "../../common/Utf8.h"
 #include "DoctrManifest.h"
 
 #include <algorithm>
@@ -53,24 +54,6 @@ bool ParseHex4(const std::string& s, size_t pos, uint32_t& out) {
   return true;
 }
 
-void AppendUtf8(std::string& out, uint32_t cp) {
-  if (cp < 0x80) {
-    out.push_back(static_cast<char>(cp));
-  } else if (cp < 0x800) {
-    out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  } else if (cp < 0x10000) {
-    out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  } else {
-    out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-    out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-  }
-}
-
 // Parse a JSON string value (assumes pos points at opening '"').
 std::string ParseString(const std::string& s, size_t& pos) {
   if (pos >= s.size() || s[pos] != '"') {
@@ -110,7 +93,7 @@ std::string ParseString(const std::string& s, size_t& pos) {
           } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
             cp = 0xFFFD;
           }
-          AppendUtf8(out, cp);
+          sherpaonnx::Utf8Append(out, cp);
           break;
         }
         default: out.push_back(s[pos]); break;
@@ -198,14 +181,9 @@ std::vector<std::string> SplitUtf8Codepoints(const std::string& s) {
   std::vector<std::string> out;
   size_t i = 0;
   while (i < s.size()) {
-    const auto c = static_cast<unsigned char>(s[i]);
-    size_t len = 1;
-    if (c >= 0xF0) len = 4;
-    else if (c >= 0xE0) len = 3;
-    else if (c >= 0xC0) len = 2;
-    if (i + len > s.size()) len = s.size() - i;
-    out.push_back(s.substr(i, len));
-    i += len;
+    const size_t start = i;
+    sherpaonnx::Utf8DecodeLenient(s, i);
+    out.emplace_back(s, start, i - start);
   }
   return out;
 }

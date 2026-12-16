@@ -3,13 +3,18 @@ import {
   deleteIncompleteDownload,
   getIncompleteDownloads,
 } from './downloadTask';
-import { deleteModel, listDownloadedModels } from './localModels';
+import {
+  deleteModel,
+  listDownloadedModels,
+  listInstalledSourceIds,
+} from './localModels';
 import {
   deleteIncompleteExtraction,
   getIncompleteExtractions,
 } from './modelExtraction';
-import { getArchivePath } from './paths';
+import { getArchivePath, sanitizeSourceId } from './paths';
 import { getProtectedKeys } from './protectedModelKeys';
+import { resolveSourceIdForCategory } from './sourceResolution';
 import { ModelCategory } from './types';
 import { removeFileTree } from './removeFileTree';
 
@@ -20,8 +25,11 @@ export type PurgeAllResult = {
   skippedProtected: number;
 };
 
-function allModelCategories(): ModelCategory[] {
-  return Object.values(ModelCategory);
+function sourceIdForFolder(folder: string, recordedSource: unknown): string {
+  return typeof recordedSource === 'string' &&
+    sanitizeSourceId(recordedSource) === folder
+    ? recordedSource
+    : folder;
 }
 
 /**
@@ -40,15 +48,43 @@ export async function purgeAll(opts?: {
     skippedProtected: 0,
   };
 
-  const categories = allModelCategories();
+  // Language identification downloads share STT's storage.
+  const categories = Object.values(ModelCategory).filter(
+    (category) => category !== ModelCategory.LanguageId
+  );
+  const isProtected = (
+    category: ModelCategory,
+    modelId: string,
+    sourceId: string
+  ) =>
+    protect.has(makeModelOperationKey(category, modelId, sourceId)) ||
+    (category === ModelCategory.Stt &&
+      protect.has(
+        makeModelOperationKey(ModelCategory.LanguageId, modelId, sourceId)
+      ));
 
-  for (const category of categories) {
+  let qnnFailure: { error: unknown } | undefined;
+
+  async function runPhase(run: (category: ModelCategory) => Promise<void>) {
+    for (const category of categories) {
+      if (category !== ModelCategory.Qnn) {
+        await run(category);
+      } else if (!qnnFailure) {
+        try {
+          await run(category);
+        } catch (error) {
+          qnnFailure = { error };
+        }
+      }
+    }
+  }
+
+  await runPhase(async (category) => {
     const downloaded = await listDownloadedModels(category);
 
     for (const model of downloaded) {
       const sourceId = model.sourceId;
-      const key = makeModelOperationKey(category, model.id, sourceId);
-      if (protect.has(key)) {
+      if (isProtected(category, model.id, sourceId)) {
         result.skippedProtected += 1;
         continue;
       }
@@ -56,53 +92,58 @@ export async function purgeAll(opts?: {
       await deleteModel(category, model.id, sourceId);
       result.deletedComplete += 1;
     }
-  }
+  });
 
-  for (const category of categories) {
-    const downloaded = await listDownloadedModels(category);
-    const sourceIds = new Set<string>(
-      downloaded.map((model) => model.sourceId)
-    );
-    sourceIds.add('default');
-
-    for (const sourceId of sourceIds) {
+  await runPhase(async (category) => {
+    for (const sourceId of await listInstalledSourceIds(category)) {
+      if (
+        !sourceId ||
+        sanitizeSourceId(sourceId) !== sourceId ||
+        (sourceId === 'default' &&
+          resolveSourceIdForCategory(category, sourceId) !== sourceId)
+      ) {
+        continue;
+      }
       const incomplete = await getIncompleteDownloads(category, {
         source: sourceId,
       });
 
       for (const state of incomplete) {
-        const key = makeModelOperationKey(category, state.modelId, sourceId);
-        if (protect.has(key)) {
+        const effectiveSourceId = sourceIdForFolder(
+          sourceId,
+          state.phase === 'failed' ? state.sourceId : state.model.sourceId
+        );
+        if (
+          isProtected(category, state.modelId, effectiveSourceId) ||
+          isProtected(category, state.modelId, sourceId)
+        ) {
           result.skippedProtected += 1;
           continue;
         }
 
-        await deleteIncompleteDownload(category, state.modelId, sourceId);
+        await deleteIncompleteDownload(
+          category,
+          state.modelId,
+          effectiveSourceId
+        );
+        if (category === ModelCategory.Qnn) {
+          await deleteModel(category, state.modelId, effectiveSourceId);
+        }
         result.deletedIncompleteDownloads += 1;
       }
-    }
-  }
-
-  for (const category of categories) {
-    const downloaded = await listDownloadedModels(category);
-    const sourceIds = new Set<string>(
-      downloaded.map((model) => model.sourceId)
-    );
-    sourceIds.add('default');
-
-    for (const sourceId of sourceIds) {
       const extractions = await getIncompleteExtractions(category, {
         source: sourceId,
       });
 
       for (const extraction of extractions) {
-        const effectiveSourceId = extraction.model.sourceId ?? sourceId;
-        const key = makeModelOperationKey(
-          category,
-          extraction.modelId,
-          effectiveSourceId
+        const effectiveSourceId = sourceIdForFolder(
+          sourceId,
+          extraction.model?.sourceId
         );
-        if (protect.has(key)) {
+        if (
+          isProtected(category, extraction.modelId, effectiveSourceId) ||
+          isProtected(category, extraction.modelId, sourceId)
+        ) {
           result.skippedProtected += 1;
           continue;
         }
@@ -126,10 +167,14 @@ export async function purgeAll(opts?: {
           // non-fatal
         }
 
+        if (category === ModelCategory.Qnn) {
+          await deleteModel(category, extraction.modelId, effectiveSourceId);
+        }
         result.deletedIncompleteExtractions += 1;
       }
     }
-  }
+  });
 
+  if (qnnFailure) throw qnnFailure.error;
   return result;
 }

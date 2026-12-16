@@ -4,8 +4,10 @@ import com.sherpaonnx.bridge.JniWritables
 import android.util.Log
 import com.facebook.react.bridge.Promise
 import com.sherpaonnx.SherpaOnnxModule
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.livePipeline.rejectCoded
+import com.sherpaonnx.tts.core.TtsErrorCodes
 import com.sherpaonnx.tts.nativeapi.TtsNative
 
 /**
@@ -37,6 +39,10 @@ internal class TtsLifecycleService(
       promise.resolve((info[key] as Number).toDouble())
     } catch (e: NativeCodedException) {
       rejectCoded(promise, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(TtsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(TtsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e("SherpaOnnxTts", "TTS_QUERY_FAILED: Failed to get $what", e)
       promise.reject("TTS_QUERY_FAILED", "Failed to get $what", e)
@@ -75,6 +81,10 @@ internal class TtsLifecycleService(
         return
       }
       promise.resolve(JniWritables.soValueMap(result, "TTS_DETECT_FAILED"))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject(TtsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject(TtsErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       Log.e("SherpaOnnx", "TTS_DETECT_FAILED: TTS model detection failed: ${e.message}", e)
       promise.reject("TTS_DETECT_FAILED", "TTS model detection failed: ${e.message}", e)

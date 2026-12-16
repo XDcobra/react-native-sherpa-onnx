@@ -19,9 +19,6 @@ import {
   type TtsLivePipelineOptions,
 } from './types';
 import {
-  isDetectionSource,
-  normalizeQuantization,
-  type DetectionSource,
   type TtsDetectModelResult,
   type TtsLexiconLanguage,
   type DetectedModelEntry,
@@ -29,6 +26,8 @@ import {
 import type { FileSource } from '../fileio/types';
 import type { QuantizationPreference } from '../download/types';
 import { resolveFileSource } from '../detect/resolveModelInput';
+import { mapDetectResult } from '../detect/mapDetectResult';
+import { readDetectedModels } from '../detect/detectModelOutput';
 import {
   buildTtsInitBridgeOptions,
   expandTtsUpdateOptions,
@@ -36,10 +35,6 @@ import {
   toNativeSynthesisOptions,
 } from './ttsNativeBridge';
 import { assertNumStepsOptions } from './numStepsPolicy';
-import {
-  publicLanguageHintsFromNative,
-  readPublicLanguageRows,
-} from '../model-languages';
 import { ModelCategory } from '../download/types';
 import {
   getPipelineAudioBufferInfo,
@@ -89,10 +84,7 @@ import {
 } from '../provider';
 import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 import { DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
-import {
-  pickDetectPaths,
-  TTS_DETECT_PATH_KEYS,
-} from '../detect/detectPathKeys';
+import { TTS_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
 const nextTtsInstanceId = createInstanceIdFactory('tts');
 
@@ -334,26 +326,6 @@ export async function detectTtsModel(
     options?.modelType ?? null,
     options?.quantization ?? null
   );
-  const err = typeof raw.error === 'string' ? raw.error.trim() : '';
-  const detectedModels: DetectedModelEntry[] = (raw.detectedModels ?? []).map(
-    (m) => ({
-      type: m.type,
-      modelDir: m.modelDir,
-    })
-  );
-  const detectionSources: DetectionSource[] = [];
-  const rawSources = raw.detectionSources;
-  if (Array.isArray(rawSources)) {
-    for (const s of rawSources) {
-      if (typeof s === 'string' && isDetectionSource(s)) {
-        detectionSources.push(s);
-      }
-    }
-  }
-  const modelType =
-    typeof raw.modelType === 'string' && isTtsModelType(raw.modelType)
-      ? raw.modelType
-      : undefined;
   const modelKey =
     resolved.assetName?.trim() ||
     resolved.modelDir
@@ -361,13 +333,6 @@ export async function detectTtsModel(
       .split(/[/\\]/)
       .pop() ||
     undefined;
-  const resolvedLanguages = publicLanguageHintsFromNative({
-    domain: ModelCategory.Tts,
-    modelType,
-    modelKey,
-    rawRows: readPublicLanguageRows(raw.languages),
-  });
-  const quantization = normalizeQuantization(raw.quantization);
   const sizeTier =
     typeof raw.sizeTier === 'string' && raw.sizeTier.length > 0
       ? raw.sizeTier
@@ -389,27 +354,22 @@ export async function detectTtsModel(
       }
     }
   }
-  const paths = pickDetectPaths(raw.paths, TTS_DETECT_PATH_KEYS);
   const numSpeakers =
     typeof raw.numSpeakers === 'number' &&
     Number.isInteger(raw.numSpeakers) &&
     raw.numSpeakers >= 0
       ? raw.numSpeakers
       : undefined;
-  return {
-    success: raw.success,
-    isStreaming: true,
-    ...(err.length > 0 ? { error: err } : {}),
-    detectedModels,
-    ...(modelType != null ? { modelType } : {}),
-    ...(lexiconLanguages.length > 0 ? { lexiconLanguages } : {}),
-    ...(resolvedLanguages.length > 0 ? { languages: resolvedLanguages } : {}),
-    ...(quantization != null ? { quantization } : {}),
-    ...(sizeTier != null ? { sizeTier } : {}),
-    ...(numSpeakers != null ? { numSpeakers } : {}),
-    ...(detectionSources.length > 0 ? { detectionSources } : {}),
-    ...(paths != null ? { paths } : {}),
-  };
+  const result: TtsDetectModelResult = mapDetectResult(
+    raw,
+    ModelCategory.Tts,
+    TTS_DETECT_PATH_KEYS,
+    { isStreaming: true, modelKey, acceptModelType: isTtsModelType }
+  );
+  if (lexiconLanguages.length > 0) result.lexiconLanguages = lexiconLanguages;
+  if (sizeTier != null) result.sizeTier = sizeTier;
+  if (numSpeakers != null) result.numSpeakers = numSpeakers;
+  return result;
 }
 
 // TTS stream events are sent from native via sendEventWithName; use DeviceEventEmitter
@@ -702,10 +662,7 @@ export async function createTts(
       );
       return {
         success: raw.success,
-        detectedModels: (raw.detectedModels ?? []).map((m) => ({
-          type: m.type,
-          modelDir: m.modelDir,
-        })),
+        detectedModels: readDetectedModels(raw.detectedModels),
       };
     },
 

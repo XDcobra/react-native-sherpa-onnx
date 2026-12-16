@@ -1,3 +1,4 @@
+#include "../common/Utf8.h"
 #include "OcrReadingOrder.h"
 
 #include "OcrTextUtils.h"
@@ -30,47 +31,17 @@ struct Line {
   float h() const { return y1 - y0; }
 };
 
-/** Byte offset of a UTF-16 offset in UTF-8 text. */
-size_t ByteAtUtf16(const std::string& s, int units) {
-  size_t byte = 0;
-  int u = 0;
-  while (byte < s.size() && u < units) {
-    const unsigned char c = static_cast<unsigned char>(s[byte]);
-    size_t len = 1;
-    int n = 1;
-    if (c >= 0xF0) {
-      len = 4;
-      n = 2;
-    } else if (c >= 0xE0) {
-      len = 3;
-    } else if (c >= 0xC0) {
-      len = 2;
-    }
-    byte = std::min(s.size(), byte + len);
-    u += n;
-  }
-  return byte;
-}
-
 uint32_t FirstCodePoint(const std::string& s) {
-  if (s.empty()) return 0;
-  const unsigned char c = static_cast<unsigned char>(s[0]);
-  if (c < 0x80) return c;
-  if (c >= 0xF0 && s.size() >= 4) {
-    return ((c & 0x07u) << 18) | ((s[1] & 0x3Fu) << 12) | ((s[2] & 0x3Fu) << 6) | (s[3] & 0x3Fu);
-  }
-  if (c >= 0xE0 && s.size() >= 3) {
-    return ((c & 0x0Fu) << 12) | ((s[1] & 0x3Fu) << 6) | (s[2] & 0x3Fu);
-  }
-  if (c >= 0xC0 && s.size() >= 2) return ((c & 0x1Fu) << 6) | (s[1] & 0x3Fu);
-  return c;
+  size_t i = 0;
+  return s.empty() ? 0 : sherpaonnx::Utf8DecodeLenient(s, i);
 }
 
 uint32_t LastCodePoint(const std::string& s) {
   if (s.empty()) return 0;
   size_t i = s.size() - 1;
-  while (i > 0 && (static_cast<unsigned char>(s[i]) & 0xC0u) == 0x80u) --i;
-  return FirstCodePoint(s.substr(i));
+  while (i > 0 && s.size() - i < 4 && (static_cast<unsigned char>(s[i]) & 0xc0) == 0x80) --i;
+  const auto cp = sherpaonnx::Utf8DecodeLenient(s, i);
+  return i == s.size() ? cp : 0xfffd;
 }
 
 /** Han, kana, hangul and CJK punctuation: no space when lines join. */
@@ -260,8 +231,9 @@ void ArrangeLinesIntoParagraphs(OcrResult* r, OcrReadingDirection direction) {
   for (const OcrSpan& s : r->spans) {
     if (s.level != OcrSpanLevel::kLine || s.utf16_end <= s.utf16_start) return;  // not line output
     Part p;
-    const size_t a = ByteAtUtf16(r->text_utf8, s.utf16_start);
-    const size_t b = ByteAtUtf16(r->text_utf8, s.utf16_end);
+    sherpaonnx::Utf16Walker walk(r->text_utf8);
+    const size_t a = walk.ByteAt(s.utf16_start);
+    const size_t b = walk.ByteAt(s.utf16_end);
     p.text = r->text_utf8.substr(a, b - a);
     p.span = s;
     p.x0 = std::min({s.quad.xy[0], s.quad.xy[2], s.quad.xy[4], s.quad.xy[6]});

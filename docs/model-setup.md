@@ -90,6 +90,12 @@ Full `FileSource` / copy / share API: [fileio.md](fileio.md).
 
 Use **`bundledModelFileSource('models/my-pack')`** when you know the model ships inside the app — it picks the correct base per platform.
 
+Android materializes bundled files and model folders into an SDK-managed directory and refreshes
+the copies after an APK update. Resolve the bundled source again after an update to get its
+current files. On the first APK version using this cache, the resolver can move a legacy
+copy into the cache when its path and contents match the requested asset. It leaves
+different files and symbolic links in place.
+
 ---
 
 ## Model sources at a glance

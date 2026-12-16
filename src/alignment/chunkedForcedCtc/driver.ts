@@ -325,22 +325,15 @@ function skipUnalignableCursorUnits(
   return skipped;
 }
 
-function deriveLinkConfidence(
-  diagnostics: ChunkedForcedCtcNativeResult['diagnostics']
-): number | undefined {
-  const blankRatio = diagnostics?.ctcBlankRatio;
-  if (typeof blankRatio !== 'number' || !Number.isFinite(blankRatio)) {
-    return undefined;
-  }
-  const confidence = 1 - blankRatio;
-  return Math.max(0, Math.min(1, confidence));
-}
-
 const NATIVE_ALIGNMENT_CODES: ReadonlySet<string> = new Set([
   'ALIGNMENT_OUT_OF_MEMORY',
   'ALIGNMENT_MODEL_MISSING',
   'ALIGNMENT_INSTANCE_NOT_FOUND',
   'ALIGNMENT_ANCHOR_OUT_OF_RANGE',
+  'ALIGNMENT_BUFFER_NOT_FOUND',
+  'ALIGNMENT_BUFFER_KIND_MISMATCH',
+  'AUDIO_INVALID_ARGUMENT',
+  'AUDIO_BUFFER_SOURCE_MODIFIED',
   'ALIGNMENT_FORCED_CTC_FAILED',
   'ALIGNMENT_PROVIDER_FAILED',
 ]);
@@ -657,7 +650,6 @@ export async function runAccurateChunkedForcedCtc(
         }
 
         if (nativeResult.tokens.length > 0) {
-          const linkConfidence = deriveLinkConfidence(nativeResult.diagnostics);
           const textSegmentId = `ref_${consumedWindow.startUnitIndex}_${consumedWindow.endUnitIndex}`;
           for (const token of nativeResult.tokens) {
             const localStartSample = Math.max(
@@ -701,9 +693,6 @@ export async function runAccurateChunkedForcedCtc(
               textSegmentId,
               speechSegmentId: appended.segmentId,
               linkType: 'alignment',
-              ...(typeof linkConfidence === 'number'
-                ? { confidence: linkConfidence }
-                : {}),
               meta: {
                 strategy: 'chunked_forced_ctc',
                 consumedWindow: {
