@@ -213,6 +213,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   private var followScroll = false
   private var followPlaceAfter = false
   private var reportedInvalid: List<String> = emptyList()
+  private var reportedInvalidPlan = ""
 
   // ---- Selection and markers ----
   private var markersByBlock: Map<Int, List<Marker>> = emptyMap()
@@ -1396,7 +1397,14 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     val themeChanged = boundTheme != theme
     val handle = retainSnapshot()
     try {
-      val next = ReaderRows.rebuildRows(handle, ::loadRows, ::dispatchError)
+      val next = ReaderRows.rebuildRows(handle, ::loadRows) { code, message ->
+        // Report a malformed plan once per snapshot, not on every rebuild.
+        val key = "$documentId#$documentRevision#$debugRowCount"
+        if (reportedInvalidPlan != key) {
+          reportedInvalidPlan = key
+          dispatchError(code, message)
+        }
+      }
       publishRows(old, next, themeChanged)
     } finally {
       if (handle != 0L && snapshot != handle) ReaderViewNative.nativeSnapshotRelease(handle)
@@ -1847,7 +1855,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     callbacks.removeCallbacks(afterLayout)
     super.onDetachedFromWindow()
     // Mutate the child hierarchy only after detach dispatch has finished.
-    if (disposed && recycler.adapter != null) callbacks.post { finishDispose() }
+    if (disposed && recycler.adapter != null) callbacks.post { if (!isAttachedToWindow) finishDispose() }
   }
 
   private val measureAndLayout = Runnable {
