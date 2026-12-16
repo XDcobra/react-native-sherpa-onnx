@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "compose/Renderer.h"
 #include "compose/SceneBuilder.h"
 #include "../common/SoJson.h"
+#include "../common/SoJsonEscape.h"
 #include "compose/text/TextAtlas.h"
 #include "compose/text/TextRuns.h"
 #include "compose/text/TextSpec.h"
@@ -113,6 +115,17 @@ TEST(ComposeText, JsonRejectsMalformedInput) {
     EXPECT_FALSE(r.error.empty());
     EXPECT_LE(r.offset, std::string_view(bad).size());
   }
+}
+
+TEST(ComposeText, JsonStreamStringHonorsUtf8Policy) {
+  constexpr std::string_view malformed = "\xE2\x82";
+  std::ostringstream preserved;
+  so::AppendSoJsonString(preserved, malformed);
+  EXPECT_EQ(preserved.str(), "\"\xE2\x82\"");
+
+  std::ostringstream replaced;
+  so::AppendSoJsonString(replaced, malformed, so::JsonUtf8::ReplaceInvalidSequence);
+  EXPECT_EQ(replaced.str(), "\"\xEF\xBF\xBD\"");
 }
 
 // --- The description ------------------------------------------------------------------

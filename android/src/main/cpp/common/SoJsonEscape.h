@@ -65,16 +65,17 @@ inline void AppendSoJsonString(std::string& out, std::string_view text,
   out.push_back('"');
 }
 
-inline std::string SoJsonString(std::string_view text) {
+inline std::string SoJsonString(std::string_view text, JsonUtf8 utf8 = JsonUtf8::Preserve) {
   std::string out;
   out.reserve(text.size() + 2);
-  AppendSoJsonString(out, text);
+  AppendSoJsonString(out, text, utf8);
   return out;
 }
 
-inline void AppendSoJsonString(std::ostream& out, std::string_view text) {
+inline void AppendSoJsonString(std::ostream& out, std::string_view text,
+                               JsonUtf8 utf8 = JsonUtf8::Preserve) {
   out.put('"');
-  detail::WriteJsonEscaped(text, JsonUtf8::Preserve,
+  detail::WriteJsonEscaped(text, utf8,
                           [&](std::string_view part) { out.write(part.data(), part.size()); });
   out.put('"');
 }

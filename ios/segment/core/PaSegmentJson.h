@@ -2,7 +2,7 @@
 
 #ifdef __cplusplus
 
-#include "../../../android/src/main/cpp/common/SoJsonEscape.h"
+#include "common/SoJsonEscape.h"
 #include <sstream>
 #include <string>
 

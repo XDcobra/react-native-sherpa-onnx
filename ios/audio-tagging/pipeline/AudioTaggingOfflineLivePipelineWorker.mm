@@ -1,4 +1,4 @@
-#include "../../../android/src/main/cpp/common/SoJsonEscape.h"
+#include "common/SoJsonEscape.h"
 #include "AudioTaggingOfflineLivePipelineWorker.h"
 #include "ort/ProviderError.h"
 

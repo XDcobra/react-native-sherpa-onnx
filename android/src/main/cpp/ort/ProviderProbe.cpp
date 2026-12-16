@@ -475,8 +475,9 @@ std::string ProviderProbeResult::ToJson() const {
   std::string out = std::string("{\"providerCompiled\":") + (provider_compiled ? "true" : "false") +
                     ",\"hasAccelerator\":" + (has_accelerator ? "true" : "false") +
                     ",\"canInit\":" + (can_init ? "true" : "false");
-  if (!reason.empty()) out += ",\"reason\":" + so::SoJsonString(reason);
-  if (!message.empty()) out += ",\"message\":" + so::SoJsonString(message);
+  constexpr auto utf8 = so::JsonUtf8::ReplaceInvalidSequence;
+  if (!reason.empty()) out += ",\"reason\":" + so::SoJsonString(reason, utf8);
+  if (!message.empty()) out += ",\"message\":" + so::SoJsonString(message, utf8);
   return out + "}";
 }
 

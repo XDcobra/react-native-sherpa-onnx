@@ -10,11 +10,11 @@ struct DetBox {
 };
 
 struct OcrDetScale {
-  int src_w;
-  int src_h;
-  float ratio_w;
-  float ratio_h;
-  bool divide;
+  int src_w = 0;
+  int src_h = 0;
+  float ratio_w = 1.f;
+  float ratio_h = 1.f;
+  bool divide = false;
 };
 
 /** Threshold, dilate, label, and expand boxes from a row-major DB prediction map. */
