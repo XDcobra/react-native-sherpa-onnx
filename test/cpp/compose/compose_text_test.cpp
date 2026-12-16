@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -14,7 +15,8 @@
 
 #include "compose/Renderer.h"
 #include "compose/SceneBuilder.h"
-#include "compose/text/MiniJson.h"
+#include "../common/SoJson.h"
+#include "../common/SoJsonEscape.h"
 #include "compose/text/TextAtlas.h"
 #include "compose/text/TextRuns.h"
 #include "compose/text/TextSpec.h"
@@ -90,12 +92,12 @@ std::vector<const Draw*> TextDraws(const Scene& s) {
 
 }  // namespace
 
-// --- MiniJson -----------------------------------------------------------------------
+// --- SoJson -----------------------------------------------------------------------
 
 TEST(ComposeText, JsonReadsEscapesSurrogatesAndNesting) {
-  auto r = ParseJson(R"({"a":[1,-2.5e1,true,null,"x\n\u00e9\ud83d\ude00"],"b":{"c":"d"}})");
-  ASSERT_TRUE(r.ok()) << r.status.errorMessage;
-  const JsonValue* a = r.value.find("a");
+  auto r = so::ParseJson(R"({"a":[1,-2.5e1,true,null,"x\n\u00e9\ud83d\ude00"],"b":{"c":"d"}})");
+  ASSERT_TRUE(r.ok) << r.message();
+  const so::JsonValue* a = r.value.find("a");
   ASSERT_NE(a, nullptr);
   ASSERT_EQ(a->array.size(), 5u);
   EXPECT_DOUBLE_EQ(a->array[1].number, -25.0);
@@ -106,12 +108,24 @@ TEST(ComposeText, JsonReadsEscapesSurrogatesAndNesting) {
 }
 
 TEST(ComposeText, JsonRejectsMalformedInput) {
-  for (const char* bad : {"", "{", "[1,]", "{\"a\":}", "[1] x", "\"abc", "{\"a\" 1}", "[01x]",
-                          "\"\\q\"", "\"\\u12\""}) {
-    auto r = ParseJson(bad);
-    EXPECT_FALSE(r.ok()) << bad;
-    EXPECT_EQ(r.status.errorCode, kErrInvalidArgument);
+  for (const char* bad : {"", "{", "[1,]", "{\"a\":}", "[1] x", "\"abc", "{\"a\" 1}", "[01]",
+                          "\"\\q\"", "\"\\u12\"", "\"raw\ncontrol\"", "1."}) {
+    auto r = so::ParseJson(bad);
+    EXPECT_FALSE(r.ok) << bad;
+    EXPECT_FALSE(r.error.empty());
+    EXPECT_LE(r.offset, std::string_view(bad).size());
   }
+}
+
+TEST(ComposeText, JsonStreamStringHonorsUtf8Policy) {
+  constexpr std::string_view malformed = "\xE2\x82";
+  std::ostringstream preserved;
+  so::AppendSoJsonString(preserved, malformed);
+  EXPECT_EQ(preserved.str(), "\"\xE2\x82\"");
+
+  std::ostringstream replaced;
+  so::AppendSoJsonString(replaced, malformed, so::JsonUtf8::ReplaceInvalidSequence);
+  EXPECT_EQ(replaced.str(), "\"\xEF\xBF\xBD\"");
 }
 
 // --- The description ------------------------------------------------------------------

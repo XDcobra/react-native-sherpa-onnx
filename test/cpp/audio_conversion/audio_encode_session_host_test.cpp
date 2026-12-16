@@ -6,10 +6,13 @@
 #include "AudioEncodeSession.h"
 #include "FfmpegAudioMuxer.h"
 #include "PaOfflineEntry.h"
+#include "WavHeader.h"
 
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <limits>
+#include <sstream>
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -88,6 +91,40 @@ Probed Probe(const std::string& path) {
 bool HasMuxer(const char* name) { return av_guess_format(name, nullptr, nullptr) != nullptr; }
 
 }  // namespace
+
+TEST(WavHeader, SizeMathClampsToWholeBlocksThatFitTheRiffHeader) {
+  constexpr int64_t maxPayload = static_cast<int64_t>(UINT32_MAX) - 36;
+  for (uint16_t align : {2, 4, 6, 8}) {
+    const auto limit = static_cast<uint32_t>(maxPayload - maxPayload % align);
+    EXPECT_EQ(so::WavDataSizeForHeader(limit, align), limit);
+    EXPECT_EQ(so::WavDataSizeForHeader(limit + 1LL, align), limit);
+    EXPECT_EQ(so::WavDataSizeForHeader(std::numeric_limits<int64_t>::max(), align), limit);
+  }
+  EXPECT_FALSE(so::WavDataSizeForHeader(-1, 2));
+  EXPECT_FALSE(so::WavDataSizeForHeader(4, 0));
+  EXPECT_FALSE(so::WavDataSizeForHeader(3, 2));
+  EXPECT_FALSE(so::WavDataSizeForHeader(2, 4));
+}
+
+TEST(WavHeader, OddByteCountLeavesBothProvisionalHeadersIntact) {
+  std::ostringstream stream;
+  ASSERT_TRUE(so::WriteWavHeader(stream, 16000, 1, 32, 3));
+  const auto emptyHeader = stream.str();
+  EXPECT_FALSE(so::FinalizeWavHeader(stream, 3, 4));
+  EXPECT_EQ(stream.str(), emptyHeader);
+
+  const auto path = TempPath("wav_odd_byte_count.wav");
+  FILE* file = std::fopen(path.c_str(), "w+b");
+  ASSERT_NE(file, nullptr);
+  EXPECT_TRUE(so::WriteWavHeader(file, 16000, 1, 16, 1));
+  EXPECT_FALSE(so::FinalizeWavHeader(file, 3, 2));
+  std::rewind(file);
+  const auto header = so::ParseWavHeader(file);
+  EXPECT_TRUE(header.valid);
+  EXPECT_EQ(header.dataSize, 0);
+  std::fclose(file);
+  unlink(path.c_str());
+}
 
 TEST(AudioMuxer, FormatsMapToBuiltMuxers) {
   EXPECT_STREQ(sherpa::AudioMuxerForFormat("m4a").muxer, "mp4");

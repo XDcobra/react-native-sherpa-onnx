@@ -710,11 +710,20 @@ TEST(ProviderProbeResultTest, JsonHasTheThreeAnswersAndTheReason) {
   r.reason = "no_nodes";
   r.message = "say \"hi\"\n";
   EXPECT_EQ(r.ToJson(), R"({"providerCompiled":true,"hasAccelerator":true,"canInit":false,)"
-                        R"("reason":"no_nodes","message":"say \"hi\"\n"})");
+                        R"("reason":"no_nodes","message":"say \"hi\"\u000a"})");
   r.can_init = true;
   r.reason.clear();
   r.message.clear();
   EXPECT_EQ(r.ToJson(), R"({"providerCompiled":true,"hasAccelerator":true,"canInit":true})");
+}
+
+TEST(ProviderProbeResultTest, JsonReplacesMalformedUtf8InReasonAndMessage) {
+  ProviderProbeResult r;
+  r.reason = "failed_\xE2\x82";
+  r.message = "café \xF0\x9F\x98\n";
+  EXPECT_EQ(r.ToJson(), R"({"providerCompiled":false,"hasAccelerator":false,"canInit":false,)"
+                        "\"reason\":\"failed_\xEF\xBF\xBD\","
+                        "\"message\":\"café \xEF\xBF\xBD\\u000a\"}");
 }
 
 #if defined(__APPLE__)

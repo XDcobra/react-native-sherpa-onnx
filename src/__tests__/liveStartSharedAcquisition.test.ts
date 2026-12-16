@@ -257,14 +257,29 @@ describe('cursor starters acquire their buffers through the shared C++', () => {
       expect(src).toContain('int inputCursorId,');
       expect(src).toContain('cursorId_ = inputCursorId;');
       expect(src).not.toContain('createCursorHandle(');
-      const dtor = /::~\w+\(\) \{([\s\S]*?)\n\}/.exec(src)?.[1] ?? '';
-      expect(dtor).toContain('releaseCursor(cursorId_)');
+      const header = read(file.replace(/\.mm$/, '.h'));
+      expect(header).toContain('public SoAudioStreamingWorker');
+      expect(header + src).not.toContain('drainRemainingCommands');
+      expect(src).toContain('SoAudioStreamingWorker(');
     }
   );
+
+  it('the shared iOS audio worker returns the cursor even if never started', () => {
+    const src = read('ios/livePipeline/SoStreamingWorker.cpp');
+    expect(src).toMatch(
+      /SoAudioStreamingWorker::~SoAudioStreamingWorker\(\) \{[^}]*releaseInput\(\)/
+    );
+    expect(src).toMatch(
+      /void SoAudioStreamingWorker::releaseInput\(\) \{[^}]*releaseCursor\(cursorId_\)/
+    );
+    expect(src).not.toContain('createCursorHandle(');
+  });
 
   it('the iOS punctuation worker gets its segment cursor from the start', () => {
     const src = read('ios/punctuation/bridge/SherpaOnnx+OnlinePunctuation.mm');
     expect(src).toContain('cursorId_ = inputCursorId;');
+    expect(src).toContain('public SoStreamingWorker');
+    expect(src).toContain('releaseSegmentCursor(cursorId_)');
     expect(src).not.toContain('createSegmentCursor(');
   });
 });

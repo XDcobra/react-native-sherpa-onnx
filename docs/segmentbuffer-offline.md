@@ -25,6 +25,8 @@ Conversion mode:
 - `windowSnapshot`: current in-memory live window
 - `fullIfSpooled`: strict full-history conversion; requires available spool
 
+Native segment JSON decodes Unicode escapes in IDs and labels, including supplementary characters such as emoji. When reading a segment list, the payload retains its original JSON representation.
+
 ---
 
 ## Main API (summary)

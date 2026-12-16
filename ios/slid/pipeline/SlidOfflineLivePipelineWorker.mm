@@ -1,3 +1,4 @@
+#include "common/SoJsonEscape.h"
 #include "SlidOfflineLivePipelineWorker.h"
 #include "ort/ProviderError.h"
 
@@ -15,15 +16,7 @@ namespace {
 constexpr int kMinDurationMs = 1500;
 
 std::string BuildLanguageIdPayloadJson(const std::string &lang) {
-  std::string escaped;
-  escaped.reserve(lang.size());
-  for (char c : lang) {
-    if (c == '\\' || c == '"') {
-      escaped.push_back('\\');
-    }
-    escaped.push_back(c);
-  }
-  return std::string("{\"source\":\"languageId\",\"lang\":\"") + escaped + "\"}";
+  return "{\"source\":\"languageId\",\"lang\":" + so::SoJsonString(lang) + "}";
 }
 
 }  // namespace

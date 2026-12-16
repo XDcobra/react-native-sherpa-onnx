@@ -50,7 +50,7 @@ const snap = await getNativeDiagnosticSnapshot();
 await configureNativeDiagnostics({ enabled: false }); // stop recording new entries
 ```
 
-Snapshot strings preserve control characters through JSON escaping. Fixed-size fields truncate at UTF-8 character boundaries. Malformed input bytes appear as the replacement character (U+FFFD).
+Snapshot JSON writes control characters as Unicode escapes (for example, a newline is `\u000a`). The parsed string contains the original control characters. Fixed-size fields truncate at UTF-8 character boundaries. Malformed input bytes appear as the replacement character (U+FFFD).
 
 ### `setDebugOomInjection(targets)`
 

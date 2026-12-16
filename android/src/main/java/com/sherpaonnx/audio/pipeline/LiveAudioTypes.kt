@@ -92,18 +92,4 @@ data class LiveFramesAppendedEvent(
   }
 }
 
-enum class RetentionMode {
-  AUTO,
-  SESSION,
-  MAX_SECONDS,
-  PATH,
-  NONE,
-}
-
-data class PersistenceConfig(
-  val filePath: String,
-  val retentionMode: RetentionMode = RetentionMode.SESSION,
-  val retentionSeconds: Double = 0.0,
-)
-
 class CursorLagExceededException(message: String) : RuntimeException(message)

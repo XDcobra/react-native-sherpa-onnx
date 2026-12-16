@@ -1,3 +1,4 @@
+#include "../common/SoJsonEscape.h"
 #include "codec/CodecEvents.h"
 
 #include <mutex>
@@ -18,11 +19,11 @@ std::string AttemptsJson(const std::vector<Attempt>& attempts) {
   for (size_t i = 0; i < attempts.size(); ++i) {
     const auto& a = attempts[i];
     if (i) os << ",";
-    os << "{\"provider\":\"" << EscapeJson(a.provider) << "\",\"tier\":\""
+    os << "{\"provider\":\"" << so::SoJsonEscape(a.provider) << "\",\"tier\":\""
        << TierName(a.tier) << "\",\"origin\":\"" << OriginName(a.origin)
        << "\",\"reason\":\"" << ReasonName(a.reason) << "\"";
     if (!a.code.empty()) {
-      os << ",\"code\":\"" << EscapeJson(a.code) << "\"";
+      os << ",\"code\":\"" << so::SoJsonEscape(a.code) << "\"";
     }
     os << "}";
   }
@@ -46,10 +47,10 @@ void ResetEventsForTest() {
 std::string DecisionJson(const Decision& d) {
   std::ostringstream os;
   os << "{\"tier\":\"" << TierName(d.tier) << "\",\"origin\":\""
-     << OriginName(d.origin) << "\",\"provider\":\"" << EscapeJson(d.provider)
+     << OriginName(d.origin) << "\",\"provider\":\"" << so::SoJsonEscape(d.provider)
      << "\"";
   if (d.fellBack) {
-    os << ",\"fallbackFrom\":{\"code\":\"" << EscapeJson(d.fallbackCode)
+    os << ",\"fallbackFrom\":{\"code\":\"" << so::SoJsonEscape(d.fallbackCode)
        << "\",\"reason\":\"" << ReasonName(d.fallbackReason) << "\"}";
   }
   if (!d.attempts.empty()) {
@@ -69,7 +70,7 @@ std::string SlotFreedJson(ResourceClass resource, int max, int inUse) {
 std::string FallbackJson(const std::string& owner, Use use,
                          const Decision& d) {
   std::ostringstream os;
-  os << "{\"type\":\"fallback\",\"owner\":\"" << EscapeJson(owner)
+  os << "{\"type\":\"fallback\",\"owner\":\"" << so::SoJsonEscape(owner)
      << "\",\"use\":\"" << UseName(use) << "\",\"decision\":" << DecisionJson(d)
      << "}";
   return os.str();

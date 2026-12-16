@@ -1,8 +1,10 @@
+#include "../../common/SoJson.h"
 #include <jni.h>
 #include "jni/jni_coded.h"
 #include "jni/jni_utf8.h"
 
 #include "AudioRegistry.h"
+#include "PaLiveRetention.h"
 #include "PaResample.h"
 #include "jni/audiobuffer/pinned_live.h"
 #include "common/OfflineRunCodes.h"
@@ -155,12 +157,9 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateOfflineFromSamp
                                       &errCode, &errMsg)) {
     return nullptr;
   }
-  // Return bufferId only — parse from json roughly
-  auto pos = json.find("\"bufferId\":\"");
-  if (pos == std::string::npos) return nullptr;
-  pos += 12;
-  auto end = json.find('"', pos);
-  return utf8ToJstring(env, json.substr(pos, end - pos));
+  const auto parsed = so::ParseJson(json);
+  const auto* id = parsed.ok ? parsed.value.find("bufferId") : nullptr;
+  return id && id->isString() ? utf8ToJstring(env, id->string) : nullptr;
 }
 
 JNIEXPORT jstring JNICALL
@@ -173,15 +172,22 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateEmptyOffline(
 
 JNIEXPORT jstring JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeCreateLive(
-    JNIEnv *env, jclass, jint sampleRate, jint channelCount, jdouble windowSec, jstring spoolPath,
-    jboolean temporarySpool, jdouble spoolMaxSeconds, jboolean emitEvents, jint minIntervalMs) {
+    JNIEnv *env, jclass, jint sampleRate, jint channelCount, jdouble windowSec, jstring mode,
+    jstring path, jdouble maxMs, jstring trim, jdouble trimMaxMs, jboolean sdkOwnedPath,
+    jstring tempDir, jboolean emitEvents, jint minIntervalMs) {
   std::string id, errCode, errMsg;
   PaLiveSpoolOptions spool;
-  spool.path = sherpaonnx::JStringToUtf8(env, spoolPath);
-  spool.temporary = temporarySpool == JNI_TRUE;
-  spool.maxSeconds = spoolMaxSeconds;
+  const auto retentionMode = sherpaonnx::JStringToUtf8(env, mode);
+  if (const char *error = ResolveLiveRetention(
+          retentionMode, sherpaonnx::JStringToUtf8(env, path), maxMs,
+          sherpaonnx::JStringToUtf8(env, trim), trimMaxMs, sdkOwnedPath == JNI_TRUE,
+          sherpaonnx::JStringToUtf8(env, tempDir), &spool)) {
+    ThrowPipelineAudioException(env, "AUDIO_INVALID_ARGUMENT", error);
+    return nullptr;
+  }
   if (!pa_create_live(sampleRate, channelCount, windowSec, spool, emitEvents == JNI_TRUE,
                       minIntervalMs, &id, &errCode, &errMsg)) {
+    ThrowPipelineAudioException(env, errCode, errMsg);
     return nullptr;
   }
   return utf8ToJstring(env, id);
@@ -277,12 +283,12 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendSamplesToLiveWa
 
 JNIEXPORT jlong JNICALL
 Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendInt16SamplesToLive(
-    JNIEnv *env, jclass, jstring bufferId, jshortArray samples, jint sampleRate) {
+    JNIEnv *env, jclass, jstring bufferId, jshortArray samples, jint sampleCount,
+    jint sampleRate, jboolean fromMic) {
   // Pin short[] via Critical (no GetShortArrayRegion + heap vector).
   // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (B — Int16 Critical JNI).
   if (!samples) return packAppendResult(false, 0);
-  const jsize n = env->GetArrayLength(samples);
-  if (n <= 0) return packAppendResult(false, 0);
+  if (sampleCount <= 0 || sampleCount > env->GetArrayLength(samples)) return packAppendResult(false, 0);
 
   // Resolve id before critical — no other JNI calls while array is pinned.
   const std::string id = sherpaonnx::JStringToUtf8(env, bufferId);
@@ -293,8 +299,10 @@ Java_com_sherpaonnx_audio_pipeline_AudioBufferNative_nativeAppendInt16SamplesToL
   size_t written = 0;
   {
     CallerSendsAppendEvent callerSends;
+    const auto source = fromMic == JNI_TRUE ? PaLiveIngressSource::Mic : PaLiveIngressSource::Append;
     ok = pa_append_int16_samples_to_live(id, reinterpret_cast<const int16_t *>(elems),
-                                         (size_t)n, sampleRate, &errCode, &errMsg, &written);
+                                         (size_t)sampleCount, sampleRate, &errCode, &errMsg,
+                                         &written, source);
   }
   env->ReleasePrimitiveArrayCritical(samples, elems, JNI_ABORT);
   return packAppendResult(ok, written);

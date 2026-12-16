@@ -12,6 +12,7 @@
 #include "AudioEncodeSession.h"
 #include "FfmpegAudioMuxer.h"
 #include "PaFileIdentity.h"
+#include "WavHeader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -73,18 +74,6 @@ static int qualityToBitrateKbps(const char* fmt, int quality) {
 static inline int16_t floatToS16(float s) {
     float clamped = s < -1.0f ? -1.0f : (s > 1.0f ? 1.0f : s);
     return static_cast<int16_t>(clamped * 32767.0f);
-}
-
-static void writeU32LE(uint8_t* p, uint32_t v) {
-    p[0] = (uint8_t)(v);
-    p[1] = (uint8_t)(v >> 8);
-    p[2] = (uint8_t)(v >> 16);
-    p[3] = (uint8_t)(v >> 24);
-}
-
-static void writeU16LE(uint8_t* p, uint16_t v) {
-    p[0] = (uint8_t)(v);
-    p[1] = (uint8_t)(v >> 8);
 }
 
 // ---------------------------------------------------------------------------
@@ -303,25 +292,7 @@ std::unique_ptr<AudioEncodeSession> AudioEncodeSession::create(
             return nullptr;
         }
 
-        // Write provisional 44-byte RIFF/WAV header
-        uint8_t header[44] = {};
-        memcpy(header, "RIFF", 4);
-        writeU32LE(header + 4, 0xFFFFFFFFu); // placeholder total size
-        memcpy(header + 8, "WAVE", 4);
-        memcpy(header + 12, "fmt ", 4);
-        writeU32LE(header + 16, 16);         // fmt chunk size
-        writeU16LE(header + 20, 1);          // PCM format
-        int outCh = d->inputChannelCount;
-        writeU16LE(header + 22, (uint16_t)outCh);
-        writeU32LE(header + 24, (uint32_t)d->outputSampleRate);
-        int bytesPerSample = 2; // S16LE
-        writeU32LE(header + 28, (uint32_t)(d->outputSampleRate * outCh * bytesPerSample));
-        writeU16LE(header + 32, (uint16_t)(outCh * bytesPerSample));
-        writeU16LE(header + 34, 16);         // bits per sample
-        memcpy(header + 36, "data", 4);
-        writeU32LE(header + 40, 0xFFFFFFFFu); // placeholder data size
-
-        if (fwrite(header, 1, 44, d->wavFile) != 44) {
+        if (!so::WriteWavHeader(d->wavFile, d->outputSampleRate, d->inputChannelCount, 16, 1)) {
             fclose(d->wavFile);
             d->wavFile = nullptr;
             setCreateError("ENCODE_FILE_WRITE_FAILED", "Failed to write WAV header");
@@ -787,7 +758,10 @@ std::string AudioEncodeSession::finish() {
                 int tailConverted = swr_convert(d->wavSwr, &outPlane, tailCap, nullptr, 0);
                 if (tailConverted > 0) {
                     size_t bytes = (size_t)tailConverted * d->inputChannelCount * sizeof(int16_t);
-                    fwrite(d->wavConvertBuf.data(), 1, bytes, d->wavFile);
+                    if (fwrite(d->wavConvertBuf.data(), 1, bytes, d->wavFile) != bytes) {
+                        lastErrorCode_ = "ENCODE_FILE_WRITE_FAILED";
+                        return "WAV write error";
+                    }
                     d->wavDataBytesWritten += (int64_t)bytes;
                 }
             }
@@ -795,22 +769,15 @@ std::string AudioEncodeSession::finish() {
             d->wavSwr = nullptr;
         }
 #endif
-        // Seek back and finalize RIFF header
         if (d->wavFile) {
-            uint8_t buf[4];
-            uint32_t dataSize = (uint32_t)std::min<int64_t>(d->wavDataBytesWritten, 0xFFFFFFFE);
-            uint32_t riffSize = dataSize + 36;
-
-            fseek(d->wavFile, 4, SEEK_SET);
-            writeU32LE(buf, riffSize);
-            fwrite(buf, 1, 4, d->wavFile);
-
-            fseek(d->wavFile, 40, SEEK_SET);
-            writeU32LE(buf, dataSize);
-            fwrite(buf, 1, 4, d->wavFile);
-
-            fclose(d->wavFile);
+            const auto blockAlign = static_cast<uint16_t>(d->inputChannelCount * sizeof(int16_t));
+            const bool sealed = so::FinalizeWavHeader(d->wavFile, d->wavDataBytesWritten, blockAlign);
+            const int closed = fclose(d->wavFile);
             d->wavFile = nullptr;
+            if (!sealed || closed != 0) {
+                lastErrorCode_ = "ENCODE_FILE_WRITE_FAILED";
+                return "Failed to finalize WAV header";
+            }
         }
 
         // Final progress (100%)

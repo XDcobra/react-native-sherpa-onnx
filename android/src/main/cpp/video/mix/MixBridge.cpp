@@ -1,3 +1,4 @@
+#include "../../common/SoJsonEscape.h"
 #include "mix/MixBridge.h"
 
 #include <algorithm>
@@ -49,7 +50,7 @@ std::string Num(double v) {
 std::string PlanJson(const AudioMixer& m) {
   auto plan = m.plan();
   std::ostringstream o;
-  o << "{\"mixerId\":\"" << JsonEscape(m.id()) << "\",\"sampleRate\":" << m.sampleRate()
+  o << "{\"mixerId\":\"" << so::SoJsonEscape(m.id()) << "\",\"sampleRate\":" << m.sampleRate()
     << ",\"channels\":" << m.channels() << ",\"durationUs\":"
     << (plan ? plan->frames * 1000000LL / m.sampleRate() : 0) << ",\"crossfades\":[";
   if (plan) {
@@ -108,31 +109,8 @@ std::shared_ptr<AudioMixer> MixerOfProvider(const std::shared_ptr<preview::IPcmP
   return mine != nullptr ? mine->mixer() : nullptr;
 }
 
-std::string JsonEscape(const std::string& s) {
-  std::string o;
-  o.reserve(s.size() + 8);
-  for (const char c : s) {
-    switch (c) {
-      case '"': o += "\\\""; break;
-      case '\\': o += "\\\\"; break;
-      case '\n': o += "\\n"; break;
-      case '\r': o += "\\r"; break;
-      case '\t': o += "\\t"; break;
-      default:
-        if (static_cast<unsigned char>(c) < 0x20) {
-          char buf[8];
-          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-          o += buf;
-        } else {
-          o += c;
-        }
-    }
-  }
-  return o;
-}
-
 std::string ErrorJson(const std::string& code, const std::string& message) {
-  return "{\"errorCode\":\"" + JsonEscape(code) + "\",\"message\":\"" + JsonEscape(message) +
+  return "{\"errorCode\":\"" + so::SoJsonEscape(code) + "\",\"message\":\"" + so::SoJsonEscape(message) +
          "\"}";
 }
 
@@ -170,7 +148,7 @@ std::string RenderToBuffer(const std::string& id, int64_t fromUs, int64_t toUs,
   const int64_t to = toUs < 0 ? -1 : FramesAt(toUs, m->sampleRate());
   auto r = RenderMixToBuffer(*plan, from, to, spoolDir, nullptr);
   if (!r.ok()) return Fail(r.status);
-  return "{\"bufferId\":\"" + JsonEscape(r.value) + "\"}";
+  return "{\"bufferId\":\"" + so::SoJsonEscape(r.value) + "\"}";
 }
 
 std::string Measure(const std::string& id, const std::vector<int64_t>& ranges) {
@@ -199,7 +177,7 @@ std::string StatusJson(const std::string& id) {
   m->Memory(&ram, &mapped);
   auto plan = m->plan();
   std::ostringstream o;
-  o << "{\"mixerId\":\"" << JsonEscape(id) << "\",\"sampleRate\":" << m->sampleRate()
+  o << "{\"mixerId\":\"" << so::SoJsonEscape(id) << "\",\"sampleRate\":" << m->sampleRate()
     << ",\"channels\":" << m->channels() << ",\"durationUs\":"
     << (plan ? plan->frames * 1000000LL / m->sampleRate() : 0)
     << ",\"clips\":" << (plan ? plan->clips.size() : 0) << ",\"ramBytes\":" << ram
@@ -213,7 +191,7 @@ std::string StatusJson(const std::string& id) {
       << ",\"renderMsMax\":" << Num(s.renderMsMax) << ",\"blocks\":" << s.blocks;
   } else {
     const std::string preview = PreviewOf(id);
-    if (!preview.empty()) o << ",\"previewPlayerId\":\"" << JsonEscape(preview) << "\"";
+    if (!preview.empty()) o << ",\"previewPlayerId\":\"" << so::SoJsonEscape(preview) << "\"";
     o << ",\"output\":false,\"state\":\"idle\",\"positionUs\":"
       << m->engine().cursor() * 1000000LL / m->sampleRate()
       << ",\"underruns\":0,\"outputUnderruns\":-1,\"aheadMs\":0,\"renderMsMean\":0,"

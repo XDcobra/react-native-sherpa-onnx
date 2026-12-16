@@ -7,7 +7,9 @@
 #endif
 #endif
 
+#include "../common/SoJson.h"
 #include "sherpa_onnx_ctc_alignment.hpp"
+#include "../audiobuffer/PaResample.h"
 #include "../common/SoError.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/ProviderError.h"
@@ -17,7 +19,7 @@
 
 #include <algorithm>
 #include <cstdarg>
-#include <climits>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -178,154 +180,26 @@ static std::string Utf8LowerEnUs(const std::string& utf8) {
 }
 
 // Four hex digits at json[i..i+4) as a UTF-16 code unit; false when they are not four hex digits.
-static bool ParseJsonHex4(const std::string& json, size_t i, uint32_t& out) {
-  if (i + 4 > json.size()) {
-    return false;
+static std::unordered_map<std::string, int32_t> ParseVocabJson(std::string_view json) {
+  // Some editors insert a UTF-8 byte order mark in front of the vocabulary.
+  if (json.substr(0, 3) == "\xEF\xBB\xBF") json.remove_prefix(3);
+  const auto parsed = so::ParseJson(json);
+  if (!parsed.ok || !parsed.value.isObject()) {
+    throw std::runtime_error(parsed.ok ? "Vocabulary JSON must be an object" : parsed.message());
   }
-  uint32_t v = 0;
-  for (size_t k = 0; k < 4; ++k) {
-    const char h = json[i + k];
-    v <<= 4;
-    if (h >= '0' && h <= '9') {
-      v += static_cast<uint32_t>(h - '0');
-    } else if (h >= 'a' && h <= 'f') {
-      v += static_cast<uint32_t>(h - 'a' + 10);
-    } else if (h >= 'A' && h <= 'F') {
-      v += static_cast<uint32_t>(h - 'A' + 10);
-    } else {
-      return false;
-    }
-  }
-  out = v;
-  return true;
-}
-
-// The escape that starts at json[i] (the character after the backslash), decoded to UTF-8 into
-// `key`; `i` moves past it. Python's json.dump writes every non-ASCII token as \uXXXX (with a
-// surrogate pair above U+FFFF), so these must come out as the character, as JSON.parse does.
-static void ParseJsonEscape(const std::string& json, size_t& i, std::string& key) {
-  const char e = json[i++];
-  switch (e) {
-    case '"':
-    case '\\':
-    case '/': key.push_back(e); return;
-    case 'b': key.push_back('\b'); return;
-    case 'f': key.push_back('\f'); return;
-    case 'n': key.push_back('\n'); return;
-    case 'r': key.push_back('\r'); return;
-    case 't': key.push_back('\t'); return;
-    case 'u': {
-      uint32_t cp = 0;
-      if (!ParseJsonHex4(json, i, cp)) {
-        throw std::runtime_error("Vocabulary JSON: bad \\u escape");
-      }
-      i += 4;
-      if (cp >= 0xD800 && cp <= 0xDBFF) {
-        uint32_t lo = 0;
-        if (i + 6 <= json.size() && json[i] == '\\' && json[i + 1] == 'u' &&
-            ParseJsonHex4(json, i + 2, lo) && lo >= 0xDC00 && lo <= 0xDFFF) {
-          cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-          i += 6;
-        } else {
-          cp = 0xFFFD;  // a lone high surrogate has no UTF-8 form
-        }
-      } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
-        cp = 0xFFFD;
-      }
-      sherpaonnx::Utf8Append(key, static_cast<char32_t>(cp));
-      return;
-    }
-    default: throw std::runtime_error("Vocabulary JSON: unknown escape");
-  }
-}
-
-static std::unordered_map<std::string, int32_t> ParseVocabJson(const std::string& json) {
   std::unordered_map<std::string, int32_t> vocab;
-  size_t i = 0;
-  // A UTF-8 byte order mark in front of the text (some editors add one) is not part of the JSON.
-  if (json.size() >= 3 && static_cast<unsigned char>(json[0]) == 0xEF &&
-      static_cast<unsigned char>(json[1]) == 0xBB && static_cast<unsigned char>(json[2]) == 0xBF) {
-    i = 3;
+  vocab.reserve(parsed.value.members.size());
+  for (const auto& [token, value] : parsed.value.members) {
+    const auto raw = value.raw(json);
+    int32_t id = 0;
+    const auto integer = std::from_chars(raw.data(), raw.data() + raw.size(), id);
+    if (!value.isNumber() || integer.ec != std::errc{} ||
+        integer.ptr != raw.data() + raw.size()) {
+      throw std::runtime_error("Vocabulary JSON: expected integer id in int32 range");
+    }
+    if (!token.empty()) vocab[token] = id;
   }
-  auto is_space = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
-  auto skip_ws = [&]() {
-    while (i < json.size() && is_space(json[i])) {
-      ++i;
-    }
-  };
-  skip_ws();
-  if (i >= json.size() || json[i] != '{') {
-    throw std::runtime_error("Vocabulary JSON must be an object");
-  }
-  ++i;
-  while (true) {
-    skip_ws();
-    if (i < json.size() && json[i] == '}') {
-      ++i;
-      break;
-    }
-    if (i >= json.size() || json[i] != '"') {
-      throw std::runtime_error("Vocabulary JSON: expected string key");
-    }
-    ++i;
-    std::string key;
-    while (i < json.size()) {
-      char c = json[i];
-      if (c == '"') {
-        ++i;
-        break;
-      }
-      if (c == '\\' && i + 1 < json.size()) {
-        ++i;
-        ParseJsonEscape(json, i, key);
-        continue;
-      }
-      key.push_back(c);
-      ++i;
-    }
-    skip_ws();
-    if (i >= json.size() || json[i] != ':') {
-      throw std::runtime_error("Vocabulary JSON: expected ':'");
-    }
-    ++i;
-    skip_ws();
-    bool neg = false;
-    if (i < json.size() && json[i] == '-') {
-      neg = true;
-      ++i;
-    }
-    if (i >= json.size() || json[i] < '0' || json[i] > '9') {
-      throw std::runtime_error("Vocabulary JSON: expected integer value");
-    }
-    int64_t val = 0;
-    while (i < json.size() && json[i] >= '0' && json[i] <= '9') {
-      val = val * 10 + (json[i] - '0');
-      ++i;
-    }
-    if (neg) {
-      val = -val;
-    }
-    if (val < INT32_MIN || val > INT32_MAX) {
-      throw std::runtime_error("Vocabulary JSON: id out of range");
-    }
-    if (!key.empty()) {
-      vocab[key] = static_cast<int32_t>(val);
-    }
-    skip_ws();
-    if (i < json.size() && json[i] == ',') {
-      ++i;
-      continue;
-    }
-    skip_ws();
-    if (i < json.size() && json[i] == '}') {
-      ++i;
-      break;
-    }
-    throw std::runtime_error("Vocabulary JSON: expected ',' or '}'");
-  }
-  if (vocab.empty()) {
-    throw std::runtime_error("Vocabulary JSON has no valid entries");
-  }
+  if (vocab.empty()) throw std::runtime_error("Vocabulary JSON has no valid entries");
   return vocab;
 }
 
@@ -629,51 +503,24 @@ BuiltTokens BuildTokens(
 
 namespace {
 
-static std::vector<float> ResampleLinear(
-    const std::vector<float>& input,
-    int32_t sourceSampleRate,
-    int32_t targetSampleRate) {
-  if (input.empty() || sourceSampleRate <= 0 || targetSampleRate <= 0) {
+static std::vector<float> NormalizeAudio(const float* input, size_t count) {
+  if (input == nullptr || count == 0) {
     return {};
   }
-  if (sourceSampleRate == targetSampleRate) {
-    return input;
-  }
-  size_t outputLength = std::max<size_t>(
-      1,
-      static_cast<size_t>(std::floor(static_cast<double>(input.size()) * targetSampleRate / sourceSampleRate)));
-  std::vector<float> output(outputLength, 0.0f);
-  const double ratio = static_cast<double>(sourceSampleRate) / targetSampleRate;
-  for (size_t i = 0; i < outputLength; ++i) {
-    double srcPos = static_cast<double>(i) * ratio;
-    size_t left = static_cast<size_t>(std::floor(srcPos));
-    size_t right = std::min(left + 1, input.size() - 1);
-    double frac = srcPos - static_cast<double>(left);
-    float leftVal = input[std::min(left, input.size() - 1)];
-    float rightVal = input[right];
-    output[i] = static_cast<float>(leftVal + (rightVal - leftVal) * frac);
-  }
-  return output;
-}
-
-static std::vector<float> NormalizeAudio(const std::vector<float>& input) {
-  if (input.empty()) {
-    return input;
-  }
   double sum = 0.0;
-  for (float v : input) {
-    sum += v;
+  for (size_t i = 0; i < count; ++i) {
+    sum += input[i];
   }
-  const double mean = sum / input.size();
+  const double mean = sum / count;
   double variance = 0.0;
-  for (float v : input) {
-    const double centered = v - mean;
+  for (size_t i = 0; i < count; ++i) {
+    const double centered = input[i] - mean;
     variance += centered * centered;
   }
-  variance /= input.size();
+  variance /= count;
   const double stdv = std::sqrt(std::max(variance, 1e-12));
-  std::vector<float> out(input.size(), 0.0f);
-  for (size_t i = 0; i < input.size(); ++i) {
+  std::vector<float> out(count, 0.0f);
+  for (size_t i = 0; i < count; ++i) {
     out[i] = static_cast<float>((input[i] - mean) / stdv);
   }
   return out;
@@ -1121,10 +968,16 @@ CtcAlignmentResult CtcAlignmentSession::Align(
     throw std::runtime_error("Transcript has no alignable tokens for provided vocabulary");
   }
 
-  std::vector<float> raw(samples, samples + sample_count);
-  std::vector<float> mono16k =
-      source_sample_rate == 16000 ? raw : ResampleLinear(raw, source_sample_rate, 16000);
-  std::vector<float> normalized = NormalizeAudio(mono16k);
+  std::vector<float> resampled;
+  if (source_sample_rate != 16000) {
+    std::string message;
+    if (!pa_resample_mono(samples, sample_count, source_sample_rate, 16000, &resampled, &message)) {
+      throw std::runtime_error("Audio resampling failed: " + message);
+    }
+    samples = resampled.data();
+    sample_count = resampled.size();
+  }
+  std::vector<float> normalized = NormalizeAudio(samples, sample_count);
   if (normalized.empty()) {
     throw std::runtime_error("Audio is empty after preprocessing");
   }

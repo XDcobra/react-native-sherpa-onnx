@@ -5,7 +5,7 @@
 #include <cmath>
 
 #include "compose/ColorString.h"
-#include "compose/text/MiniJson.h"
+#include "../../../common/SoJson.h"
 
 namespace sherpa_onnx {
 namespace video {
@@ -23,6 +23,8 @@ bool IsSpace16(char16_t c) {
   return c == u' ' || c == u'\n' || c == u'\t' || c == u'\r' || c == 0x00A0 || c == 0x3000 ||
          c == 0x2028 || c == 0x2029 || (c >= 0x2000 && c <= 0x200A);
 }
+
+using so::JsonValue;
 
 bool Num(const JsonValue* v, double* out) {
   if (v == nullptr || !v->isNumber()) return false;
@@ -264,9 +266,9 @@ bool Utf8ToUtf16(const std::string& in, std::u16string* out) {
 
 Result<std::vector<TextSpec>> ParseTexts(const std::string& json) {
   Result<std::vector<TextSpec>> r;
-  auto parsed = ParseJson(json);
-  if (!parsed.ok()) {
-    r.status = parsed.status;
+  auto parsed = so::ParseJson(json);
+  if (!parsed.ok) {
+    r.status = Status::Fail(kErrInvalidArgument, parsed.message());
     return r;
   }
   const JsonValue& root = parsed.value;

@@ -5,9 +5,11 @@
 #include "PaResample.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -67,6 +69,77 @@ TEST_F(ResampleTest, ExactLengthAndAligned) {
 
   ASSERT_TRUE(pa_resample_mono(in.data(), 441, 48000, 44100, &out, &err));
   EXPECT_EQ(out.size(), 405u) << "llround(441 * 44100 / 48000)";
+}
+
+TEST(OfflineResampleLength, TenFramesAt44100RoundToFourAt16000) {
+  const float samples[10] = {};
+  std::vector<float> out;
+  std::string error;
+  ASSERT_TRUE(pa_resample_mono(samples, 10, 44100, 16000, &out, &error)) << error;
+  EXPECT_EQ(out.size(), 4u);
+  ASSERT_TRUE(pa_resample_mono(samples, 1, 44100, 16000, &out, &error)) << error;
+  EXPECT_TRUE(out.empty());
+}
+
+TEST(LiveResample, ChunkedFrameCountsMatchWholeBufferAndSamplesMatchAcrossBoundaries) {
+  const auto origin = PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append);
+  for (const auto [inputRate, outputRate] : {std::pair{44100, 16000}, std::pair{16000, 44100}}) {
+    const auto input = Sine(440, inputRate, 10027);
+    PaLiveEntry stream("live_stream", outputRate, 1, 2.0, "", false, 0, nullptr);
+    PaLiveEntry once("live_once", outputRate, 1, 2.0, "", false, 0, nullptr);
+    for (size_t offset = 0; offset < input.size();) {
+      const auto count = std::min(size_t{1000}, input.size() - offset);
+      stream.appendSamples(input.data() + offset, count, inputRate, origin);
+      offset += count;
+      EXPECT_EQ(stream.totalSamplesWritten, std::llround(double(offset) * outputRate / inputRate));
+    }
+    once.appendSamples(input.data(), input.size(), inputRate, origin);
+    std::vector<float> offline;
+    std::string error;
+    ASSERT_TRUE(pa_resample_mono(input.data(), input.size(), inputRate, outputRate, &offline, &error))
+        << error;
+    EXPECT_EQ(stream.totalSamplesWritten, static_cast<int64_t>(offline.size()));
+    const auto chunked = stream.snapshotRing();
+    const auto single = once.snapshotRing();
+    ASSERT_EQ(chunked.size(), single.size());
+    for (size_t i = 0; i < chunked.size(); ++i) {
+      EXPECT_NEAR(chunked[i], single[i], 1e-6f) << "frame " << i;
+    }
+  }
+}
+
+TEST(LiveResample, AnAbortedAppendKeepsTheAcceptedPhase) {
+  const auto origin = PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append);
+  PaLiveEntry live("live_backpressure", 4, 1, 1.0, "", false, 0, nullptr);
+  const float input[] = {1, 2, 3, 4};
+  live.appendSamples(input, 4, 4, origin);
+  const int cursor = live.createCursorHandle();
+  size_t written = 0;
+  EXPECT_EQ(live.tryAppendSamples(input, 1, 10, origin, true, nullptr, &written),
+            PaLiveEntry::AppendResult::APPENDED);
+  EXPECT_EQ(written, 0u);  // no frame is due, even with a full ring
+  const std::atomic<bool> abort{true};
+  EXPECT_EQ(live.tryAppendSamples(input + 1, 1, 10, origin, true, &abort, &written),
+            PaLiveEntry::AppendResult::CANCELLED);
+  EXPECT_EQ(written, 0u);
+  float drained[4];
+  ASSERT_EQ(live.drainCursorInto(cursor, drained, 4), 4);
+  EXPECT_EQ(live.tryAppendSamples(input + 1, 1, 10, origin, true, nullptr, &written),
+            PaLiveEntry::AppendResult::APPENDED);
+  EXPECT_EQ(written, 1u);
+  ASSERT_EQ(live.drainCursorInto(cursor, drained, 1), 1);
+  EXPECT_FLOAT_EQ(drained[0], 1.25f);
+}
+
+TEST(LiveResample, ABufferRateAppendStartsANewPhase) {
+  const auto origin = PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append);
+  PaLiveEntry live("live_rate_change", 4, 1, 1.0, "", false, 0, nullptr);
+  const float input[] = {1, 2, 3};
+  live.appendSamples(input, 1, 10, origin);
+  EXPECT_EQ(live.totalSamplesWritten, 0);
+  live.appendSamples(input + 1, 1, 4, origin);
+  live.appendSamples(input + 2, 1, 10, origin);
+  EXPECT_EQ(live.snapshotRing(), (std::vector<float>{2}));
 }
 
 TEST_F(ResampleTest, StreamDeliversBoundedBlocksThatAddUpToTheWholeOutput) {

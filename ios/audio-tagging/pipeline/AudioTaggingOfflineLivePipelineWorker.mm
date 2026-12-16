@@ -1,3 +1,4 @@
+#include "common/SoJsonEscape.h"
 #include "AudioTaggingOfflineLivePipelineWorker.h"
 #include "ort/ProviderError.h"
 
@@ -17,18 +18,6 @@
 namespace {
 
 constexpr int kMinDurationMs = 1500;
-
-std::string EscapeJsonString(const std::string &value) {
-  std::string escaped;
-  escaped.reserve(value.size());
-  for (char c : value) {
-    if (c == '\\' || c == '"') {
-      escaped.push_back('\\');
-    }
-    escaped.push_back(c);
-  }
-  return escaped;
-}
 
 std::string BuildAudioTaggingPayloadJson(
   const std::string &primaryName,
@@ -58,7 +47,7 @@ std::string BuildAudioTaggingPayloadJson(
   } options:0 error:&error];
   if (jsonData == nil) {
     return std::string("{\"source\":\"audioTagging\",\"primaryName\":\"") +
-           EscapeJsonString(primaryName) + "\",\"events\":[]}";
+           so::SoJsonEscape(primaryName) + "\",\"events\":[]}";
   }
   NSString *json = [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding];
   return json != nil ? std::string([json UTF8String]) : "{}";

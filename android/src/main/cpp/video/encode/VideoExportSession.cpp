@@ -1,3 +1,4 @@
+#include "../../common/SoJsonEscape.h"
 #include "encode/VideoExportSession.h"
 
 #include "VideoLog.h"
@@ -32,39 +33,20 @@ const char* ExportPhaseName(ExportPhase phase) {
   }
 }
 
-namespace {
-
-std::string JsonString(const std::string& v) {
-  std::string o = "\"";
-  for (char c : v) {
-    if (c == '"' || c == '\\') {
-      o += '\\';
-      o += c;
-    } else if (static_cast<unsigned char>(c) < 0x20) {
-      o += ' ';
-    } else {
-      o += c;
-    }
-  }
-  return o + "\"";
-}
-
-}  // namespace
-
 std::string ExportReportToJson(const ExportReport& r) {
   std::string j = "{";
-  j += "\"renderer\":" + JsonString(r.renderer);
-  j += ",\"decodePath\":" + JsonString(r.decodePath);
-  j += ",\"encoderInput\":" + JsonString(r.encoderInput);
-  j += ",\"encoderInputReason\":" + JsonString(r.encoderInputWhy);
-  j += ",\"colorPlan\":" + JsonString(r.colourPlan);
+  j += "\"renderer\":" + so::SoJsonString(r.renderer);
+  j += ",\"decodePath\":" + so::SoJsonString(r.decodePath);
+  j += ",\"encoderInput\":" + so::SoJsonString(r.encoderInput);
+  j += ",\"encoderInputReason\":" + so::SoJsonString(r.encoderInputWhy);
+  j += ",\"colorPlan\":" + so::SoJsonString(r.colourPlan);
   j += ",\"color\":{\"primaries\":" + std::to_string(r.color.primaries) +
        ",\"transfer\":" + std::to_string(r.color.transfer) +
        ",\"matrix\":" + std::to_string(r.color.matrix) +
        ",\"range\":" + std::to_string(r.color.range) + "}";
-  j += ",\"dynamicRange\":" + JsonString(r.dynamicRange);
+  j += ",\"dynamicRange\":" + so::SoJsonString(r.dynamicRange);
   j += ",\"bitDepth\":" + std::to_string(r.bitDepth);
-  j += ",\"dolbyVision\":" + JsonString(r.dolbyVision);
+  j += ",\"dolbyVision\":" + so::SoJsonString(r.dolbyVision);
   if (r.hdr.hasMastering) {
     j += ",\"masteringDisplay\":{\"maxLuminance\":" + std::to_string(r.hdr.maxLuminance) +
          ",\"minLuminance\":" + std::to_string(r.hdr.minLuminance) + "}";

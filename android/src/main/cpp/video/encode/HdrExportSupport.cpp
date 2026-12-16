@@ -1,3 +1,4 @@
+#include "../../common/SoJsonEscape.h"
 #include "encode/HdrExportSupport.h"
 
 #include <algorithm>
@@ -7,25 +8,6 @@
 
 namespace sherpa_onnx {
 namespace video {
-
-namespace {
-
-std::string Escape(const std::string& s) {
-  std::string o;
-  for (char c : s) {
-    if (c == '"' || c == '\\') {
-      o += '\\';
-      o += c;
-    } else if (static_cast<unsigned char>(c) < 0x20) {
-      o += ' ';
-    } else {
-      o += c;
-    }
-  }
-  return o;
-}
-
-}  // namespace
 
 HdrExportSupport QueryHdrExportSupport(const std::vector<codec::Provider>& providers,
                                        const std::function<bool(const std::string&)>& canOpenMain10,
@@ -102,8 +84,8 @@ std::string HdrExportSupportToJson(const HdrExportSupport& s) {
   return std::string("{\"hlg\":") + (s.hlg ? "true" : "false") +
          ",\"pq\":" + (s.pq ? "true" : "false") +
          ",\"dolbyVision\":" + (s.dolbyVision ? "true" : "false") + ",\"hlgEncoder\":\"" +
-         Escape(s.hlgEncoder) + "\",\"pqEncoder\":\"" + Escape(s.pqEncoder) +
-         "\",\"reason\":\"" + Escape(s.reason) + "\"}";
+         so::SoJsonEscape(s.hlgEncoder) + "\",\"pqEncoder\":\"" + so::SoJsonEscape(s.pqEncoder) +
+         "\",\"reason\":\"" + so::SoJsonEscape(s.reason) + "\"}";
 }
 
 }  // namespace video

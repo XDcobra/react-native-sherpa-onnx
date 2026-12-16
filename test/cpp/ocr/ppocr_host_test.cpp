@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -23,6 +24,9 @@
 #include "OcrFactory.h"
 #include "OcrInstruction.h"
 #include "OcrTypes.h"
+#include "doctr/DoctrDbPostprocess.h"
+#include "nemotron_parse/NemotronParseTokenizer.h"
+#include "paddleocr_vl/PaddleocrVlTokenizer.h"
 #include "ocr_test_image.h"
 #include "ppocr/PpocrCtcDecoder.h"
 #include "ppocr/PpocrDbPostprocess.h"
@@ -140,6 +144,60 @@ bool PackLooksValid(const std::string& dir) {
 // ---------------------------------------------------------------------------
 // A — always (no pack)
 // ---------------------------------------------------------------------------
+
+TEST(OcrDbPostprocessGolden, ScoresAndCoordinatesAreBitExact) {
+  constexpr int h = 13;
+  constexpr int w = 17;
+  float probabilities[h * w] = {};
+  float logits[h * w];
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const int i = y * w + x;
+      if ((y >= 2 && y <= 4 && x >= 12 && x <= 15) ||
+          (y >= 8 && y <= 10 && x >= 1 && x <= 4)) {
+        probabilities[i] = x % 2 ? .5f : 1.f;
+      }
+      logits[i] = probabilities[i] == 0.f ? -1000.f : x % 2 ? 0.f : 1000.f;
+    }
+  }
+
+  const float ppocrQuads[][8] = {
+      {0x1.bffffep+4f, 0, 48, 0, 48, 0x1.40d20ep+4f, 0x1.bffffep+4f, 0x1.40d20ep+4f},
+      {0, 0x1.2df2ep+4f, 0x1.0ffffep+4f, 0x1.2df2ep+4f, 0x1.0ffffep+4f, 0x1.4a41a6p+5f,
+       0, 0x1.4a41a6p+5f},
+  };
+  const float doctrQuads[][8] = {
+      {28, 0, 48, 0, 48, 0x1.40d20cp+4f, 28, 0x1.40d20cp+4f},
+      {0, 0x1.2df2ep+4f, 17, 0x1.2df2ep+4f, 17, 0x1.4a41a4p+5f, 0, 0x1.4a41a4p+5f},
+  };
+  const auto check = [](const auto& boxes, const float (&quads)[2][8]) {
+    ASSERT_EQ(boxes.size(), 2u);
+    constexpr float score = 0x1.ccccccp-2f;
+    for (size_t i = 0; i < boxes.size(); ++i) {
+      EXPECT_EQ(std::memcmp(boxes[i].quad, quads[i], sizeof(quads[i])), 0) << i;
+      EXPECT_EQ(std::memcmp(&boxes[i].score, &score, sizeof(score)), 0) << i;
+    }
+  };
+  ScaleParam scale;
+  scale.src_w = 51;
+  scale.src_h = 46;
+  scale.ratio_w = static_cast<float>(w) / scale.src_w;
+  scale.ratio_h = static_cast<float>(h) / scale.src_h;
+  check(DbPostprocess(probabilities, h, w, scale, .25f, .1f, 1.5f), ppocrQuads);
+  check(doctr::DoctrDbPostprocess(logits, h, w, 51, 46, .25f, .1f, 1.5f), doctrQuads);
+}
+
+TEST(OcrBpeTokenizer, EscapedSurrogatesMatchAndDecodeAsOneCodePoint) {
+  const auto fixture = RepoRelativeFixture("ocr/tokenizer-surrogates.json");
+  const auto check = [](const auto& tokenizer) {
+    EXPECT_EQ(tokenizer.TokenId("😀"), 1);
+    EXPECT_EQ(tokenizer.Encode("a😀a"), (std::vector<int32_t>{0, 1, 0}));
+    EXPECT_EQ(tokenizer.Decode({1}), "😀");
+    EXPECT_TRUE(tokenizer.Decode({2}).empty());
+  };
+  check(nemotron_parse::NemotronParseTokenizer::Load(fixture));
+  check(paddleocr_vl::PaddleocrVlTokenizer::Load(fixture));
+}
 
 TEST(OcrFactory, PpocrAndAutoCreate) {
   auto a = CreateOcrBackend("ppocr");

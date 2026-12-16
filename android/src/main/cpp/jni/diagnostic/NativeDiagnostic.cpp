@@ -1,3 +1,4 @@
+#include "../../common/SoJsonEscape.h"
 #include "NativeDiagnostic.h"
 #include "common/Utf8.h"
 
@@ -231,30 +232,6 @@ DiagnosticSnapshot GetSnapshotWithLockMode(bool tryNoWait) {
 
 DiagnosticSnapshot GetSnapshot() { return GetSnapshotWithLockMode(false); }
 
-namespace {
-
-void AppendJsonEscaped(std::string& out, const char* value) {
-  if (!value) {
-    return;
-  }
-  constexpr char hex[] = "0123456789abcdef";
-  const std::string_view text(value);
-  for (size_t i = 0; i < text.size();) {
-    // OS thread names and filesystem bytes may already be malformed.
-    const char32_t c = sherpaonnx::Utf8DecodeLenient(text, i);
-    if (c < 0x20) {
-      out += "\\u00";
-      out += hex[c >> 4];
-      out += hex[c & 15];
-    } else {
-      if (c == '\\' || c == '"') out += '\\';
-      sherpaonnx::Utf8Append(out, c);
-    }
-  }
-}
-
-} // namespace
-
 std::string GetSnapshotJson() {
   const DiagnosticSnapshot snap = GetSnapshot();
   std::string json = "{\"enabled\":";
@@ -276,13 +253,13 @@ std::string GetSnapshotJson() {
         static_cast<unsigned long long>(e.monotonicMs),
         e.tid);
     json += head;
-    AppendJsonEscaped(json, e.threadName);
+    so::AppendSoJsonEscape(json, e.threadName, so::JsonUtf8::ReplaceInvalidByte);
     json += "\",\"domain\":\"";
-    AppendJsonEscaped(json, e.domain);
+    so::AppendSoJsonEscape(json, e.domain, so::JsonUtf8::ReplaceInvalidByte);
     json += "\",\"phase\":\"";
-    AppendJsonEscaped(json, e.phase);
+    so::AppendSoJsonEscape(json, e.phase, so::JsonUtf8::ReplaceInvalidByte);
     json += "\",\"detail\":\"";
-    AppendJsonEscaped(json, e.detail);
+    so::AppendSoJsonEscape(json, e.detail, so::JsonUtf8::ReplaceInvalidByte);
     json += "\"}";
   }
   json += "]}";

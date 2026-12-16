@@ -244,7 +244,6 @@ std::optional<Policy> ParsePolicy(const std::string& s);
 std::optional<ResourceClass> ParseResourceJs(const std::string& s);
 ResourceClass ResourceFor(const Request& req, Tier tier);
 const char* ErrorCodeFor(const Request& req, Reason reason, Tier attempted);
-std::string EscapeJson(const std::string& s);
 std::string DecisionToJson(const Decision& d);
 /**
  * What an `os-too-old` provider needs: `h264 encode needs iOS 17.4` (`a newer

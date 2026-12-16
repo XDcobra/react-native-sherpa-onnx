@@ -24,7 +24,6 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
-#include <vector>
 
 static NSString *const kPAMicErrBufferNotFound = @"AUDIO_BUFFER_NOT_FOUND";
 static NSString *const kPAMicErrBufferInvalidated = @"AUDIO_BUFFER_INVALIDATED";
@@ -81,29 +80,6 @@ static BOOL pa_mic_start_status_is_retryable(OSStatus status) {
     default:
       return NO;
   }
-}
-
-static std::vector<int16_t> pa_mic_resample_int16(
-  const int16_t *input,
-  size_t inputSize,
-  int fromRate,
-  int toRate
-) {
-  if (fromRate == toRate) return std::vector<int16_t>(input, input + inputSize);
-  double ratio = (double)fromRate / (double)toRate;
-  size_t outLen = (size_t)round((double)inputSize / ratio);
-  std::vector<int16_t> result(outLen);
-  for (size_t i = 0; i < outLen; i++) {
-    double srcIdx = i * ratio;
-    size_t idx0 = std::min((size_t)srcIdx, inputSize - 1);
-    size_t idx1 = std::min(idx0 + 1, inputSize - 1);
-    float frac = (float)(srcIdx - idx0);
-    int v = (int)((int)input[idx0] + ((int)input[idx1] - (int)input[idx0]) * frac);
-    if (v < -32768) v = -32768;
-    if (v > 32767) v = 32767;
-    result[i] = (int16_t)v;
-  }
-  return result;
 }
 
 // Prefer 16 kHz first so capture often matches live SR (skip resample).
@@ -247,40 +223,31 @@ static void paMicAQInputCallback(
 
   const int16_t *rawSamples = (const int16_t *)inBuffer->mAudioData;
   NSUInteger rawCount = byteSize / sizeof(int16_t);
-  int targetRate = liveEntry->sampleRate;
-
-  std::vector<int16_t> resampledBuf;
-  const int16_t *samples16 = rawSamples;
-  size_t count16 = rawCount;
-  if ((int)g_pa_mic_capture_rate != targetRate) {
-    resampledBuf = pa_mic_resample_int16(rawSamples, rawCount, (int)g_pa_mic_capture_rate, targetRate);
-    samples16 = resampledBuf.data();
-    count16 = resampledBuf.size();
-  }
-
-  // Chunked Accelerate int16→f32 convert (keep Mic ingress origin).
-  // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (D-I1).
-  constexpr size_t kChunk = 4096;
-  std::array<float, kChunk> converted{};
-  const float scale = 1.0f / 32768.0f;
-  size_t offset = 0;
-  while (offset < count16) {
-    const size_t n = std::min(kChunk, count16 - offset);
-    vDSP_vflt16(samples16 + offset, 1, converted.data(), 1, n);
-    vDSP_vsmul(converted.data(), 1, &scale, converted.data(), 1, n);
-    auto appendResult = liveEntry->tryAppendSamples(
-      converted.data(),
-      n,
-      targetRate,
-      PaLiveAppendOrigin::ingress(PaLiveIngressSource::Mic)
-    );
-    // Finalized, or released / moved while the mic held it (the entry takes no more samples
-    // then, as on Android): the capture stops feeding it.
-    if (appendResult == PaLiveEntry::AppendResult::BUFFER_FINALIZED) {
-      g_pa_mic_aq_running = false;
+  const int captureRate = static_cast<int>(g_pa_mic_capture_rate);
+  const auto origin = PaLiveAppendOrigin::ingress(PaLiveIngressSource::Mic);
+  if (captureRate != liveEntry->sampleRate) {
+    if (liveEntry->tryAppendForeignInt16(rawSamples, rawCount, captureRate, origin) ==
+        PaLiveEntry::AppendResult::BUFFER_FINALIZED) {
+      g_pa_mic_aq_running = NO;
       return;
     }
-    offset += n;
+  } else {
+    // Keep the Accelerate int16→f32 path when capture and live rates match.
+    // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (D-I1).
+    constexpr size_t kChunk = 4096;
+    std::array<float, kChunk> converted{};
+    const float scale = 1.0f / 32768.0f;
+    for (size_t offset = 0; offset < rawCount;) {
+      const size_t n = std::min(kChunk, rawCount - offset);
+      vDSP_vflt16(rawSamples + offset, 1, converted.data(), 1, n);
+      vDSP_vsmul(converted.data(), 1, &scale, converted.data(), 1, n);
+      if (liveEntry->tryAppendSamples(converted.data(), n, captureRate, origin) ==
+          PaLiveEntry::AppendResult::BUFFER_FINALIZED) {
+        g_pa_mic_aq_running = NO;
+        return;
+      }
+      offset += n;
+    }
   }
 
   AudioQueueEnqueueBuffer(inAQ, inBuffer, 0, NULL);
@@ -303,8 +270,8 @@ static void paMicIsRunningListener(void *inUserData, AudioQueueRef inAQ, AudioQu
 
 // Creates the queue and buffers for the live entry and starts it. At most two attempts: after
 // a transient session status the session is re-activated and the whole queue is built again.
-// The queue always delivers 16-bit mono at the capture rate; the callback resamples to the
-// live buffer's rate with no state kept between callbacks, so a rebuild needs no resampler reset.
+// The queue delivers 16-bit mono at the capture rate. The entry retains the resampler
+// phase across callbacks and starts a new phase if the capture rate changes.
 // Returns nil on success, else a failure text (the queue is disposed again).
 static NSString *pa_mic_build_and_start_queue(void) {
   AudioStreamBasicDescription fmt;

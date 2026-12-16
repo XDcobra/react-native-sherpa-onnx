@@ -1,6 +1,5 @@
 /**
  * Parse ocr_manifest.json for granite-docling / doc_vlm packs.
- * Hand-rolled JSON (no external dependency), same style as DoctrManifest.
  */
 #pragma once
 

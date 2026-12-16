@@ -1,24 +1,16 @@
 #pragma once
 
-#include "../../livePipeline/SoOutputState.h"
-#include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
-#include "PaLiveEntry.h"
+#include "../../livePipeline/SoStreamingWorker.h"
 #include "init/SoEngineRegistry.h"
 #include "sherpa-onnx-streaming-diarization-wrapper.h"
 
-#include <atomic>
-#include <condition_variable>
 #include <cstdint>
-#include <deque>
 #include <functional>
-#include <future>
 #include <memory>
-#include <mutex>
 #include <string>
-#include <thread>
 #include <unordered_map>
 
-class DiarizationStreamingPipelineWorker : public StreamingPipelineWorker {
+class DiarizationStreamingPipelineWorker : public SoAudioStreamingWorker {
 public:
   struct Config {
     int sampleRate = 16000;
@@ -46,62 +38,23 @@ public:
       Config config,
       EventEmitter emitEvent);
 
-  ~DiarizationStreamingPipelineWorker() override;
-
-  void start() override;
-  void stop() override;
-  std::future<void> flush() override;
-  std::future<void> reset() override;
-  StreamingPipelineStatus getStatus() override;
-  void release() override;
-
 private:
-  void runLoop();
-  void processChunk(const std::vector<float> &chunk);
-  void flushInternal();
+  void started() override;
+  void processChunk(const std::vector<float> &chunk) override;
+  void flushEngine(bool) override;
+  void resetEngine() override { wrapper_->reset(); }
+  void completed() override;
+  void failed(const StreamingPipelineStatus &status) override;
+  void releaseEngine() override;
   void handleSegments(const std::vector<sherpaonnx::StreamingDiarizationSegmentDto> &segments);
-  void processCommands();
-  void drainRemainingCommands();
 
   void emit(const std::string &type,
             const std::unordered_map<std::string, double> &numeric = {},
             const std::unordered_map<std::string, std::string> &text = {},
             const std::unordered_map<std::string, bool> &boolean = {});
 
-  struct Cmd {
-    enum Type { FLUSH, RESET };
-    Type type;
-    std::promise<void> done;
-  };
-
   sherpaonnx::SoEngineLease<sherpaonnx::StreamingDiarizationWrapper> wrapper_;
   std::string instanceId_;
-  std::shared_ptr<PaLiveEntry> inputEntry_;
   Config config_;
   EventEmitter emitEvent_;
-
-  std::thread workerThread_;
-  std::mutex stopMutex_;
-  int cursorId_ = -1;
-  int appendListenerToken_ = -1;
-
-  std::mutex waitMutex_;
-  std::condition_variable cv_;
-
-  std::mutex cmdMutex_;
-  std::deque<std::unique_ptr<Cmd>> cmdQueue_;
-
-  std::mutex statusMutex_;
-  int64_t chunksProcessed_ = 0;
-  int64_t unitsRead_ = 0;
-  int64_t unitsWritten_ = 0;
-  int64_t segmentCount_ = 0;
-  std::string error_;
-  std::string errorCode_;
-  StreamingPipelineErrorBuffer errorBuffer_;
-
-  /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
-  std::atomic<bool> outputFinalized_{false};
-  /** The segment output, looked at after a refused write (so_output_refusal). */
-  SoLiveOutputs outputs_;
 };

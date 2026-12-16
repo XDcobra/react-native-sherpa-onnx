@@ -345,6 +345,8 @@ await pipeline.completed;
 
 NeMo Sortformer supports dynamic sequence lengths. Configure `chunkLen`, `rightContext`, and `fifoLen` to trade off latency vs accuracy — or pass a pack-defined `latencyPreset` when `metadata.json` ships a `latency_presets` map (Nemotron-3).
 
+Sortformer reads geometry from top-level fields in valid `metadata.json`. A requested preset can override geometry from its entry in `latency_presets`.
+
 | Profile | `chunkLen` | `rightContext` | `fifoLen` | Latency | Stride (Update Rate) | Use Case |
 | --- | --- | --- | --- | --- | --- | --- |
 | **High Latency (pack / SDK default)** | `124` | `1` | `124` | **10.00s** | **9.92s** (~1 update / 10s) | Pre-recorded file ingestion & maximum DER accuracy |

@@ -1,5 +1,7 @@
 package com.sherpaonnx.audio.pipeline
 
+import com.sherpaonnx.audio.TimeConv
+
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -14,10 +16,8 @@ class LiveEntry(
   val sampleRate: Int,
   val channelCount: Int = 1,
   windowSeconds: Double = 8.0,
-  persistence: PersistenceConfig? = null,
   appendEventConfig: LiveAppendEventConfig = LiveAppendEventConfig(),
   onFramesAppended: ((LiveFramesAppendedEvent) -> Unit)? = null,
-  isTemporarySpool: Boolean = false,
 ) {
   enum class AppendResult {
     APPENDED,
@@ -32,11 +32,6 @@ class LiveEntry(
   private val windowCapacity: Int =
     (windowSeconds * sampleRate).toInt().coerceAtLeast(sampleRate)
 
-  @Suppress("UNUSED_PARAMETER")
-  private val persistenceUnused = persistence
-
-  var isTemporarySpool: Boolean = isTemporarySpool
-    private set
   @Volatile
   private var appendEventsEnabled: Boolean = appendEventConfig.enabled
 
@@ -91,7 +86,7 @@ class LiveEntry(
     map.putDouble("numSamples", inWindow.toDouble())
     map.putDouble(
       "durationUs",
-      if (sampleRate > 0) (inWindow * 1_000_000L / sampleRate).toDouble() else 0.0,
+      TimeConv.framesToUs(inWindow, sampleRate).toDouble(),
     )
     map.putDouble("totalSamplesWritten", totalSamplesWritten.toDouble())
     map.putDouble("ringEvictedSamples", AudioBufferNative.nativeLiveRingEvictedSamples(bufferId).coerceAtLeast(0).toDouble())
@@ -151,10 +146,15 @@ class LiveEntry(
     samples: ShortArray,
     inputSampleRate: Int = sampleRate,
     origin: LiveAppendOrigin = LiveAppendOrigin.Ingress(LiveAudioIngressSource.APPEND),
+    sampleCount: Int = samples.size,
   ): AppendResult {
     if (state != State.RECORDING) return AppendResult.BUFFER_FINALIZED
-    if (samples.isEmpty()) return AppendResult.APPENDED
-    val packed = AudioBufferNative.nativeAppendInt16SamplesToLive(bufferId, samples, inputSampleRate)
+    require(sampleCount in 0..samples.size) { "sampleCount must be within the PCM array" }
+    if (sampleCount == 0) return AppendResult.APPENDED
+    val fromMic = origin is LiveAppendOrigin.Ingress && origin.source == LiveAudioIngressSource.MIC
+    val packed = AudioBufferNative.nativeAppendInt16SamplesToLive(
+      bufferId, samples, sampleCount, inputSampleRate, fromMic,
+    )
     dispatchCountedAppend(packed, origin)
     return appendResult(packed)
   }
@@ -177,10 +177,9 @@ class LiveEntry(
     check(result == AppendResult.APPENDED) { "Cannot append to finalized LiveBuffer" }
   }
 
-  fun enableSpool(config: PersistenceConfig, temporary: Boolean = false) {
+  fun enableSpool(path: String, temporary: Boolean = false) {
     check(state != State.FINISHED) { "Cannot enable spool on finalized buffer" }
-    AudioBufferNative.nativeEnableSpool(bufferId, config.filePath, temporary)
-    isTemporarySpool = temporary
+    AudioBufferNative.nativeEnableSpool(bufferId, path, temporary)
   }
 
   /**

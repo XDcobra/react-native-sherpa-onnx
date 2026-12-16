@@ -1,7 +1,7 @@
 /**
  * Sample/frame <-> microsecond helpers. Samples/frames -> µs floors to whole µs.
  * The shared vectors are in test/fixtures/audiobuffer/frames-to-us.json.
- * µs -> frames rounds to the nearest frame.
+ * µs -> frames uses a ceiling to recover floored frame timestamps.
  */
 
 /** Whole µs of a sample position (floor). 0 for a non-positive rate. */
@@ -14,9 +14,10 @@ export function framesToUs(frames: number, sampleRate: number): number {
   return samplesToUs(frames, sampleRate);
 }
 
-/** Nearest frame of a µs position. */
+/** First frame at or after a µs position, with a tolerance for floating-point error. */
 export function usToFrames(us: number, sampleRate: number): number {
-  return Math.round((us * sampleRate) / 1_000_000);
+  if (!Number.isFinite(us) || us <= 0 || !(sampleRate > 0)) return 0;
+  return Math.max(0, Math.ceil((us * sampleRate) / 1_000_000 - 1e-9));
 }
 
 /** The fields {@link spanDurationUs} reads from a segment. */

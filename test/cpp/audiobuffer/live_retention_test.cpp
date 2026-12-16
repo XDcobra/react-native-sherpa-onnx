@@ -5,6 +5,7 @@
  * a spool turned on mid-session and a temporary spool keep their bookkeeping.
  */
 #include "AudioRegistry.h"
+#include "PaLiveRetention.h"
 #include "PaResample.h"
 
 #include <gtest/gtest.h>
@@ -93,6 +94,51 @@ std::vector<float> ReadSpoolSamples(const std::string &path) {
 }
 
 }  // namespace
+
+TEST_F(LiveRetentionFixture, ResolvesPathOwnershipAndCaps) {
+  const auto directory = cacheDir_.string();
+  const auto path = (cacheDir_ / "caller.wav").string();
+  PaLiveSpoolOptions spool;
+  for (const char *mode : {"auto", "session"}) {
+    ASSERT_EQ(ResolveLiveRetention(mode, "", 0, "", 0, false, directory, &spool), nullptr);
+    EXPECT_EQ(fs::path(spool.path).parent_path(), cacheDir_);
+    EXPECT_TRUE(spool.temporary);
+    EXPECT_EQ(spool.maxSeconds, 0);
+    ASSERT_EQ(ResolveLiveRetention(mode, path, 0, "", 0, true, directory, &spool), nullptr);
+    EXPECT_EQ(spool.path, path);
+    EXPECT_FALSE(spool.temporary);
+  }
+  for (bool owned : {false, true}) {
+    ASSERT_EQ(ResolveLiveRetention("path", path, 0, "maxDuration", 500, owned, "", &spool), nullptr);
+    EXPECT_EQ(spool.path, path);
+    EXPECT_EQ(spool.temporary, owned);
+    EXPECT_EQ(spool.maxSeconds, 0.5);
+  }
+  ASSERT_EQ(ResolveLiveRetention("maxDuration", path, 500, "", 0, false, "", &spool), nullptr);
+  EXPECT_EQ(spool.maxSeconds, 0.5);
+  EXPECT_FALSE(spool.temporary);
+  EXPECT_NE(ResolveLiveRetention("maxDuration", path, 0, "", 0, false, "", &spool), nullptr);
+  ASSERT_EQ(ResolveLiveRetention("maxDuration", path, std::numeric_limits<double>::denorm_min(),
+                                 "", 0, false, "", &spool), nullptr);
+  EXPECT_GT(spool.maxSeconds, 0);
+  EXPECT_NE(ResolveLiveRetention("path", "", 0, "", 0, false, directory, &spool), nullptr);
+  ASSERT_EQ(ResolveLiveRetention("none", path, 0, "", 0, false, "", &spool), nullptr);
+  EXPECT_TRUE(spool.path.empty());
+}
+
+TEST_F(LiveRetentionFixture, HugeFiniteCapKeepsAllAudio) {
+  const auto path = (cacheDir_ / "uncut.wav").string();
+  PaLiveSpoolOptions spool;
+  ASSERT_EQ(ResolveLiveRetention("maxDuration", path, std::numeric_limits<double>::max(),
+                                 "", 0, false, "", &spool), nullptr);
+  std::string id, code, message;
+  ASSERT_TRUE(pa_create_live(16000, 1, 1.0, spool, false, 0, &id, &code, &message)) << message;
+  int64_t next = 0;
+  AppendRamp(id, &next, 2);
+  ASSERT_TRUE(pa_finalize_live(id, &code, &message)) << message;
+  EXPECT_EQ(ReadSpoolSamples(path).size(), 32000u);
+  EXPECT_TRUE(pa_release_buffer(id));
+}
 
 TEST_F(LiveRetentionFixture, MaxSecondsKeepsTheNewestSecondsOnDisk) {
   const std::string spoolPath = (cacheDir_ / "live_spool_capped.wav").string();

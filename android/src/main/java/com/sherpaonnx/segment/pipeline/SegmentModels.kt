@@ -1,5 +1,7 @@
 package com.sherpaonnx.segment.pipeline
 
+import com.sherpaonnx.audio.TimeConv
+
 data class SegmentRecord(
   val id: String,
   val kind: String,
@@ -13,10 +15,7 @@ data class SegmentRecord(
   val payloadJson: String? = null,
 ) {
   companion object {
-    /** Frames at [sampleRate] -> whole µs (rounded), as the native segment registry. */
-    fun framesToUs(frames: Long, sampleRate: Int): Long {
-      if (sampleRate <= 0 || frames <= 0L) return 0L
-      return (frames * 1_000_000L + sampleRate / 2) / sampleRate
-    }
+    /** Frames at [sampleRate] -> whole µs (floor), as the native segment registry. */
+    fun framesToUs(frames: Long, sampleRate: Int): Long = TimeConv.framesToUs(frames, sampleRate)
   }
 }

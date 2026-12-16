@@ -1,6 +1,6 @@
 /**
  * Parse ocr_manifest.json for OnnxTR / doctr model packs.
- * Hand-rolled JSON (no external dependency) — parses family, det/rec shapes,
+ * Parses family, det/rec shapes,
  * mean/std, and the rec vocab UTF-8 string into per-codepoint entries.
  */
 #pragma once

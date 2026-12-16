@@ -1,3 +1,4 @@
+#include "../../common/SoJsonEscape.h"
 #include "preview/PreviewPlayer.h"
 
 #include "VideoLog.h"
@@ -51,39 +52,6 @@ void CloseHeld(std::shared_ptr<IVideoRenderer>& slot) {
 }
 
 /** `s` as the body of a JSON string. */
-std::string JsonEscape(const std::string& s) {
-  std::string o;
-  o.reserve(s.size());
-  for (const char c : s) {
-    switch (c) {
-      case '"':
-        o += "\\\"";
-        break;
-      case '\\':
-        o += "\\\\";
-        break;
-      case '\n':
-        o += "\\n";
-        break;
-      case '\r':
-        o += "\\r";
-        break;
-      case '\t':
-        o += "\\t";
-        break;
-      default:
-        if (static_cast<unsigned char>(c) < 0x20) {
-          char buf[8];
-          std::snprintf(buf, sizeof buf, "\\u%04x", static_cast<unsigned>(c));
-          o += buf;
-        } else {
-          o += c;
-        }
-    }
-  }
-  return o;
-}
-
 /** The documented `audioUnavailable.reason` of an audio failure code. */
 const char* AudioUnavailableReason(const std::string& code) {
   if (code == kErrNoAudioTrack) return "absent";
@@ -127,12 +95,12 @@ std::string AudioStatusJson(const PreviewPlayer& p, const VideoBufferInfo& info)
     // audioUnavailable event said.
     return "{\"status\":\"unavailable\",\"reason\":\"" +
            std::string(AudioUnavailableReason(p.audioFailure())) +
-           "\",\"code\":\"" + JsonEscape(p.audioFailure()) +
-           "\",\"codec\":\"" + JsonEscape(codec) + "\"}";
+           "\",\"code\":\"" + so::SoJsonEscape(p.audioFailure()) +
+           "\",\"codec\":\"" + so::SoJsonEscape(codec) + "\"}";
   }
   if (!p.audioInterruption().empty()) {
     return "{\"status\":\"interrupted\",\"reason\":\"" +
-           JsonEscape(p.audioInterruption()) + "\"}";
+           so::SoJsonEscape(p.audioInterruption()) + "\"}";
   }
   const char* st = p.muted() ? "muted" : "playing";
   std::ostringstream o;
@@ -550,7 +518,7 @@ void PreviewPlayer::AudioInterrupted(const std::string& reason) {
   // A preview whose sound is gone (off, absent, failed) has nothing to lose.
   if (!state_.audioPlayable) return;
   const std::string why = reason.empty() ? "focusLoss" : reason;
-  Emit("audioInterrupted", "{\"reason\":\"" + JsonEscape(why) + "\"}");
+  Emit("audioInterrupted", "{\"reason\":\"" + so::SoJsonEscape(why) + "\"}");
   if (state_.state == PreviewState::Playing ||
       state_.state == PreviewState::Buffering ||
       state_.state == PreviewState::Seeking) {
@@ -725,7 +693,7 @@ std::string Num(double v) {
 }
 
 std::string ErrorJson(const char* code, const std::string& message) {
-  return std::string("{\"errorCode\":\"") + code + "\",\"message\":\"" + JsonEscape(message) +
+  return std::string("{\"errorCode\":\"") + code + "\",\"message\":\"" + so::SoJsonEscape(message) +
          "\"}";
 }
 
@@ -755,11 +723,11 @@ std::string PreviewPlayer::RendererJson() const {
       << ",\"framesDropped\":" << r.dropped << ",\"prerollSkipped\":" << r.prerollSkipped
       << ",\"gpuMsPerFrame\":" << Num(r.gpuMsPerFrame)
       << ",\"renderMsPerFrame\":" << Num(r.renderMsPerFrame)
-      << ",\"bindMsPerFrame\":" << Num(r.bindMsPerFrame) << ",\"gpu\":\"" << JsonEscape(r.gpu)
+      << ",\"bindMsPerFrame\":" << Num(r.bindMsPerFrame) << ",\"gpu\":\"" << so::SoJsonEscape(r.gpu)
       << "\",\"decoders\":[";
     if (!r.decoder.empty()) {
-      o << "{\"provider\":\"" << JsonEscape(r.decoder) << "\",\"path\":\""
-        << JsonEscape(r.decodePath) << "\",\"source\":0}";
+      o << "{\"provider\":\"" << so::SoJsonEscape(r.decoder) << "\",\"path\":\""
+        << so::SoJsonEscape(r.decodePath) << "\",\"source\":0}";
     }
     // E24: the further sources' decoders, `k:provider/path/tier;…`.
     std::istringstream layers(r.sourceDecoders);
@@ -769,9 +737,9 @@ std::string PreviewPlayer::RendererJson() const {
       const size_t slash1 = item.find('/', colon == std::string::npos ? 0 : colon);
       const size_t slash2 = slash1 == std::string::npos ? std::string::npos : item.find('/', slash1 + 1);
       if (colon == std::string::npos || slash2 == std::string::npos) continue;
-      o << ",{\"provider\":\"" << JsonEscape(item.substr(colon + 1, slash1 - colon - 1))
-        << "\",\"path\":\"" << JsonEscape(item.substr(slash1 + 1, slash2 - slash1 - 1))
-        << "\",\"tier\":\"" << JsonEscape(item.substr(slash2 + 1)) << "\",\"source\":"
+      o << ",{\"provider\":\"" << so::SoJsonEscape(item.substr(colon + 1, slash1 - colon - 1))
+        << "\",\"path\":\"" << so::SoJsonEscape(item.substr(slash1 + 1, slash2 - slash1 - 1))
+        << "\",\"tier\":\"" << so::SoJsonEscape(item.substr(slash2 + 1)) << "\",\"source\":"
         << item.substr(0, colon) << "}";
     }
     o << "],\"canvas\":{\"width\":" << r.canvasWidth << ",\"height\":" << r.canvasHeight
@@ -779,8 +747,8 @@ std::string PreviewPlayer::RendererJson() const {
       << "},\"fellBack\":" << (r.fellBack ? "true" : "false");
     // E25: what this renderer was built to show (SDR, or HDR on an HDR display), and why.
     o << ",\"dynamicRange\":\"" << r.dynamicRange << "\",\"dynamicRangeReason\":\""
-      << JsonEscape(r.dynamicRangeReason) << "\"";
-    if (!r.openError.empty()) o << ",\"error\":\"" << JsonEscape(r.openError) << "\"";
+      << so::SoJsonEscape(r.dynamicRangeReason) << "\"";
+    if (!r.openError.empty()) o << ",\"error\":\"" << so::SoJsonEscape(r.openError) << "\"";
     o << "}";
     return o.str();
   }
@@ -800,7 +768,7 @@ std::string PreviewPlayer::RendererJson() const {
     << ",\"prerollSkipped\":0,\"gpuMsPerFrame\":null,\"renderMsPerFrame\":null,"
        "\"bindMsPerFrame\":null,\"gpu\":null,\"decoders\":[";
   if (!provider.empty()) {
-    o << "{\"provider\":\"" << JsonEscape(provider) << "\",\"path\":\"" << path << "\"}";
+    o << "{\"provider\":\"" << so::SoJsonEscape(provider) << "\",\"path\":\"" << so::SoJsonEscape(path) << "\"}";
   }
   o << "],\"canvas\":null,\"view\":null,\"fellBack\":" << (fellBack ? "true" : "false")
     << ",\"dynamicRange\":\"sdr\",\"dynamicRangeReason\":\"platform renderer\"}";
@@ -1314,8 +1282,8 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         const std::string code =
             e.code.empty() ? std::string(kErrPreviewRenderFailed) : e.code;
         std::ostringstream j;
-        j << "{\"code\":\"" << JsonEscape(code) << "\",\"message\":\""
-          << JsonEscape(e.message) << "\"}";
+        j << "{\"code\":\"" << so::SoJsonEscape(code) << "\",\"message\":\""
+          << so::SoJsonEscape(e.message) << "\"}";
         Emit("error", j.str());
         // A seek command that was running will not end any more.
         FailSeeks(Status::Fail(code.c_str(), e.message.empty() ? code : e.message));
@@ -1328,14 +1296,14 @@ void PreviewPlayer::ExecuteEffects(const std::vector<PreviewEffect>& fx) {
         if (entry_ && entry_->audioTrack()) {
           const AudioTrackInfo* a = entry_->audioTrack();
           codec = "\"" +
-                  JsonEscape(a->codecName.empty() ? AudioCodecName(a->codec)
+                  so::SoJsonEscape(a->codecName.empty() ? AudioCodecName(a->codec)
                                                   : a->codecName) +
                   "\"";
         }
         std::ostringstream j;
         j << "{\"reason\":\"" << AudioUnavailableReason(code) << "\",\"code\":\""
-          << JsonEscape(code) << "\",\"message\":\""
-          << JsonEscape(e.message.empty() ? code : e.message)
+          << so::SoJsonEscape(code) << "\",\"message\":\""
+          << so::SoJsonEscape(e.message.empty() ? code : e.message)
           << "\",\"codec\":" << codec << ",\"atUs\":" << e.tUs
           << ",\"videoContinues\":true}";
         Emit("audioUnavailable", j.str());

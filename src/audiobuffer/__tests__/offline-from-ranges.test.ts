@@ -82,6 +82,23 @@ describe('createOfflineAudioBufferFromRanges', () => {
     });
   });
 
+  it('keeps one-frame segment times and ceils fractional boundaries', async () => {
+    audio.getPipelineAudioBufferInfo!.mockResolvedValueOnce({
+      kind: 'offlinePcmBuffer',
+      sampleRate: 16000,
+      channelCount: 1,
+      numSamples: 4,
+    });
+    await createOfflineAudioBufferFromRanges(SOURCE, [
+      { fromUs: 0, toUs: 62 },
+      { fromUs: 126, toUs: 250 },
+    ]);
+    expect(sliceCalls()).toEqual([
+      [0, 1],
+      [3, 1],
+    ]);
+  });
+
   it('clamps, sorts, merges and drops empty ranges', async () => {
     const result = await createOfflineAudioBufferFromRanges(SOURCE, [
       { fromUs: 30_000_000, toUs: 31_000_000 },

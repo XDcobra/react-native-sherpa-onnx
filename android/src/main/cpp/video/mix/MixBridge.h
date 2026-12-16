@@ -68,7 +68,6 @@ std::shared_ptr<preview::IPcmProvider> MakePreviewProvider(std::shared_ptr<Audio
 /** The mixer behind a provider made by `MakePreviewProvider` (null for another provider). */
 std::shared_ptr<AudioMixer> MixerOfProvider(const std::shared_ptr<preview::IPcmProvider>& p);
 
-std::string JsonEscape(const std::string& s);
 std::string ErrorJson(const std::string& code, const std::string& message);
 
 }  // namespace bridge

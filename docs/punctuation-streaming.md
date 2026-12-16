@@ -225,6 +225,8 @@ stop(): Promise<void>;
 
 **Contract:** after **`finalizeLiveTextBuffer`** on the live **input** text buffer, call **`pipeline.flush()`** so the worker can drain any tail segments and exit. Then **`pipeline.stop()`** and **`await pipeline.completed`**. Omitting **`flush()`** after a finished input leaves the worker running until **`stop()`**.
 
+On iOS, wait for **`flush()`** to resolve before calling **`stop()`** if you need all remaining text. A concurrent stop can end the flush between segments or skip a queued flush, and the flush promise still resolves.
+
 ```ts
 flush(): Promise<void>;
 ```

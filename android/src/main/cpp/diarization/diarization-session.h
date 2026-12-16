@@ -111,8 +111,6 @@ class DiarizationSession {
 
  private:
   ProcessResult FinishFromCache(const ProcessOptions& options);
-  std::vector<float> ResampleIfNeeded(const std::vector<float>& input,
-                                      int32_t src_rate, int32_t dst_rate) const;
 
   PyannoteSegmentationModel segmentation_;
   ::sherpaonnx::speaker_embedding::SpeakerEmbeddingRunner embedding_;

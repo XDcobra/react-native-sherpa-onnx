@@ -1,5 +1,6 @@
 #import "../../SherpaOnnx.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
+#include "common/SoJsonEscape.h"
 #include "SoLifecycleGuard.h"
 #include "SoValueObjC.h"
 #include "SlidJsValue.h"
@@ -380,7 +381,7 @@ void RejectLanguageCompute(RCTPromiseRejectBlock reject, const sherpaonnx::SlidC
 
         labels.push_back({span.startSample, span.endSample, span.durationUs, lang});
         SegRecord r = span;
-        r.payloadJson = std::string("{\"source\":\"languageId\",\"lang\":\"") + lang + "\"}";
+        r.payloadJson = "{\"source\":\"languageId\",\"lang\":" + so::SoJsonString(lang) + "}";
         records.push_back(std::move(r));
       }
 

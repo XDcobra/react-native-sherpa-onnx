@@ -1,3 +1,4 @@
+#include "../../../common/SoJson.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-catalog-metadata.h"
@@ -319,63 +320,6 @@ const PaddleocrVlGroup* SelectPaddleocrVlGroup(
     return SelectQuantizedGroup(groups, quantization);
 }
 
-size_t SkipJsonWs(const std::string& s, size_t pos) {
-    while (pos < s.size() &&
-           (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\n' || s[pos] == '\r')) {
-        ++pos;
-    }
-    return pos;
-}
-
-bool ParseJsonString(const std::string& s, size_t& pos, std::string& out) {
-    if (pos >= s.size() || s[pos] != '"') return false;
-    ++pos;
-    out.clear();
-    while (pos < s.size() && s[pos] != '"') {
-        if (s[pos] == '\\' && pos + 1 < s.size()) {
-            ++pos;
-            out.push_back(s[pos]);
-        } else {
-            out.push_back(s[pos]);
-        }
-        ++pos;
-    }
-    if (pos >= s.size() || s[pos] != '"') return false;
-    ++pos;
-    return true;
-}
-
-bool SkipJsonValue(const std::string& s, size_t& pos) {
-    pos = SkipJsonWs(s, pos);
-    if (pos >= s.size()) return false;
-    if (s[pos] == '"') {
-        std::string ignored;
-        return ParseJsonString(s, pos, ignored);
-    }
-    if (s[pos] == '{' || s[pos] == '[') {
-        int depth = 0;
-        do {
-            if (s[pos] == '"') {
-                std::string ignored;
-                if (!ParseJsonString(s, pos, ignored)) return false;
-                continue;
-            }
-            if (s[pos] == '{' || s[pos] == '[') {
-                ++depth;
-            } else if (s[pos] == '}' || s[pos] == ']') {
-                --depth;
-            }
-            ++pos;
-        } while (pos < s.size() && depth > 0);
-        return depth == 0;
-    }
-    while (pos < s.size() && s[pos] != ',' && s[pos] != '}' && s[pos] != ']' &&
-           s[pos] != ' ' && s[pos] != '\n' && s[pos] != '\r' && s[pos] != '\t') {
-        ++pos;
-    }
-    return true;
-}
-
 enum class ManifestFamilyStatus {
     kUnavailable,
     kKnown,
@@ -408,34 +352,11 @@ ManifestFamilyRead ReadManifestFamily(const std::string& manifestPath) {
         return out;
     }
 
-    size_t pos = SkipJsonWs(json, 0);
-    if (pos >= json.size() || json[pos] != '{') return out;
-    ++pos;
+    const auto parsed = so::ParseJson(json);
+    const auto* family = parsed.ok ? parsed.value.find("family") : nullptr;
+    if (!family || !family->isString()) return out;
 
-    bool sawFamily = false;
-    std::string family;
-    while (true) {
-        pos = SkipJsonWs(json, pos);
-        if (pos >= json.size() || json[pos] == '}') break;
-        std::string key;
-        if (!ParseJsonString(json, pos, key)) return out;
-        pos = SkipJsonWs(json, pos);
-        if (pos >= json.size() || json[pos] != ':') return out;
-        ++pos;
-        pos = SkipJsonWs(json, pos);
-        if (key == "family") {
-            if (pos >= json.size() || json[pos] != '"') return out;
-            if (!ParseJsonString(json, pos, family)) return out;
-            sawFamily = true;
-            break;
-        }
-        if (!SkipJsonValue(json, pos)) return out;
-        pos = SkipJsonWs(json, pos);
-        if (pos < json.size() && json[pos] == ',') ++pos;
-    }
-    if (!sawFamily) return out;
-
-    const auto kind = sherpaonnx::ParseOcrModelType(family);
+    const auto kind = sherpaonnx::ParseOcrModelType(family->string);
     if (kind == sherpaonnx::OcrModelKind::kUnknown) {
         out.status = ManifestFamilyStatus::kUnsupported;
         return out;

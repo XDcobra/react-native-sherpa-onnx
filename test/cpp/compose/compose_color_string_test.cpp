@@ -9,7 +9,7 @@
 
 #include "compose/ColorString.h"
 #include "compose/CompositionSpec.h"
-#include "compose/text/MiniJson.h"
+#include "../common/SoJson.h"
 #include "compose/text/TextSpec.h"
 
 using namespace sherpa_onnx::video;
@@ -17,23 +17,23 @@ using namespace sherpa_onnx::video::compose;
 
 namespace {
 
-text::JsonValue LoadTable() {
+so::JsonValue LoadTable() {
   std::ifstream in("test/fixtures/color/color_strings.json");
   std::stringstream ss;
   ss << in.rdbuf();
-  auto r = text::ParseJson(ss.str());
-  EXPECT_TRUE(r.ok()) << "test/fixtures/color/color_strings.json (run from the repo root)";
+  auto r = so::ParseJson(ss.str());
+  EXPECT_TRUE(r.ok) << "test/fixtures/color/color_strings.json (run from the repo root)";
   return r.value;
 }
 
 }  // namespace
 
 TEST(ColorString, ValidStringsOfTheSharedTable) {
-  const text::JsonValue t = LoadTable();
-  const text::JsonValue* valid = t.find("valid");
+  const so::JsonValue t = LoadTable();
+  const so::JsonValue* valid = t.find("valid");
   ASSERT_NE(valid, nullptr);
   ASSERT_GE(valid->array.size(), 8u);
-  for (const text::JsonValue& c : valid->array) {
+  for (const so::JsonValue& c : valid->array) {
     const std::string s = c.find("s")->string;
     const auto& want = c.find("rgba")->array;
     Rgba got;
@@ -48,11 +48,11 @@ TEST(ColorString, ValidStringsOfTheSharedTable) {
 }
 
 TEST(ColorString, InvalidStringsOfTheSharedTable) {
-  const text::JsonValue t = LoadTable();
-  const text::JsonValue* invalid = t.find("invalid");
+  const so::JsonValue t = LoadTable();
+  const so::JsonValue* invalid = t.find("invalid");
   ASSERT_NE(invalid, nullptr);
   ASSERT_GE(invalid->array.size(), 8u);
-  for (const text::JsonValue& c : invalid->array) {
+  for (const so::JsonValue& c : invalid->array) {
     Rgba got;
     EXPECT_FALSE(ParseColorString(c.string, &got)) << "'" << c.string << "'";
   }
@@ -90,8 +90,8 @@ TEST(ColorString, LayerBordersTakeEveryForm) {
 // framing numbers; `ParseFraming` reads it with the one parser. A solid canvas
 // has nothing to blend with: an alpha digit is refused.
 TEST(ColorString, TheCanvasColourOfTheFramingWire) {
-  const text::JsonValue t = LoadTable();
-  for (const text::JsonValue& c : t.find("valid")->array) {
+  const so::JsonValue t = LoadTable();
+  for (const so::JsonValue& c : t.find("valid")->array) {
     FramingWire w;
     w.numbers = {64, 64, 2, 0, 2, 0.5, 0.5, 1, 0};
     w.canvasColor = c.find("s")->string;
@@ -109,7 +109,7 @@ TEST(ColorString, TheCanvasColourOfTheFramingWire) {
     EXPECT_NEAR(spec.canvas.color[1] * 255.0, want[1].number, 1e-9) << w.canvasColor;
     EXPECT_NEAR(spec.canvas.color[2] * 255.0, want[2].number, 1e-9) << w.canvasColor;
   }
-  for (const text::JsonValue& c : t.find("invalid")->array) {
+  for (const so::JsonValue& c : t.find("invalid")->array) {
     FramingWire w;
     w.numbers = {64, 64, 2, 0, 2, 0.5, 0.5, 1, 0};
     w.canvasColor = c.string;

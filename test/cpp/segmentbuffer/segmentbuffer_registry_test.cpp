@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <regex>
 #include <string>
@@ -44,6 +45,54 @@ class SegmentRegistryFixture : public ::testing::Test {
 };
 
 }  // namespace
+
+TEST(SegmentJson, UnicodeEscapesAndRawPayload) {
+  const auto records = segment_records_from_json(
+      R"({"segments":[{"id":"caf\u00e9-\uD83D\uDE00","sourceAudioBufferId":"音声",)"
+      R"("durationUs":9007199254740993,"payload":{"label":"caf\u00e9","nested":[{"id":"inner"}]}}]})");
+  ASSERT_EQ(records.size(), 1u);
+  EXPECT_EQ(records[0].id, "café-😀");
+  EXPECT_EQ(records[0].kind, "speech");
+  EXPECT_EQ(records[0].sourceAudioBufferId, "音声");
+  EXPECT_EQ(records[0].durationUs, 9007199254740993LL);
+  EXPECT_EQ(records[0].payloadJson, R"({"label":"caf\u00e9","nested":[{"id":"inner"}]})");
+}
+
+TEST(SegmentTime, SharedFramesToUsFixture) {
+  std::ifstream fixture("test/fixtures/audiobuffer/frames-to-us.json");
+  ASSERT_TRUE(fixture.is_open());
+  const std::regex row(
+      R"json(\s*\{ "frames": (\d+), "sampleRate": (-?\d+), "expectedUs": (\d+), "expectedFrame": (\d+) \},?\s*)json");
+  size_t cases = 0;
+  for (std::string line; std::getline(fixture, line);) {
+    if (line == "[" || line == "]") continue;
+    std::smatch match;
+    ASSERT_TRUE(std::regex_match(line, match, row)) << line;
+    const auto rate = std::stoi(match[2]);
+    const auto us = std::stoll(match[3]);
+    EXPECT_EQ(seg_frames_to_us(std::stoll(match[1]), rate), us) << line;
+    EXPECT_EQ(so::UsToFrames(us, rate), std::stoll(match[4])) << line;
+    ++cases;
+  }
+  EXPECT_GT(cases, 0u);
+}
+
+TEST(SegmentTime, CeilsMicrosecondsToFramesWithEdgeTolerance) {
+  EXPECT_EQ(so::UsToFrames(32, 16000), 1);
+  EXPECT_EQ(so::UsToFrames(62.5, 16000), 1);
+  EXPECT_EQ(so::UsToFrames(62.50000000001, 16000), 1);
+  EXPECT_EQ(so::UsToFrames(62.51, 16000), 2);
+  EXPECT_EQ(so::UsToFrames(3000000.0 / 44100, 44100), 3);
+  EXPECT_EQ(so::UsToFrames(-1, 16000), 0);
+}
+
+TEST(SegmentTime, RoundTripsAllFramesInASecondAtCommonRates) {
+  for (int rate : {8000, 16000, 22050, 44100, 48000}) {
+    for (int frame = 0; frame <= rate; ++frame) {
+      ASSERT_EQ(so::UsToFrames(seg_frames_to_us(frame, rate), rate), frame) << rate;
+    }
+  }
+}
 
 TEST_F(SegmentRegistryFixture, CreateEmptyOffline_Release) {
   std::string id;
@@ -101,13 +150,13 @@ TEST_F(SegmentRegistryFixture, LiveAppend_DurationInMicrosecondsFromSamples) {
   ASSERT_NE(live, nullptr);
   auto segs = live->snapshotWindow();
   ASSERT_EQ(segs.size(), 1u);
-  EXPECT_EQ(segs[0].durationUs, 1000063);
+  EXPECT_EQ(segs[0].durationUs, 1000062);
   const std::string json = segment_records_to_json(segs);
-  EXPECT_NE(json.find("\"durationUs\":1000063"), std::string::npos) << json;
+  EXPECT_NE(json.find("\"durationUs\":1000062"), std::string::npos) << json;
   EXPECT_EQ(json.find("durationMs"), std::string::npos) << json;
   auto back = segment_records_from_json(json);
   ASSERT_EQ(back.size(), 1u);
-  EXPECT_EQ(back[0].durationUs, 1000063);
+  EXPECT_EQ(back[0].durationUs, 1000062);
   // An hour of audio in µs does not fit 32 bits.
   ASSERT_TRUE(seg_live_append_segment(id, "speech", "audio_1", 16001, 16001 + 3600 * 16000,
                                       16000, 0, false, 0.0, "{\"source\":\"manual\"}", &segId,

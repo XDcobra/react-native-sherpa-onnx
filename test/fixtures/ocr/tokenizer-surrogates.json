@@ -1,0 +1,4 @@
+{
+  "added_tokens": [{"id": 1, "content": "\uD83D\uDE00"}, {"id": 2, "content": ""}],
+  "model": {"type": "BPE", "vocab": {"a": 0}, "merges": []}
+}

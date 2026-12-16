@@ -405,7 +405,8 @@ TEST(AudioMixBridge, JsonCallsCoverTheMixerLifecycle) {
             std::string::npos);
   bridge::Release(mid);
   EXPECT_NE(bridge::StatusJson(mid).find("AUDIO_MIX_NOT_FOUND"), std::string::npos);
-  EXPECT_EQ(bridge::ErrorJson("X", "a \"q\"\n"), "{\"errorCode\":\"X\",\"message\":\"a \\\"q\\\"\\n\"}");
+  EXPECT_EQ(bridge::ErrorJson("X", "a \"q\"\n"),
+            R"({"errorCode":"X","message":"a \"q\"\u000a"})");
   pa_release_buffer(id);
 }
 

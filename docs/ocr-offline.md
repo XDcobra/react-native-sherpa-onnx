@@ -136,6 +136,8 @@ try {
 
 Validate category: **`ocr`**. Detection: [model-detect.md](model-detect.md) · languages: [model-languages.md](model-languages.md) · downloads: [download-manager.md](download-manager.md) (`ModelCategory.Ocr`).
 
+Use valid JSON for custom manifests and tokenizers. OCR reads escaped Unicode in manifest fields and resolves a tokenizer surrogate pair such as `\uD83D\uDE00` to one character, equivalent to literal UTF-8 in the same file.
+
 ---
 
 ## Recognize options by family

@@ -5,6 +5,7 @@ import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.SherpaOnnxNativeLoader
+import com.sherpaonnx.audio.TimeConv
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -219,9 +220,9 @@ object PipelineAudioRegistry {
         ?: throw IllegalArgumentException("Offline buffer not found: $sourceBufferId")
     val effectiveTarget = resolveEffectiveTargetSampleRateHz(targetSampleRateHz, source.sampleRate)
     val startFrame =
-      fromUs?.let { kotlin.math.round(it * source.sampleRate / 1_000_000.0).toLong() } ?: 0L
+      fromUs?.let { TimeConv.usToFrames(it, source.sampleRate) } ?: 0L
     val endFrame =
-      toUs?.let { kotlin.math.round(it * source.sampleRate / 1_000_000.0).toLong() } ?: -1L
+      toUs?.let { TimeConv.usToFrames(it, source.sampleRate) } ?: -1L
     val fullRange = startFrame <= 0L && endFrame < 0L
     if (!fullRange || effectiveTarget != source.sampleRate) {
       if (effectiveTarget != source.sampleRate && source.channelCount != 1) {
@@ -349,10 +350,15 @@ object PipelineAudioRegistry {
     sampleRate: Int,
     channelCount: Int = 1,
     windowSeconds: Double = 60.0,
-    persistence: PersistenceConfig? = null,
+    retentionMode: String = "none",
+    retentionPath: String? = null,
+    retentionMs: Double = 0.0,
+    retentionTrim: String? = null,
+    retentionTrimMaxMs: Double = 0.0,
+    retentionTemporary: Boolean = false,
+    spoolDirectory: String? = null,
     appendEventConfig: LiveAppendEventConfig = LiveAppendEventConfig(),
     onFramesAppended: ((LiveFramesAppendedEvent) -> Unit)? = null,
-    isTemporarySpool: Boolean = false,
   ): LiveEntry {
     require(sampleRate > 0) { "sampleRate must be > 0" }
     require(channelCount == 1) { "Only mono (channelCount=1) is supported" }
@@ -361,35 +367,22 @@ object PipelineAudioRegistry {
     if (framesSinkInstalled.compareAndSet(false, true)) {
       AudioBufferNative.nativeInstallFramesAppendedSink()
     }
-    val spoolPath = persistence?.filePath
-    // A cap only for the modes that have one; the C++ entry enforces it.
-    val spoolMaxSeconds =
-      if (persistence?.retentionMode == RetentionMode.MAX_SECONDS) persistence.retentionSeconds else 0.0
-    require(spoolMaxSeconds == 0.0 || (spoolMaxSeconds.isFinite() && spoolMaxSeconds > 0.0)) {
-      "retention maxMs must be a finite number > 0"
-    }
-    val id =
+    val id = checkNotNull(
       AudioBufferNative.nativeCreateLive(
         sampleRate,
         channelCount,
         windowSeconds,
-        spoolPath,
-        spoolPath != null && isTemporarySpool,
-        spoolMaxSeconds,
+        retentionMode,
+        retentionPath,
+        retentionMs,
+        retentionTrim,
+        retentionTrimMaxMs,
+        retentionTemporary,
+        spoolDirectory,
         appendEventConfig.enabled,
         appendEventConfig.minIntervalMs,
-      ) ?: throw (
-        if (spoolPath != null) {
-          // Past the checks above the native create refuses only a spool it cannot set up: the
-          // file cannot be opened or its header written (bad path, full disk, no permission).
-          PipelineAudioException(
-            PipelineAudioErrorCodes.SPOOL_UNAVAILABLE,
-            "Cannot open the live spool file: $spoolPath",
-          )
-        } else {
-          IllegalStateException("Failed to create live buffer")
-        }
       )
+    ) { "Failed to create live buffer" }
 
     val entry =
       LiveEntry(
@@ -397,10 +390,8 @@ object PipelineAudioRegistry {
         sampleRate = sampleRate,
         channelCount = channelCount,
         windowSeconds = windowSeconds,
-        persistence = persistence,
         appendEventConfig = appendEventConfig,
         onFramesAppended = onFramesAppended,
-        isTemporarySpool = isTemporarySpool,
       )
     liveEntries[id] = entry
     return entry

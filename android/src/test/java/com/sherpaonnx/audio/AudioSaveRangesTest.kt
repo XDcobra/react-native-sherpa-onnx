@@ -6,6 +6,30 @@ import org.junit.Test
 
 class AudioSaveRangesTest {
   @Test
+  fun sharedFrameSpansFixture() {
+    val fixture = checkNotNull(javaClass.getResourceAsStream("/audiobuffer/save-ranges.txt"))
+    val rows = fixture.bufferedReader().use { it.readLines() }
+      .filter { it.isNotBlank() && !it.startsWith("#") }
+    assertTrue(rows.isNotEmpty())
+    for (row in rows) {
+      val fields = row.split(Regex("\\s+")).iterator()
+      val name = fields.next()
+      val rate = fields.next().toInt()
+      val frames = fields.next().toLong()
+      val ranges = List(fields.next().toInt()) {
+        AudioSaveRanges.UsRange(fields.next().toDouble(), fields.next().toDouble())
+      }
+      val expected = List(fields.next().toInt()) {
+        FrameSpan(fields.next().toLong(), fields.next().toLong())
+      }
+      val spans = AudioSaveRanges.toFrameSpans(AudioSaveRanges.normalizeUs(ranges), rate, frames)
+      assertEquals(name, expected, spans)
+      assertEquals(name, expected.sumOf { it.length }, AudioSaveRanges.totalFrames(spans))
+      assertTrue(name, !fields.hasNext())
+    }
+  }
+
+  @Test
   fun normalizeMergesOverlappingAndTouching() {
     val merged = AudioSaveRanges.normalizeUs(
       listOf(

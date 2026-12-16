@@ -1,3 +1,4 @@
+#include "../../common/SoJsonEscape.h"
 #include <jni.h>
 #include "CodedSplit.h"
 #include "jni/jni_coded.h"
@@ -45,45 +46,6 @@ jstring utf16UnitsToJstring(JNIEnv *env, const std::vector<uint16_t> &units) {
   return env->NewString(reinterpret_cast<const jchar *>(units.data()), (jsize)units.size());
 }
 
-void appendJsonEscaped(std::ostringstream &out, const std::string &s) {
-  out << '"';
-  for (unsigned char c : s) {
-    switch (c) {
-      case '"':
-        out << "\\\"";
-        break;
-      case '\\':
-        out << "\\\\";
-        break;
-      case '\b':
-        out << "\\b";
-        break;
-      case '\f':
-        out << "\\f";
-        break;
-      case '\n':
-        out << "\\n";
-        break;
-      case '\r':
-        out << "\\r";
-        break;
-      case '\t':
-        out << "\\t";
-        break;
-      default:
-        if (c < 0x20) {
-          char buf[8];
-          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-          out << buf;
-        } else {
-          out << static_cast<char>(c);
-        }
-        break;
-    }
-  }
-  out << '"';
-}
-
 std::string segmentsToJson(const std::vector<TextSegment> &segments) {
   std::ostringstream out;
   out << '[';
@@ -92,16 +54,16 @@ std::string segmentsToJson(const std::vector<TextSegment> &segments) {
     const TextSegment &seg = segments[i];
     out << '{';
     out << "\"text\":";
-    appendJsonEscaped(out, seg.text);
+    so::AppendSoJsonString(out, seg.text);
     out << ",\"source\":";
-    appendJsonEscaped(out, seg.source);
+    so::AppendSoJsonString(out, seg.source);
     out << ",\"segmentIndex\":" << seg.segmentIndex;
     out << ",\"metaJson\":";
-    appendJsonEscaped(out, seg.metaJson);
+    so::AppendSoJsonString(out, seg.metaJson);
     out << ",\"tokens\":[";
     for (size_t t = 0; t < seg.tokens.size(); ++t) {
       if (t > 0) out << ',';
-      appendJsonEscaped(out, seg.tokens[t]);
+      so::AppendSoJsonString(out, seg.tokens[t]);
     }
     out << "],\"timestampsUs\":[";
     for (size_t t = 0; t < seg.timestamps.size(); ++t) {

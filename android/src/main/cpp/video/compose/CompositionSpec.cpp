@@ -3,7 +3,7 @@
 #include <cmath>
 
 #include "compose/ColorString.h"
-#include "compose/text/MiniJson.h"
+#include "../../common/SoJson.h"
 #include "compose/text/TextSpec.h"
 
 namespace sherpa_onnx {
@@ -12,7 +12,7 @@ namespace compose {
 
 namespace {
 
-using text::JsonValue;
+using so::JsonValue;
 
 Status Bad(const std::string& what) {
   return Status::Fail(kErrInvalidArgument, "composition: " + what);
@@ -218,8 +218,8 @@ Status ParseLookJson(const JsonValue& v, const std::string& at, size_t lutCount,
 Status ParseCompositionJson(const std::string& json, CompositionSpec* out) {
   *out = CompositionSpec();
   if (json.empty()) return Status::Ok();
-  auto parsed = text::ParseJson(json);
-  if (!parsed.ok()) return parsed.status;
+  auto parsed = so::ParseJson(json);
+  if (!parsed.ok) return Status::Fail(kErrInvalidArgument, parsed.message());
   const JsonValue& root = parsed.value;
   if (!root.isObject()) return Bad("must be an object");
   // Colour first: looks of layers name its LUTs.

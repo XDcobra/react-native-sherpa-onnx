@@ -289,6 +289,7 @@ class MicToLiveBufferSink(
   private fun captureWith(record: AudioRecord, captureRate: Int): Outcome {
     audioRecord = record
     val shortBuf = ShortArray(maxOf(1, (0.1 * captureRate).toInt()))
+    val origin = LiveAppendOrigin.Ingress(LiveAudioIngressSource.MIC)
     attach(record)
     try {
       try {
@@ -349,21 +350,12 @@ class MicToLiveBufferSink(
         policy.onData()
         if (pauseReason != null) continue
 
-        // Keep Int16 until C (÷32768 in pa_append_int16); resample in Int16 if needed.
-        val int16Samples =
-          if (captureRate != targetRate) {
-            Resampler.resampleInt16(shortBuf.copyOf(read), captureRate, targetRate)
-          } else if (read == shortBuf.size) {
-            shortBuf
-          } else {
-            shortBuf.copyOf(read)
-          }
-
         when (
           liveEntry.tryAppendInt16Samples(
-            int16Samples,
-            targetRate,
-            LiveAppendOrigin.Ingress(LiveAudioIngressSource.MIC),
+            shortBuf,
+            captureRate,
+            origin,
+            sampleCount = read,
           )
         ) {
           LiveEntry.AppendResult.APPENDED -> Unit

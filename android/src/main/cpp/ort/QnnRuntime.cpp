@@ -1,3 +1,4 @@
+#include "../common/SoJsonEscape.h"
 #include "ort/QnnRuntime.h"
 
 #include <dlfcn.h>
@@ -34,28 +35,6 @@ void LogInfo(const char* fmt, const std::string& a) {
   (void)fmt;
   (void)a;
 #endif
-}
-
-std::string JsonString(const std::string& s) {
-  std::string out = "\"";
-  for (unsigned char c : s) {
-    switch (c) {
-      case '"': out += "\\\""; break;
-      case '\\': out += "\\\\"; break;
-      case '\n': out += "\\n"; break;
-      case '\r': out += "\\r"; break;
-      case '\t': out += "\\t"; break;
-      default:
-        if (c < 0x20) {
-          char buf[8];
-          snprintf(buf, sizeof(buf), "\\u%04x", c);
-          out += buf;
-        } else {
-          out += static_cast<char>(c);
-        }
-    }
-  }
-  return out + "\"";
 }
 
 // Libraries loaded for the rest of the process, by the name they were asked for. Never dlclosed
@@ -230,7 +209,7 @@ std::string Trimmed(std::string_view raw) {
   return std::string(raw.substr(b, e - b));
 }
 
-std::string JsonStringOrNull(const std::string& s) { return s.empty() ? "null" : JsonString(s); }
+std::string JsonStringOrNull(const std::string& s) { return s.empty() ? "null" : so::SoJsonString(s); }
 
 const char* PlatformJsonName(HostPlatform p) {
   switch (p) {
@@ -378,14 +357,14 @@ std::string QnnDeviceFactsJson() {
   const HostFacts f = CurrentHostFacts();
   const QnnSoc* soc = f.soc.empty() ? nullptr : FindQnnSocByName(f.soc);
   std::string out = "{\"platform\":";
-  out += JsonString(PlatformJsonName(f.platform));
+  out += so::SoJsonString(PlatformJsonName(f.platform));
   out += ",\"androidApi\":" + std::to_string(f.platform == HostPlatform::kAndroid ? f.android_api : 0);
   out += ",\"socManufacturer\":" + JsonStringOrNull(f.soc_manufacturer);
   out += ",\"socModel\":" + JsonStringOrNull(f.soc_model);
   out += ",\"soc\":" + JsonStringOrNull(f.soc);
-  out += ",\"htpArch\":" + (soc ? JsonString(soc->htp_arch) : std::string("null"));
+  out += ",\"htpArch\":" + (soc ? so::SoJsonString(soc->htp_arch) : std::string("null"));
   out += std::string(",\"isQualcomm\":") + (IsQualcommSocManufacturer(f.soc_manufacturer) ? "true" : "false");
-  out += ",\"reason\":" + JsonString(QnnDeviceReason(f));
+  out += ",\"reason\":" + so::SoJsonString(QnnDeviceReason(f));
   out += std::string(",\"simulated\":") + (f.simulated ? "true" : "false");
   return out + "}";
 }
@@ -393,9 +372,9 @@ std::string QnnDeviceFactsJson() {
 std::string QnnRuntimeProbe::ToJson() const {
   std::string out = "{\"ok\":";
   out += ok ? "true" : "false";
-  out += ",\"reason\":" + JsonString(reason);
-  if (!message.empty()) out += ",\"message\":" + JsonString(message);
-  if (!build_id.empty()) out += ",\"buildId\":" + JsonString(build_id);
+  out += ",\"reason\":" + so::SoJsonString(reason);
+  if (!message.empty()) out += ",\"message\":" + so::SoJsonString(message);
+  if (!build_id.empty()) out += ",\"buildId\":" + so::SoJsonString(build_id);
   out += ",\"simulated\":";
   out += simulated ? "true" : "false";
   return out + "}";
@@ -404,9 +383,9 @@ std::string QnnRuntimeProbe::ToJson() const {
 std::string QnnPrepareResult::ToJson() const {
   std::string out = "{\"ok\":";
   out += ok ? "true" : "false";
-  out += ",\"reason\":" + JsonString(reason);
-  if (!message.empty()) out += ",\"message\":" + JsonString(message);
-  out += ",\"adspLibraryPath\":" + JsonString(adsp_library_path);
+  out += ",\"reason\":" + so::SoJsonString(reason);
+  if (!message.empty()) out += ",\"message\":" + so::SoJsonString(message);
+  out += ",\"adspLibraryPath\":" + so::SoJsonString(adsp_library_path);
   out += std::string(",\"backendLoaded\":") + (backend_loaded ? "true" : "false");
   out += std::string(",\"systemLoaded\":") + (system_loaded ? "true" : "false");
   out += std::string(",\"simulated\":") + (simulated ? "true" : "false");

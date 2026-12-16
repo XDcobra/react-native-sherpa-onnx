@@ -1,15 +1,17 @@
-#include "../../../common/Utf8.h"
-#include "compose/text/MiniJson.h"
+#include "SoJson.h"
 
+#include "Utf8.h"
+
+#include <charconv>
+#include <limits>
+#include <locale>
+#include <sstream>
+#include <stdexcept>
 #include <cmath>
-#include <cstdlib>
 
-namespace sherpa_onnx {
-namespace video {
-namespace compose {
-namespace text {
+namespace so {
 
-const JsonValue* JsonValue::find(const std::string& key) const {
+const JsonValue* JsonValue::find(std::string_view key) const {
   if (type != Type::Object) return nullptr;
   for (const auto& m : members) {
     if (m.first == key) return &m.second;
@@ -17,29 +19,61 @@ const JsonValue* JsonValue::find(const std::string& key) const {
   return nullptr;
 }
 
+bool JsonValue::readInt(int& out) const {
+  if (!isNumber()) return false;
+  const double truncated = std::trunc(number);
+  if (truncated < std::numeric_limits<int>::min() ||
+      truncated > std::numeric_limits<int>::max()) return false;
+  out = static_cast<int>(truncated);
+  return true;
+}
+
+bool JsonValue::readInt64(std::string_view input, int64_t& out) const {
+  if (!isNumber()) return false;
+  const auto token = raw(input);
+  int64_t exact;
+  const auto parsed = std::from_chars(token.data(), token.data() + token.size(), exact);
+  if (parsed.ec == std::errc{} && parsed.ptr == token.data() + token.size()) {
+    out = exact;
+    return true;
+  }
+  const double rounded = std::round(number);
+  if (rounded < -0x1p63 || rounded >= 0x1p63) return false;
+  out = static_cast<int64_t>(rounded);
+  return true;
+}
+
 namespace {
 
 class Parser {
  public:
-  explicit Parser(const std::string& s) : s_(s) {}
+  explicit Parser(std::string_view s, size_t pos = 0, int maxDepth = 64)
+      : s_(s), pos_(pos), maxDepth_(maxDepth) {}
 
-  Status Run(JsonValue* out) {
+  JsonParseResult Run(bool whole = true) {
+    JsonParseResult result;
     SkipWs();
-    if (!Value(out, 0)) return Err();
-    SkipWs();
-    if (pos_ != s_.size()) {
+    if (Value(&result.value, 0)) {
+      if (whole) SkipWs();
+      if (!whole || pos_ == s_.size()) {
+        result.ok = true;
+        result.offset = pos_;
+        return result;
+      }
       error_ = "trailing characters";
-      return Err();
     }
-    return Status::Ok();
+    result.error = error_;
+    result.offset = pos_;
+    return result;
+  }
+
+  std::string_view ReadString(std::string& out, size_t& offset) {
+    const bool ok = String(&out);
+    offset = pos_;
+    return ok ? std::string_view{} : std::string_view(error_);
   }
 
  private:
-  Status Err() const {
-    return Status::Fail(kErrInvalidArgument,
-                        "json: " + error_ + " at byte " + std::to_string(pos_));
-  }
-
   void SkipWs() {
     while (pos_ < s_.size() && (s_[pos_] == ' ' || s_[pos_] == '\n' || s_[pos_] == '\t' ||
                                 s_[pos_] == '\r')) {
@@ -58,7 +92,14 @@ class Parser {
   }
 
   bool Value(JsonValue* v, int depth) {
-    if (depth > 64) {
+    v->begin = pos_;
+    if (!ReadValue(v, depth)) return false;
+    v->end = pos_;
+    return true;
+  }
+
+  bool ReadValue(JsonValue* v, int depth) {
+    if (depth > maxDepth_) {
       error_ = "nesting too deep";
       return false;
     }
@@ -92,23 +133,48 @@ class Parser {
     return false;
   }
 
+  bool Digits() {
+    const size_t start = pos_;
+    while (pos_ < s_.size() && s_[pos_] >= '0' && s_[pos_] <= '9') ++pos_;
+    return pos_ != start;
+  }
+
+  bool BadNumber() {
+    error_ = "bad number";
+    return false;
+  }
+
   bool Number(JsonValue* v) {
     const size_t start = pos_;
     if (s_[pos_] == '-') ++pos_;
-    while (pos_ < s_.size() && ((s_[pos_] >= '0' && s_[pos_] <= '9') || s_[pos_] == '.' ||
-                                s_[pos_] == 'e' || s_[pos_] == 'E' || s_[pos_] == '+' ||
-                                s_[pos_] == '-')) {
+    if (pos_ < s_.size() && s_[pos_] == '0') {
       ++pos_;
+    } else if (!Digits()) {
+      return BadNumber();
     }
-    const std::string tok = s_.substr(start, pos_ - start);
-    char* end = nullptr;
-    const double d = std::strtod(tok.c_str(), &end);
-    if (tok.empty() || end != tok.c_str() + tok.size() || !std::isfinite(d)) {
-      error_ = "bad number";
-      return false;
+    if (pos_ < s_.size() && s_[pos_] == '.') {
+      ++pos_;
+      if (!Digits()) return BadNumber();
     }
+    if (pos_ < s_.size() && (s_[pos_] == 'e' || s_[pos_] == 'E')) {
+      ++pos_;
+      if (pos_ < s_.size() && (s_[pos_] == '+' || s_[pos_] == '-')) ++pos_;
+      if (!Digits()) return BadNumber();
+    }
+
+    const char* first = s_.data() + start;
+    const char* last = s_.data() + pos_;
+    int64_t integer = 0;
+    const auto parsed = std::from_chars(first, last, integer);
     v->type = JsonValue::Type::Number;
-    v->number = d;
+    if (parsed.ec == std::errc{} && parsed.ptr == last) {
+      v->number = integer == 0 && *first == '-' ? -0.0 : static_cast<double>(integer);
+      return true;
+    }
+
+    std::istringstream stream{std::string(first, last)};
+    stream.imbue(std::locale::classic());
+    if (!(stream >> v->number) || !std::isfinite(v->number)) return BadNumber();
     return true;
   }
 
@@ -134,6 +200,10 @@ class Parser {
     while (pos_ < s_.size()) {
       const char c = s_[pos_++];
       if (c == '"') return true;
+      if (static_cast<unsigned char>(c) < 0x20) {
+        error_ = "unescaped control character";
+        return false;
+      }
       if (c != '\\') {
         out->push_back(c);
         continue;
@@ -165,6 +235,7 @@ class Parser {
               pos_ = save;
             }
           }
+          if (cp >= 0xD800 && cp < 0xE000) cp = 0xFFFD;
           sherpaonnx::Utf8Append(*out, cp);
           break;
         }
@@ -244,21 +315,72 @@ class Parser {
     }
   }
 
-  const std::string& s_;
+  std::string_view s_;
   size_t pos_ = 0;
+  int maxDepth_;
   std::string error_;
 };
 
 }  // namespace
 
-Result<JsonValue> ParseJson(const std::string& json) {
-  Result<JsonValue> r;
-  Parser p(json);
-  r.status = p.Run(&r.value);
-  return r;
+JsonParseResult ParseJson(std::string_view json, int maxDepth) {
+  return Parser(json, 0, maxDepth).Run();
 }
 
-}  // namespace text
-}  // namespace compose
-}  // namespace video
-}  // namespace sherpa_onnx
+std::string JsonParseResult::message() const {
+  return "json: " + error + " at byte " + std::to_string(offset);
+}
+
+char JsonCursor::Peek() {
+  const auto next = json_.find_first_not_of(" \t\r\n", offset_);
+  offset_ = next == std::string_view::npos ? json_.size() : next;
+  return offset_ == json_.size() ? '\0' : json_[offset_];
+}
+
+bool JsonCursor::Consume(char token) {
+  if (Peek() != token) return false;
+  ++offset_;
+  return true;
+}
+
+bool JsonCursor::AtEnd() {
+  Peek();
+  return offset_ == json_.size();
+}
+
+void JsonCursor::Expect(char token) {
+  if (!Consume(token)) Fail(std::string("expected '") + token + "'");
+}
+
+std::string JsonCursor::ParseString() {
+  if (Peek() != '"') Fail("expected string");
+  Parser parser(json_, offset_);
+  std::string value;
+  const auto error = parser.ReadString(value, offset_);
+  if (!error.empty()) Fail(error);
+  return value;
+}
+
+int64_t JsonCursor::ParseInt() {
+  Peek();
+  if (offset_ == json_.size()) Fail("expected integer");
+  const char* first = json_.data() + offset_;
+  int64_t value = 0;
+  const auto parsed = std::from_chars(first, json_.data() + json_.size(), value);
+  if (parsed.ec != std::errc{}) Fail("expected integer");
+  offset_ += static_cast<size_t>(parsed.ptr - first);
+  return value;
+}
+
+void JsonCursor::SkipValue() {
+  auto parsed = Parser(json_, offset_).Run(false);
+  offset_ = parsed.offset;
+  if (!parsed.ok) Fail(parsed.error);
+}
+
+void JsonCursor::Fail(std::string_view error) const {
+  throw std::runtime_error(std::string(name_) + ": " + std::string(error) +
+                           " at byte " + std::to_string(offset_));
+}
+
+}  // namespace so

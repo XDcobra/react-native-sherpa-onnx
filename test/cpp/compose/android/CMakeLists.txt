@@ -45,7 +45,7 @@ add_executable(compose_gles_golden_test
   "${VIDEO_CPP_ROOT}/compose/Renderer.cpp"
   "${VIDEO_CPP_ROOT}/compose/ExternalColour.cpp"
   # The scene builder lays texts out (E26): the text layout without an engine.
-  "${VIDEO_CPP_ROOT}/compose/text/MiniJson.cpp"
+  "${VIDEO_CPP_ROOT}/../common/SoJson.cpp"
   "${VIDEO_CPP_ROOT}/compose/text/TextSpec.cpp"
   "${VIDEO_CPP_ROOT}/compose/text/TextRuns.cpp"
   "${VIDEO_CPP_ROOT}/core/Timeline.cpp"

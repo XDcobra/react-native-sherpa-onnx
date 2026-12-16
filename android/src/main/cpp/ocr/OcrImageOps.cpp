@@ -1,21 +1,17 @@
-#include "DoctrImageOps.h"
+#include "OcrImageOps.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace sherpa_onnx {
 namespace ocr {
-namespace doctr {
 namespace {
 
-inline uint8_t SampleRgb(
-    const uint8_t* rgb,
-    int w,
-    int h,
-    float x,
-    float y,
-    int c) {
-  if (w <= 0 || h <= 0) return 0;
+inline void SampleRgb(const uint8_t* rgb, int w, int h, float x, float y, uint8_t* dest) {
+  if (w <= 0 || h <= 0) {
+    std::fill_n(dest, 3, 0);
+    return;
+  }
   x = std::min(std::max(x, 0.f), static_cast<float>(w - 1));
   y = std::min(std::max(y, 0.f), static_cast<float>(h - 1));
   const int x0 = static_cast<int>(std::floor(x));
@@ -24,16 +20,15 @@ inline uint8_t SampleRgb(
   const int y1 = std::min(y0 + 1, h - 1);
   const float ax = x - static_cast<float>(x0);
   const float ay = y - static_cast<float>(y0);
-  const auto at = [&](int xx, int yy) -> float {
-    return static_cast<float>(rgb[(yy * w + xx) * 3 + c]);
-  };
-  const float v00 = at(x0, y0);
-  const float v10 = at(x1, y0);
-  const float v01 = at(x0, y1);
-  const float v11 = at(x1, y1);
-  const float v0 = v00 * (1.f - ax) + v10 * ax;
-  const float v1 = v01 * (1.f - ax) + v11 * ax;
-  return static_cast<uint8_t>(std::lround(v0 * (1.f - ay) + v1 * ay));
+  const uint8_t* p00 = rgb + (y0 * w + x0) * 3;
+  const uint8_t* p10 = rgb + (y0 * w + x1) * 3;
+  const uint8_t* p01 = rgb + (y1 * w + x0) * 3;
+  const uint8_t* p11 = rgb + (y1 * w + x1) * 3;
+  for (int c = 0; c < 3; ++c) {
+    const float v0 = p00[c] * (1.f - ax) + p10[c] * ax;
+    const float v1 = p01[c] * (1.f - ax) + p11[c] * ax;
+    dest[c] = static_cast<uint8_t>(std::lround(v0 * (1.f - ay) + v1 * ay));
+  }
 }
 
 }  // namespace
@@ -42,8 +37,10 @@ RgbImage ResizeRgb(const uint8_t* rgb, int w, int h, int dst_w, int dst_h) {
   RgbImage out;
   out.width = dst_w;
   out.height = dst_h;
+  if (dst_w <= 0 || dst_h <= 0) {
+    return out;
+  }
   out.rgb.resize(static_cast<size_t>(dst_w) * static_cast<size_t>(dst_h) * 3);
-  if (dst_w <= 0 || dst_h <= 0) return out;
   for (int y = 0; y < dst_h; ++y) {
     const float sy = (static_cast<float>(y) + 0.5f) * static_cast<float>(h) /
                          static_cast<float>(dst_h) -
@@ -52,16 +49,16 @@ RgbImage ResizeRgb(const uint8_t* rgb, int w, int h, int dst_w, int dst_h) {
       const float sx = (static_cast<float>(x) + 0.5f) * static_cast<float>(w) /
                            static_cast<float>(dst_w) -
                        0.5f;
-      uint8_t* p = &out.rgb[(y * dst_w + x) * 3];
-      p[0] = SampleRgb(rgb, w, h, sx, sy, 0);
-      p[1] = SampleRgb(rgb, w, h, sx, sy, 1);
-      p[2] = SampleRgb(rgb, w, h, sx, sy, 2);
+      SampleRgb(rgb, w, h, sx, sy, &out.rgb[(y * dst_w + x) * 3]);
     }
   }
   return out;
 }
 
-std::vector<float> SubtractMeanNormalizeRgb(
+namespace {
+
+template <OcrChannelOrder order>
+std::vector<float> Normalize(
     const uint8_t* rgb,
     int w,
     int h,
@@ -69,14 +66,25 @@ std::vector<float> SubtractMeanNormalizeRgb(
     const float stddev[3]) {
   const size_t plane = static_cast<size_t>(w) * static_cast<size_t>(h);
   std::vector<float> out(plane * 3);
-  // RGB order — no channel swap.
+  constexpr int channel[3] = {order == OcrChannelOrder::Rgb ? 0 : 2, 1,
+                              order == OcrChannelOrder::Rgb ? 2 : 0};
   for (size_t i = 0; i < plane; ++i) {
     for (int c = 0; c < 3; ++c) {
-      const float v = static_cast<float>(rgb[i * 3 + c]) / 255.f;
+      const float v = static_cast<float>(rgb[i * 3 + channel[c]]) / 255.f;
       out[static_cast<size_t>(c) * plane + i] = (v - mean[c]) / stddev[c];
     }
   }
   return out;
+}
+
+}  // namespace
+
+std::vector<float> NormalizeRgb(const uint8_t* rgb, int w, int h, const float mean[3],
+                                const float stddev[3], OcrChannelOrder order) {
+  if (order == OcrChannelOrder::Bgr) {
+    return Normalize<OcrChannelOrder::Bgr>(rgb, w, h, mean, stddev);
+  }
+  return Normalize<OcrChannelOrder::Rgb>(rgb, w, h, mean, stddev);
 }
 
 RgbImage WarpQuadRgb(
@@ -89,8 +97,11 @@ RgbImage WarpQuadRgb(
   RgbImage out;
   out.width = out_w;
   out.height = out_h;
+  if (out_w <= 0 || out_h <= 0) {
+    return out;
+  }
   out.rgb.assign(static_cast<size_t>(out_w) * static_cast<size_t>(out_h) * 3, 255);
-  if (out_w <= 0 || out_h <= 0) return out;
+  // bilinear map unit square → quad (tl,tr,br,bl)
   const float x0 = quad[0], y0 = quad[1];
   const float x1 = quad[2], y1 = quad[3];
   const float x2 = quad[4], y2 = quad[5];
@@ -105,10 +116,7 @@ RgbImage WarpQuadRgb(
       const float bot_y = y3 + (y2 - y3) * u;
       const float sx = top_x + (bot_x - top_x) * v;
       const float sy = top_y + (bot_y - top_y) * v;
-      uint8_t* p = &out.rgb[(y * out_w + x) * 3];
-      p[0] = SampleRgb(rgb, src_w, src_h, sx, sy, 0);
-      p[1] = SampleRgb(rgb, src_w, src_h, sx, sy, 1);
-      p[2] = SampleRgb(rgb, src_w, src_h, sx, sy, 2);
+      SampleRgb(rgb, src_w, src_h, sx, sy, &out.rgb[(y * out_w + x) * 3]);
     }
   }
   return out;
@@ -139,6 +147,5 @@ RgbImage AdjustRecImage(const RgbImage& src, int dst_h, int dst_w) {
   return fit;
 }
 
-}  // namespace doctr
 }  // namespace ocr
 }  // namespace sherpa_onnx

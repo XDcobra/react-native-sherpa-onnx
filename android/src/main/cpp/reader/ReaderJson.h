@@ -18,8 +18,6 @@ std::string SnapshotSummaryJson(const ReaderSnapshot& snap);
 /** Blocks [start, start + max) with id, section, type, level, textHash, image info and optional text. */
 std::string BlocksJson(const ReaderSnapshot& snap, int start, int max, bool includeText);
 
-std::string JsonEscape(const std::string& s);
-
 /**
  * Contents as `[{title, level, sectionId, blockId}]`: the source's contents,
  * else every titled section (level 1). Entries whose block is gone are skipped.

@@ -13,6 +13,7 @@
 #include "AudioVisualization.h"
 #include "AudioVisualizationSidecar.h"
 #include "../../common/SoError.h"
+#include "../../common/TimeConv.h"
 #include "../jni_coded.h"
 
 namespace {
@@ -166,11 +167,7 @@ sherpa::AudioVisualizationConfig makeVisualizationConfig(
     includeTimeline || frameCount > 0 || frameDurationUs > 0.0;
   cfg.timeline.frameCount = frameCount;
   cfg.timeline.frameDurationUs = frameDurationUs;
-  cfg.timeline.maxAnalysisSamples =
-    maxAnalysisDurationUs > 0.0
-      ? static_cast<int64_t>(
-        (cfg.sampleRate * maxAnalysisDurationUs) / 1000000.0)
-      : 0;
+  cfg.timeline.maxAnalysisSamples = so::UsToFrames(maxAnalysisDurationUs, cfg.sampleRate);
   cfg.levels.maxStftFrames =
     includeTimeline ? 0 : std::max(0, levelsMaxStftFrames);
   return cfg;
@@ -520,8 +517,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
       static_cast<int>(levelsMaxStftFrames));
     accumulator = std::make_unique<sherpa::AudioVisualizationAccumulator>(cfg);
     if (probedDurationUs > 0 && !includeTimeline) {
-      const int64_t expectedSamples =
-          (probedDurationUs * static_cast<int64_t>(outputSampleRate)) / 1000000;
+      const int64_t expectedSamples = so::UsToFrames(probedDurationUs, outputSampleRate);
       accumulator->setExpectedTotalSamples(expectedSamples);
     }
     if (progressBridge) {
@@ -550,8 +546,7 @@ Java_com_sherpaonnx_SherpaOnnxModule_nativeComputeVisualizationProfileFromFile(
           static_cast<int>(levelsMaxStftFrames));
       accumulator = std::make_unique<sherpa::AudioVisualizationAccumulator>(cfg);
       if (probedDurationUs > 0 && !includeTimeline) {
-        const int64_t expectedSamples =
-            (probedDurationUs * static_cast<int64_t>(outputSampleRate)) / 1000000;
+        const int64_t expectedSamples = so::UsToFrames(probedDurationUs, outputSampleRate);
         accumulator->setExpectedTotalSamples(expectedSamples);
       }
       if (progressBridge) {

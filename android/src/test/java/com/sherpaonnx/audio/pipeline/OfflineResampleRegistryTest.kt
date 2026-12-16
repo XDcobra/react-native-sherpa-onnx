@@ -1,6 +1,7 @@
 package com.sherpaonnx.audio.pipeline
 
 import com.sherpaonnx.NativeLibrarySupport
+import com.sherpaonnx.audio.TimeConv
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
@@ -91,6 +92,13 @@ class OfflineResampleRegistryTest(
     assertEquals("$caseName source rate unchanged", sourceRate, source.sampleRate)
     assertEquals("$caseName source length unchanged", fixture.numSamples, source.numSamples)
     assertDurationClose(caseName, fixture.durationMs, out.durationUs / 1000.0)
+
+    val slice = PipelineAudioRegistry.createOfflineFromOffline(
+      source.bufferId,
+      fromUs = 1.0,
+      toUs = TimeConv.framesToUs(2, sourceRate).toDouble(),
+    )
+    assertEquals("$caseName fractional boundary skips frame zero", 1, slice.numSamples)
   }
 
   @Test
@@ -131,13 +139,7 @@ class OfflineResampleRegistryTest(
     assertEquals("$caseName live sampleRate", effective, live.sampleRate)
     val expectedSamples =
       WavFixtureLoader.expectedResampledLength(fixture.numSamples, sourceRate, effective)
-    // appendOfflineToLive resamples per read chunk (8192), so length can differ
-    // by a few samples from a single whole-buffer resample pass.
-    val delta = kotlin.math.abs(live.numSamples - expectedSamples.toLong())
-    assertTrue(
-      "$caseName live numSamples expected≈$expectedSamples actual=${live.numSamples} (Δ=$delta)",
-      delta <= 2L,
-    )
+    assertEquals("$caseName live numSamples", expectedSamples.toLong(), live.numSamples)
     assertEquals("$caseName ring length", live.numSamples.toInt(), ring.size)
     assertDurationClose(
       caseName,

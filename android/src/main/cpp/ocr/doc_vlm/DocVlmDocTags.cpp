@@ -4,6 +4,7 @@
 #include "../OcrTextUtils.h"
 #include "../markup/OcrElementKind.h"
 #include "../markup/OcrOtsl.h"
+#include "../markup/OcrTable.h"
 
 #include <algorithm>
 #include <cctype>
@@ -286,27 +287,6 @@ std::string MarkdownFor(const std::string& tag, const std::string& text) {
   return text;
 }
 
-std::string EscapeMdCell(const std::string& cell) {
-  std::string out;
-  out.reserve(cell.size());
-  for (char c : cell) {
-    if (c == '|') out += "\\|";
-    else if (c == '\n' || c == '\r') out.push_back(' ');
-    else out.push_back(c);
-  }
-  return out;
-}
-
-std::string PadJoinMdRow(const std::vector<std::string>& row, size_t cols) {
-  std::string out = "|";
-  for (size_t i = 0; i < cols; ++i) {
-    out += " ";
-    out += i < row.size() ? EscapeMdCell(row[i]) : "";
-    out += " |";
-  }
-  return out;
-}
-
 struct TableCell {
   std::string text;
   bool has_loc = false;
@@ -411,7 +391,7 @@ void ParseMedia(const std::vector<Tok>& toks, size_t& i, std::vector<Item>& item
   items.push_back(std::move(item));
 }
 
-void EmitTable(const std::vector<std::vector<TableCell>>& rows,
+void EmitTable(std::vector<std::vector<TableCell>>&& rows,
                bool wrapper_has_loc, const int wrapper_locs[4],
                std::vector<Item>& items) {
   bool any = false;
@@ -423,13 +403,6 @@ void EmitTable(const std::vector<std::vector<TableCell>>& rows,
     }
   }
   if (!any || cols == 0) return;
-
-  auto row_texts = [](const std::vector<TableCell>& row) {
-    std::vector<std::string> texts;
-    texts.reserve(row.size());
-    for (const auto& cell : row) texts.push_back(cell.text);
-    return texts;
-  };
 
   std::string text;
   std::vector<ItemSpan> cell_spans;
@@ -447,21 +420,19 @@ void EmitTable(const std::vector<std::vector<TableCell>>& rows,
     }
   }
 
-  std::string markdown;
-  const auto header = row_texts(rows[0]);
-  markdown += PadJoinMdRow(header, cols);
-  markdown += "\n|";
-  for (size_t c = 0; c < cols; ++c) markdown += " --- |";
-  for (size_t r = 1; r < rows.size(); ++r) {
-    markdown += "\n";
-    markdown += PadJoinMdRow(row_texts(rows[r]), cols);
+  OcrTable table;
+  table.rows.reserve(rows.size());
+  for (auto& row : rows) {
+    auto& cells = table.rows.emplace_back();
+    cells.reserve(row.size());
+    for (auto& cell : row) cells.push_back({std::move(cell.text)});
   }
 
   Item item;
   item.tag = "otsl";
   item.text = text;
   item.in_text = true;
-  item.markdown = markdown;
+  item.markdown = table.RenderGfm();
   if (!cell_spans.empty()) {
     item.spans = std::move(cell_spans);
   } else if (wrapper_has_loc) {
@@ -540,7 +511,7 @@ void ParseOtsl(const std::vector<Tok>& toks, size_t& i, std::vector<Item>& items
   }
   flush_row();
   items.insert(items.end(), captions.begin(), captions.end());
-  EmitTable(rows, has_loc, locs, items);
+  EmitTable(std::move(rows), has_loc, locs, items);
 }
 
 void Walk(const std::vector<Tok>& toks, std::vector<Item>& items) {

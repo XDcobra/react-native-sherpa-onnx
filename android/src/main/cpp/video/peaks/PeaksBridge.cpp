@@ -1,3 +1,4 @@
+#include "../../common/SoJsonEscape.h"
 #include "peaks/PeaksBridge.h"
 
 #include <algorithm>
@@ -19,34 +20,8 @@ namespace video {
 namespace peaks {
 namespace bridge {
 
-namespace {
-
-std::string Escape(const std::string& s) {
-  std::string o;
-  for (char c : s) {
-    switch (c) {
-      case '"': o += "\\\""; break;
-      case '\\': o += "\\\\"; break;
-      case '\n': o += "\\n"; break;
-      case '\r': o += "\\r"; break;
-      case '\t': o += "\\t"; break;
-      default:
-        if (static_cast<unsigned char>(c) < 0x20) {
-          char b[8];
-          std::snprintf(b, sizeof(b), "\\u%04x", c);
-          o += b;
-        } else {
-          o += c;
-        }
-    }
-  }
-  return o;
-}
-
-}  // namespace
-
 std::string ErrorJson(const std::string& code, const std::string& message) {
-  return "{\"errorCode\":\"" + Escape(code) + "\",\"message\":\"" + Escape(message) + "\"}";
+  return "{\"errorCode\":\"" + so::SoJsonEscape(code) + "\",\"message\":\"" + so::SoJsonEscape(message) + "\"}";
 }
 
 std::string Compute(int kind, const std::string& ref, const std::vector<double>& n,

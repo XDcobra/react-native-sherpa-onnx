@@ -7,6 +7,7 @@
 
 #include "PaFileIdentity.h"
 #include "../common/SoReleaseNoThrow.h"
+#include "../common/TimeConv.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -194,10 +195,7 @@ struct PaOfflineEntry {
   }
   /** Length in microseconds, from the frames. Samples are interleaved: a stereo buffer holds two per frame. */
   int64_t durationUs() const {
-    return sampleRate > 0
-               ? static_cast<int64_t>(numSamples()) / std::max(channelCount, 1) * int64_t{1000000} /
-                     sampleRate
-               : 0;
+    return so::FramesToUs(numSamples() / std::max(channelCount, 1), sampleRate);
   }
   const float *floatPtr() const {
     if (isMmapBacked()) return mmapRegion->floatPtr();

@@ -6,7 +6,7 @@
 #include "VideoTypes.h"
 #include "compose/ColorStage.h"
 #include "compose/SceneBuilder.h"
-#include "compose/text/MiniJson.h"
+#include "../../common/SoJson.h"
 
 namespace sherpa_onnx {
 namespace video {
@@ -93,7 +93,7 @@ struct CompositionSpec {
 };
 
 /** Parses one look (`segments[i]` / `layers[i]` colour); `at` names it in errors. */
-Status ParseLookJson(const text::JsonValue& v, const std::string& at, size_t lutCount,
+Status ParseLookJson(const so::JsonValue& v, const std::string& at, size_t lutCount,
                      LookSpec* out);
 
 /** Parses the JSON (empty = no composition parts); `VIDEO_INVALID_ARGUMENT` naming the field. */

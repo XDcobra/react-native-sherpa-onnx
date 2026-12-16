@@ -1,35 +1,20 @@
 #pragma once
 
+#include "../OcrDetPostprocess.h"
 #include "PpocrImageOps.h"
 
-#include <vector>
+namespace sherpa_onnx::ocr::ppocr {
 
-namespace sherpa_onnx {
-namespace ocr {
-namespace ppocr {
+using ::sherpa_onnx::ocr::DetBox;
+using ::sherpa_onnx::ocr::SortDetBoxesReadingOrder;
 
-struct DetBox {
-  float quad[8] = {};  // tl,tr,br,bl in source image coords
-  float score = 0.f;
-};
+/** Convert the model's probabilities to source image boxes. */
+inline std::vector<DetBox> DbPostprocess(
+    const float* pred, int pred_h, int pred_w, const ScaleParam& scale,
+    float box_thresh, float box_score_thresh, float unclip_ratio) {
+  const OcrDetScale mapping{scale.src_w, scale.src_h, scale.ratio_w, scale.ratio_h, true};
+  return OcrDetPostprocess(pred, pred_h, pred_w, mapping, false,
+                           box_thresh, box_score_thresh, unclip_ratio);
+}
 
-/**
- * OpenCV-free DB postprocess: threshold → dilate → connected components →
- * axis-aligned expanded boxes (simple unclip). Good enough for spike / golden.
- * pred: HxW float map from det network (already at dst size).
- */
-std::vector<DetBox> DbPostprocess(
-    const float* pred,
-    int pred_h,
-    int pred_w,
-    const ScaleParam& scale,
-    float box_thresh,
-    float box_score_thresh,
-    float unclip_ratio);
-
-/** Sort boxes top-to-bottom, then left-to-right. */
-void SortDetBoxesReadingOrder(std::vector<DetBox>& boxes);
-
-}  // namespace ppocr
-}  // namespace ocr
-}  // namespace sherpa_onnx
+}  // namespace sherpa_onnx::ocr::ppocr

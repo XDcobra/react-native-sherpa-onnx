@@ -1,10 +1,11 @@
 #include "diarization-session.h"
+#include "../audiobuffer/PaResample.h"
 #include "../common/SoReleaseNoThrow.h"
 
 #include "clean-speech-clustering.h"
 
 #include <algorithm>
-#include <cmath>
+#include <limits>
 #include <utility>
 
 namespace sherpaonnx::diarization {
@@ -111,28 +112,6 @@ Status DiarizationSession::Initialize(const DiarizationInitConfig& config) {
   return Status::Ok();
 }
 
-std::vector<float> DiarizationSession::ResampleIfNeeded(
-    const std::vector<float>& input, int32_t src_rate, int32_t dst_rate) const {
-  if (input.empty() || src_rate <= 0 || dst_rate <= 0 || src_rate == dst_rate) {
-    return input;
-  }
-  const size_t output_length = std::max<size_t>(
-      1, static_cast<size_t>(std::floor(static_cast<double>(input.size()) *
-                                        dst_rate / src_rate)));
-  std::vector<float> output(output_length, 0.f);
-  const double ratio = static_cast<double>(src_rate) / dst_rate;
-  for (size_t i = 0; i < output_length; ++i) {
-    const double src_pos = static_cast<double>(i) * ratio;
-    const size_t left = static_cast<size_t>(std::floor(src_pos));
-    const size_t right = std::min(left + 1, input.size() - 1);
-    const double frac = src_pos - static_cast<double>(left);
-    const float left_val = input[std::min(left, input.size() - 1)];
-    const float right_val = input[right];
-    output[i] = static_cast<float>(left_val + (right_val - left_val) * frac);
-  }
-  return output;
-}
-
 ProcessResult DiarizationSession::Process(const std::vector<float>& mono_samples,
                                           int32_t sample_rate,
                                           const ProcessOptions& options) {
@@ -161,8 +140,16 @@ ProcessResult DiarizationSession::Process(const float* mono_samples, int32_t num
   const float* audio_data = mono_samples;
   int32_t n = num_samples;
   if (sample_rate != target_sr) {
-    std::vector<float> input(mono_samples, mono_samples + num_samples);
-    resampled = ResampleIfNeeded(input, sample_rate, target_sr);
+    std::string message;
+    if (!pa_resample_mono(mono_samples, static_cast<size_t>(num_samples), sample_rate, target_sr,
+                          &resampled, &message)) {
+      result.status = Status::Fail(kErrInternal, "Audio resampling failed: " + message);
+      return result;
+    }
+    if (resampled.size() > static_cast<size_t>(std::numeric_limits<int32_t>::max())) {
+      result.status = Status::Fail(kErrInvalidArgument, "Resampled audio is too long");
+      return result;
+    }
     audio_data = resampled.empty() ? nullptr : resampled.data();
     n = static_cast<int32_t>(resampled.size());
   }

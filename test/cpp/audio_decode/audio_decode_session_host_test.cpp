@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "AudioDecodeSession.h"
+#include "audiobuffer/WavHeader.h"
 
 #ifdef __APPLE__
 // NativeDiagnostic.cpp only ships no-op platform hooks for non-Apple hosts; the real macOS/iOS
@@ -127,6 +128,66 @@ TEST(AudioDecodeChannels, MonoWavFastPathReportsOneChannel) {
   std::remove(wav.c_str());
   EXPECT_EQ(d.result.outputChannels, 1);
   EXPECT_EQ(d.samples.size(), static_cast<size_t>(frames));
+}
+
+TEST(AudioDecodeChannels, FloatWavWithOddFormatChunkAndEmptyData) {
+  const std::string path = std::string(::testing::TempDir()) + "dec_odd_float.wav";
+  for (int frames : {0, 1}) {
+    // fmt has one extension byte plus its RIFF pad. JUNK also has a pad.
+    const char header[] =
+        "RIFF\x30\0\0\0WAVEJUNK\x01\0\0\0x\0fmt \x11\0\0\0"
+        "\x03\0\x01\0\x80\x3e\0\0\0\xfa\0\0\x04\0\x20\0x\0data";
+    const uint32_t dataSize = frames * sizeof(float);
+    const float sample = 0.25f;
+    {
+      std::ofstream out(path, std::ios::binary);
+      out.write(header, sizeof(header) - 1);
+      out.write(reinterpret_cast<const char *>(&dataSize), sizeof(dataSize));
+      if (frames) out.write(reinterpret_cast<const char *>(&sample), sizeof(sample));
+      const char riffSize = static_cast<char>(out.tellp() - std::streamoff(8));
+      out.seekp(4);
+      out.put(riffSize);
+    }
+    const auto probe = sherpa::probeFileDuration(path.c_str());
+    EXPECT_TRUE(probe.isExact);
+    EXPECT_EQ(probe.durationUs, frames * 62);
+    const auto decoded = Decode(path, true, 0);
+    EXPECT_EQ(decoded.result.sourceSampleRate, 16000);
+    ASSERT_EQ(decoded.samples.size(), static_cast<size_t>(frames));
+    if (frames) EXPECT_EQ(decoded.samples.front(), sample);
+  }
+  std::remove(path.c_str());
+}
+
+TEST(AudioDecodeChannels, WavWithTruncatedOrStreamingDataKeepsCompleteFrames) {
+  const auto path = WriteWav("dec_truncated.wav", 16000, 1, 2, {8192});
+  {
+    std::ofstream out(path, std::ios::binary | std::ios::app);
+    out.put('\x7F');  // Incomplete PCM16 frame after two valid frames.
+  }
+  for (uint32_t declared : {5u, 8u, UINT32_MAX}) {
+    SCOPED_TRACE(declared);
+    {
+      std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+      ASSERT_TRUE(file.seekp(40));
+      for (int shift = 0; shift < 32; shift += 8) {
+        file.put(static_cast<char>((declared >> shift) & 0xff));
+      }
+      ASSERT_TRUE(file);
+    }
+    FILE* file = std::fopen(path.c_str(), "rb");
+    ASSERT_NE(file, nullptr);
+    const auto header = so::ParseWavHeader(file);
+    EXPECT_EQ(ftello(file), header.dataOffset);
+    std::fclose(file);
+    ASSERT_TRUE(header.valid);
+    EXPECT_EQ(header.dataSize, 4);
+    const auto probe = sherpa::probeFileDuration(path.c_str());
+    EXPECT_TRUE(probe.isExact);
+    EXPECT_EQ(probe.durationUs, 125);
+    EXPECT_EQ(Decode(path, true, 0).samples, (std::vector<float>{0.25f, 0.25f}));
+  }
+  std::remove(path.c_str());
 }
 
 // The chunk callback's count is frames (one sample per channel), as documented:
