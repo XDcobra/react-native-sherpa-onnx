@@ -56,7 +56,7 @@ class PaLiveResampler {
   }
 
   void reset() {
-    if (inputRate_ != 0) inputRate_ = 0;
+    if (inputRate_ != 0) *this = {};
   }
 
  private:

@@ -168,6 +168,8 @@ The decode path uses FFmpeg plus a WAV fast path internally. `source` is a `File
 
 Audio buffer and segment frame counts convert to whole microseconds by flooring
 `frames × 1,000,000 / sampleRate`. For example, one frame at 16 kHz is 62 µs.
+When used as range boundaries, those timestamps convert back using
+`ceil(us × sampleRate / 1,000,000 - 1e-9)` and are clamped to the available frames.
 
 When you only need **duration** and not PCM, use [`probeAudioFileDuration`](./audio-conversion.md#probeaudiofiledurationsource) from `react-native-sherpa-onnx/audio` instead of creating an offline buffer. To read **container format and codec** from file content before decode, use [`probeAudioFileContainer`](./audio-conversion.md#probeaudiofilecontainersource).
 

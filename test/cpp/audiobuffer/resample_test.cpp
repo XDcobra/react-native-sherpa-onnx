@@ -131,6 +131,17 @@ TEST(LiveResample, AnAbortedAppendKeepsTheAcceptedPhase) {
   EXPECT_FLOAT_EQ(drained[0], 1.25f);
 }
 
+TEST(LiveResample, ABufferRateAppendStartsANewPhase) {
+  const auto origin = PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append);
+  PaLiveEntry live("live_rate_change", 4, 1, 1.0, "", false, 0, nullptr);
+  const float input[] = {1, 2, 3};
+  live.appendSamples(input, 1, 10, origin);
+  EXPECT_EQ(live.totalSamplesWritten, 0);
+  live.appendSamples(input + 1, 1, 4, origin);
+  live.appendSamples(input + 2, 1, 10, origin);
+  EXPECT_EQ(live.snapshotRing(), (std::vector<float>{2}));
+}
+
 TEST_F(ResampleTest, StreamDeliversBoundedBlocksThatAddUpToTheWholeOutput) {
   const auto in = Sine(440, 16000, 16000 * 12);  // 12 s -> 576000 frames at 48 kHz
   std::vector<float> whole;

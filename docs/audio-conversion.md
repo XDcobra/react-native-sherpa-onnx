@@ -167,8 +167,10 @@ await saveAudioAsFile(buffer, { kind: 'fs', path: '/tmp/clips.wav' }, 'wav', {
 });
 ```
 
-Times are in µs and `toUs` is exclusive. Both boundaries are floored to whole frames and
-clamped to the available audio. Overlapping or touching selections are merged.
+Times are in µs and `toUs` is exclusive. Both boundaries map to the first frame at or after
+that time, with a small floating-point tolerance, and are clamped to the available audio.
+A reported segment from 0 to 62 µs at 16 kHz selects one frame. Overlapping or touching
+selections are merged.
 
 ## API reference
 
@@ -235,8 +237,10 @@ export async function probeAudioFileDuration(
 
 The WAV header fast path skips RIFF chunk padding and reports an exact 0 µs for a valid empty
 `data` chunk. Mono PCM16 and float32 WAV metrics can be read without decoding samples.
-WAV output uses RIFF's 32-bit chunk sizes and reports a write failure if the data grows beyond
-what the header can represent.
+For truncated data or a streaming size marker, the fast path reads only complete frames present
+in the file. WAV output and live spools keep writing if the payload outgrows RIFF's 32-bit sizes.
+The header then describes the largest whole-frame prefix it can represent, at most
+`UINT32_MAX - 36` data bytes.
 
 ### `probeAudioFileContainer(source)`
 

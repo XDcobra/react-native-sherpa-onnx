@@ -899,7 +899,7 @@ struct PaLiveEntry {
   bool writeSpoolHeaderSizes_(int64_t dataSize) {
     std::fstream header(spoolPath, std::ios::binary | std::ios::in | std::ios::out);
     if (!header) return false;
-    if (!so::FinalizeWavHeader(header, dataSize)) return false;
+    if (!so::FinalizeWavHeader(header, dataSize, sizeof(float))) return false;
     header.flush();
     return (bool)header;
   }

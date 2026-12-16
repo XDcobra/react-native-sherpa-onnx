@@ -4,18 +4,32 @@ import framesToUsCases from '../../../test/fixtures/audiobuffer/frames-to-us.jso
 describe('pipeline time helpers', () => {
   it.each(framesToUsCases)(
     'converts $frames frames at $sampleRate Hz to $expectedUs whole µs',
-    ({ frames, sampleRate, expectedUs }) => {
+    ({ frames, sampleRate, expectedUs, expectedFrame }) => {
       expect(framesToUs(frames, sampleRate)).toBe(expectedUs);
       expect(samplesToUs(frames, sampleRate)).toBe(expectedUs);
+      expect(usToFrames(expectedUs, sampleRate)).toBe(expectedFrame);
     }
   );
 
-  it('rounds µs to the nearest frame', () => {
-    expect(usToFrames(1_000_062, 16000)).toBe(16001);
-    expect(usToFrames(500_000, 16000)).toBe(8000);
-    expect(usToFrames(31, 16000)).toBe(0);
+  it('ceils µs to frames with a tolerance at exact boundaries', () => {
     expect(usToFrames(32, 16000)).toBe(1);
+    expect(usToFrames(62.50000000001, 16000)).toBe(1);
+    expect(usToFrames(62.51, 16000)).toBe(2);
+    expect(usToFrames(3_000_000 / 44100, 44100)).toBe(3);
   });
+
+  it.each([8000, 16000, 22050, 44100, 48000])(
+    'round-trips every frame in a second at %i Hz',
+    (sampleRate) => {
+      let frame = 0;
+      for (; frame <= sampleRate; frame++) {
+        if (usToFrames(framesToUs(frame, sampleRate), sampleRate) !== frame) {
+          break;
+        }
+      }
+      expect(frame).toBe(sampleRate + 1);
+    }
+  );
 
   describe('spanDurationUs', () => {
     const span = { startSample: 0, endSample: 16001, sampleRate: 16000 };

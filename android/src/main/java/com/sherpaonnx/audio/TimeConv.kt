@@ -16,6 +16,6 @@ internal object TimeConv {
 
   fun usToFrames(us: Double, sampleRate: Int): Long {
     if (!us.isFinite() || us <= 0 || sampleRate <= 0) return 0L
-    return (us * sampleRate / MICROS_PER_SECOND).toLong()
+    return kotlin.math.ceil(us * sampleRate / MICROS_PER_SECOND - 1e-9).toLong()
   }
 }

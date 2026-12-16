@@ -16,6 +16,7 @@
 #include "SoError.h"
 #include "SoObjC.h"
 #include "SoReject.h"
+#include "TimeConv.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
 #import "fileio/FileIOResolver.h"
@@ -328,10 +329,7 @@ static sherpa::AudioVisualizationConfig pa_makeVisualizationConfig(
   cfg.timeline.enabled = options.includeTimeline || options.frameCount > 0 || options.frameDurationUs > 0.0;
   cfg.timeline.frameCount = options.frameCount;
   cfg.timeline.frameDurationUs = options.frameDurationUs;
-  cfg.timeline.maxAnalysisSamples =
-    options.maxAnalysisDurationUs > 0.0
-      ? static_cast<int64_t>((cfg.sampleRate * options.maxAnalysisDurationUs) / 1000000.0)
-      : 0;
+  cfg.timeline.maxAnalysisSamples = so::UsToFrames(options.maxAnalysisDurationUs, cfg.sampleRate);
   cfg.levels.maxStftFrames =
     cfg.timeline.enabled ? 0 : std::max(0, options.levelsMaxStftFrames);
   return cfg;
@@ -425,8 +423,7 @@ static sherpa::AudioVisualizationProfile pa_computeVisualizationFromFile(
     auto cfg = pa_makeVisualizationConfig(outputSampleRate, options);
     accumulator = std::make_unique<sherpa::AudioVisualizationAccumulator>(cfg);
     if (probedDurationUs > 0 && !options.includeTimeline) {
-      const int64_t expectedSamples =
-          (probedDurationUs * static_cast<int64_t>(outputSampleRate)) / 1000000;
+      const int64_t expectedSamples = so::UsToFrames(probedDurationUs, outputSampleRate);
       accumulator->setExpectedTotalSamples(expectedSamples);
     }
     attachAnalysisProgress(*accumulator);
@@ -1648,10 +1645,10 @@ static void pa_pruneFinishedIngestsLocked()
     int64_t startFrame = 0;
     int64_t endFrame = -1;
     if ([options[@"fromUs"] respondsToSelector:@selector(doubleValue)]) {
-      startFrame = llround([options[@"fromUs"] doubleValue] * source->sampleRate / 1000000.0);
+      startFrame = so::UsToFrames([options[@"fromUs"] doubleValue], source->sampleRate);
     }
     if ([options[@"toUs"] respondsToSelector:@selector(doubleValue)]) {
-      endFrame = llround([options[@"toUs"] doubleValue] * source->sampleRate / 1000000.0);
+      endFrame = so::UsToFrames([options[@"toUs"] doubleValue], source->sampleRate);
     }
     const bool fullRange = startFrame <= 0 && endFrame < 0;
 

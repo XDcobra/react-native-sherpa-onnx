@@ -136,6 +136,8 @@ Live buffers are **window-first streaming buffers**:
 | `{ mode: 'maxDuration', maxMs, path? }` | Keeps at least the newest `maxMs` (a finite number > 0). Older samples are deleted once a quarter of the cap more has piled up, so the spool holds between `maxMs` and 1.25 × `maxMs`. |
 | `{ mode: 'path', path, trim? }` | Your file at `path`, kept after release. `trim: { maxMs }` caps it like `maxDuration`; `'auto'` / `'session'` keep the whole session. |
 
+Use `trim` only with `mode: 'path'` and top-level `maxMs` only with `mode: 'maxDuration'`.
+
 ```ts
 const live = await createEmptyLiveAudioBuffer({
   sampleRate: 16000,
@@ -598,7 +600,8 @@ appendSamplesToLiveAudioBuffer(live, new Float32Array([0.0, 0.1, 0.2]), 16000);
 A foreign input rate uses streaming linear interpolation. Over successive chunks at the same
 input rate the buffer writes `round(totalInputFrames × bufferRate / inputRate)` frames. A very
 short chunk can contribute zero frames. Microphone capture keeps its own phase when other audio
-is appended to the buffer, and a change in capture rate starts a new phase.
+is appended to the buffer, and a change in capture rate starts a new phase. An append at the
+buffer's own rate also starts a new phase for that input stream.
 
 #### `finalizeLiveAudioBuffer(liveBuffer)`
 

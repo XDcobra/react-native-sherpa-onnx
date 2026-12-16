@@ -1,5 +1,11 @@
+// Reading a RIFF payload above 2 GiB needs 64-bit file offsets on 32-bit Android.
+#if defined(__ANDROID__) && !defined(_FILE_OFFSET_BITS)
+#define _FILE_OFFSET_BITS 64
+#endif
+
 #include "WavHeader.h"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <limits>
@@ -52,12 +58,13 @@ bool BuildWavHeader(std::array<uint8_t, kWavHeaderSize> &header, int rate, int c
 }
 
 template <typename WriteAt>
-bool FinalizeSizes(int64_t dataBytes, WriteAt writeAt) {
-  if (dataBytes < 0 || (dataBytes & 1) || dataBytes > UINT32_MAX - kEmptyRiffSize) return false;
+bool FinalizeSizes(int64_t dataBytes, uint16_t blockAlign, WriteAt writeAt) {
+  const auto dataSize = WavDataSizeForHeader(dataBytes, blockAlign);
+  if (!dataSize) return false;
   uint8_t size[4];
-  WriteLe(size, static_cast<uint32_t>(dataBytes + kEmptyRiffSize), 4);
+  WriteLe(size, *dataSize + kEmptyRiffSize, 4);
   if (!writeAt(kRiffSizeOffset, size)) return false;
-  WriteLe(size, static_cast<uint32_t>(dataBytes), 4);
+  WriteLe(size, *dataSize, 4);
   return writeAt(kDataSizeOffset, size);
 }
 
@@ -69,7 +76,7 @@ WavHeader ParseWavHeader(FILE *file) {
   if (!file || fread(riff, 1, sizeof(riff), file) != sizeof(riff) ||
       std::memcmp(riff, "RIFF", 4) != 0 || std::memcmp(riff + 8, "WAVE", 4) != 0) return {};
 
-  bool foundFmt = false;
+  uint16_t blockAlign = 0;
   uint8_t chunk[8];
   while (fread(chunk, 1, sizeof(chunk), file) == sizeof(chunk)) {
     const uint32_t size = ReadLe32(chunk + 4);
@@ -82,18 +89,22 @@ WavHeader ParseWavHeader(FILE *file) {
       info.audioFormat = ReadLe16(fmt);
       info.channels = ReadLe16(fmt + 2);
       info.sampleRate = static_cast<int>(rate);
+      blockAlign = ReadLe16(fmt + 12);
       info.bitsPerSample = ReadLe16(fmt + 14);
-      if (info.channels == 0) return {};
-      foundFmt = true;
+      if (info.channels == 0 || blockAlign == 0) return {};
       skip -= sizeof(fmt);
     } else if (std::memcmp(chunk, "data", 4) == 0) {
       const auto offset = ftello(file);
-      if (!foundFmt || offset < 0) return {};
+      if (blockAlign == 0 || offset < 0) return {};
+      int64_t dataBytes = size;
       struct stat st {};
-      if (fstat(fileno(file), &st) == 0 && S_ISREG(st.st_mode) &&
-          (offset > st.st_size || size > st.st_size - offset)) return {};
+      if (fstat(fileno(file), &st) == 0 && S_ISREG(st.st_mode)) {
+        if (offset > st.st_size) return {};
+        const int64_t available = st.st_size - offset;
+        dataBytes = size == UINT32_MAX ? available : std::min<int64_t>(size, available);
+      }
       info.dataOffset = offset;
-      info.dataSize = size;
+      info.dataSize = dataBytes - dataBytes % blockAlign;
       info.valid = true;
       return info;
     }
@@ -115,14 +126,23 @@ bool WriteWavHeader(std::ostream &file, int rate, int channels, int bits, uint16
          static_cast<bool>(file.write(reinterpret_cast<const char *>(header.data()), header.size()));
 }
 
-bool FinalizeWavHeader(FILE *file, int64_t dataBytes) {
-  return FinalizeSizes(dataBytes, [file](int offset, const uint8_t *size) {
+std::optional<uint32_t> WavDataSizeForHeader(int64_t dataBytes, uint16_t blockAlign) {
+  if (dataBytes < 0 || blockAlign == 0 || (blockAlign & 1)) return std::nullopt;
+  constexpr uint32_t maxDataSize = UINT32_MAX - kEmptyRiffSize;
+  const uint32_t maxAlignedSize = maxDataSize - maxDataSize % blockAlign;
+  if (dataBytes > maxAlignedSize) return maxAlignedSize;
+  if (dataBytes % blockAlign != 0) return std::nullopt;
+  return static_cast<uint32_t>(dataBytes);
+}
+
+bool FinalizeWavHeader(FILE *file, int64_t dataBytes, uint16_t blockAlign) {
+  return FinalizeSizes(dataBytes, blockAlign, [file](int offset, const uint8_t *size) {
     return fseek(file, offset, SEEK_SET) == 0 && fwrite(size, 1, 4, file) == 4;
   });
 }
 
-bool FinalizeWavHeader(std::ostream &file, int64_t dataBytes) {
-  return FinalizeSizes(dataBytes, [&file](int offset, const uint8_t *size) {
+bool FinalizeWavHeader(std::ostream &file, int64_t dataBytes, uint16_t blockAlign) {
+  return FinalizeSizes(dataBytes, blockAlign, [&file](int offset, const uint8_t *size) {
     file.seekp(offset, std::ios::beg);
     return static_cast<bool>(file.write(reinterpret_cast<const char *>(size), 4));
   });

@@ -1,5 +1,7 @@
 # case rate totalFrames numberOfTimeRanges (fromUs toUs)... numberOfFrameSpans (start end)...
 clamp-sort-merge 16000 16000 5 900000 2000000 125000 300000 -100000 125000 220000 500000 1700000 1800000 2 0 8000 14400 16000
-floor-and-touch 16000 16 3 62.5 200 230 400 405 450 1 1 7
+ceil-and-touch 16000 16 3 62.5 200 230 400 405 450 1 1 8
+one-frame-segment 16000 16 1 0 62 1 0 1
+one-frame-offset-segment 16000 16 1 62 125 1 1 2
 fractional-empty 44100 10 2 1 2 250 1000 0
 huge-clamp 16000 16000 1 937500 1e308 1 15000 16000

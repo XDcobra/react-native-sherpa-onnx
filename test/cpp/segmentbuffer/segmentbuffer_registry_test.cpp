@@ -62,24 +62,36 @@ TEST(SegmentTime, SharedFramesToUsFixture) {
   std::ifstream fixture("test/fixtures/audiobuffer/frames-to-us.json");
   ASSERT_TRUE(fixture.is_open());
   const std::regex row(
-      R"json(\s*\{ "frames": (\d+), "sampleRate": (-?\d+), "expectedUs": (\d+) \},?\s*)json");
+      R"json(\s*\{ "frames": (\d+), "sampleRate": (-?\d+), "expectedUs": (\d+), "expectedFrame": (\d+) \},?\s*)json");
   size_t cases = 0;
   for (std::string line; std::getline(fixture, line);) {
     if (line == "[" || line == "]") continue;
     std::smatch match;
     ASSERT_TRUE(std::regex_match(line, match, row)) << line;
-    EXPECT_EQ(seg_frames_to_us(std::stoll(match[1]), std::stoi(match[2])),
-              std::stoll(match[3])) << line;
+    const auto rate = std::stoi(match[2]);
+    const auto us = std::stoll(match[3]);
+    EXPECT_EQ(seg_frames_to_us(std::stoll(match[1]), rate), us) << line;
+    EXPECT_EQ(so::UsToFrames(us, rate), std::stoll(match[4])) << line;
     ++cases;
   }
   EXPECT_GT(cases, 0u);
 }
 
-TEST(SegmentTime, FloorsMicrosecondsToFrames) {
-  EXPECT_EQ(so::UsToFrames(32, 16000), 0);
+TEST(SegmentTime, CeilsMicrosecondsToFramesWithEdgeTolerance) {
+  EXPECT_EQ(so::UsToFrames(32, 16000), 1);
   EXPECT_EQ(so::UsToFrames(62.5, 16000), 1);
-  EXPECT_EQ(so::UsToFrames(1000062, 16000), 16000);
+  EXPECT_EQ(so::UsToFrames(62.50000000001, 16000), 1);
+  EXPECT_EQ(so::UsToFrames(62.51, 16000), 2);
+  EXPECT_EQ(so::UsToFrames(3000000.0 / 44100, 44100), 3);
   EXPECT_EQ(so::UsToFrames(-1, 16000), 0);
+}
+
+TEST(SegmentTime, RoundTripsAllFramesInASecondAtCommonRates) {
+  for (int rate : {8000, 16000, 22050, 44100, 48000}) {
+    for (int frame = 0; frame <= rate; ++frame) {
+      ASSERT_EQ(so::UsToFrames(seg_frames_to_us(frame, rate), rate), frame) << rate;
+    }
+  }
 }
 
 TEST_F(SegmentRegistryFixture, CreateEmptyOffline_Release) {

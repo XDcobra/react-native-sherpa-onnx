@@ -770,7 +770,8 @@ std::string AudioEncodeSession::finish() {
         }
 #endif
         if (d->wavFile) {
-            const bool sealed = so::FinalizeWavHeader(d->wavFile, d->wavDataBytesWritten);
+            const auto blockAlign = static_cast<uint16_t>(d->inputChannelCount * sizeof(int16_t));
+            const bool sealed = so::FinalizeWavHeader(d->wavFile, d->wavDataBytesWritten, blockAlign);
             const int closed = fclose(d->wavFile);
             d->wavFile = nullptr;
             if (!sealed || closed != 0) {

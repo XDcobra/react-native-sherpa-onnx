@@ -5,6 +5,7 @@ import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.SherpaOnnxNativeLoader
+import com.sherpaonnx.audio.TimeConv
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -219,9 +220,9 @@ object PipelineAudioRegistry {
         ?: throw IllegalArgumentException("Offline buffer not found: $sourceBufferId")
     val effectiveTarget = resolveEffectiveTargetSampleRateHz(targetSampleRateHz, source.sampleRate)
     val startFrame =
-      fromUs?.let { kotlin.math.round(it * source.sampleRate / 1_000_000.0).toLong() } ?: 0L
+      fromUs?.let { TimeConv.usToFrames(it, source.sampleRate) } ?: 0L
     val endFrame =
-      toUs?.let { kotlin.math.round(it * source.sampleRate / 1_000_000.0).toLong() } ?: -1L
+      toUs?.let { TimeConv.usToFrames(it, source.sampleRate) } ?: -1L
     val fullRange = startFrame <= 0L && endFrame < 0L
     if (!fullRange || effectiveTarget != source.sampleRate) {
       if (effectiveTarget != source.sampleRate && source.channelCount != 1) {

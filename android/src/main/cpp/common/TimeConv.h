@@ -21,9 +21,10 @@ inline int64_t FramesToUs(int64_t frames, int sampleRate) {
              ? max : seconds * kMicrosPerSecond + micros;
 }
 
+// Recover a frame from its floored µs timestamp. The epsilon absorbs roundoff at a frame edge.
 inline int64_t UsToFrames(double us, int sampleRate) {
   if (!std::isfinite(us) || us <= 0 || sampleRate <= 0) return 0;
-  const double frames = us * sampleRate / kMicrosPerSecond;
+  const double frames = std::ceil(us * sampleRate / kMicrosPerSecond - 1e-9);
   constexpr auto max = std::numeric_limits<int64_t>::max();
   return frames >= static_cast<double>(max) ? max : static_cast<int64_t>(frames);
 }

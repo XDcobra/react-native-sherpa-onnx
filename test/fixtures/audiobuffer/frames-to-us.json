@@ -1,13 +1,16 @@
 [
-  { "frames": 0, "sampleRate": 48000, "expectedUs": 0 },
-  { "frames": 1, "sampleRate": 3, "expectedUs": 333333 },
-  { "frames": 1, "sampleRate": 16000, "expectedUs": 62 },
-  { "frames": 16001, "sampleRate": 16000, "expectedUs": 1000062 },
-  { "frames": 48000, "sampleRate": 16000, "expectedUs": 3000000 },
-  { "frames": 3, "sampleRate": 44100, "expectedUs": 68 },
-  { "frames": 4, "sampleRate": 44100, "expectedUs": 90 },
-  { "frames": 75, "sampleRate": 44100, "expectedUs": 1700 },
-  { "frames": 158760000, "sampleRate": 44100, "expectedUs": 3600000000 },
-  { "frames": 100, "sampleRate": 0, "expectedUs": 0 },
-  { "frames": 100, "sampleRate": -1, "expectedUs": 0 }
+  { "frames": 0, "sampleRate": 48000, "expectedUs": 0, "expectedFrame": 0 },
+  { "frames": 1, "sampleRate": 3, "expectedUs": 333333, "expectedFrame": 1 },
+  { "frames": 1, "sampleRate": 16000, "expectedUs": 62, "expectedFrame": 1 },
+  { "frames": 16001, "sampleRate": 16000, "expectedUs": 1000062, "expectedFrame": 16001 },
+  { "frames": 48000, "sampleRate": 16000, "expectedUs": 3000000, "expectedFrame": 48000 },
+  { "frames": 3, "sampleRate": 44100, "expectedUs": 68, "expectedFrame": 3 },
+  { "frames": 4, "sampleRate": 44100, "expectedUs": 90, "expectedFrame": 4 },
+  { "frames": 75, "sampleRate": 44100, "expectedUs": 1700, "expectedFrame": 75 },
+  { "frames": 158760000, "sampleRate": 44100, "expectedUs": 3600000000, "expectedFrame": 158760000 },
+  { "frames": 100, "sampleRate": 0, "expectedUs": 0, "expectedFrame": 0 },
+  { "frames": 100, "sampleRate": -1, "expectedUs": 0, "expectedFrame": 0 },
+  { "frames": 1, "sampleRate": 8000, "expectedUs": 125, "expectedFrame": 1 },
+  { "frames": 1, "sampleRate": 22050, "expectedUs": 45, "expectedFrame": 1 },
+  { "frames": 1, "sampleRate": 48000, "expectedUs": 20, "expectedFrame": 1 }
 ]

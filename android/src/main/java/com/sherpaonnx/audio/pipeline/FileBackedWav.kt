@@ -51,6 +51,7 @@ private fun readWavMetadata(file: RandomAccessFile): FileBackedMetadata? {
     String(riff, 8, 4, Charsets.US_ASCII) != "WAVE") return null
 
   var sampleRate = 0
+  var blockAlign = 0
   var bitsPerSample = 0
   var audioFormat = 0
   val chunk = ByteArray(8)
@@ -59,8 +60,10 @@ private fun readWavMetadata(file: RandomAccessFile): FileBackedMetadata? {
     file.readFully(chunk)
     val size = chunkView.getInt(4).toLong() and 0xFFFFFFFFL
     val offset = file.filePointer
-    if (size > length - offset) return null
-    when (String(chunk, 0, 4, Charsets.US_ASCII)) {
+    val available = length - offset
+    val id = String(chunk, 0, 4, Charsets.US_ASCII)
+    if (id != "data" && size > available) return null
+    when (id) {
       "fmt " -> {
         val fmt = ByteArray(16)
         if (size < fmt.size) return null
@@ -69,16 +72,21 @@ private fun readWavMetadata(file: RandomAccessFile): FileBackedMetadata? {
         audioFormat = fields.getShort(0).toInt() and 0xFFFF
         val channelCount = fields.getShort(2).toInt() and 0xFFFF
         sampleRate = fields.getInt(4)
+        blockAlign = fields.getShort(12).toInt() and 0xFFFF
         bitsPerSample = fields.getShort(14).toInt() and 0xFFFF
         if (sampleRate <= 0 || channelCount != 1) return null
         if (!((audioFormat == 1 && bitsPerSample == 16) ||
             (audioFormat == 3 && bitsPerSample == 32))) return null
+        if (blockAlign != bitsPerSample / 8) return null
       }
       "data" -> {
-        if (sampleRate == 0) return null
-        val samples = size / (bitsPerSample / 8)
+        if (sampleRate == 0 || blockAlign == 0) return null
+        val dataBytes = if (size == 0xFFFFFFFFL) available else minOf(size, available)
+        val samples = dataBytes / blockAlign
         if (samples > Int.MAX_VALUE) return null
-        return FileBackedMetadata(sampleRate, samples.toInt(), 1, bitsPerSample, audioFormat, offset, size)
+        return FileBackedMetadata(
+          sampleRate, samples.toInt(), 1, bitsPerSample, audioFormat, offset, samples * blockAlign,
+        )
       }
     }
     file.seek(offset + size + (size and 1))

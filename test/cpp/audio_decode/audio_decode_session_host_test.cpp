@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "AudioDecodeSession.h"
+#include "audiobuffer/WavHeader.h"
 
 #ifdef __APPLE__
 // NativeDiagnostic.cpp only ships no-op platform hooks for non-Apple hosts; the real macOS/iOS
@@ -154,6 +155,37 @@ TEST(AudioDecodeChannels, FloatWavWithOddFormatChunkAndEmptyData) {
     EXPECT_EQ(decoded.result.sourceSampleRate, 16000);
     ASSERT_EQ(decoded.samples.size(), static_cast<size_t>(frames));
     if (frames) EXPECT_EQ(decoded.samples.front(), sample);
+  }
+  std::remove(path.c_str());
+}
+
+TEST(AudioDecodeChannels, WavWithTruncatedOrStreamingDataKeepsCompleteFrames) {
+  const auto path = WriteWav("dec_truncated.wav", 16000, 1, 2, {8192});
+  {
+    std::ofstream out(path, std::ios::binary | std::ios::app);
+    out.put('\x7F');  // Incomplete PCM16 frame after two valid frames.
+  }
+  for (uint32_t declared : {5u, 8u, UINT32_MAX}) {
+    SCOPED_TRACE(declared);
+    {
+      std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+      ASSERT_TRUE(file.seekp(40));
+      for (int shift = 0; shift < 32; shift += 8) {
+        file.put(static_cast<char>((declared >> shift) & 0xff));
+      }
+      ASSERT_TRUE(file);
+    }
+    FILE* file = std::fopen(path.c_str(), "rb");
+    ASSERT_NE(file, nullptr);
+    const auto header = so::ParseWavHeader(file);
+    EXPECT_EQ(ftello(file), header.dataOffset);
+    std::fclose(file);
+    ASSERT_TRUE(header.valid);
+    EXPECT_EQ(header.dataSize, 4);
+    const auto probe = sherpa::probeFileDuration(path.c_str());
+    EXPECT_TRUE(probe.isExact);
+    EXPECT_EQ(probe.durationUs, 125);
+    EXPECT_EQ(Decode(path, true, 0).samples, (std::vector<float>{0.25f, 0.25f}));
   }
   std::remove(path.c_str());
 }

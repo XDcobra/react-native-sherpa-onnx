@@ -33,7 +33,41 @@ class WavHeaderTest {
           if (frames > 0) assertEquals(0.25f, output[0], 0.0f)
         }
         file.writeBytes(header.array().copyOf(header.capacity() - 1))
-        assertNull(WavAudioMetricsReader.readMetrics(file.path))
+        if (frames == 0) {
+          assertNull(WavAudioMetricsReader.readMetrics(file.path))
+        } else {
+          assertEquals(WavAudioMetricsReader.Metrics(16000, 0), WavAudioMetricsReader.readMetrics(file.path))
+        }
+      }
+    } finally {
+      file.delete()
+    }
+  }
+
+  @Test
+  fun oversizedAndStreamingSizesKeepOnlyCompleteFrames() {
+    val file = Files.createTempFile("wav-oversized", ".wav").toFile()
+    try {
+      val header = ByteBuffer.allocate(49).order(ByteOrder.LITTLE_ENDIAN)
+      header.put("RIFF".toByteArray()).putInt(41)
+      header.put("WAVEfmt ".toByteArray()).putInt(16)
+      header.putShort(1).putShort(1).putInt(16000).putInt(32000).putShort(2).putShort(16)
+      header.put("data".toByteArray()).putInt(0)
+      header.putShort(8192).putShort(-8192).put(0x7F)
+      for (declared in intArrayOf(5, 8, -1)) {
+        header.putInt(40, declared)
+        file.writeBytes(header.array())
+        val metadata = checkNotNull(parseWavHeader(file.path))
+        assertEquals(4L, metadata.dataSize)
+        assertEquals(125L, metadata.durationUs)
+        assertEquals(WavAudioMetricsReader.Metrics(16000, 2), WavAudioMetricsReader.readMetrics(file.path))
+        FileBackedReader(file.path, metadata).use { reader ->
+          val output = FloatArray(3)
+          assertEquals(2, reader.readSamples(output, 0, output.size))
+          assertEquals(0.25f, output[0], 0.0f)
+          assertEquals(-0.25f, output[1], 0.0f)
+          assertEquals(0, reader.readSamples(output, 0, output.size))
+        }
       }
     } finally {
       file.delete()

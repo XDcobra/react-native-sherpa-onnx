@@ -301,7 +301,7 @@ Prefer `kind: 'offline'` with an existing `off_*` buffer when the pipeline alrea
 
 ### Optional truncate
 
-`maxAnalysisDurationUs` caps how much audio is decoded and analyzed (first N µs only). Use this when you explicitly want a partial preview, not when you need a full-file static waveform (prefer `levelsMaxStftFrames` instead).
+`maxAnalysisDurationUs` caps analysis to the sample frames that start in the first N µs. Use this for a partial preview. For a full-file static waveform, use `levelsMaxStftFrames`.
 
 ## Limits
 
