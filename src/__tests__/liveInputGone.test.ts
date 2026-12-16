@@ -50,23 +50,7 @@ describe('a pipeline input that goes away while the pipeline runs', () => {
       'input.cursorDone()',
     ],
     [
-      'ios/stt/pipeline/SttPipelineWorker.mm',
-      'so_live_audio_cursor_done(inputEntry_, cursorId_)',
-    ],
-    [
-      'ios/kws/pipeline/KwsStreamingPipelineWorker.mm',
-      'so_live_audio_cursor_done(inputEntry_, cursorId_)',
-    ],
-    [
-      'ios/vad/pipeline/VadPipelineWorker.mm',
-      'so_live_audio_cursor_done(inputEntry_, cursorId_)',
-    ],
-    [
-      'ios/diarization/pipeline/DiarizationStreamingPipelineWorker.mm',
-      'so_live_audio_cursor_done(inputEntry_, cursorId_)',
-    ],
-    [
-      'ios/enhancement/EnhancementPipelineWorker.mm',
+      'ios/livePipeline/SoStreamingWorker.cpp',
       'so_live_audio_cursor_done(inputEntry_, cursorId_)',
     ],
     [

@@ -11,30 +11,24 @@
 #include "sherpa-onnx-punctuation-init.h"
 #include "init/SoEngineRegistry.h"
 #include "SoOptionMap.h"
-#include "../../pipeline/core/SherpaOnnx+StreamingPipeline.h"
+#include "../../livePipeline/SoStreamingWorker.h"
 #include "../../pipeline/bridge/SherpaOnnx+StreamingPipelineCompletion.h"
 #include "TextRegistry.h"
 #include "LiveStartCodes.h"
 #include "SoReject.h"
 #include "SoShutdown.h"
 #include "../../livePipeline/SoInstancePipelines.h"
-#include "../../livePipeline/SoOutputState.h"
 #include "LiveInputState.h"
 #include "TxtMetaBridge.h"
 #include "../../punctuation/core/PunctuationTextInputNormalization.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
-#include <condition_variable>
-#include <deque>
-#include <future>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #import "../../provider/SherpaProviderErrors.h"
 #include "ort/ProviderError.h"
 #include "SoObjC.h"
@@ -72,7 +66,7 @@ std::string punct_uuid() {
   return ss.str();
 }
 
-class PunctuationPipelineWorker final : public StreamingPipelineWorker {
+class PunctuationPipelineWorker final : public SoStreamingWorker {
  public:
   PunctuationPipelineWorker(
       OnlineLease engine,
@@ -80,98 +74,29 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       int inputCursorId,
       std::shared_ptr<TxtLiveEntry> output,
       std::string textInputNormalization)
-      : engine_(std::move(engine)),
+      : SoStreamingWorker({"PUNCTUATION_OUT_OF_MEMORY", "PUNCTUATION_PIPELINE_FAILED",
+                           "Unknown error in punctuation pipeline", "PUNCTUATION_PIPELINE_FAILED"}, 50),
+        engine_(std::move(engine)),
         input_(std::move(input)),
         output_(std::move(output)),
         textInputNormalization_(std::move(textInputNormalization)) {
-    // The input segment cursor the start opened (StartLease); release() gives it back.
+    // The input segment cursor the start opened (StartLease).
     cursorId_ = inputCursorId;
     outputs_ = SoLiveOutputs(StartCodesId::Punctuation)
                    .add(SoInputKind::Text, output_ ? output_->bufferId : std::string());
     pipelineId = "punct_pipeline_" + punct_uuid();
   }
 
-  ~PunctuationPipelineWorker() override { sherpaonnx::SoReleaseNoThrow([this] { release(); }); }
-
-  void start() override {
-    setRunning(true);
-    appendListenerToken_ = input_->addAppendListener([this]() {
-      {
-        std::lock_guard<std::mutex> lock(mutex_);
-      }
-      cv_.notify_one();
-    });
-    try {
-      thread_ = std::thread([this]() { runLoop(); });
-    } catch (...) {
-      // The loop never ran: not running, no listener left behind; the original failure wins.
-      setRunning(false);
-      try {
-        input_->removeAppendListener(appendListenerToken_);
-      } catch (...) {
-      }
-      appendListenerToken_ = -1;
-      throw;
-    }
+  ~PunctuationPipelineWorker() override {
+    sherpaonnx::SoReleaseNoThrow([this] { releaseInput(); });
   }
 
-  void stop() override {
-    // Join even when the loop already ended by itself (running is false then);
-    // a joinable std::thread in the destructor terminates the app.
-    // Concurrent stop/release callers must not join the same thread twice: the second waits.
-    std::lock_guard<std::mutex> stopLock(stopMutex_);
-    setRunning(false);
-    cv_.notify_all();
-    if (thread_.joinable()) {
-      if (thread_.get_id() == std::this_thread::get_id()) {
-        thread_.detach();  // last reference released on the worker's own thread
-      } else {
-        thread_.join();
-      }
-    }
+ private:
+  void listen(std::function<void()> wake) override {
+    appendListenerToken_ = input_->addAppendListener(std::move(wake));
   }
 
-  std::future<void> flush() override {
-    auto cmd = std::make_shared<Command>();
-    cmd->type = CommandType::Flush;
-    auto fut = cmd->promise.get_future();
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      commands_.push_back(cmd);
-    }
-    cv_.notify_one();
-    return fut;
-  }
-
-  std::future<void> reset() override {
-    auto cmd = std::make_shared<Command>();
-    cmd->type = CommandType::Reset;
-    auto fut = cmd->promise.get_future();
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      commands_.push_back(cmd);
-    }
-    cv_.notify_one();
-    return fut;
-  }
-
-  StreamingPipelineStatus getStatus() override {
-    std::lock_guard<std::mutex> lock(statusMutex_);
-    StreamingPipelineStatus status;
-    status.isRunning = running.load();
-    status.chunksProcessed = chunksProcessed_;
-    status.unitsRead = unitsRead_;
-    status.unitsWritten = unitsWritten_;
-    status.error = error_;
-    status.errorCode = errorCode_;
-    status.outputFinalized = outputFinalized_;
-    status.errorBuffer = errorBuffer_;
-    return status;
-  }
-
-  void release() override {
-    stop();
-    std::lock_guard<std::mutex> releaseLock(releaseMutex_);
+  void releaseInput() override {
     if (cursorId_ >= 0 && input_) {
       input_->releaseSegmentCursor(cursorId_);
       cursorId_ = -1;
@@ -180,75 +105,15 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
       input_->removeAppendListener(appendListenerToken_);
       appendListenerToken_ = -1;
     }
+    input_.reset();
   }
 
- private:
-  enum class CommandType { Flush, Reset };
-  struct Command {
-    CommandType type;
-    std::promise<void> promise;
-  };
+  void releaseEngine() override { engine_.reset(); }
 
-  void setRunning(bool value) {
-    std::lock_guard<std::mutex> lock(statusMutex_);
-    running.store(value);
-  }
-
-  void runLoop() {
-    try {
-      while (running.load()) {
-        processCommands();
-        if (!punctuateNextSegment()) {
-          // A released input fails the pipeline (LiveInputState.h) instead of waiting for it.
-          if (so_live_text_input_done(input_)) {
-            if (postFinishFlushCompleted_) break;
-            std::unique_lock<std::mutex> lock(mutex_);
-            cv_.wait_for(lock, std::chrono::milliseconds(50));
-            continue;
-          }
-          std::unique_lock<std::mutex> lock(mutex_);
-          cv_.wait_for(lock, std::chrono::milliseconds(50));
-          continue;
-        }
-      }
-    } catch (const std::exception &e) {
-      // A refused write: a finalized output ends the pipeline normally, a released one fails it.
-      SoError gone;
-      const SoOutputRefusal refusal = so_output_refusal(e, outputs_, &gone);
-      std::lock_guard<std::mutex> lock(statusMutex_);
-      if (refusal == SoOutputRefusal::Finalized) {
-        outputFinalized_ = true;
-      } else if (refusal == SoOutputRefusal::Gone) {
-        so_set_output_gone_failure(gone, &error_, &errorCode_, &errorBuffer_);
-      } else {
-        error_ = e.what();
-        errorCode_ = so_streaming_pipeline_error_code(e, "PUNCTUATION_OUT_OF_MEMORY", "PUNCTUATION_PIPELINE_FAILED");
-        errorBuffer_ = so_error_buffer_of(e);
-      }
-    } catch (...) {
-      std::lock_guard<std::mutex> lock(statusMutex_);
-      error_ = "Unknown error in punctuation pipeline";
-      errorCode_ = "PUNCTUATION_PIPELINE_FAILED";
-    }
-    // The run is over: cursor and listener off and the input dropped, so a released buffer's
-    // storage is freed now, not when the worker object goes (release() repeats it under the
-    // same lock and finds nothing left).
-    {
-      std::lock_guard<std::mutex> releaseLock(releaseMutex_);
-      if (cursorId_ >= 0 && input_) {
-        input_->releaseSegmentCursor(cursorId_);
-        cursorId_ = -1;
-      }
-      if (appendListenerToken_ >= 0 && input_) {
-        input_->removeAppendListener(appendListenerToken_);
-        appendListenerToken_ = -1;
-      }
-      input_.reset();
-    }
-    // The run is over: the engine lease ends, so a re-init or destroy waiting for it goes on.
-    engine_.reset();
-    setRunning(false);
-    failPendingCommands();
+  Step step() override {
+    if (punctuateNextSegment()) return Step::More;
+    // Always check for a released input, even if no flush has arrived yet.
+    return so_live_text_input_done(input_) && postFinishFlushCompleted_ ? Step::Done : Step::Wait;
   }
 
   /**
@@ -280,10 +145,7 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
   void punctuateSegment(const TextSegment &segment, NSDictionary *srcMeta, bool closeSentence) {
     const std::string normalized =
         punct_text_input_normalization::normalize(segment.text, textInputNormalization_);
-    {
-      std::lock_guard<std::mutex> lock(statusMutex_);
-      unitsRead_ += (int64_t)normalized.size();
-    }
+    count(0, normalized.size(), 0);
     const auto result = engine_->addPunctuation(normalized, closeSentence);
     if (!result.success) {
       const std::string error = result.error.empty() ? "Online punctuation failed" : result.error;
@@ -305,78 +167,27 @@ class PunctuationPipelineWorker final : public StreamingPipelineWorker {
     } catch (const std::runtime_error &e) {
       throw SoOutputWriteError(e.what());
     }
-    std::lock_guard<std::mutex> lock(statusMutex_);
-    ++chunksProcessed_;
-    unitsWritten_ += (int64_t)outText.size();
+    count(1, 0, outText.size());
   }
 
-  void processCommands() {
-    while (true) {
-      std::shared_ptr<Command> cmd;
-      {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (commands_.empty()) return;
-        cmd = commands_.front();
-        commands_.pop_front();
-      }
-      try {
-        if (cmd->type == CommandType::Flush) {
-          while (punctuateNextSegment()) {
-            // Drain everything committed so far.
-          }
-          if (input_->state == TxtLiveEntry::FINISHED) {
-            postFinishFlushCompleted_ = true;
-          }
-        } else {
-          while (!input_->drainSegments(cursorId_, 100).empty()) {}
-          postFinishFlushCompleted_ = false;
-        }
-        cmd->promise.set_value();
-      } catch (...) {
-        cmd->promise.set_exception(std::current_exception());
-      }
-    }
+  void flushEngine(bool) override {
+    // A producer can keep committing indefinitely. Let stop interrupt between segments.
+    while (!stopRequested() && punctuateNextSegment()) {}
+    if (input_->state == TxtLiveEntry::FINISHED) postFinishFlushCompleted_ = true;
   }
 
-  void failPendingCommands() {
-    std::deque<std::shared_ptr<Command>> pending;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      pending.swap(commands_);
-    }
-    for (auto &cmd : pending) {
-      cmd->promise.set_exception(std::make_exception_ptr(
-          std::runtime_error("Pipeline stopped before command completed")));
-    }
+  void resetEngine() override {
+    while (!stopRequested() && !input_->drainSegments(cursorId_, 100).empty()) {}
+    postFinishFlushCompleted_ = false;
   }
 
-  /** The engine, leased from the registry for the whole run (ended with it, in runLoop). */
   OnlineLease engine_;
   std::shared_ptr<TxtLiveEntry> input_;
   std::shared_ptr<TxtLiveEntry> output_;
   std::string textInputNormalization_;
-  std::thread thread_;
-  std::mutex stopMutex_;
-  std::mutex releaseMutex_;
   int cursorId_ = -1;
   int appendListenerToken_ = -1;
-  std::mutex mutex_;
-  std::condition_variable cv_;
-  std::deque<std::shared_ptr<Command>> commands_;
-  // Never held across inference, buffer access, or join.
-  std::mutex statusMutex_;
-  int64_t chunksProcessed_ = 0;
-  int64_t unitsRead_ = 0;
-  int64_t unitsWritten_ = 0;
-  std::string error_;
-  std::string errorCode_;
-  StreamingPipelineErrorBuffer errorBuffer_;
-  /** The output buffer was finalized under the pipeline: it ended normally (reason outputFinalized). */
-  bool outputFinalized_ = false;
-  /** The text output, looked at after a refused write (so_output_refusal). */
-  SoLiveOutputs outputs_;
-  /// After input is FINISHED, runLoop exits only once a Flush has completed
-  /// while the input is still finished (single worker thread).
+  // Finalizing the input alone must not end this worker before the post-finish flush.
   bool postFinishFlushCompleted_ = false;
 };
 

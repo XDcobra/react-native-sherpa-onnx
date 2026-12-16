@@ -1543,6 +1543,8 @@ add_executable(bufaccess_host_test
   "${BUFACCESS_TEST_DIR}/live_input_state_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_backpressure_test.cpp"
   "${BUFACCESS_TEST_DIR}/live_cursor_race_test.cpp"
+  "${BUFACCESS_TEST_DIR}/streaming_worker_test.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/livePipeline/SoStreamingWorker.cpp"
   "${BUFACCESS_TEST_DIR}/live_output_state_test.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/common/offline_run_preflight_test.cpp"
   "${COMMON_CPP_ROOT}/BufAccess.cpp"
