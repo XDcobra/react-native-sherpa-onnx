@@ -283,6 +283,8 @@ static NSString *const kInsertCellId = @"SherpaReaderInsertCell";
   int _jumpThreshold;
 
   BOOL _rebuildScheduled;
+  BOOL _reloadingRows;
+  BOOL _widthChangedDuringReload;
   BOOL _readySent;
   BOOL _dragging;
   // Scroll indicator drag (scrubbing): decided once per drag, kept until the
@@ -599,11 +601,14 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
 {
   if (_markerRefreshScheduled) return;
   _markerRefreshScheduled = YES;
+  __weak SherpaReaderComponentView *weakSelf = self;
   dispatch_async(dispatch_get_main_queue(), ^{
-    self->_markerRefreshScheduled = NO;
-    if (self->_resolvedMarkers.byBlock.empty()) return;
-    [self updateMarkerCells:NULL];
-    [self syncInsertOriginsWithMarkers:!(self->_tableView.isDragging || self->_tableView.isDecelerating)];
+    SherpaReaderComponentView *reader = weakSelf;
+    if (!reader) return;
+    reader->_markerRefreshScheduled = NO;
+    if (reader->_resolvedMarkers.byBlock.empty()) return;
+    [reader updateMarkerCells:NULL];
+    [reader syncInsertOriginsWithMarkers:!(reader->_tableView.isDragging || reader->_tableView.isDecelerating)];
   });
 }
 
@@ -1041,9 +1046,12 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
     return;
   }
   _rebuildScheduled = YES;
+  __weak SherpaReaderComponentView *weakSelf = self;
   dispatch_async(dispatch_get_main_queue(), ^{
-    self->_rebuildScheduled = NO;
-    [self rebuildRows];
+    SherpaReaderComponentView *reader = weakSelf;
+    if (!reader) return;
+    reader->_rebuildScheduled = NO;
+    [reader rebuildRows];
   });
 }
 
@@ -1056,7 +1064,7 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
   }
 }
 
-- (void)loadSnapshot
+- (std::shared_ptr<const rdr::ReaderSnapshot>)loadSnapshot
 {
   std::shared_ptr<const rdr::ReaderSnapshot> next;
   if (!_documentId.empty()) {
@@ -1067,12 +1075,18 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
   } else if (_debugRowCount > 0) {
     next = rdr::MakePlaceholderSnapshot(_debugRowCount);
   }
+  return next;
+}
+
+- (void)replaceSnapshot:(std::shared_ptr<const rdr::ReaderSnapshot>)next rows:(std::vector<ReaderRow>)rows
+{
   const bool changed = next != _snap;
   const std::string frontierId =
       (_snap && _tracker->Frontier() >= 0 && _tracker->Frontier() < (int)_snap->blocks.size())
       ? _snap->blocks[_tracker->Frontier()].id
       : std::string();
-  _snap = next;
+  _snap = std::move(next);
+  _rows = std::move(rows);
   if (!changed) return;
   // Flat indices change with app sections: rebuild the tracker around block IDs.
   std::vector<int> sectionLast;
@@ -1091,39 +1105,49 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
 {
   // The first visible row, read from the rows and snapshot it was built from.
   SherpaReaderAnchor *anchor = [self captureAnchor];
-  [self loadSnapshot];
-  [self resolveHighlights];
-  [self resolveMarkers];
+  auto next = [self loadSnapshot];
   std::vector<ReaderRow> rows;
-  if (_snap) {
-    rows.reserve(_snap->blocks.size() + _inserts.size());
+  if (next) {
+    rows.reserve(next->blocks.size() + _inserts.size());
     // Rows per display mode; a row stands for the blocks it covers, and
     // inserts at covered blocks go before / after that row.
-    const auto plan = rdr::PlanRows(*_snap, rdr::PageDisplayFromName(_pageDisplay.c_str()));
+    const auto plan = rdr::PlanRows(*next, rdr::PageDisplayFromName(_pageDisplay.c_str()));
     for (const auto &p : plan) {
       for (int i = p.coverFirst; i <= p.coverLast; ++i) {
-        [self appendInsertsOfKind:"beforeBlock" target:_snap->blocks[i].id to:rows];
+        [self appendInsertsOfKind:"beforeBlock" target:next->blocks[i].id to:rows];
       }
       rows.push_back({RowKind::Block, p.block, {}, p.coverFirst, p.coverLast, p.page});
       for (int i = p.coverFirst; i <= p.coverLast; ++i) {
-        [self appendInsertsOfKind:"afterBlock" target:_snap->blocks[i].id to:rows];
+        [self appendInsertsOfKind:"afterBlock" target:next->blocks[i].id to:rows];
       }
-      const auto &sec = _snap->sections[_snap->blocks[p.coverLast].section];
+      const auto &sec = next->sections[next->blocks[p.coverLast].section];
       if (p.coverLast == sec.firstBlock + sec.blockCount - 1) {
         [self appendInsertsOfKind:"sectionEnd" target:sec.id to:rows];
       }
     }
-    for (const auto &sec : _snap->sections) {
+    for (const auto &sec : next->sections) {
       if (sec.blockCount == 0) [self appendInsertsOfKind:"sectionEnd" target:sec.id to:rows];
     }
   }
-  _tableView.contentInset = UIEdgeInsetsMake(_theme.marginVertical, 0, _theme.marginVertical, 0);
-  _rows = std::move(rows);
+  // Scroll callbacks can see old index paths until the reload is laid out.
+  _reloadingRows = YES;
+  [self replaceSnapshot:std::move(next) rows:std::move(rows)];
+  [self resolveHighlights];
+  [self resolveMarkers];
   [_tableView reloadData];
+  _tableView.contentInset = UIEdgeInsetsMake(_theme.marginVertical, 0, _theme.marginVertical, 0);
   [_tableView layoutIfNeeded];
+  _reloadingRows = NO;
+  if (_widthChangedDuringReload) {
+    _widthChangedDuringReload = NO;
+    [self remeasureRows];
+  }
   [self restoreAnchor:anchor];
 
-  if (!_snap || _snap->blocks.empty()) return;
+  if (!_snap || _snap->blocks.empty()) {
+    [self updateMarkerWindow:YES];
+    return;
+  }
   if (!_initialApplied) {
     _initialApplied = YES;
     const int block = _initialBlockId.empty() ? -1 : _snap->BlockIndex(_initialBlockId);
@@ -1189,8 +1213,9 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
 /** Puts the anchor row back at the same screen position. */
 - (void)restoreAnchor:(SherpaReaderAnchor *)anchor
 {
+  __weak SherpaReaderComponentView *weakSelf = self;
   dispatch_async(dispatch_get_main_queue(), ^{
-    [self syncInsertOrigins];
+    [weakSelf syncInsertOrigins];
   });
   if (anchor.identity == nil || anchor.atTop) {
     return;
@@ -1339,8 +1364,11 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
   if (row.kind == RowKind::Block && _snap) {
     _blockHeights[ToNS(_snap->blocks[row.blockIndex].id)] = @(cell.bounds.size.height);
   } else if (row.kind == RowKind::Insert) {
+    __weak SherpaReaderComponentView *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
-      [self syncInsertOriginsWithMarkers:!(self->_tableView.isDragging || self->_tableView.isDecelerating)];
+      SherpaReaderComponentView *reader = weakSelf;
+      if (!reader) return;
+      [reader syncInsertOriginsWithMarkers:!(reader->_tableView.isDragging || reader->_tableView.isDecelerating)];
     });
   }
 }
@@ -1376,16 +1404,26 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
   }
 }
 
+- (void)remeasureRows
+{
+  [_blockHeights removeAllObjects];
+  [_tableView reloadData];
+  [_tableView layoutIfNeeded];
+}
+
 - (void)layoutSubviews
 {
   const CGFloat oldWidth = _tableView.bounds.size.width;
   [super layoutSubviews];
-  if (oldWidth > 0 && _tableView.bounds.size.width != oldWidth) {
+  const BOOL widthChanged = oldWidth > 0 && _tableView.bounds.size.width != oldWidth;
+  if (_reloadingRows) {
+    if (widthChanged) _widthChangedDuringReload = YES;
+    return;
+  }
+  if (widthChanged) {
     // Width change (rotation): text reflows, re-measure while keeping the anchor.
-    [_blockHeights removeAllObjects];
     [self keepingAnchor:^{
-      [self->_tableView reloadData];
-      [self->_tableView layoutIfNeeded];
+      [self remeasureRows];
     }];
     [self sampleWithPhase:rdr::ScrollPhase::Layout];
     [self followAnimated:NO force:YES];
@@ -1567,6 +1605,7 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView
 {
+  if (_reloadingRows) return;
   if (_dragging) [self decideScrub:scrollView];
   if (_scrubbing) {
     [self sampleWithPhase:rdr::ScrollPhase::Scrub];
