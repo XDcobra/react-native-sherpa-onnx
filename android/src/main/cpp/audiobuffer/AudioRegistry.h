@@ -153,7 +153,8 @@ bool pa_append_samples_to_live_waiting(const std::string &bufferId, const float 
  */
 bool pa_append_int16_samples_to_live(const std::string &bufferId, const int16_t *samples,
                                      size_t count, int sampleRate, std::string *errorCode,
-                                     std::string *errorMessage, size_t *written = nullptr);
+                                     std::string *errorMessage, size_t *written = nullptr,
+                                     PaLiveIngressSource source = PaLiveIngressSource::Append);
 
 #if defined(__APPLE__)
 /**

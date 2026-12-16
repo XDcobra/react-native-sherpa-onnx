@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <regex>
 #include <string>
@@ -44,6 +45,30 @@ class SegmentRegistryFixture : public ::testing::Test {
 };
 
 }  // namespace
+
+TEST(SegmentTime, SharedFramesToUsFixture) {
+  std::ifstream fixture("test/fixtures/audiobuffer/frames-to-us.json");
+  ASSERT_TRUE(fixture.is_open());
+  const std::regex row(
+      R"json(\s*\{ "frames": (\d+), "sampleRate": (-?\d+), "expectedUs": (\d+) \},?\s*)json");
+  size_t cases = 0;
+  for (std::string line; std::getline(fixture, line);) {
+    if (line == "[" || line == "]") continue;
+    std::smatch match;
+    ASSERT_TRUE(std::regex_match(line, match, row)) << line;
+    EXPECT_EQ(seg_frames_to_us(std::stoll(match[1]), std::stoi(match[2])),
+              std::stoll(match[3])) << line;
+    ++cases;
+  }
+  EXPECT_GT(cases, 0u);
+}
+
+TEST(SegmentTime, FloorsMicrosecondsToFrames) {
+  EXPECT_EQ(so::UsToFrames(32, 16000), 0);
+  EXPECT_EQ(so::UsToFrames(62.5, 16000), 1);
+  EXPECT_EQ(so::UsToFrames(1000062, 16000), 16000);
+  EXPECT_EQ(so::UsToFrames(-1, 16000), 0);
+}
 
 TEST_F(SegmentRegistryFixture, CreateEmptyOffline_Release) {
   std::string id;
@@ -101,13 +126,13 @@ TEST_F(SegmentRegistryFixture, LiveAppend_DurationInMicrosecondsFromSamples) {
   ASSERT_NE(live, nullptr);
   auto segs = live->snapshotWindow();
   ASSERT_EQ(segs.size(), 1u);
-  EXPECT_EQ(segs[0].durationUs, 1000063);
+  EXPECT_EQ(segs[0].durationUs, 1000062);
   const std::string json = segment_records_to_json(segs);
-  EXPECT_NE(json.find("\"durationUs\":1000063"), std::string::npos) << json;
+  EXPECT_NE(json.find("\"durationUs\":1000062"), std::string::npos) << json;
   EXPECT_EQ(json.find("durationMs"), std::string::npos) << json;
   auto back = segment_records_from_json(json);
   ASSERT_EQ(back.size(), 1u);
-  EXPECT_EQ(back[0].durationUs, 1000063);
+  EXPECT_EQ(back[0].durationUs, 1000062);
   // An hour of audio in µs does not fit 32 bits.
   ASSERT_TRUE(seg_live_append_segment(id, "speech", "audio_1", 16001, 16001 + 3600 * 16000,
                                       16000, 0, false, 0.0, "{\"source\":\"manual\"}", &segId,

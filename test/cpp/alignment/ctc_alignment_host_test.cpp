@@ -329,6 +329,10 @@ TEST(CtcAlignmentCore, PipelineWithTinyLinearModel) {
 
   ASSERT_FALSE(result.chars.empty());
   ASSERT_FALSE(result.words.empty());
+  // Exercise the model path through the shared resampler at a foreign input rate.
+  std::vector<float> foreignSamples(276, 0.02f);
+  const auto foreign = session->Align("A", foreignSamples.data(), foreignSamples.size(), 44100);
+  ASSERT_FALSE(foreign.words.empty());
   EXPECT_GT(result.blank_ratio, 0.0);
   EXPECT_LT(result.blank_ratio, 1.0);
   const auto forced = sherpa_onnx::alignment::AlignAccurateForcedCtcFromPcm(

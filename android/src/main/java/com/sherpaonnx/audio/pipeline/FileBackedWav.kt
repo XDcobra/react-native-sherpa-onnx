@@ -1,6 +1,8 @@
 package com.sherpaonnx.audio.pipeline
 
+import com.sherpaonnx.audio.TimeConv
 import java.io.Closeable
+import java.io.EOFException
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -23,7 +25,7 @@ data class FileBackedMetadata(
   val dataSize: Long
 ) {
   val durationUs: Long
-    get() = if (sampleRate > 0) numSamples.toLong() * 1_000_000L / sampleRate else 0L
+    get() = TimeConv.framesToUs(numSamples.toLong(), sampleRate)
 }
 
 /**
@@ -31,84 +33,57 @@ data class FileBackedMetadata(
  * Supports: 16-bit PCM mono, 32-bit float mono.
  */
 internal fun parseWavHeader(filePath: String): FileBackedMetadata? {
-  val f = File(filePath)
-  if (!f.isFile || f.length() < 44) return null
+  val file = File(filePath)
+  if (!file.isFile) return null
+  return try {
+    RandomAccessFile(file, "r").use { readWavMetadata(it) }
+  } catch (_: EOFException) {
+    null
+  }
+}
 
-  return RandomAccessFile(f, "r").use { raf ->
-    val riff = ByteArray(4)
-    raf.readFully(riff)
-    if (String(riff) != "RIFF") return@use null
+private fun readWavMetadata(file: RandomAccessFile): FileBackedMetadata? {
+  val length = file.length()
+  if (length < 44) return null
+  val riff = ByteArray(12)
+  file.readFully(riff)
+  if (String(riff, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+    String(riff, 8, 4, Charsets.US_ASCII) != "WAVE") return null
 
-    raf.skipBytes(4) // file size
-    val wave = ByteArray(4)
-    raf.readFully(wave)
-    if (String(wave) != "WAVE") return@use null
-
-    var sampleRate = 0
-    var channelCount = 0
-    var bitsPerSample = 0
-    var audioFormat = 0
-    var dataOffset = 0L
-    var dataSize = 0L
-
-    val idBuf = ByteArray(4)
-    val sizeBuf = ByteArray(4)
-    while (raf.filePointer <= f.length() - 8) {
-      raf.readFully(idBuf)
-      raf.readFully(sizeBuf)
-      val chunkId = String(idBuf)
-      val chunkSize = ByteBuffer.wrap(sizeBuf).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
-      val chunkDataStart = raf.filePointer
-      val paddedChunkSize = chunkSize + (chunkSize and 1L)
-
-      when (chunkId) {
-        "fmt " -> {
-          if (chunkSize < 16) {
-            raf.seek(chunkDataStart + paddedChunkSize)
-            continue
-          }
-          val fmt = ByteArray(16)
-          raf.readFully(fmt)
-          val bb = ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN)
-          audioFormat = bb.short.toInt() and 0xFFFF
-          channelCount = bb.short.toInt() and 0xFFFF
-          sampleRate = bb.int
-          bb.int // byteRate
-          bb.short // blockAlign
-          bitsPerSample = bb.short.toInt() and 0xFFFF
-          raf.seek(chunkDataStart + paddedChunkSize)
-        }
-        "data" -> {
-          dataOffset = raf.filePointer
-          dataSize = chunkSize
-          break
-        }
-        else -> {
-          raf.seek(chunkDataStart + paddedChunkSize)
-        }
+  var sampleRate = 0
+  var bitsPerSample = 0
+  var audioFormat = 0
+  val chunk = ByteArray(8)
+  val chunkView = ByteBuffer.wrap(chunk).order(ByteOrder.LITTLE_ENDIAN)
+  while (file.filePointer <= length - chunk.size) {
+    file.readFully(chunk)
+    val size = chunkView.getInt(4).toLong() and 0xFFFFFFFFL
+    val offset = file.filePointer
+    if (size > length - offset) return null
+    when (String(chunk, 0, 4, Charsets.US_ASCII)) {
+      "fmt " -> {
+        val fmt = ByteArray(16)
+        if (size < fmt.size) return null
+        file.readFully(fmt)
+        val fields = ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN)
+        audioFormat = fields.getShort(0).toInt() and 0xFFFF
+        val channelCount = fields.getShort(2).toInt() and 0xFFFF
+        sampleRate = fields.getInt(4)
+        bitsPerSample = fields.getShort(14).toInt() and 0xFFFF
+        if (sampleRate <= 0 || channelCount != 1) return null
+        if (!((audioFormat == 1 && bitsPerSample == 16) ||
+            (audioFormat == 3 && bitsPerSample == 32))) return null
+      }
+      "data" -> {
+        if (sampleRate == 0) return null
+        val samples = size / (bitsPerSample / 8)
+        if (samples > Int.MAX_VALUE) return null
+        return FileBackedMetadata(sampleRate, samples.toInt(), 1, bitsPerSample, audioFormat, offset, size)
       }
     }
-
-    if (dataSize <= 0 || sampleRate <= 0 || channelCount <= 0 || bitsPerSample <= 0) return@use null
-
-    // Supported: PCM 16-bit or IEEE float 32-bit, mono only
-    val supported = (audioFormat == 1 && bitsPerSample == 16 && channelCount == 1) ||
-      (audioFormat == 3 && bitsPerSample == 32 && channelCount == 1)
-    if (!supported) return@use null
-
-    val bytesPerSample = bitsPerSample / 8
-    val numSamples = (dataSize / bytesPerSample).toInt()
-
-    FileBackedMetadata(
-      sampleRate = sampleRate,
-      numSamples = numSamples,
-      channelCount = channelCount,
-      bitsPerSample = bitsPerSample,
-      audioFormat = audioFormat,
-      dataOffset = dataOffset,
-      dataSize = dataSize
-    )
+    file.seek(offset + size + (size and 1))
   }
+  return null
 }
 
 /**

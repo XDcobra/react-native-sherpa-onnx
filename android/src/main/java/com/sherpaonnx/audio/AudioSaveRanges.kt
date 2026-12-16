@@ -97,8 +97,5 @@ object AudioSaveRanges {
   fun totalFrames(spans: List<FrameSpan>): Long =
     spans.sumOf { it.length }
 
-  fun usToFrame(us: Double, sampleRate: Int): Long {
-    if (!us.isFinite() || sampleRate <= 0) return 0L
-    return kotlin.math.floor(us * sampleRate / 1_000_000.0).toLong().coerceAtLeast(0L)
-  }
+  private fun usToFrame(us: Double, sampleRate: Int): Long = TimeConv.usToFrames(us, sampleRate)
 }

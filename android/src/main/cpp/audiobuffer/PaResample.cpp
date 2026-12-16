@@ -1,6 +1,7 @@
 #include "PaResample.h"
 
 #include "AudioRegistry.h"
+#include "WavHeader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -330,21 +331,21 @@ bool pa_move_live_to_offline_resampled(const std::string &liveBufferId, int targ
                  "A write to the live spool failed; the file does not hold the whole recording");
         return false;
       }
-      if (stat(live->spoolPath.c_str(), &st) != 0 || st.st_size < 44 ||
-          ((static_cast<int64_t>(st.st_size) - 44) % static_cast<int64_t>(sizeof(float))) != 0) {
+      if (stat(live->spoolPath.c_str(), &st) != 0 || st.st_size < so::kWavHeaderSize ||
+          ((static_cast<int64_t>(st.st_size) - so::kWavHeaderSize) % static_cast<int64_t>(sizeof(float))) != 0) {
         spoolUnavailable("Live spool file is missing or not a float WAV");
         return false;
       }
       // The file must hold exactly the samples the entry counted: a short file lost writes, a
       // longer one was changed from outside.
-      if ((static_cast<int64_t>(st.st_size) - 44) / static_cast<int64_t>(sizeof(float)) !=
+      if ((static_cast<int64_t>(st.st_size) - so::kWavHeaderSize) / static_cast<int64_t>(sizeof(float)) !=
           live->spoolSamplesWritten.load()) {
         spoolUnavailable("Live spool file does not hold the recorded samples");
         return false;
       }
-      if (st.st_size > 44) {
+      if (st.st_size > so::kWavHeaderSize) {
         // Read in place; the file is never deleted through this mapping until the move commits.
-        spool = PaMmapRegion::mapFile(live->spoolPath, 44, false);
+        spool = PaMmapRegion::mapFile(live->spoolPath, so::kWavHeaderSize, false);
         if (!spool) {
           spoolUnavailable("Failed to read the live spool");
           return false;

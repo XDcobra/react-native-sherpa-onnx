@@ -262,6 +262,7 @@ set(SOURCES
     tts/sherpa-onnx-tts-generation-options.cpp
     jni/tts/sherpa-onnx-tts-jni.cpp
     audiobuffer/AudioRegistry.cpp
+    audiobuffer/WavHeader.cpp
     audiobuffer/ByteBufferPool.cpp
     audiobuffer/PaResample.cpp
     audiobuffer/SherpaOnnxJSI.cpp

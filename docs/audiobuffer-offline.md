@@ -166,7 +166,8 @@ The decode path uses FFmpeg plus a WAV fast path internally. `source` is a `File
 | Android `contentUri` with ParcelFileDescriptor | Opened via `/proc/self/fd/N` (seekable). |
 | Android `contentUri` stream (no PFD) | Copied to a decode temp and deleted after decode (not `fileio_nofd`). |
 
-Frame counts convert to whole microseconds by flooring `frames × 1,000,000 / sampleRate`.
+Audio buffer and segment frame counts convert to whole microseconds by flooring
+`frames × 1,000,000 / sampleRate`. For example, one frame at 16 kHz is 62 µs.
 
 When you only need **duration** and not PCM, use [`probeAudioFileDuration`](./audio-conversion.md#probeaudiofiledurationsource) from `react-native-sherpa-onnx/audio` instead of creating an offline buffer. To read **container format and codec** from file content before decode, use [`probeAudioFileContainer`](./audio-conversion.md#probeaudiofilecontainersource).
 
@@ -428,7 +429,11 @@ const range16k = await createOfflineAudioBufferFromOffline(clip48k, {
 
 #### Resampling
 
-`createOfflineAudioBufferFromOffline`, `createOfflineAudioBufferFromLive`, `createOfflineAudioBufferFromSamples` and `createOfflineAudioBufferFromRanges` convert rates natively with a band-limited (windowed-sinc) resampler: sound above the new Nyquist frequency is filtered out instead of folding back as aliasing, the output has exactly `round(frames × newRate / oldRate)` frames, and frame 0 of input and output is the same instant. With FFmpeg compiled out the same calls fall back to linear interpolation (no anti-alias filter). Appending to a live buffer at another rate (`appendSamplesToLiveAudioBuffer`, microphone capture) still resamples linearly per chunk.
+`createOfflineAudioBufferFromOffline`, `createOfflineAudioBufferFromLive`, `createOfflineAudioBufferFromSamples` and `createOfflineAudioBufferFromRanges` convert rates natively with a band-limited (windowed-sinc) resampler: sound above the new Nyquist frequency is filtered out instead of folding back as aliasing, the output has exactly `round(frames × newRate / oldRate)` frames, and frame 0 of input and output is the same instant. With FFmpeg compiled out the same calls fall back to linear interpolation (no anti-alias filter).
+
+CTC alignment, offline diarization and Pyannote speech segmentation use the same native
+resampler when the input rate differs from the model rate. For example, 10 frames at
+44.1 kHz become 4 frames at 16 kHz. Very short inputs can round to zero frames.
 
 #### `createOfflineAudioBufferFromRanges(offlineBuffer, ranges, options?)`
 

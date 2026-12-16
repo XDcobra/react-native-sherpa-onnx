@@ -1,13 +1,13 @@
 #pragma once
 
+#include "../common/TimeConv.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
 
-/** Frames at `sampleRate` -> whole µs (rounded; int64: an hour is 3.6e9 µs). */
 inline int64_t seg_frames_to_us(int64_t frames, int sampleRate) {
-  if (sampleRate <= 0 || frames <= 0) return 0;
-  return (frames * 1000000LL + sampleRate / 2) / sampleRate;
+  return so::FramesToUs(frames, sampleRate);
 }
 
 struct SegRecord {

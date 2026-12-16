@@ -44,15 +44,11 @@ internal object WavFixtureLoader {
     return PcmFixture(sampleRate = meta.sampleRate, samples = samples)
   }
 
-  /** Same integer length formula as [Resampler.resampleLinear]. */
+  /** Same nearest-frame length as native PaResample for nonnegative PCM counts. */
   fun expectedResampledLength(inputSamples: Int, inputRate: Int, outputRate: Int): Int {
     if (inputSamples <= 0 || inputRate <= 0 || outputRate <= 0 || inputRate == outputRate) {
       return inputSamples
     }
-    // Native PaResample: llround(n * out / in).
-    return kotlin.math.max(
-      1,
-      kotlin.math.round(inputSamples.toDouble() * outputRate / inputRate).toInt(),
-    )
+    return Math.round(inputSamples.toDouble() * outputRate / inputRate).toInt()
   }
 }

@@ -167,7 +167,8 @@ await saveAudioAsFile(buffer, { kind: 'fs', path: '/tmp/clips.wav' }, 'wav', {
 });
 ```
 
-Times are µs; `toUs` is exclusive. Overlapping/touching ranges are merged. Out-of-bounds edges are clamped to media duration.
+Times are in µs and `toUs` is exclusive. Both boundaries are floored to whole frames and
+clamped to the available audio. Overlapping or touching selections are merged.
 
 ## API reference
 
@@ -231,6 +232,11 @@ export async function probeAudioFileDuration(
 - `source`: `FileSource` from `react-native-sherpa-onnx/fileio` (`fs`, `contentUri`, … — same resolver as decode).
 - Returns `null` on failure (wrapper swallows native `PROBE_*` rejections).
 - `isExact`: `true` for WAV header math or stream/container duration; `false` when estimated from file size + bitrate.
+
+The WAV header fast path skips RIFF chunk padding and reports an exact 0 µs for a valid empty
+`data` chunk. Mono PCM16 and float32 WAV metrics can be read without decoding samples.
+WAV output uses RIFF's 32-bit chunk sizes and reports a write failure if the data grows beyond
+what the header can represent.
 
 ### `probeAudioFileContainer(source)`
 

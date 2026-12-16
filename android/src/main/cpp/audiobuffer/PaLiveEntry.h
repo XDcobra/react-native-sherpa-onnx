@@ -8,7 +8,10 @@
  */
 
 #include "PaFileIdentity.h"
+#include "PaLiveResampler.h"
+#include "WavHeader.h"
 #include "../common/SoError.h"
+#include "../common/TimeConv.h"
 
 #include <algorithm>
 #include <atomic>
@@ -19,6 +22,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -150,45 +154,6 @@ void seg_engine_on_buffer_released(const std::string &bufferId);
 
 // ==================== Inline utility functions ====================
 
-// Prefer matched SR (C #6); this scalar path is the fallback when rates differ (C #5 skipped).
-// Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #6).
-inline std::vector<float> pa_resampleLinear(const float *input, size_t inputSize, int inputRate, int outputRate) {
-  if (inputSize == 0 || inputRate <= 0 || outputRate <= 0 || inputRate == outputRate) {
-    return std::vector<float>(input, input + inputSize);
-  }
-  size_t outputSize = std::max((size_t)1, (size_t)((int64_t)inputSize * outputRate / inputRate));
-  std::vector<float> out(outputSize);
-  double ratio = (double)inputRate / (double)outputRate;
-  for (size_t i = 0; i < outputSize; i++) {
-    double src = i * ratio;
-    size_t left = std::min((size_t)src, inputSize > 0 ? inputSize - 1 : 0);
-    size_t right = std::min(left + 1, inputSize > 0 ? inputSize - 1 : 0);
-    float frac = (float)(src - left);
-    out[i] = input[left] + (input[right] - input[left]) * frac;
-  }
-  return out;
-}
-
-inline void pa_writeWavHeaderToStream(std::ostream &f, int sampleRate, int bitsPerSample, int audioFormat, int dataSize) {
-  auto writeU32LE = [&](uint32_t v) { f.write(reinterpret_cast<char*>(&v), 4); };
-  auto writeU16LE = [&](uint16_t v) { f.write(reinterpret_cast<char*>(&v), 2); };
-  int fileSize = 44 + dataSize;
-  f.write("RIFF", 4);
-  writeU32LE(fileSize - 8);
-  f.write("WAVE", 4);
-  f.write("fmt ", 4);
-  writeU32LE(16);
-  writeU16LE(audioFormat);
-  writeU16LE(1); // mono
-  writeU32LE(sampleRate);
-  int bytesPerSample = bitsPerSample / 8;
-  writeU32LE(sampleRate * bytesPerSample);
-  writeU16LE(bytesPerSample);
-  writeU16LE(bitsPerSample);
-  f.write("data", 4);
-  writeU32LE(dataSize);
-}
-
 // Set while an append whose caller sends the framesAppended event itself runs (Android:
 // the Kotlin LiveEntry, which knows the mic / pipeline origin): the entry sends none.
 inline thread_local bool pa_live_append_event_from_caller = false;
@@ -262,8 +227,6 @@ struct PaLiveEntry {
 
   // Backpressure
   std::mutex backpressureMutex;
-  // Serialises the final room check and the write of backpressured producers (see tryAppendSamples).
-  std::mutex backpressureProducerMutex_;
   std::condition_variable backpressureCV;
 
   // F32 WAV spool = lossless authority behind the fixed ring.
@@ -289,8 +252,11 @@ struct PaLiveEntry {
    * refused (`AUDIO_TRANSFER_SPOOL_UNAVAILABLE`) and `info.spoolFailed` reports it.
    */
   std::atomic<bool> spoolFailed{false};
-  // Spool writes, trims and the close at finalize / release. Taken before ringMutex.
+  // Serializes append, resampler phase, spool trim and finalize. Taken before ringMutex.
   std::mutex spoolWriteMutex;
+  PaLiveResampler appendResampler;
+  // Microphone chunks have their own input clock when other sources also append.
+  PaLiveResampler micResampler;
 
   // Spool reader (for cursor reads behind the ring)
   std::mutex spoolReadMutex;
@@ -404,9 +370,9 @@ struct PaLiveEntry {
     if (pa_prepare_path_for_overwrite(spoolPath) == PaPrepareResult::Refused) return false;
     spoolFile.open(spoolPath, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc);
     if (!spoolFile) return false;
-    pa_writeWavHeaderToStream(spoolFile, rate, 32, 3, 0); // always F32
+    const bool wroteHeader = so::WriteWavHeader(spoolFile, rate, 1, 32, 3);
     spoolFile.flush();
-    if (!spoolFile) {
+    if (!wroteHeader || !spoolFile) {
       spoolFile.close();
       spoolFile.clear();
       // Nothing usable was written: do not leave an empty or partial file at the path.
@@ -487,17 +453,16 @@ struct PaLiveEntry {
     const int64_t base = spoolBaseSample.load();
     if (*pos < base) *pos = base;
 
-    const int64_t WAV_HEADER_SIZE = 44;
     const int BYTES_PER_SAMPLE = 4;
     spoolReadFile.clear(); // clear any eof/fail bits
     spoolReadFile.seekg(0, std::ios::end);
     if (!spoolReadFile) return 0;
 
     std::streamoff fileSize = spoolReadFile.tellg();
-    if (fileSize < WAV_HEADER_SIZE) return 0;
+    if (fileSize < so::kWavHeaderSize) return 0;
 
     int64_t availableSamplesOnDisk =
-        (static_cast<int64_t>(fileSize) - WAV_HEADER_SIZE) / BYTES_PER_SAMPLE;
+        (static_cast<int64_t>(fileSize) - so::kWavHeaderSize) / BYTES_PER_SAMPLE;
     int64_t committedEnd = base + std::min(spoolSamplesWritten.load(), availableSamplesOnDisk);
 
     // Clamp to samples that are both logically written and actually readable on disk.
@@ -505,7 +470,7 @@ struct PaLiveEntry {
     int safeCount = (int)std::max((int64_t)0, safeEnd - *pos);
     if (safeCount <= 0) return 0;
 
-    int64_t byteOffset = WAV_HEADER_SIZE + (*pos - base) * BYTES_PER_SAMPLE;
+    int64_t byteOffset = so::kWavHeaderSize + (*pos - base) * BYTES_PER_SAMPLE;
 
     spoolReadFile.clear(); // clear any eof/fail bits
     spoolReadFile.seekg(byteOffset, std::ios::beg);
@@ -522,12 +487,13 @@ struct PaLiveEntry {
    */
   void trimSpoolIfOverCapLocked_() {
     if (spoolMaxSeconds <= 0 || !hasActiveSpool || spoolFailed || !spoolFile.is_open()) return;
-    const int64_t cap =
-        std::max<int64_t>(1, (int64_t)std::ceil(spoolMaxSeconds * (double)sampleRate));
-    const int64_t slack = std::max<int64_t>(1, cap / 4);
     const int64_t count = spoolSamplesWritten.load();
-    if (count <= cap + slack) return;
+    const double capFrames = std::ceil(spoolMaxSeconds * sampleRate);
+    if (capFrames >= static_cast<double>(count)) return;
+    const int64_t cap = std::max<int64_t>(1, static_cast<int64_t>(capFrames));
+    const int64_t slack = std::max<int64_t>(1, cap / 4);
     const int64_t drop = count - cap;
+    if (drop <= slack) return;
     spoolFile.flush();
     if (!spoolFile) return;
 
@@ -536,9 +502,8 @@ struct PaLiveEntry {
     {
       std::ifstream in(spoolPath, std::ios::binary);
       std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-      if (in && out) {
-        pa_writeWavHeaderToStream(out, sampleRate, 32, 3, 0);
-        in.seekg(44 + drop * 4, std::ios::beg);
+      if (in && out && so::WriteWavHeader(out, sampleRate, 1, 32, 3)) {
+        in.seekg(so::kWavHeaderSize + drop * 4, std::ios::beg);
         std::vector<char> buf(256 * 1024);
         int64_t left = cap * 4;
         while (left > 0 && in) {
@@ -591,7 +556,7 @@ struct PaLiveEntry {
 
   /** Retained length in microseconds, from the frames (int64: no overflow for long sessions). */
   int64_t durationUs() const {
-    return sampleRate > 0 ? numSamples() * int64_t{1000000} / sampleRate : 0;
+    return so::FramesToUs(numSamples(), sampleRate);
   }
 
 #ifdef __OBJC__
@@ -627,100 +592,121 @@ struct PaLiveEntry {
                                 bool backpressure = false,
                                 const std::atomic<bool> *abort = nullptr,
                                 size_t *written = nullptr) {
+    return tryAppendSamples_(data, nullptr, count, inputRate, origin, backpressure, abort, written);
+  }
+
+  AppendResult tryAppendForeignInt16(const int16_t *data, size_t count, int inputRate,
+                                     PaLiveAppendOrigin origin, size_t *written = nullptr) {
+    if (inputRate == sampleRate) throw std::invalid_argument("Expected a foreign input rate");
+    return tryAppendSamples_(nullptr, data, count, inputRate, origin, false, nullptr, written);
+  }
+
+  AppendResult tryAppendSamples_(const float *data, const int16_t *int16Data, size_t count,
+                                 int inputRate, PaLiveAppendOrigin origin, bool backpressure,
+                                 const std::atomic<bool> *abort, size_t *written) {
     if (written) *written = 0;
-    // A released (or moved) id takes no more samples, whoever still holds the entry.
     if (state != RECORDING || unregistered_) return AppendResult::BUFFER_FINALIZED;
+    if (count == 0) return AppendResult::APPENDED;
+    if ((!data && !int16Data) || inputRate <= 0 || sampleRate <= 0) {
+      throw std::runtime_error("Invalid samples or sample rate");
+    }
+
+    // Preserve the same-rate path: write the caller's samples directly to the ring and spool.
+    const bool resampling = inputRate != sampleRate;
+    if (!resampling && !backpressure && count > static_cast<size_t>(std::numeric_limits<int>::max())) {
+      throw std::runtime_error("Live append is too large");
+    }
+    if (backpressure) {
+      const uint64_t inputCapacity = resampling
+          ? static_cast<uint64_t>(windowCapacity) * inputRate / sampleRate
+          : static_cast<uint64_t>(windowCapacity);
+      if (inputCapacity == 0) throw std::runtime_error("Live ring cannot fit one input frame");
+      if (count > inputCapacity) {
+        size_t total = 0;
+        for (size_t offset = 0; offset < count;) {
+          const size_t n = std::min(static_cast<size_t>(inputCapacity), count - offset);
+          size_t partWritten = 0;
+          const auto result = tryAppendSamples(data + offset, n, inputRate, origin, true,
+                                               abort, &partWritten);
+          total += partWritten;
+          if (written) *written = total;
+          if (result != AppendResult::APPENDED) return result;
+          offset += n;
+        }
+        return AppendResult::APPENDED;
+      }
+    }
+
     std::vector<float> resampled;
+    if (resampling) resampled.reserve(PaLiveResampler::MaxOutputCount(count, inputRate, sampleRate));
     const float *toAppend = data;
     size_t appendCount = count;
-    // Skip resample when ingress SR already matches live (C #6 policy).
-    // Perf keep: docs/internal/audiobuffer/performance/audiobuffer-perf-plan.md (C #6).
-    if (inputRate != sampleRate) {
-      resampled = pa_resampleLinear(data, count, inputRate, sampleRate);
-      toAppend = resampled.data();
-      appendCount = resampled.size();
-    }
+    auto &resampler = origin.tag == PaLiveAppendOrigin::Tag::Ingress &&
+                              origin.source == PaLiveIngressSource::Mic
+                          ? micResampler : appendResampler;
 
-    if (backpressure && appendCount > (size_t)windowCapacity) {
-      size_t total = 0;
-      for (size_t off = 0; off < appendCount; off += (size_t)windowCapacity) {
-        const size_t n = std::min((size_t)windowCapacity, appendCount - off);
-        size_t partWritten = 0;
-        const AppendResult part =
-            tryAppendSamples(toAppend + off, n, sampleRate, origin, true, abort, &partWritten);
-        total += partWritten;
-        if (written) *written = total;
-        if (part != AppendResult::APPENDED) return part;
-      }
-      return AppendResult::APPENDED;
-    }
-
-    // Backpressure: wait until the slowest cursor has room for this append in the ring, then
-    // check again and write under backpressureProducerMutex_: two backpressured producers that
-    // both saw room would otherwise both write and overrun the slowest reader. The wait itself
-    // holds no producer lock, so a producer waiting for room never blocks another one's cancel.
-    std::unique_lock<std::mutex> producerLock(backpressureProducerMutex_, std::defer_lock);
-    if (backpressure) {
-      for (;;) {
-        {
-          std::unique_lock<std::mutex> bpLock(backpressureMutex);
-          while (state == RECORDING && !unregistered_) {
-            if (abort && abort->load()) return AppendResult::CANCELLED;
-            if (hasBackpressureRoom_(appendCount)) break;
-            // A cursor read notifies this condition variable; the 20 ms timeout bounds how
-            // long the events that do not (the caller's cancel flag is a plain atomic, a
-            // finalize or release changes state) take to be seen.
-            backpressureCV.wait_for(bpLock, std::chrono::milliseconds(20));
-          }
-          if (state != RECORDING || unregistered_) return AppendResult::BUFFER_FINALIZED;
-        }
-        producerLock.lock();
-        if (hasBackpressureRoom_(appendCount)) break;
-        producerLock.unlock();
-      }
-    }
-
-    // The spool lock is held across the ring write and the spool write, and the state is
-    // read again under it: finalize_() seals the file and publishes FINISHED under this
-    // mutex, so an append that lost the race to it writes to neither the ring nor the file
-    // (a ring sample the sealed spool lacks would make a move read an incomplete session).
-    {
-      std::lock_guard<std::mutex> writeLock(spoolWriteMutex);
-      if (state != RECORDING) return AppendResult::BUFFER_FINALIZED;
-      // The spool first, the ring (and so the published sample count) second: whoever reads
-      // totalSamplesWritten finds every sample below it already counted in the spool, so a
-      // reader that goes to the spool for a sample the ring has evicted never misses it.
-      if (hasActiveSpool && spoolFile.is_open() && !spoolFailed) {
-        spoolFile.write(reinterpret_cast<const char*>(toAppend), appendCount * 4);
-        // The readers see the file through their own handle: push the bytes out before they
-        // are counted, so a counted sample is always on disk.
-        if (spoolFile) spoolFile.flush();
-        if (!spoolFile) {
-          // Stop counting and writing: the file keeps its last good samples. The recording
-          // goes on in the ring; info.spoolFailed tells the caller. The header is sealed with
-          // the last good count now, so a file the caller keeps is a valid WAV of what it holds.
-          spoolFailed = true;
-          sealSpoolFileLocked_();
-        } else {
-          spoolSamplesWritten += (int64_t)appendCount;
-          trimSpoolIfOverCapLocked_();
-        }
-      }
+    // Check room and commit under the lock that serializes all writers. A blocked producer
+    // releases it before waiting. Cancellation or finalize cannot advance the resampler phase.
+    std::unique_lock<std::mutex> writeLock(spoolWriteMutex);
+    for (;;) {
+      if (state != RECORDING || unregistered_) return AppendResult::BUFFER_FINALIZED;
+      if (backpressure && abort && abort->load()) return AppendResult::CANCELLED;
+      if (resampling) appendCount = resampler.outputCount(count, inputRate, sampleRate);
+      if (!backpressure || appendCount == 0 || hasBackpressureRoom_(appendCount)) break;
+      writeLock.unlock();
       {
-        std::lock_guard<std::mutex> lock(ringMutex);
-        writeRingContiguous(toAppend, (int)appendCount);
-        const int64_t prevTotal = totalSamplesWritten.load();
-        totalSamplesWritten.store(prevTotal + (int64_t)appendCount);
-        if (prevTotal >= windowCapacity) {
-          totalSamplesDropped += (int64_t)appendCount;
-        } else {
-          int64_t overflow = (prevTotal + (int64_t)appendCount) - windowCapacity;
-          if (overflow > 0) totalSamplesDropped += overflow;
-        }
+        std::unique_lock<std::mutex> bpLock(backpressureMutex);
+        backpressureCV.wait_for(bpLock, std::chrono::milliseconds(20));
       }
+      writeLock.lock();
     }
 
-    producerLock = std::unique_lock<std::mutex>();  // unlock before listeners run
+    if (resampling) {
+      resampled.resize(appendCount);
+      if (int16Data) {
+        resampler.convert(int16Data, count, inputRate, sampleRate, resampled.data(), appendCount);
+      } else {
+        resampler.convert(data, count, inputRate, sampleRate, resampled.data(), appendCount);
+      }
+      toAppend = resampled.data();
+    } else {
+      resampler.reset();
+    }
+    if (appendCount == 0) return AppendResult::APPENDED;
+
+    // The spool first, the ring (and so the published sample count) second: whoever reads
+    // totalSamplesWritten finds every sample below it already counted in the spool, so a
+    // reader that goes to the spool for a sample the ring has evicted never misses it.
+    if (hasActiveSpool && spoolFile.is_open() && !spoolFailed) {
+      spoolFile.write(reinterpret_cast<const char*>(toAppend), appendCount * 4);
+      // The readers see the file through their own handle: push the bytes out before they
+      // are counted, so a counted sample is always on disk.
+      if (spoolFile) spoolFile.flush();
+      if (!spoolFile) {
+        // Stop counting and writing: the file keeps its last good samples. The recording
+        // goes on in the ring; info.spoolFailed tells the caller. The header is sealed with
+        // the last good count now, so a file the caller keeps is a valid WAV of what it holds.
+        spoolFailed = true;
+        sealSpoolFileLocked_();
+      } else {
+        spoolSamplesWritten += (int64_t)appendCount;
+        trimSpoolIfOverCapLocked_();
+      }
+    }
+    {
+      std::lock_guard<std::mutex> lock(ringMutex);
+      writeRingContiguous(toAppend, (int)appendCount);
+      const int64_t prevTotal = totalSamplesWritten.load();
+      totalSamplesWritten.store(prevTotal + (int64_t)appendCount);
+      if (prevTotal >= windowCapacity) {
+        totalSamplesDropped += (int64_t)appendCount;
+      } else {
+        int64_t overflow = (prevTotal + (int64_t)appendCount) - windowCapacity;
+        if (overflow > 0) totalSamplesDropped += overflow;
+      }
+    }
+    writeLock.unlock();
+
     if (written) *written = appendCount;
     dispatchFramesAppended(appendCount, origin);
 
@@ -900,7 +886,7 @@ struct PaLiveEntry {
     int64_t size = samples * 4;
     struct stat st {};
     if (::stat(spoolPath.c_str(), &st) == 0) {
-      const int64_t onDisk = std::max<int64_t>(0, (int64_t)st.st_size - 44);
+      const int64_t onDisk = std::max<int64_t>(0, (int64_t)st.st_size - so::kWavHeaderSize);
       size = std::min(size, onDisk & ~int64_t{3});
     }
     return size;
@@ -913,12 +899,7 @@ struct PaLiveEntry {
   bool writeSpoolHeaderSizes_(int64_t dataSize) {
     std::fstream header(spoolPath, std::ios::binary | std::ios::in | std::ios::out);
     if (!header) return false;
-    const uint32_t riffSize = (uint32_t)(44 + dataSize - 8);
-    header.seekp(4, std::ios::beg);
-    header.write(reinterpret_cast<const char*>(&riffSize), 4);
-    const uint32_t dataSz = (uint32_t)dataSize;
-    header.seekp(40, std::ios::beg);
-    header.write(reinterpret_cast<const char*>(&dataSz), 4);
+    if (!so::FinalizeWavHeader(header, dataSize)) return false;
     header.flush();
     return (bool)header;
   }

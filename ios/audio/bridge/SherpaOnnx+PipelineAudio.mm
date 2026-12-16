@@ -14,6 +14,7 @@
 #import "../../SherpaOnnx.h"
 #include "SoCancel.h"
 #include "SoError.h"
+#include "SoObjC.h"
 #include "SoReject.h"
 #import "../../lifecycle/SherpaOnnxInferenceQueue.h"
 #import <React/RCTLog.h>
@@ -21,8 +22,10 @@
 #import "fileio/FileIOStreamCopy.h"
 #include "sherpa-onnx/c-api/cxx-api.h"
 #include "PaLiveEntry.h"
+#include "PaLiveRetention.h"
 #include "AudioRegistry.h"
 #include "PaResample.h"
+#include "PaSaveRanges.h"
 #include "AudioDecodeSession.h"
 #include "AudioEncodeSession.h"
 #include "AudioVisualization.h"
@@ -98,11 +101,9 @@ static NSString *const kPAErrSourceModified = @"AUDIO_BUFFER_SOURCE_MODIFIED";
 static NSString *const kPAErrSpoolUnavailable = @"AUDIO_SPOOL_UNAVAILABLE";
 static NSString *const kPAErrInternalError    = @"AUDIO_INTERNAL_ERROR";
 
-// Source constants, pa_resampleLinear, pa_writeWavHeaderToStream, and PaLiveEntry are defined in PaLiveEntry.h (included above).
 
 // ==================== WAV Utilities ====================
 
-// pa_writeWavHeaderToStream is provided by PaLiveEntry.h
 
 // PaMmapRegion / PaOfflineEntry / registry SoT: android/src/main/cpp/audiobuffer/
 // (AudioRegistry.h / PaOfflineEntry.h / PaLiveEntry.h)
@@ -1841,59 +1842,15 @@ static void pa_pruneFinishedIngestsLocked()
     double ringSec = (options.ringMs().has_value() ? options.ringMs().value() : 60000.0) / 1000.0;
     if (ringSec <= 0) { reject(kPAErrInvalidArgument, @"ringMs must be > 0", nil); return; }
 
-    // Parse retention options
-    NSString *retentionModeNS = options.retentionMode();
-    std::string retentionMode = retentionModeNS ? [retentionModeNS UTF8String] : "auto";
-    NSString *retentionPathNS = options.retentionPath();
-    std::string retentionPath = retentionPathNS ? [retentionPathNS UTF8String] : "";
-    double retentionMs = options.retentionMs().has_value() ? options.retentionMs().value() : 0.0;
-
-    std::string spoolPath;
-    bool isTemporary = false;
-    // 0: the spool keeps the whole session; > 0: the newest seconds (PaLiveEntry enforces it).
-    double spoolMaxSeconds = 0;
-    auto validCap = [](double v) { return std::isfinite(v) && v > 0; };
-
-    if (retentionMode == "none") {
-      // No spool
-      spoolPath = "";
-    } else if (retentionMode == "auto" || retentionMode == "session" || retentionMode == "maxDuration") {
-      if (retentionMode == "maxDuration") {
-        if (!validCap(retentionMs)) {
-          reject(kPAErrInvalidArgument, @"retention.mode 'maxDuration' requires a finite maxMs > 0", nil);
-          return;
-        }
-        spoolMaxSeconds = retentionMs / 1000.0;
-      }
-      // 'auto' and 'session' keep the whole session.
-      if (!retentionPath.empty()) {
-        spoolPath = retentionPath;
-      } else {
-        NSString *tmpDir = NSTemporaryDirectory();
-        NSString *tmpFile = [NSString stringWithFormat:@"live_spool_%@.wav", [[NSUUID UUID] UUIDString]];
-        spoolPath = [[tmpDir stringByAppendingPathComponent:tmpFile] UTF8String];
-      }
-      // Only a spool path the SDK chose is deleted on release; a caller's path is kept.
-      isTemporary = retentionPath.empty();
-    } else if (retentionMode == "path") {
-      spoolPath = retentionPath;
-      // An SDK-internal accumulator owns its path: deleted on release, adopted by a move.
-      isTemporary = options.retentionTemporary().has_value() && options.retentionTemporary().value();
-      NSString *retentionTrimNS = options.retentionTrim();
-      std::string retentionTrim = retentionTrimNS ? [retentionTrimNS UTF8String] : "session";
-      if (retentionTrim == "maxDuration") {
-        double trimMaxMs = options.retentionTrimMaxMs().has_value() ? options.retentionTrimMaxMs().value() : 0.0;
-        if (!validCap(trimMaxMs)) {
-          reject(kPAErrInvalidArgument, @"retention.trim.maxMs must be a finite number > 0", nil);
-          return;
-        }
-        spoolMaxSeconds = trimMaxMs / 1000.0;
-      } else if (retentionTrim != "auto" && retentionTrim != "session") {
-        reject(kPAErrInvalidArgument, @"retention.trim must be 'auto', 'session', or {maxMs}", nil);
-        return;
-      }
-    } else {
-      reject(kPAErrInvalidArgument, [NSString stringWithFormat:@"Unknown retentionMode '%@'", retentionModeNS ?: @"(null)"], nil);
+    PaLiveSpoolOptions spool;
+    const char *retentionError = ResolveLiveRetention(
+        Utf8FromNSString(options.retentionMode() ?: @"auto"),
+        Utf8FromNSString(options.retentionPath()), options.retentionMs().value_or(0),
+        Utf8FromNSString(options.retentionTrim()), options.retentionTrimMaxMs().value_or(0),
+        options.retentionTemporary().value_or(false), Utf8FromNSString(NSTemporaryDirectory()),
+        &spool);
+    if (retentionError) {
+      reject(kPAErrInvalidArgument, SoNSString(retentionError, @"Invalid retention"), nil);
       return;
     }
 
@@ -1934,26 +1891,24 @@ static void pa_pruneFinishedIngestsLocked()
       sr,
       ch,
       ringSec,
-      spoolPath,
+      spool.path,
       emitAppendedEvents,
       appendEventMinIntervalMs,
       onFramesAppended
     );
-    if (!spoolPath.empty() && !entry->hasActiveSpool) {
+    if (!spool.path.empty() && !entry->hasActiveSpool) {
       // A spool was asked for and the file cannot be created or its header written (bad
       // path, no permission, no space left): fail instead of recording without the
       // whole-session guarantee. A write that fails later sets spoolFailed.
       reject(kPAErrSpoolUnavailable,
              [NSString stringWithFormat:@"Cannot open the live spool file: %@",
-                                        [NSString stringWithUTF8String:spoolPath.c_str()] ?: @""],
+                                        SoNSString(spool.path.c_str(), @"")],
              nil);
       return;
     }
-    if (isTemporary) {
-      entry->isTemporarySpool = true;
-    }
     if (entry->hasActiveSpool) {
-      entry->setSpoolMaxSeconds(spoolMaxSeconds);
+      entry->isTemporarySpool = spool.temporary;
+      entry->setSpoolMaxSeconds(spool.maxSeconds);
     }
     {
       std::lock_guard<std::mutex> lock(g_pa_mutex);
@@ -2084,17 +2039,6 @@ static void pa_cleanupOutputFile(NSString *path, const PaOutputSnapshot &before)
   }
 }
 
-struct PaUsRange {
-  double fromUs = 0;
-  double toUs = 0;
-};
-
-struct PaFrameSpan {
-  int64_t startFrame = 0;
-  int64_t endFrame = 0;
-  int64_t length() const { return std::max<int64_t>(0, endFrame - startFrame); }
-};
-
 static bool pa_parseUsRanges(NSArray *ranges, std::vector<PaUsRange> *out, NSString **errMsg) {
   out->clear();
   if (ranges == nil || ranges.count == 0) return true;
@@ -2113,7 +2057,7 @@ static bool pa_parseUsRanges(NSArray *ranges, std::vector<PaUsRange> *out, NSStr
     double toUs = [map[@"toUs"] respondsToSelector:@selector(doubleValue)]
                       ? [map[@"toUs"] doubleValue]
                       : NAN;
-    if (!std::isfinite(fromUs) || !std::isfinite(toUs) || toUs <= fromUs) {
+    if (!pa_validSaveRange({fromUs, toUs})) {
       if (errMsg) {
         *errMsg = @"each range requires finite fromUs < toUs (exclusive end)";
       }
@@ -2122,53 +2066,6 @@ static bool pa_parseUsRanges(NSArray *ranges, std::vector<PaUsRange> *out, NSStr
     out->push_back(PaUsRange{fromUs, toUs});
   }
   return true;
-}
-
-static std::vector<PaUsRange> pa_normalizeUsRanges(std::vector<PaUsRange> ranges) {
-  if (ranges.empty()) return ranges;
-  std::sort(ranges.begin(), ranges.end(), [](const PaUsRange &a, const PaUsRange &b) {
-    if (a.fromUs != b.fromUs) return a.fromUs < b.fromUs;
-    return a.toUs < b.toUs;
-  });
-  std::vector<PaUsRange> merged;
-  for (const auto &r : ranges) {
-    if (merged.empty() || r.fromUs > merged.back().toUs) {
-      merged.push_back(r);
-    } else if (r.toUs > merged.back().toUs) {
-      merged.back().toUs = r.toUs;
-    }
-  }
-  return merged;
-}
-
-static int64_t pa_usToFrame(double us, int sampleRate) {
-  if (!std::isfinite(us) || sampleRate <= 0) return 0;
-  return std::max<int64_t>(0, (int64_t)std::floor(us * (double)sampleRate / 1000000.0));
-}
-
-static std::vector<PaFrameSpan> pa_toFrameSpans(
-    const std::vector<PaUsRange> &rangesUs, int sampleRate, int64_t totalFrames) {
-  std::vector<PaFrameSpan> spans;
-  if (rangesUs.empty() || sampleRate <= 0 || totalFrames <= 0) return spans;
-  for (const auto &r : rangesUs) {
-    int64_t start = std::clamp(pa_usToFrame(r.fromUs, sampleRate), (int64_t)0, totalFrames);
-    int64_t end = std::clamp(pa_usToFrame(r.toUs, sampleRate), (int64_t)0, totalFrames);
-    if (end > start) spans.push_back(PaFrameSpan{start, end});
-  }
-  if (spans.empty()) return spans;
-  std::sort(spans.begin(), spans.end(), [](const PaFrameSpan &a, const PaFrameSpan &b) {
-    if (a.startFrame != b.startFrame) return a.startFrame < b.startFrame;
-    return a.endFrame < b.endFrame;
-  });
-  std::vector<PaFrameSpan> merged;
-  for (const auto &s : spans) {
-    if (merged.empty() || s.startFrame > merged.back().endFrame) {
-      merged.push_back(s);
-    } else if (s.endFrame > merged.back().endFrame) {
-      merged.back().endFrame = s.endFrame;
-    }
-  }
-  return merged;
 }
 
 /**
@@ -2303,8 +2200,7 @@ static PaSaveError pa_encodeViaPcm(
   } else {
     spans = pa_toFrameSpans(pa_normalizeUsRanges(rangesUs), sampleRate, totalFrames);
   }
-  int64_t selectedFrames = 0;
-  for (const auto &s : spans) selectedFrames += s.length();
+  const int64_t selectedFrames = pa_totalSaveFrames(spans);
   if (selectedFrames <= 0) return pa_saveFail("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty");
 
   auto session = sherpa::AudioEncodeSession::create(
@@ -2356,12 +2252,6 @@ static PaSaveError pa_encodeViaDecodeFile(
   // Set when a failure thrown through the decode callbacks came from the encode side (session
   // create or feed), so it keeps its encode code instead of reading as a source failure.
   bool encodeStageFailed = false;
-  auto sumSpans = [](const std::vector<PaFrameSpan> &v) {
-    int64_t n = 0;
-    for (const auto &s : v) n += s.length();
-    return n;
-  };
-
   auto ensureSession = [&](int rate, int64_t selectedEstimate) -> bool {
     if (session) return true;
     srcRate = rate;
@@ -2425,7 +2315,7 @@ static PaSaveError pa_encodeViaDecodeFile(
     if (spans.empty()) {
       throw SoCodedError("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty");
     }
-    selectedFramesEstimate = sumSpans(spans);
+    selectedFramesEstimate = pa_totalSaveFrames(spans);
     if (!allSamples.empty()) {
       std::vector<float> pending = std::move(allSamples);
       allSamples.clear();
@@ -2472,7 +2362,7 @@ static PaSaveError pa_encodeViaDecodeFile(
                               : (int64_t)allSamples.size();
     spans = pa_toFrameSpans(normalized, srcRate, totalFrames);
     if (spans.empty()) return pa_saveFail("AUDIO_SAVE_BUFFER_EMPTY", "Buffer is empty");
-    selectedFramesEstimate = sumSpans(spans);
+    selectedFramesEstimate = pa_totalSaveFrames(spans);
     if (!allSamples.empty()) {
       std::vector<float> pending = std::move(allSamples);
       allSamples.clear();

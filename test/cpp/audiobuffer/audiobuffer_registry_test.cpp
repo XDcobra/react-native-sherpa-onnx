@@ -10,6 +10,7 @@
 #include "AudioRegistry.h"
 #include "PaAdoptProducerAudio.h"
 #include "PaResample.h"
+#include "PaSaveRanges.h"
 
 #include <gtest/gtest.h>
 
@@ -25,12 +26,47 @@
 #include <mutex>
 #include <new>
 #include <regex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <unistd.h>
 #include <vector>
 
 namespace fs = std::filesystem;
+
+TEST(AudioSaveRanges, SharedFrameSpansFixture) {
+  std::ifstream fixture("test/fixtures/audiobuffer/save-ranges.txt");
+  ASSERT_TRUE(fixture.is_open());
+  int cases = 0;
+  for (std::string line; std::getline(fixture, line);) {
+    if (line.empty() || line.front() == '#') continue;
+    std::istringstream row(line);
+    std::string name;
+    int rate;
+    int64_t totalFrames;
+    size_t rangeCount;
+    ASSERT_TRUE(row >> name >> rate >> totalFrames >> rangeCount);
+    SCOPED_TRACE(name);
+    std::vector<PaUsRange> ranges(rangeCount);
+    for (auto &range : ranges) ASSERT_TRUE(row >> range.fromUs >> range.toUs);
+    const auto spans = pa_toFrameSpans(pa_normalizeUsRanges(ranges), rate, totalFrames);
+    size_t spanCount;
+    ASSERT_TRUE(row >> spanCount);
+    ASSERT_EQ(spans.size(), spanCount);
+    int64_t total = 0;
+    for (const auto &span : spans) {
+      int64_t start, end;
+      ASSERT_TRUE(row >> start >> end);
+      EXPECT_EQ(span.startFrame, start);
+      EXPECT_EQ(span.endFrame, end);
+      total += end - start;
+    }
+    EXPECT_EQ(pa_totalSaveFrames(spans), total);
+    EXPECT_TRUE((row >> std::ws).eof());
+    ++cases;
+  }
+  EXPECT_GT(cases, 0);
+}
 
 // Counts heap allocations of at least `g_big_alloc_bytes` while armed (0: off), so a test can
 // assert that a large copy never builds a full heap duplicate of its source.

@@ -130,8 +130,8 @@ Live buffers are **window-first streaming buffers**:
 
 | `retention` | Spool |
 | --- | --- |
-| omitted / `'auto'` | A temporary file that keeps the whole session; deleted on release. |
-| `'session'` | Keeps the whole session (a temporary file, or `path` when given). |
+| omitted / `'auto'` | Keeps the whole session. The SDK deletes its temporary file on release. |
+| `'session'` | Keeps the whole session with the same spool policy as `'auto'`. |
 | `'none'` | No spool: reads and drains see the ring only, so a consumer that lags more than `ringMs` loses audio. |
 | `{ mode: 'maxDuration', maxMs, path? }` | Keeps at least the newest `maxMs` (a finite number > 0). Older samples are deleted once a quarter of the cap more has piled up, so the spool holds between `maxMs` and 1.25 × `maxMs`. |
 | `{ mode: 'path', path, trim? }` | Your file at `path`, kept after release. `trim: { maxMs }` caps it like `maxDuration`; `'auto'` / `'session'` keep the whole session. |
@@ -144,7 +144,13 @@ const live = await createEmptyLiveAudioBuffer({
 });
 ```
 
-A `path` file is yours: it is kept after release, and an offline buffer made from it (`fullIfSpooled`, `transferOfflineAudioBufferFromLive`) may map it instead of copying it. Do not truncate or overwrite it in place while such a buffer lives; deleting, moving, renaming or replacing it is fine, and recording to the same path again through the SDK is safe (see "Your spool file stays yours" in [audiobuffer-offline.md](audiobuffer-offline.md)). Use a path in the app's own storage with default file protection (not complete data protection, not removable storage).
+A caller-supplied spool path is kept after release on both platforms. This also applies when
+the native create options supply a path in `'auto'` or `'session'` mode. An offline buffer
+made from the spool (`fullIfSpooled`, `transferOfflineAudioBufferFromLive`) may map it in
+place. Do not truncate or overwrite it in place while such a buffer lives. Deleting, moving,
+renaming or replacing it is fine, and recording to the same path again through the SDK is safe
+(see "Your spool file stays yours" in [audiobuffer-offline.md](audiobuffer-offline.md)).
+Use a path in the app's own storage with default file protection.
 
 A spool is what full-history APIs read: `createOfflineAudioBufferFromLive({ mode: 'fullIfSpooled' })`, `transferOfflineAudioBufferFromLive` (both move the recording), saving or visualizing a finished buffer, and native consumers that fall behind the ring. With a cap, they get the kept tail: it ends at the newest sample, and `totalSamplesWritten` still counts the whole session. A native consumer behind the kept samples goes on from the oldest one kept. A cap that is not a finite number > 0 rejects with `AUDIO_INVALID_ARGUMENT`.
 
@@ -588,6 +594,11 @@ function appendSamplesToLiveAudioBuffer(
 ```ts
 appendSamplesToLiveAudioBuffer(live, new Float32Array([0.0, 0.1, 0.2]), 16000);
 ```
+
+A foreign input rate uses streaming linear interpolation. Over successive chunks at the same
+input rate the buffer writes `round(totalInputFrames × bufferRate / inputRate)` frames. A very
+short chunk can contribute zero frames. Microphone capture keeps its own phase when other audio
+is appended to the buffer, and a change in capture rate starts a new phase.
 
 #### `finalizeLiveAudioBuffer(liveBuffer)`
 

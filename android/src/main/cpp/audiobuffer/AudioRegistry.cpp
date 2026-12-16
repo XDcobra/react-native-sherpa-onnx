@@ -707,7 +707,8 @@ bool pa_append_samples_to_live_waiting(const std::string &bufferId, const float 
  */
 bool pa_append_int16_samples_to_live(const std::string &bufferId, const int16_t *samples,
                                      size_t count, int sampleRate, std::string *errorCode,
-                                     std::string *errorMessage, size_t *written) {
+                                     std::string *errorMessage, size_t *written,
+                                     PaLiveIngressSource source) {
   if (written) *written = 0;
   if (!samples || count == 0 || sampleRate <= 0) {
     if (errorCode) *errorCode = "AUDIO_INVALID_ARGUMENT";
@@ -723,15 +724,25 @@ bool pa_append_int16_samples_to_live(const std::string &bufferId, const int16_t 
   std::array<float, kChunk> converted{};
   size_t offset = 0;
   size_t chunkWritten = 0;
+  const auto origin = PaLiveAppendOrigin::ingress(source);
   try {
+    if (source == PaLiveIngressSource::Mic && sampleRate != live->sampleRate) {
+      if (live->tryAppendForeignInt16(samples, count, sampleRate, origin, written) ==
+          PaLiveEntry::AppendResult::APPENDED) return true;
+      throw std::runtime_error("Cannot append to finalized LiveBuffer");
+    }
     while (offset < count) {
       const size_t n = std::min(kChunk, count - offset);
-      for (size_t i = 0; i < n; ++i) {
-        converted[i] = static_cast<float>(samples[offset + i]) / 32768.0f;
+      PaLiveEntry::AppendResult result;
+      if (sampleRate != live->sampleRate) {
+        result = live->tryAppendForeignInt16(samples + offset, n, sampleRate, origin, &chunkWritten);
+      } else {
+        for (size_t i = 0; i < n; ++i) {
+          converted[i] = static_cast<float>(samples[offset + i]) / 32768.0f;
+        }
+        result = live->tryAppendSamples(converted.data(), n, sampleRate, origin, false, nullptr,
+                                        &chunkWritten);
       }
-      const auto result = live->tryAppendSamples(
-          converted.data(), n, sampleRate, PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append),
-          false, nullptr, written ? &chunkWritten : nullptr);
       if (result != PaLiveEntry::AppendResult::APPENDED) {
         throw std::runtime_error("Cannot append to finalized LiveBuffer");
       }
@@ -772,12 +783,19 @@ bool pa_append_int16_samples_to_live_vdsp(const std::string &bufferId, const int
   const float scale = 1.0f / 32768.0f;
   size_t offset = 0;
   try {
+    const auto origin = PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append);
     while (offset < count) {
       const size_t n = std::min(kChunk, count - offset);
-      vDSP_vflt16(samples + offset, 1, converted.data(), 1, n);
-      vDSP_vsmul(converted.data(), 1, &scale, converted.data(), 1, n);
-      live->appendSamples(converted.data(), n, sampleRate,
-                          PaLiveAppendOrigin::ingress(PaLiveIngressSource::Append), false);
+      if (sampleRate != live->sampleRate) {
+        if (live->tryAppendForeignInt16(samples + offset, n, sampleRate, origin) !=
+            PaLiveEntry::AppendResult::APPENDED) {
+          throw std::runtime_error("Cannot append to finalized LiveBuffer");
+        }
+      } else {
+        vDSP_vflt16(samples + offset, 1, converted.data(), 1, n);
+        vDSP_vsmul(converted.data(), 1, &scale, converted.data(), 1, n);
+        live->appendSamples(converted.data(), n, sampleRate, origin, false);
+      }
       offset += n;
     }
     return true;

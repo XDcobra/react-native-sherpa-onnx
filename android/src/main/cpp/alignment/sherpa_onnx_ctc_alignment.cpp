@@ -8,6 +8,7 @@
 #endif
 
 #include "sherpa_onnx_ctc_alignment.hpp"
+#include "../audiobuffer/PaResample.h"
 #include "../common/SoError.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/ProviderError.h"
@@ -629,51 +630,24 @@ BuiltTokens BuildTokens(
 
 namespace {
 
-static std::vector<float> ResampleLinear(
-    const std::vector<float>& input,
-    int32_t sourceSampleRate,
-    int32_t targetSampleRate) {
-  if (input.empty() || sourceSampleRate <= 0 || targetSampleRate <= 0) {
+static std::vector<float> NormalizeAudio(const float* input, size_t count) {
+  if (input == nullptr || count == 0) {
     return {};
   }
-  if (sourceSampleRate == targetSampleRate) {
-    return input;
-  }
-  size_t outputLength = std::max<size_t>(
-      1,
-      static_cast<size_t>(std::floor(static_cast<double>(input.size()) * targetSampleRate / sourceSampleRate)));
-  std::vector<float> output(outputLength, 0.0f);
-  const double ratio = static_cast<double>(sourceSampleRate) / targetSampleRate;
-  for (size_t i = 0; i < outputLength; ++i) {
-    double srcPos = static_cast<double>(i) * ratio;
-    size_t left = static_cast<size_t>(std::floor(srcPos));
-    size_t right = std::min(left + 1, input.size() - 1);
-    double frac = srcPos - static_cast<double>(left);
-    float leftVal = input[std::min(left, input.size() - 1)];
-    float rightVal = input[right];
-    output[i] = static_cast<float>(leftVal + (rightVal - leftVal) * frac);
-  }
-  return output;
-}
-
-static std::vector<float> NormalizeAudio(const std::vector<float>& input) {
-  if (input.empty()) {
-    return input;
-  }
   double sum = 0.0;
-  for (float v : input) {
-    sum += v;
+  for (size_t i = 0; i < count; ++i) {
+    sum += input[i];
   }
-  const double mean = sum / input.size();
+  const double mean = sum / count;
   double variance = 0.0;
-  for (float v : input) {
-    const double centered = v - mean;
+  for (size_t i = 0; i < count; ++i) {
+    const double centered = input[i] - mean;
     variance += centered * centered;
   }
-  variance /= input.size();
+  variance /= count;
   const double stdv = std::sqrt(std::max(variance, 1e-12));
-  std::vector<float> out(input.size(), 0.0f);
-  for (size_t i = 0; i < input.size(); ++i) {
+  std::vector<float> out(count, 0.0f);
+  for (size_t i = 0; i < count; ++i) {
     out[i] = static_cast<float>((input[i] - mean) / stdv);
   }
   return out;
@@ -1121,10 +1095,16 @@ CtcAlignmentResult CtcAlignmentSession::Align(
     throw std::runtime_error("Transcript has no alignable tokens for provided vocabulary");
   }
 
-  std::vector<float> raw(samples, samples + sample_count);
-  std::vector<float> mono16k =
-      source_sample_rate == 16000 ? raw : ResampleLinear(raw, source_sample_rate, 16000);
-  std::vector<float> normalized = NormalizeAudio(mono16k);
+  std::vector<float> resampled;
+  if (source_sample_rate != 16000) {
+    std::string message;
+    if (!pa_resample_mono(samples, sample_count, source_sample_rate, 16000, &resampled, &message)) {
+      throw std::runtime_error("Audio resampling failed: " + message);
+    }
+    samples = resampled.data();
+    sample_count = resampled.size();
+  }
+  std::vector<float> normalized = NormalizeAudio(samples, sample_count);
   if (normalized.empty()) {
     throw std::runtime_error("Audio is empty after preprocessing");
   }

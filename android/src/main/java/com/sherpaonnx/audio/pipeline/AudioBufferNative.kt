@@ -75,11 +75,13 @@ internal object AudioBufferNative {
     sampleRate: Int,
     channelCount: Int,
     windowSec: Double,
-    spoolPath: String?,
-    /** Delete the spool file on release (a path the SDK chose). */
-    temporarySpool: Boolean,
-    /** 0: keep the whole session; > 0: keep at least the newest seconds. */
-    spoolMaxSeconds: Double,
+    retentionMode: String,
+    retentionPath: String?,
+    retentionMs: Double,
+    retentionTrim: String?,
+    retentionTrimMaxMs: Double,
+    retentionTemporary: Boolean,
+    spoolDirectory: String?,
     emitEvents: Boolean,
     minIntervalMs: Int,
   ): String?
@@ -121,7 +123,9 @@ internal object AudioBufferNative {
   external fun nativeAppendInt16SamplesToLive(
     bufferId: String,
     samples: ShortArray,
+    sampleCount: Int,
     sampleRate: Int,
+    fromMic: Boolean,
   ): Long
 
   @JvmStatic external fun nativeFinalizeLive(bufferId: String): Boolean

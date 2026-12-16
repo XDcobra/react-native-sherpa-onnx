@@ -2,6 +2,7 @@ package com.sherpaonnx.audio.pipeline
 
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
+import com.sherpaonnx.audio.TimeConv
 import java.io.Closeable
 
 /**
@@ -18,11 +19,7 @@ sealed class OfflineEntry : Closeable {
   val kind: String = "offlinePcmBuffer"
   /** Length in microseconds, from the frames (interleaved samples / channels). */
   val durationUs: Long
-    get() = if (sampleRate > 0) {
-      numSamples.toLong() / maxOf(channelCount, 1) * 1_000_000L / sampleRate
-    } else {
-      0L
-    }
+    get() = TimeConv.framesToUs(numSamples.toLong() / maxOf(channelCount, 1), sampleRate)
 
   fun toWritableMap(): WritableMap {
     val map = Arguments.createMap()

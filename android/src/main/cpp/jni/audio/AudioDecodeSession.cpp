@@ -11,7 +11,9 @@
  */
 
 #include "AudioDecodeSession.h"
+#include "../../audiobuffer/WavHeader.h"
 #include "../../common/SoError.h"
+#include "../../common/TimeConv.h"
 #include "FfmpegFormatGuard.h"
 #include "../diagnostic/NativeDiagnostic.h"
 
@@ -68,89 +70,6 @@ namespace sherpa {
 
 namespace {
 
-#pragma pack(push, 1)
-struct WavHeader {
-  char riff[4];         // "RIFF"
-  uint32_t fileSize;
-  char wave[4];         // "WAVE"
-};
-
-struct WavFmtChunk {
-  char id[4];           // "fmt "
-  uint32_t size;
-  uint16_t audioFormat; // 1 = PCM integer, 3 = IEEE float
-  uint16_t numChannels;
-  uint32_t sampleRate;
-  uint32_t byteRate;
-  uint16_t blockAlign;
-  uint16_t bitsPerSample;
-};
-#pragma pack(pop)
-
-struct WavInfo {
-  int sampleRate;
-  int channels;
-  int bitsPerSample;
-  uint16_t audioFormat;
-  long dataOffset;
-  long dataSize;
-  bool valid;
-};
-
-WavInfo parseWavHeaderForFastPath(FILE* f) {
-  WavInfo info = {};
-  info.valid = false;
-
-  WavHeader header;
-  if (fread(&header, sizeof(header), 1, f) != 1) return info;
-  if (memcmp(header.riff, "RIFF", 4) != 0 || memcmp(header.wave, "WAVE", 4) != 0) return info;
-
-  // Find fmt and data chunks
-  bool foundFmt = false;
-  while (true) {
-    char chunkId[4];
-    uint32_t chunkSize;
-    if (fread(chunkId, 4, 1, f) != 1) return info;
-    if (fread(&chunkSize, 4, 1, f) != 1) return info;
-
-    if (memcmp(chunkId, "fmt ", 4) == 0) {
-      if (chunkSize < 16) return info;
-      WavFmtChunk fmt;
-      memcpy(fmt.id, chunkId, 4);
-      fmt.size = chunkSize;
-      if (fread(&fmt.audioFormat, sizeof(uint16_t), 1, f) != 1) return info;
-      if (fread(&fmt.numChannels, sizeof(uint16_t), 1, f) != 1) return info;
-      if (fread(&fmt.sampleRate, sizeof(uint32_t), 1, f) != 1) return info;
-      if (fread(&fmt.byteRate, sizeof(uint32_t), 1, f) != 1) return info;
-      if (fread(&fmt.blockAlign, sizeof(uint16_t), 1, f) != 1) return info;
-      if (fread(&fmt.bitsPerSample, sizeof(uint16_t), 1, f) != 1) return info;
-
-      info.audioFormat = fmt.audioFormat;
-      info.sampleRate = (int)fmt.sampleRate;
-      info.channels = (int)fmt.numChannels;
-      info.bitsPerSample = (int)fmt.bitsPerSample;
-      foundFmt = true;
-
-      // Skip remaining fmt chunk bytes
-      long remaining = (long)chunkSize - 16;
-      if (remaining > 0) fseek(f, remaining, SEEK_CUR);
-    } else if (memcmp(chunkId, "data", 4) == 0) {
-      if (!foundFmt) return info;
-      info.dataOffset = ftell(f);
-      info.dataSize = (long)chunkSize;
-      info.valid = true;
-      return info;
-    } else {
-      // Skip unknown chunk
-      if (chunkSize > 0) {
-        // Align to 2-byte boundary
-        uint32_t skip = chunkSize + (chunkSize & 1);
-        fseek(f, (long)skip, SEEK_CUR);
-      }
-    }
-  }
-}
-
 /**
  * Check if file qualifies for the WAV fast path:
  * - Valid RIFF/WAVE
@@ -158,7 +77,7 @@ WavInfo parseWavHeaderForFastPath(FILE* f) {
  * - Mono (1 channel)
  * - targetSampleRate == 0 or targetSampleRate == sourceRate
  */
-bool canUseWavFastPath(const WavInfo& wav, const AudioDecodeConfig& config) {
+bool canUseWavFastPath(const so::WavHeader& wav, const AudioDecodeConfig& config) {
   if (!wav.valid) return false;
   if (wav.channels != 1) return false;
   if (config.targetSampleRate != 0 && config.targetSampleRate != wav.sampleRate) return false;
@@ -167,7 +86,7 @@ bool canUseWavFastPath(const WavInfo& wav, const AudioDecodeConfig& config) {
   return false;
 }
 
-AudioFileProbeResult durationFromWavInfo(const WavInfo& wav) {
+AudioFileProbeResult durationFromWavHeader(const so::WavHeader& wav) {
   AudioFileProbeResult result;
   if (!wav.valid || wav.sampleRate <= 0 || wav.channels <= 0 || wav.bitsPerSample <= 0) {
     return result;
@@ -177,11 +96,11 @@ AudioFileProbeResult durationFromWavInfo(const WavInfo& wav) {
     return result;
   }
   const int64_t bytesPerFrame = static_cast<int64_t>(wav.channels) * bytesPerSample;
-  if (bytesPerFrame <= 0 || wav.dataSize <= 0) {
+  if (bytesPerFrame <= 0) {
     return result;
   }
   const int64_t totalFrames = wav.dataSize / bytesPerFrame;
-  result.durationUs = totalFrames * int64_t{1000000} / wav.sampleRate;
+  result.durationUs = so::FramesToUs(totalFrames, wav.sampleRate);
   result.isExact = result.durationUs >= 0;
   return result;
 }
@@ -205,11 +124,11 @@ AudioFileProbeResult probeWavDuration(const char* pathOrFd, int inputFd) {
     }
   }
 
-  WavInfo wavInfo = parseWavHeaderForFastPath(f);
+  so::WavHeader wavInfo = so::ParseWavHeader(f);
   fclose(f);
 
   if (wavInfo.valid) {
-    return durationFromWavInfo(wavInfo);
+    return durationFromWavHeader(wavInfo);
   }
   return {};
 }
@@ -233,7 +152,7 @@ AudioContainerProbeResult probeWavContainer(const char* pathOrFd, int inputFd) {
     }
   }
 
-  WavInfo wavInfo = parseWavHeaderForFastPath(f);
+  so::WavHeader wavInfo = so::ParseWavHeader(f);
   fclose(f);
 
   AudioContainerProbeResult result;
@@ -254,15 +173,13 @@ AudioContainerProbeResult probeWavContainer(const char* pathOrFd, int inputFd) {
 
 AudioDecodeResult decodeWavFastPath(
     FILE* f,
-    const WavInfo& wav,
+    const so::WavHeader& wav,
     const AudioDecodeConfig& config,
     DecodeChunkCallback onChunk,
     DecodeProgressCallback onProgress,
     DecodeStreamInfoCallback onStreamInfo,
     std::atomic<bool>& cancelFlag
 ) {
-  fseek(f, wav.dataOffset, SEEK_SET);
-
   if (onStreamInfo) {
     onStreamInfo(wav.sampleRate, wav.channels);
   }
@@ -1911,7 +1828,7 @@ AudioDecodeResult decodeFile(
     }
   }
 
-  WavInfo wavInfo = parseWavHeaderForFastPath(f);
+  so::WavHeader wavInfo = so::ParseWavHeader(f);
   if (canUseWavFastPath(wavInfo, config)) {
     AUDIO_DECODE_DBG("Using WAV fast path: rate=%d ch=%d bits=%d", wavInfo.sampleRate, wavInfo.channels, wavInfo.bitsPerSample);
     auto result = decodeWavFastPath(f, wavInfo, config, onChunk, onProgress, onStreamInfo, cancelFlag);

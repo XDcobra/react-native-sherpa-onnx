@@ -50,9 +50,6 @@ class PyannoteSegmentationSession {
                      std::vector<PyannoteSpeechSpan>* out);
 
  private:
-  std::vector<float> ResampleIfNeeded(const float* input, int32_t n,
-                                      int32_t src_rate,
-                                      int32_t dst_rate) const;
 
   PyannoteSegmentationModel segmentation_;
   TimelineConfig timeline_config_{};

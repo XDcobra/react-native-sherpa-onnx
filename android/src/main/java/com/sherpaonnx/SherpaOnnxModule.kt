@@ -2506,7 +2506,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           "ingest_spool_${java.util.UUID.randomUUID()}.wav"
         ).absolutePath
         liveEntry.enableSpool(
-          com.sherpaonnx.audio.pipeline.PersistenceConfig(tmpSpoolPath),
+          tmpSpoolPath,
           temporary = true
         )
         // The native enable gives up quietly when the file cannot be created or its header
@@ -2958,88 +2958,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           0
         }
 
-      // Parse retention options
-      val retentionModeStr = if (options.hasKey("retentionMode") && !options.isNull("retentionMode"))
-        options.getString("retentionMode") else "auto"
-      val retentionSeconds = (if (options.hasKey("retentionMs") && !options.isNull("retentionMs"))
-        options.getDouble("retentionMs") else 0.0) / 1000.0
-      val retentionPath = if (options.hasKey("retentionPath") && !options.isNull("retentionPath"))
-        options.getString("retentionPath") else null
-
-      val persistence: com.sherpaonnx.audio.pipeline.PersistenceConfig? = when (retentionModeStr) {
-        "none" -> null
-        "auto" -> {
-          // Auto: a session spool in a temporary file the SDK deletes on release.
-          val tempDir = reactApplicationContext.cacheDir
-          val tempPath = java.io.File(tempDir, "live_spool_${java.util.UUID.randomUUID()}.wav").absolutePath
-          com.sherpaonnx.audio.pipeline.PersistenceConfig(
-            filePath = tempPath,
-            retentionMode = com.sherpaonnx.audio.pipeline.RetentionMode.AUTO,
-          )
-        }
-        "session" -> {
-          val path = retentionPath ?: run {
-            val tempDir = reactApplicationContext.cacheDir
-            java.io.File(tempDir, "live_spool_${java.util.UUID.randomUUID()}.wav").absolutePath
-          }
-          com.sherpaonnx.audio.pipeline.PersistenceConfig(
-            filePath = path,
-            retentionMode = com.sherpaonnx.audio.pipeline.RetentionMode.SESSION,
-          )
-        }
-        "maxDuration" -> {
-          if (!(retentionSeconds > 0.0 && retentionSeconds.isFinite())) {
-            throw IllegalArgumentException("retention mode 'maxDuration' requires a finite maxMs > 0")
-          }
-          val path = retentionPath ?: run {
-            val tempDir = reactApplicationContext.cacheDir
-            java.io.File(tempDir, "live_spool_${java.util.UUID.randomUUID()}.wav").absolutePath
-          }
-          com.sherpaonnx.audio.pipeline.PersistenceConfig(
-            filePath = path,
-            retentionMode = com.sherpaonnx.audio.pipeline.RetentionMode.MAX_SECONDS,
-            retentionSeconds = retentionSeconds,
-          )
-        }
-        "path" -> {
-          val path = retentionPath ?: throw IllegalArgumentException("retention mode 'path' requires a retentionPath")
-          val trimStr = if (options.hasKey("retentionTrim") && !options.isNull("retentionTrim"))
-            options.getString("retentionTrim") else "session"
-          val mode = when (trimStr) {
-            "auto" -> com.sherpaonnx.audio.pipeline.RetentionMode.AUTO
-            "maxDuration" -> com.sherpaonnx.audio.pipeline.RetentionMode.MAX_SECONDS
-            "session" -> com.sherpaonnx.audio.pipeline.RetentionMode.SESSION
-            else -> throw IllegalArgumentException("Unknown retentionTrim '$trimStr'. Valid values are: 'auto', 'maxDuration', 'session'.")
-          }
-          val trimMaxSeconds = (if (trimStr == "maxDuration" && options.hasKey("retentionTrimMaxMs") && !options.isNull("retentionTrimMaxMs"))
-            options.getDouble("retentionTrimMaxMs") else 0.0) / 1000.0
-          if (trimStr == "maxDuration" && !(trimMaxSeconds > 0.0 && trimMaxSeconds.isFinite())) {
-            throw IllegalArgumentException("retention.trim 'maxDuration' requires a finite maxMs > 0")
-          }
-          com.sherpaonnx.audio.pipeline.PersistenceConfig(
-            filePath = path,
-            retentionMode = mode,
-            retentionSeconds = trimMaxSeconds,
-          )
-        }
-        else -> throw IllegalArgumentException("Unknown retentionMode '$retentionModeStr'")
-      }
-
-      // Only a spool path the SDK chose is deleted on release; a caller's path is kept
-      // ('auto' always uses its own temp file).
-      // The orchestration accumulators mark their own path temporary ('retentionTemporary').
-      val retentionTemporary = options.hasKey("retentionTemporary") && !options.isNull("retentionTemporary") &&
-        options.getBoolean("retentionTemporary")
-      val isTemporary = persistence != null &&
-        (retentionModeStr == "auto" ||
-          (retentionModeStr != "path" && retentionPath == null) ||
-          (retentionModeStr == "path" && retentionTemporary))
-
       val entry = com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createLive(
         sampleRate = sampleRate,
         channelCount = channelCount,
         windowSeconds = ringSeconds,
-        persistence = persistence,
+        retentionMode = (if (options.hasKey("retentionMode")) options.getString("retentionMode") else null) ?: "auto",
+        retentionPath = (if (options.hasKey("retentionPath")) options.getString("retentionPath") else null),
+        retentionMs = if (options.hasKey("retentionMs") && !options.isNull("retentionMs"))
+          options.getDouble("retentionMs") else 0.0,
+        retentionTrim = (if (options.hasKey("retentionTrim")) options.getString("retentionTrim") else null),
+        retentionTrimMaxMs = if (options.hasKey("retentionTrimMaxMs") && !options.isNull("retentionTrimMaxMs"))
+          options.getDouble("retentionTrimMaxMs") else 0.0,
+        retentionTemporary = options.hasKey("retentionTemporary") && !options.isNull("retentionTemporary") &&
+          options.getBoolean("retentionTemporary"),
+        spoolDirectory = reactApplicationContext.cacheDir.absolutePath,
         appendEventConfig = com.sherpaonnx.audio.pipeline.LiveAppendEventConfig(
           enabled = emitAppendedEvents,
           minIntervalMs = appendEventMinIntervalMs,
@@ -3047,7 +2979,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         onFramesAppended = { event ->
           emitPipelineLiveAudioChunk(event)
         },
-        isTemporarySpool = isTemporary,
       )
       promise.resolve(entry.toWritableMap())
     } catch (e: IllegalArgumentException) {

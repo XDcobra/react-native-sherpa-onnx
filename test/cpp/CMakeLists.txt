@@ -7,6 +7,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_OBJCXX_STANDARD 17)
 
 set(MODEL_DETECT_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/model_detect")
+set(WAV_HEADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/WavHeader.cpp")
 set(AUDIO_CONVERSION_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/audio_conversion")
 
 # Production sources (same logic as Android; no __ANDROID__ so LOGI/LOGE are no-ops)
@@ -274,7 +275,8 @@ if(TARGET PkgConfig::LIBAV)
   # FFmpeg from scripts/build-host-ffmpeg-minimal.sh to test the prebuilt muxer list.
   add_executable(audio_encode_session_host_test
     "${AUDIO_CONVERSION_TEST_DIR}/audio_encode_session_host_test.cpp"
-    "${AUDIO_JNI_DIR}/AudioEncodeSession.cpp")
+    "${AUDIO_JNI_DIR}/AudioEncodeSession.cpp"
+    "${WAV_HEADER_SOURCE}")
   target_include_directories(audio_encode_session_host_test PRIVATE "${AUDIO_JNI_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer")
   target_compile_definitions(audio_encode_session_host_test PRIVATE HAVE_FFMPEG=1)
@@ -283,6 +285,7 @@ if(TARGET PkgConfig::LIBAV)
   add_executable(audio_decode_session_host_test
     "${CMAKE_CURRENT_SOURCE_DIR}/audio_decode/audio_decode_session_host_test.cpp"
     "${AUDIO_JNI_DIR}/AudioDecodeSession.cpp"
+    "${WAV_HEADER_SOURCE}"
     "${AUDIO_JNI_DIR}/FfmpegFormatGuard.cpp"
     "${AUDIO_JNI_DIR}/../diagnostic/NativeDiagnostic.cpp"
   )
@@ -804,6 +807,10 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/provider_ladder_host_test.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ort/provider_probe_host_test.cpp"
     "${ALIGNMENT_CPP}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/PaResample.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/AudioRegistry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/ByteBufferPool.cpp"
+    "${WAV_HEADER_SOURCE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/sherpa_onnx_alignment_engine.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/alignment/alignment-engine.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/ApplyOrtProvider.cpp"
@@ -827,6 +834,13 @@ if(_ORT_HOST_INCLUDE AND _ORT_HOST_LIBDIR)
   target_compile_options(ctc_alignment_host_test PRIVATE -UNDEBUG)
   target_link_directories(ctc_alignment_host_test PRIVATE "${_ORT_HOST_LIBDIR}")
   target_link_libraries(ctc_alignment_host_test PRIVATE onnxruntime)
+  if(APPLE)
+    target_link_libraries(ctc_alignment_host_test PRIVATE "-framework Accelerate")
+  endif()
+  if(TARGET PkgConfig::LIBAV)
+    target_compile_definitions(ctc_alignment_host_test PRIVATE HAVE_FFMPEG=1)
+    target_link_libraries(ctc_alignment_host_test PRIVATE PkgConfig::LIBAV)
+  endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(ctc_alignment_host_test PRIVATE dl pthread)
   endif()
@@ -1350,6 +1364,7 @@ add_executable(audiobuffer_host_test
   "${AUDIOBUFFER_TEST_DIR}/live_spool_failure_test.cpp"
   "${AUDIOBUFFER_TEST_DIR}/adopted_file_test.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/AudioRegistry.cpp"
+  "${WAV_HEADER_SOURCE}"
   "${AUDIOBUFFER_CPP_ROOT}/ByteBufferPool.cpp"
   "${AUDIOBUFFER_CPP_ROOT}/PaResample.cpp"
 )
@@ -1371,6 +1386,7 @@ if(TARGET PkgConfig::LIBAV)
   add_executable(audiobuffer_resample_ffmpeg_host_test
     "${AUDIOBUFFER_TEST_DIR}/resample_test.cpp"
     "${AUDIOBUFFER_CPP_ROOT}/AudioRegistry.cpp"
+    "${WAV_HEADER_SOURCE}"
     "${AUDIOBUFFER_CPP_ROOT}/ByteBufferPool.cpp"
     "${AUDIOBUFFER_CPP_ROOT}/PaResample.cpp"
   )
@@ -1471,6 +1487,7 @@ add_executable(segengine_host_test
   "${SEGMENTBUFFER_CPP_ROOT}/SegPayloadValidate.cpp"
   "${SEGMENTBUFFER_CPP_ROOT}/SegmentRegistry.cpp"
   "${AUDIOBUFFER_CPP_ROOT_SEG}/AudioRegistry.cpp"
+  "${WAV_HEADER_SOURCE}"
   "${AUDIOBUFFER_CPP_ROOT_SEG}/PaResample.cpp"
   "${TEXTBUFFER_CPP_ROOT_SEG}/TextRegistry.cpp"
   "${COMMON_CPP_ROOT}/BufAccess.cpp"
@@ -1515,6 +1532,7 @@ add_executable(bufaccess_host_test
   "${COMMON_CPP_ROOT}/CodedSplit.cpp"
   "${COMMON_CPP_ROOT}/LiveStartWire.cpp"
   "${AUDIOBUFFER_CPP_ROOT_SEG}/AudioRegistry.cpp"
+  "${WAV_HEADER_SOURCE}"
   "${AUDIOBUFFER_CPP_ROOT_SEG}/PaResample.cpp"
   "${TEXTBUFFER_CPP_ROOT_SEG}/TextRegistry.cpp"
   "${SEGMENTBUFFER_CPP_ROOT}/SegJson.cpp"
@@ -1866,6 +1884,7 @@ set(VIDEOBUFFER_CORE_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/PaResample.cpp"
   "${VIDEO_CPP_ROOT}/encode/ExportText.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/AudioRegistry.cpp"
+  "${WAV_HEADER_SOURCE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/audiobuffer/ByteBufferPool.cpp"
   "${VIDEO_CPP_ROOT}/VideoEntry.cpp"
   "${VIDEO_CPP_ROOT}/OfflineVideoEntry.cpp"

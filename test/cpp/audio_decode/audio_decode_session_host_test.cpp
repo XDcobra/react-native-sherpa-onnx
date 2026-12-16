@@ -129,6 +129,35 @@ TEST(AudioDecodeChannels, MonoWavFastPathReportsOneChannel) {
   EXPECT_EQ(d.samples.size(), static_cast<size_t>(frames));
 }
 
+TEST(AudioDecodeChannels, FloatWavWithOddFormatChunkAndEmptyData) {
+  const std::string path = std::string(::testing::TempDir()) + "dec_odd_float.wav";
+  for (int frames : {0, 1}) {
+    // fmt has one extension byte plus its RIFF pad. JUNK also has a pad.
+    const char header[] =
+        "RIFF\x30\0\0\0WAVEJUNK\x01\0\0\0x\0fmt \x11\0\0\0"
+        "\x03\0\x01\0\x80\x3e\0\0\0\xfa\0\0\x04\0\x20\0x\0data";
+    const uint32_t dataSize = frames * sizeof(float);
+    const float sample = 0.25f;
+    {
+      std::ofstream out(path, std::ios::binary);
+      out.write(header, sizeof(header) - 1);
+      out.write(reinterpret_cast<const char *>(&dataSize), sizeof(dataSize));
+      if (frames) out.write(reinterpret_cast<const char *>(&sample), sizeof(sample));
+      const char riffSize = static_cast<char>(out.tellp() - std::streamoff(8));
+      out.seekp(4);
+      out.put(riffSize);
+    }
+    const auto probe = sherpa::probeFileDuration(path.c_str());
+    EXPECT_TRUE(probe.isExact);
+    EXPECT_EQ(probe.durationUs, frames * 62);
+    const auto decoded = Decode(path, true, 0);
+    EXPECT_EQ(decoded.result.sourceSampleRate, 16000);
+    ASSERT_EQ(decoded.samples.size(), static_cast<size_t>(frames));
+    if (frames) EXPECT_EQ(decoded.samples.front(), sample);
+  }
+  std::remove(path.c_str());
+}
+
 // The chunk callback's count is frames (one sample per channel), as documented:
 // a stereo chunk of N frames points at N * 2 interleaved floats.
 namespace {
