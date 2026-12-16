@@ -2,15 +2,25 @@
 
 #include "SoOutputState.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
+#include <exception>
+#include <functional>
+#include <future>
+#include <memory>
+#include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 /**
- * One run per shared worker. The bridge registers it and calls start once. listen and
- * started run there. The worker thread owns prepare, each engine step, commands and
+ * One run per shared worker. The bridge registers it and calls start once. A repeated
+ * start or a start after stop throws. listen and started run on the calling thread.
+ * If launch fails, that thread releases the input and engine before propagating the
+ * exception. The worker thread owns prepare, each engine step, commands and normal
  * cleanup. No worker lock spans an engine call, buffer access, event or join.
  *
  * Control, lifecycle and watcher threads may call flush/reset (enqueue), status and

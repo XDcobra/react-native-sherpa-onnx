@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <future>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -126,7 +127,24 @@ TEST(StreamingWorker, AQueuedCommandCannotMissTheLastDrain) {
   EXPECT_EQ(worker->releases.load(), 1);
 }
 
-TEST(StreamingWorker, FailedStartClosesAdmission) {
+TEST(StreamingWorker, SecondStartThrowsWhileWorkerIsRunning) {
+  auto worker = std::make_shared<TestWorker>();
+  worker->start();
+  EXPECT_THROW(worker->start(), std::runtime_error);
+  EXPECT_TRUE(worker->isRunning());
+  worker->stop();
+  EXPECT_EQ(worker->releases.load(), 1);
+}
+
+TEST(StreamingWorker, StopBeforeStartPreventsLaunch) {
+  auto worker = std::make_shared<TestWorker>();
+  worker->stop();
+  EXPECT_THROW(worker->start(), std::runtime_error);
+  EXPECT_FALSE(worker->isRunning());
+  EXPECT_FALSE(worker->listener);
+}
+
+TEST(StreamingWorker, FailedStartReleasesEngineAndClosesAdmission) {
   auto failed = std::make_shared<TestWorker>();
   std::future<void> duringStart;
   failed->onStart = [&] {
@@ -134,10 +152,12 @@ TEST(StreamingWorker, FailedStartClosesAdmission) {
     throw std::runtime_error("start");
   };
   EXPECT_THROW(failed->start(), std::runtime_error);
+  EXPECT_EQ(failed->releases.load(), 1);
   EXPECT_FALSE(failed->isRunning());
   duringStart.get();
   failed->reset().get();
   failed->stop();
+  EXPECT_EQ(failed->releases.load(), 1);
 }
 
 TEST(StreamingWorker, StopInStartedCallbackPreventsWorkAndLaterEvents) {

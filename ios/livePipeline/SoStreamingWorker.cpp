@@ -3,6 +3,8 @@
 #include "LiveInputState.h"
 #include "common/SoReleaseNoThrow.h"
 
+#include <stdexcept>
+
 using sherpaonnx::SoReleaseNoThrow;
 
 SoStreamingWorker::~SoStreamingWorker() {
@@ -18,8 +20,8 @@ void SoStreamingWorker::start() {
   auto self = shared_from_this();
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (running.load()) return;
     if (stopping_) throw std::runtime_error("Cannot restart a stopped pipeline");
+    if (running.load()) throw std::runtime_error("Pipeline already started");
     launching_ = true;
     owner_ = std::this_thread::get_id();
     setRunning(true);
@@ -33,6 +35,7 @@ void SoStreamingWorker::start() {
     launching_ = false;
   } catch (...) {
     SoReleaseNoThrow([this] { releaseInput(); });
+    SoReleaseNoThrow([this] { releaseEngine(); });
     finish();
     throw;
   }
