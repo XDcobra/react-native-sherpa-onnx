@@ -9,6 +9,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.text.Layout
 import android.text.Selection
@@ -44,6 +46,7 @@ import com.facebook.react.uimanager.PixelUtil
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.events.NativeGestureUtil
 import com.sherpaonnx.image.OfflineImageBufferFrameView
+import com.sherpaonnx.reader.ReaderRows.Row
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -60,20 +63,6 @@ import kotlin.math.min
 @SuppressLint("ViewConstructor")
 class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayout(reactContext) {
   internal data class InsertSpec(val key: String, val kind: String, val target: String)
-
-  private sealed class Row {
-    /** `index` is the flat block index in the current snapshot. */
-    /** Shows block [index]; stands for blocks [coverFirst, coverLast] (see ReaderLayout.h). */
-    data class Block(
-      val id: String,
-      val index: Int,
-      val coverFirst: Int = index,
-      val coverLast: Int = index,
-      val page: Boolean = false,
-    ) : Row()
-
-    data class Insert(val key: String) : Row()
-  }
 
   /** Theme resolved to pixels. */
   private data class Theme(
@@ -118,10 +107,10 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
 
   /** A scroll to a block that finishes after the next layout pass(es). */
   private class PendingScroll(
+    val target: Anchor,
     val row: Int,
-    val offset: Int,
     val sampleAfter: Boolean,
-    val followAfter: Boolean = false,
+    val followAfter: Boolean,
   ) {
     var lineCorrected = false
   }
@@ -187,21 +176,24 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
       ): Boolean = false
     }
   private val adapter = Adapter()
-  private var rows: List<Row> = emptyList()
+  private var rowData = ReaderRows.EMPTY
+  private val rows get() = rowData.rows
   private val defaultTextColor = TextView(reactContext).currentTextColor
   private var theme = resolveTheme()
   private var boundTheme: Theme? = null
 
   // ---- Snapshot and tracker (native handles) ----
-  private var snapshot = 0L
+  private val snapshot get() = rowData.snapshot
   private var tracker = 0L
-  private var blockTable = IntArray(0)
-  private var sectionTable = IntArray(0)
   private var imageBufferId = ""
   private var locale: Locale? = null
   private val textCache = LruCache<Int, String>(256)
   private val styleCache = LruCache<Int, IntArray>(256)
 
+  // Own the queue so disposal can cancel work even after the view detaches.
+  private val callbacks = Handler(Looper.getMainLooper())
+  // Fabric recycling is disabled for this view, so disposal is permanent.
+  private var disposed = false
   private var rebuildPosted = false
   private var initialApplied = false
   private var readySent = false
@@ -213,7 +205,6 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
 
   // ---- Highlights and follow ----
   private var spansByBlock: Map<Int, List<Span>> = emptyMap()
-  private var rowByBlock = IntArray(0)
   private var followBlock = -1
   private var followOffset = 0
   private var followedBlock = -1
@@ -222,6 +213,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   private var followScroll = false
   private var followPlaceAfter = false
   private var reportedInvalid: List<String> = emptyList()
+  private var reportedInvalidPlan = ""
 
   // ---- Selection and markers ----
   private var markersByBlock: Map<Int, List<Marker>> = emptyMap()
@@ -232,6 +224,8 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   private var markerWindow: List<String> = emptyList()
   /** The text view holding the current selection (one at a time; v1: within one block). */
   private var selectionView: ReaderTextView? = null
+  private val tapDetector: GestureDetector
+  private val tapListener: RecyclerView.OnItemTouchListener
 
   init {
     recycler.layoutManager = layoutManager
@@ -240,8 +234,8 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     recycler.clipToPadding = false
     recycler.onLayoutDone = {
       positionMarkers()
-      if (pendingScroll != null || pendingLayoutSample || pendingFollowCheck) post(afterLayout)
-      post(markerWindowCheck)
+      if (pendingScroll != null || pendingLayoutSample || pendingFollowCheck) callbacks.post(afterLayout)
+      callbacks.post(markerWindowCheck)
     }
     addView(recycler, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     addView(markerLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -299,17 +293,18 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     recycler.addOnChildAttachStateChangeListener(
       object : RecyclerView.OnChildAttachStateChangeListener {
         override fun onChildViewAttachedToWindow(view: View) {
-          if (view is InsertContainer) post(syncOrigins)
+          if (view is InsertContainer) callbacks.post(syncOrigins)
         }
 
         override fun onChildViewDetachedFromWindow(view: View) = Unit
       }
     )
-    val detector =
+    tapDetector =
       GestureDetector(
         reactContext,
         object : GestureDetector.SimpleOnGestureListener() {
           override fun onSingleTapUp(e: MotionEvent): Boolean {
+            if (disposed) return false
             // A tap while text is selected only ends the selection (the text view clears it).
             val selected = selectionView
             if (selected != null && selected.hasSelection()) {
@@ -322,14 +317,14 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
           }
         }
       )
-    recycler.addOnItemTouchListener(
+    tapListener =
       object : RecyclerView.SimpleOnItemTouchListener() {
         override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
-          detector.onTouchEvent(e)
+          tapDetector.onTouchEvent(e)
           return false
         }
       }
-    )
+    recycler.addOnItemTouchListener(tapListener)
   }
 
   // ---- Props (set by the manager) ----
@@ -397,7 +392,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   private var frontierDirty = false
 
   internal fun setJumpThreshold(value: Int) {
-    if (value == jumpThreshold) return
+    if (disposed || value == jumpThreshold) return
     jumpThreshold = value
     if (tracker != 0L) ReaderViewNative.nativeTrackerSetThreshold(tracker, value)
   }
@@ -507,7 +502,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   }
 
   internal fun setSelectable(v: Boolean) {
-    if (v == selectable) return
+    if (disposed || v == selectable) return
     selectable = v
     if (!v) selectionView?.clearSelection()
     for (c in 0 until recycler.childCount) {
@@ -557,6 +552,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
 
   /** Called once per Fabric props transaction. */
   internal fun onPropsApplied() {
+    if (disposed) return
     if (frontierDirty) {
       frontierDirty = false
       if (tracker != 0L && snapshot != 0L) {
@@ -642,7 +638,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   /** Re-applies changed highlights to their rows (spans only), then follows. */
   private fun applyHighlights() {
     for (block in resolveHighlights()) {
-      val row = rowByBlock.getOrElse(block) { -1 }
+      val row = rowOfBlock(block)
       if (row >= 0) adapter.notifyItemChanged(row, PAYLOAD_HIGHLIGHT)
     }
     follow(animated = true, force = false)
@@ -658,7 +654,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   /** Top and height of the followed highlight's first line (recycler coordinates), or null if not laid out. */
   private fun followLine(): IntArray? {
     if (followBlock < 0) return null
-    val row = rowByBlock.getOrElse(followBlock) { -1 }
+    val row = rowOfBlock(followBlock)
     if (row < 0) return null
     val holder = recycler.findViewHolderForAdapterPosition(row) ?: return null
     val item = holder.itemView
@@ -708,14 +704,8 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     val line = followLine()
     if (line == null) {
       // Far away (row not laid out): jump there first, then place it exactly.
-      val row = rowByBlock.getOrElse(followBlock) { -1 }
-      if (row < 0) return
-      recycler.stopScroll()
-      programmaticScroll = false
-      followScroll = false
-      pendingScroll = PendingScroll(row, followOffset, sampleAfter = false, followAfter = true)
+      scrollToBlock(followBlock, followOffset, sampleAfter = false, followAfter = true)
       followPlaceAfter = place
-      layoutManager.scrollToPositionWithOffset(row, 0)
       return
     }
     val h = recycler.height
@@ -745,6 +735,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   }
 
   internal fun resumeFollow() {
+    if (disposed) return
     if (followPaused) {
       followPaused = false
       dispatchFollowChange(true, "command")
@@ -842,7 +833,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     }
   }
 
-  private val markerWindowCheck = Runnable { if (isAttachedToWindow) updateMarkerWindow(force = false) }
+  private val markerWindowCheck = Runnable { if (!disposed && isAttachedToWindow) updateMarkerWindow(force = false) }
 
   /**
    * Places the mounted marker views over their rows: in the trailing margin,
@@ -930,16 +921,11 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
 
   // ---- Selection ----
 
-  private fun snapSelection(tv: ReaderTextView, start: Int, end: Int): IntArray? {
-    if (snapshot == 0L || selectionSnap == ReaderViewNative.SNAP_NONE || tv.blockIndex < 0) return null
-    return ReaderViewNative.nativeSnapRange(snapshot, tv.blockIndex, start, end, selectionSnap)
-  }
-
   private fun dispatchSelectionAction(itemId: String, tv: ReaderTextView) {
-    val block = tv.blockIndex
+    val block = tv.currentBlock() ?: return
     val start = min(tv.selectionStart, tv.selectionEnd)
     val end = max(tv.selectionStart, tv.selectionEnd)
-    if (snapshot == 0L || block < 0 || end <= start) return
+    if (end <= start) return
     val text = blockText(block)
     if (end > text.length) return
     val sentence = ReaderViewNative.nativeSnapRange(snapshot, block, start, end, ReaderViewNative.SNAP_SENTENCE)
@@ -957,6 +943,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   /** App items before the system ones (copy, share, …); a choice ends the selection. */
   private inner class SelectionCallback(private val tv: ReaderTextView) : ActionMode.Callback {
     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+      if (tv.currentBlock() == null) return false
       menuItems.forEachIndexed { i, item -> menu.add(Menu.NONE, MENU_ITEM_BASE + i, i, item.title) }
       return true
     }
@@ -975,13 +962,18 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     override fun onDestroyActionMode(mode: ActionMode) = Unit
   }
 
-  /**
-   * Text row. Selection (when `selectable`) is snapped while it changes;
-   * `blockIndex` is the flat block index the row shows.
-   */
+  /** Text row. Selection (when `selectable`) is snapped while it changes. */
   private inner class ReaderTextView(context: Context) : TextView(context) {
-    var blockIndex = -1
+    var boundRow: Row.Block? = null
     private var snapping = false
+
+    fun currentBlock(): Int? {
+      val row = boundRow ?: return null
+      if (disposed) return null
+      // Selection and accessibility can reach a holder after its row changes.
+      val holder = recycler.findContainingViewHolder(this) ?: return null
+      return row.index.takeIf { rows.getOrNull(holder.bindingAdapterPosition) == row }
+    }
 
     fun setSelectableText(on: Boolean) {
       if (isTextSelectable == on) return
@@ -1002,10 +994,12 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
       val start = min(selStart, selEnd)
       val end = max(selStart, selEnd)
       if (end <= start) return
+      val block = currentBlock() ?: return
       val prev = selectionView
       selectionView = this
       if (prev != null && prev !== this) prev.clearSelection()
-      val snapped = snapSelection(this, start, end) ?: return
+      if (selectionSnap == ReaderViewNative.SNAP_NONE) return
+      val snapped = ReaderViewNative.nativeSnapRange(snapshot, block, start, end, selectionSnap)
       if (snapped.size == 2 && (snapped[0] != start || snapped[1] != end) && snapped[1] <= t.length) {
         snapping = true
         Selection.setSelection(t, snapped[0], snapped[1])
@@ -1147,6 +1141,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   // ---- Children (insert hosts) ----
 
   internal fun addHost(host: SherpaReaderInsertView, index: Int) {
+    if (disposed) return
     hosts.add(index.coerceIn(0, hosts.size), host)
     host.reader = this
     if (host.markerId.isNotEmpty()) attachMarkerHost(host) else scheduleRebuild()
@@ -1168,18 +1163,19 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
       host.visibility = View.INVISIBLE
       markerLayer.addView(host)
     }
-    post(placeMarkers)
+    callbacks.post(placeMarkers)
   }
 
   private val placeMarkers =
     Runnable {
-      if (isAttachedToWindow) {
+      if (!disposed && isAttachedToWindow) {
         positionMarkers()
         syncInsertOrigins(markers = recycler.scrollState == RecyclerView.SCROLL_STATE_IDLE)
       }
     }
 
   internal fun onInsertKeyChanged(host: SherpaReaderInsertView) {
+    if (disposed) return
     if (host.markerId.isNotEmpty()) {
       val wasInsert = host.parent !== markerLayer
       attachMarkerHost(host)
@@ -1191,16 +1187,25 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   }
 
   internal fun onInsertResized(host: SherpaReaderInsertView) {
+    if (disposed) return
     if (host.markerId.isNotEmpty()) {
       markerLayer.requestLayout()
-      post(placeMarkers)
+      callbacks.post(placeMarkers)
       return
     }
-    val key = host.insertKey
+    if (resizedInsertKeys.isEmpty() && isAttachedToWindow) callbacks.post(refreshResizedInserts)
+    resizedInsertKeys += host.insertKey
+  }
+
+  private val resizedInsertKeys = mutableSetOf<String>()
+  private val refreshResizedInserts = Runnable {
+    if (disposed || !isAttachedToWindow) return@Runnable
+    val keys = resizedInsertKeys.toList()
+    resizedInsertKeys.clear()
     // The LinearLayoutManager keeps the first visible row in place on a change.
-    post {
+    for (key in keys) {
       val pos = rows.indexOfFirst { it is Row.Insert && it.key == key }
-      if (isAttachedToWindow && pos >= 0) adapter.notifyItemChanged(pos)
+      if (pos >= 0) adapter.notifyItemChanged(pos)
     }
   }
 
@@ -1227,28 +1232,30 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     }
   }
 
-  private val syncOrigins = Runnable { if (isAttachedToWindow) syncInsertOrigins() }
+  private val syncOrigins = Runnable { if (!disposed && isAttachedToWindow) syncInsertOrigins() }
+
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+    if (disposed) {
+      setMeasuredDimension(resolveSize(measuredWidth, widthMeasureSpec), resolveSize(measuredHeight, heightMeasureSpec))
+      return
+    }
+    super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+  }
 
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+    if (disposed) return
     val oldWidth = recycler.width
     val widthChanged = oldWidth > 0 && right - left != oldWidth && rows.isNotEmpty()
     // Rows still have the old layout here: remember the text at the reading top.
-    val anchor = if (widthChanged) readingAnchor() else null
+    if (widthChanged) reflowAnchor = readingAnchor()
     super.onLayout(changed, left, top, right, bottom)
     if (widthChanged) {
       // Width change (rotation): text reflows and image rows get new heights;
       // bring the same character back to the reading top afterwards.
-      post {
-        if (isAttachedToWindow) {
-          adapter.notifyItemRangeChanged(0, rows.size)
-          anchor?.let { restoreAnchor(it) }
-          pendingLayoutSample = true
-          pendingFollowCheck = true
-          recycler.requestLayout()
-        }
-      }
+      callbacks.removeCallbacks(reflowRows)
+      callbacks.post(reflowRows)
     }
-    post(syncOrigins)
+    callbacks.post(syncOrigins)
   }
 
   /** A position the reader keeps across reflows: block ID + UTF-16 offset. */
@@ -1256,13 +1263,24 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   private class Anchor(val blockId: String, val offset: Int, val px: Int = 0)
 
   private var pendingAnchor: Anchor? = null
+  private var reflowAnchor: Anchor? = null
+  private val reflowRows = Runnable {
+    val anchor = reflowAnchor
+    reflowAnchor = null
+    if (disposed || !isAttachedToWindow || rows.isEmpty()) return@Runnable
+    adapter.notifyItemRangeChanged(0, rows.size)
+    if (pendingScroll == null) anchor?.let { restoreAnchor(it) }
+    pendingLayoutSample = true
+    pendingFollowCheck = true
+    recycler.requestLayout()
+  }
 
   /**
    * The character at the reading top (just below the vertical margin), or
    * null at the very start of the document (nothing to keep).
    */
   private fun readingAnchor(): Anchor? {
-    if (snapshot == 0L || rows.isEmpty() || !recycler.canScrollVertically(-1)) return null
+    if (disposed || snapshot == 0L || rows.isEmpty() || !recycler.canScrollVertically(-1)) return null
     val y = recycler.paddingTop
     // First block below the reading top, when an insert sits there.
     var fallback: Row.Block? = null
@@ -1288,99 +1306,84 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   }
 
   private fun restoreAnchor(anchor: Anchor) {
+    if (snapshot == 0L) return
     val block = ReaderViewNative.nativeBlockIndex(snapshot, anchor.blockId)
-    if (block < 0) return
-    if (anchor.px > 0) {
-      val row = rowOfBlock(block)
-      val r = rows.getOrNull(row) as? Row.Block
-      if (r != null && r.index == block) {
-        // The image or page row is still there: the same pixel at the reading top.
-        recycler.stopScroll()
-        programmaticScroll = false
-        pendingScroll = PendingScroll(row, 0, sampleAfter = false)
-        layoutManager.scrollToPositionWithOffset(row, -anchor.px)
-        return
-      }
-    }
-    // Text rows, or a block now covered by another row (its text took the page's place).
-    scrollToBlock(block, anchor.offset, sampleAfter = false)
+    if (block >= 0) scrollToBlock(block, anchor.offset, sampleAfter = false, px = anchor.px)
   }
 
   // ---- Snapshot and rows ----
 
   private fun scheduleRebuild() {
     // Fabric applies props, child mounts and layout in one batch; rebuild once after it.
-    if (rebuildPosted) return
+    if (disposed || rebuildPosted) return
     rebuildPosted = true
-    post {
-      rebuildPosted = false
-      rebuildRows()
-    }
+    if (isAttachedToWindow) callbacks.post(rebuild)
   }
 
-  private fun loadSnapshot() {
+  private val rebuild = Runnable {
+    rebuildPosted = false
+    if (!disposed) rebuildRows()
+  }
+
+  private fun retainSnapshot(): Long {
     val next =
       when {
         documentId.isNotEmpty() -> ReaderViewNative.nativeSnapshotRetain(documentId)
         debugRowCount > 0 -> ReaderViewNative.nativePlaceholderSnapshot(debugRowCount)
         else -> 0L
       }
-    if (documentId.isNotEmpty() && next == 0L) {
+    if (next == 0L && documentId.isNotEmpty()) {
       dispatchError("READER_NOT_FOUND", "Reader document not found: $documentId")
     }
-    // Flat indices shift with app sections: carry the frontier over by block ID.
-    var frontierId: String? = null
-    if (tracker != 0L && snapshot != 0L) {
-      val f = ReaderViewNative.nativeTrackerFrontier(tracker)
-      if (f >= 0) frontierId = ReaderViewNative.nativeBlockId(snapshot, f)
-    }
-    releaseSnapshot()
+    return next
+  }
+
+  private fun loadRows(next: Long): ReaderRows {
+    return ReaderRows.build(
+      next,
+      ReaderViewNative.nativeBlockTable(next),
+      ReaderViewNative.nativeSectionTable(next),
+      ReaderViewNative.nativePlanRows(next, pageDisplay),
+      { ReaderViewNative.nativeBlockId(next, it) },
+      { ReaderViewNative.nativeSectionId(next, it) },
+      ::appendInserts,
+    )
+  }
+
+  private fun replaceSnapshot(next: ReaderRows) {
+    val previous = snapshot
+    val previousTracker = tracker
+    val handle = next.snapshot
+    val nextBufferId = if (handle == 0L) "" else ReaderViewNative.nativeImageBufferId(handle)
+    val nextLanguage = if (handle == 0L) "" else ReaderViewNative.nativeLanguage(handle)
+    val nextLocale = nextLanguage.takeIf { it.isNotEmpty() }?.let { Locale.forLanguageTag(it) }
+    val nextTracker = if (handle == 0L) 0L else createTracker(next)
     textCache.evictAll()
     styleCache.evictAll()
-    snapshot = next
-    if (snapshot == 0L) {
-      blockTable = IntArray(0)
-      sectionTable = IntArray(0)
-      imageBufferId = ""
-      locale = null
-      return
-    }
-    blockTable = ReaderViewNative.nativeBlockTable(snapshot)
-    sectionTable = ReaderViewNative.nativeSectionTable(snapshot)
-    imageBufferId = ReaderViewNative.nativeImageBufferId(snapshot)
-    locale = ReaderViewNative.nativeLanguage(snapshot).takeIf { it.isNotEmpty() }?.let { Locale.forLanguageTag(it) }
+    rowData = next
+    tracker = nextTracker
+    imageBufferId = nextBufferId
+    locale = nextLocale
+    if (previousTracker != 0L) ReaderViewNative.nativeTrackerDestroy(previousTracker)
+    if (previous != 0L) ReaderViewNative.nativeSnapshotRelease(previous)
+  }
+
+  private fun createTracker(next: ReaderRows): Long {
     val sectionLast = ArrayList<Int>()
-    for (s in 0 until sectionCount) {
-      if (sectionBlockCount(s) > 0) sectionLast += sectionFirstBlock(s) + sectionBlockCount(s) - 1
+    for (s in 0 until next.sectionCount) {
+      val count = next.sectionBlockCount(s)
+      if (count > 0) sectionLast += next.sectionFirstBlock(s) + count - 1
     }
-    tracker = ReaderViewNative.nativeTrackerCreate(sectionLast.toIntArray(), jumpThreshold)
-    val frontier = furthestBlockId.ifEmpty { frontierId ?: "" }
+    val nextTracker = ReaderViewNative.nativeTrackerCreate(sectionLast.toIntArray(), jumpThreshold)
+    // Flat indices can move between revisions. Carry the frontier over by ID.
+    val frontier = furthestBlockId.ifEmpty {
+      if (tracker == 0L) "" else blockIdOf(ReaderViewNative.nativeTrackerFrontier(tracker))
+    }
     if (frontier.isNotEmpty()) {
-      ReaderViewNative.nativeTrackerSetFrontier(tracker, ReaderViewNative.nativeBlockIndex(snapshot, frontier))
+      ReaderViewNative.nativeTrackerSetFrontier(nextTracker, ReaderViewNative.nativeBlockIndex(next.snapshot, frontier))
     }
+    return nextTracker
   }
-
-  private fun releaseSnapshot() {
-    if (snapshot != 0L) ReaderViewNative.nativeSnapshotRelease(snapshot)
-    if (tracker != 0L) ReaderViewNative.nativeTrackerDestroy(tracker)
-    snapshot = 0L
-    tracker = 0L
-  }
-
-  private val blockCount: Int get() = blockTable.size / BLOCK_STRIDE
-  private val sectionCount: Int get() = sectionTable.size / 2
-
-  private fun blockType(i: Int) = blockTable[i * BLOCK_STRIDE]
-
-  private fun blockLevel(i: Int) = blockTable[i * BLOCK_STRIDE + 1]
-
-  private fun blockSection(i: Int) = blockTable[i * BLOCK_STRIDE + 2]
-
-  private fun blockFrame(i: Int) = blockTable[i * BLOCK_STRIDE + 3]
-
-  private fun sectionFirstBlock(s: Int) = sectionTable[s * 2]
-
-  private fun sectionBlockCount(s: Int) = sectionTable[s * 2 + 1]
 
   private fun appendInserts(kind: String, target: String, out: MutableList<Row>) {
     for (spec in inserts) {
@@ -1389,86 +1392,61 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   }
 
   private fun rebuildRows() {
-    loadSnapshot()
+    check(Looper.myLooper() == Looper.getMainLooper())
+    val old = rowData
+    val themeChanged = boundTheme != theme
+    val handle = retainSnapshot()
+    try {
+      val next = ReaderRows.rebuildRows(handle, ::loadRows) { code, message ->
+        // Report a malformed plan once per snapshot, not on every rebuild.
+        val key = "$documentId#$documentRevision#$debugRowCount"
+        if (reportedInvalidPlan != key) {
+          reportedInvalidPlan = key
+          dispatchError(code, message)
+        }
+      }
+      publishRows(old, next, themeChanged)
+    } finally {
+      if (handle != 0L && snapshot != handle) ReaderViewNative.nativeSnapshotRelease(handle)
+    }
+
+    val scroll = pendingScroll
+    if (rowData.blockCount == 0) {
+      clearPendingScroll()
+      recycler.stopScroll()
+    }
     highlightsDirty = false
     val highlightChanges = resolveHighlights()
     markersDirty = false
     val markerChanges = resolveMarkers()
     recycler.setPadding(0, theme.marginVerticalPx, 0, theme.marginVerticalPx)
-    val next = ArrayList<Row>(blockCount + inserts.size)
-    if (snapshot != 0L) {
-      // Rows per display mode; a row stands for the blocks it covers, and
-      // inserts at covered blocks go before / after that row.
-      val plan = ReaderViewNative.nativePlanRows(snapshot, pageDisplay)
-      var k = 0
-      while (k + 3 < plan.size) {
-        val block = plan[k]
-        val cf = plan[k + 1]
-        val cl = plan[k + 2]
-        val page = plan[k + 3] == 1
-        k += 4
-        val id = ReaderViewNative.nativeBlockId(snapshot, block) ?: continue
-        for (i in cf..cl) ReaderViewNative.nativeBlockId(snapshot, i)?.let { appendInserts("beforeBlock", it, next) }
-        next += Row.Block(id, block, cf, cl, page)
-        for (i in cf..cl) ReaderViewNative.nativeBlockId(snapshot, i)?.let { appendInserts("afterBlock", it, next) }
-        val s = blockSection(cl)
-        if (cl == sectionFirstBlock(s) + sectionBlockCount(s) - 1) {
-          ReaderViewNative.nativeSectionId(snapshot, s)?.let { appendInserts("sectionEnd", it, next) }
-        }
-      }
-      // Empty sections still get their sectionEnd inserts.
-      for (s in 0 until sectionCount) {
-        if (sectionBlockCount(s) == 0) {
-          ReaderViewNative.nativeSectionId(snapshot, s)?.let { appendInserts("sectionEnd", it, next) }
-        }
-      }
-    }
-    val old = rows
-    val themeChanged = boundTheme != theme
-    rows = next
-    boundTheme = theme
-    // Targeted updates (not notifyDataSetChanged): holders stay valid, the
-    // LinearLayoutManager keeps the first visible row in place, and an unmount
-    // in the middle of a screen transition does not invalidate every holder
-    // before a forced layout. Rows match by block ID / insert key; a block
-    // whose flat index moved (app section inserted before it) or a theme
-    // change rebinds.
-    DiffUtil.calculateDiff(
-      object : DiffUtil.Callback() {
-        override fun getOldListSize() = old.size
-
-        override fun getNewListSize() = next.size
-
-        override fun areItemsTheSame(o: Int, n: Int) = sameItem(old[o], next[n])
-
-        override fun areContentsTheSame(o: Int, n: Int) = !themeChanged && old[o] == next[n]
-      },
-      false,
-    ).dispatchUpdatesTo(adapter)
-    rowByBlock = IntArray(blockCount) { -1 }
-    for ((pos, row) in next.withIndex()) {
-      if (row is Row.Block) for (i in row.coverFirst..row.coverLast) rowByBlock[i] = pos
-    }
     if (!themeChanged) {
       for (block in highlightChanges) {
-        val row = rowByBlock.getOrElse(block) { -1 }
+        val row = rowOfBlock(block)
         if (row >= 0) adapter.notifyItemChanged(row, PAYLOAD_HIGHLIGHT)
       }
     }
     recycler.invalidate()
     if (markerChanges.isNotEmpty() || markerWindow.isNotEmpty()) updateMarkerWindow(force = true)
 
-    if (snapshot == 0L || blockCount == 0) return
+    if (rowData.blockCount == 0) return
     val anchor = pendingAnchor
     pendingAnchor = null
+    pendingScroll = null
     if (!initialApplied) {
       initialApplied = true
       val block = if (initialBlockId.isEmpty()) -1 else ReaderViewNative.nativeBlockIndex(snapshot, initialBlockId)
       if (block >= 0) scrollToBlock(block, initialOffset, sampleAfter = false)
-    } else if (anchor != null) {
-      // Theme change: the same character returns to the reading top.
-      restoreAnchor(anchor)
+    } else {
+      // Inserts can shift rows and a revision can also shift flat block indices.
+      if (scroll != null) {
+        val target = scroll.target
+        val block = ReaderViewNative.nativeBlockIndex(snapshot, target.blockId)
+        if (block >= 0) scrollToBlock(block, target.offset, scroll.sampleAfter, scroll.followAfter, target.px)
+      }
+      if (pendingScroll == null && anchor != null) restoreAnchor(anchor)
     }
+    if (pendingScroll?.followAfter != true) followPlaceAfter = false
     pendingLayoutSample = true
     // Reflow (theme, revision) may have moved the followed highlight.
     pendingFollowCheck = true
@@ -1476,10 +1454,33 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     if (!readySent) {
       readySent = true
       ReaderEvents.dispatch(this, ReaderEvents.READY) {
-        putInt("blockCount", blockCount)
-        putInt("sectionCount", sectionCount)
+        putInt("blockCount", rowData.blockCount)
+        putInt("sectionCount", rowData.sectionCount)
       }
     }
+  }
+
+  private fun publishRows(old: ReaderRows, next: ReaderRows, themeChanged: Boolean) {
+    // Match by block ID or insert key so targeted updates preserve the reading position.
+    val diff = DiffUtil.calculateDiff(
+      object : DiffUtil.Callback() {
+        override fun getOldListSize() = old.rows.size
+
+        override fun getNewListSize() = next.rows.size
+
+        override fun areItemsTheSame(o: Int, n: Int) = sameItem(old.rows[o], next.rows[n])
+
+        override fun areContentsTheSame(o: Int, n: Int): Boolean {
+          val row = old.rows[o]
+          return !themeChanged && row == next.rows[n] && (row !is Row.Block || old.hasSameBlockMetadata(row.index, next))
+        }
+      },
+      false,
+    )
+    // Publish the new rows and tables before RecyclerView observes the diff.
+    replaceSnapshot(next)
+    boundTheme = theme
+    diff.dispatchUpdatesTo(adapter)
   }
 
   private fun sameItem(a: Row, b: Row): Boolean =
@@ -1490,9 +1491,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     }
 
   /** Row that shows or covers [block]. */
-  private fun rowOfBlock(block: Int): Int =
-    rowByBlock.getOrElse(block) { -1 }.takeIf { it >= 0 }
-      ?: rows.indexOfFirst { it is Row.Block && block >= it.coverFirst && block <= it.coverLast }
+  private fun rowOfBlock(block: Int): Int = rowData.rowOfBlock(block)
 
   private fun blockText(i: Int): String =
     textCache.get(i) ?: (ReaderViewNative.nativeBlockText(snapshot, i) ?: "").also { textCache.put(i, it) }
@@ -1502,20 +1501,20 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
 
   /** Block text with its inline styles and current highlights. */
   private fun styledBlock(i: Int, t: Theme): CharSequence =
-    styled(blockText(i), blockStyles(i), blockType(i) == TYPE_HEADING, spansByBlock[i], t)
+    styled(blockText(i), blockStyles(i), rowData.blockType(i) == TYPE_HEADING, spansByBlock[i], t)
 
   /** Runs after a RecyclerView layout pass: finishes pending scrolls, then samples. */
   private val afterLayout =
     Runnable {
-      if (!isAttachedToWindow) return@Runnable
+      if (disposed || !isAttachedToWindow || snapshot == 0L) return@Runnable
       val p = pendingScroll
       if (p != null) {
-        if (p.offset > 0 && !p.lineCorrected) {
+        if (p.target.offset > 0 && !p.lineCorrected) {
           p.lineCorrected = true
           val holder = recycler.findViewHolderForAdapterPosition(p.row) as? TextHolder
           val layout = holder?.text?.layout
           if (holder != null && layout != null) {
-            val line = layout.getLineForOffset(min(p.offset, holder.text.text.length))
+            val line = layout.getLineForOffset(min(p.target.offset, holder.text.text.length))
             layoutManager.scrollToPositionWithOffset(p.row, -(holder.text.paddingTop + layout.getLineTop(line)))
             return@Runnable // finishes after the next layout
           }
@@ -1626,7 +1625,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   }
 
   private fun sample(phase: Int) {
-    if (tracker == 0L || snapshot == 0L || blockCount == 0) return
+    if (tracker == 0L || rowData.blockCount == 0) return
     val insertKeys = ArrayList<String>()
     val range = visibleBlocks(insertKeys) ?: return
     val ev = ReaderViewNative.nativeTrackerSample(tracker, range[0], range[1], phase, range[2], range[3])
@@ -1683,7 +1682,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
 
   private fun blockIdOf(i: Int) = ReaderViewNative.nativeBlockId(snapshot, i) ?: ""
 
-  private fun sectionIdOf(i: Int) = ReaderViewNative.nativeSectionId(snapshot, blockSection(i)) ?: ""
+  private fun sectionIdOf(i: Int) = ReaderViewNative.nativeSectionId(snapshot, rowData.blockSection(i)) ?: ""
 
   private fun dispatchError(code: String, message: String) {
     ReaderEvents.dispatch(this, ReaderEvents.ERROR) {
@@ -1713,38 +1712,48 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
   // ---- Commands ----
 
   /** Puts `block` (and the line holding `offset`) at the top; finishes after layout. */
-  private fun scrollToBlock(block: Int, offset: Int, sampleAfter: Boolean) {
+  private fun scrollToBlock(
+    block: Int,
+    offset: Int,
+    sampleAfter: Boolean,
+    followAfter: Boolean = false,
+    px: Int = 0,
+  ) {
     val row = rowOfBlock(block)
     if (row < 0) return
+    callbacks.removeCallbacks(afterLayout)
     recycler.stopScroll()
     programmaticScroll = false
-    val r = rows[row] as? Row.Block
-    if (r != null && r.index != block) {
-      // A covered block: its place on the page image, else the row's top.
-      val px = ReaderViewNative.nativeBlockOffsetInRow(snapshot, r.index, r.page, block, rowHeightOf(r).toFloat())
-      pendingScroll = PendingScroll(row, 0, sampleAfter)
-      layoutManager.scrollToPositionWithOffset(row, -px.toInt())
-      return
+    if (followAfter) followScroll = false
+    val r = rows[row] as Row.Block
+    val target = Anchor(blockIdOf(block), offset, px)
+    val scroll = PendingScroll(target, row, sampleAfter, followAfter)
+    var rowOffset = px
+    if (r.index != block && !followAfter) {
+      // The target is covered by another row. Its text offset belongs to the target alone.
+      scroll.lineCorrected = true
+      val height = rowHeightOf(r).toFloat()
+      rowOffset = ReaderViewNative.nativeBlockOffsetInRow(snapshot, r.index, r.page, block, height).toInt()
     }
-    pendingScroll = PendingScroll(row, offset, sampleAfter)
-    layoutManager.scrollToPositionWithOffset(row, 0)
+    pendingScroll = scroll
+    layoutManager.scrollToPositionWithOffset(row, -rowOffset)
   }
 
   /** Height of an image or page row (0 when unknown); text rows are measured by the layout. */
   private fun rowHeightOf(r: Row.Block): Int {
-    val w = blockTable[r.index * BLOCK_STRIDE + 4]
-    val h = blockTable[r.index * BLOCK_STRIDE + 5]
+    val w = rowData.blockWidth(r.index)
+    val h = rowData.blockHeight(r.index)
     if (w <= 0 || h <= 0) return 0
     val avail = if (recycler.width > 0) recycler.width else resources.displayMetrics.widthPixels
     return if (r.page) ceil(avail.toFloat() * h / w).toInt() else 0
   }
 
   internal fun scrollToLocator(sectionId: String, blockId: String, offset: Int, animated: Boolean) {
-    if (snapshot == 0L) return
+    if (disposed || snapshot == 0L) return
     var block = ReaderViewNative.nativeBlockIndex(snapshot, blockId)
     if (block < 0) {
       val s = ReaderViewNative.nativeSectionIndex(snapshot, sectionId)
-      if (s >= 0 && sectionBlockCount(s) > 0) block = sectionFirstBlock(s)
+      if (s >= 0 && rowData.sectionBlockCount(s) > 0) block = rowData.sectionFirstBlock(s)
     }
     if (block < 0) {
       dispatchError("READER_INVALID_ARGUMENT", "Unknown locator: $blockId")
@@ -1765,38 +1774,92 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     scrollToBlock(block, offset, sampleAfter = true)
   }
 
+  private fun clearPendingScroll() {
+    callbacks.removeCallbacks(afterLayout)
+    callbacks.removeCallbacks(reflowRows)
+    pendingScroll = null
+    pendingAnchor = null
+    reflowAnchor = null
+    pendingLayoutSample = false
+    pendingFollowCheck = false
+    programmaticScroll = false
+    followScroll = false
+    followPlaceAfter = false
+  }
+
   /** Called by the manager when Fabric drops the view. */
   internal fun dispose() {
-    removeCallbacks(afterLayout)
-    releaseSnapshot()
-    textCache.evictAll()
-    styleCache.evictAll()
-    blockTable = IntArray(0)
-    sectionTable = IntArray(0)
+    check(Looper.myLooper() == Looper.getMainLooper())
+    if (disposed) return
+    disposed = true
+    callbacks.removeCallbacksAndMessages(null)
+    rebuildPosted = false
+    resizedInsertKeys.clear()
+    clearPendingScroll()
+
+    recycler.onLayoutDone = null
+    recycler.clearOnScrollListeners()
+    recycler.clearOnChildAttachStateChangeListeners()
+    recycler.removeOnItemTouchListener(tapListener)
+    recycler.stopScroll()
+    recycler.suppressLayout(true)
+    val now = SystemClock.uptimeMillis()
+    val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+    tapDetector.onTouchEvent(cancel)
+    cancel.recycle()
+    selectionView?.clearSelection()
+    selectionView = null
+    for (host in hosts) host.reader = null
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+
+    // Keep bound rows and their snapshot drawable throughout the exit transition.
+    if (!isAttachedToWindow) finishDispose()
+  }
+
+  private fun finishDispose() {
+    if (recycler.adapter == null) return
+    recycler.adapter = null
+    replaceSnapshot(ReaderRows.EMPTY)
+    spansByBlock = emptyMap()
+    markersByBlock = emptyMap()
+    markerWindow = emptyList()
+    markerLayer.removeAllViews()
+    removeAllViews()
   }
 
   // Fabric lays out this view; make sure the RecyclerView follows.
   override fun requestLayout() {
     super.requestLayout()
-    if (isAttachedToWindow) post(measureAndLayout)
+    if (!disposed && isAttachedToWindow) callbacks.post(measureAndLayout)
   }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    post(measureAndLayout)
+    if (disposed) return
+    if (rebuildPosted) {
+      callbacks.removeCallbacks(rebuild)
+      callbacks.post(rebuild)
+    }
+    if (resizedInsertKeys.isNotEmpty()) {
+      callbacks.removeCallbacks(refreshResizedInserts)
+      callbacks.post(refreshResizedInserts)
+    }
+    callbacks.post(measureAndLayout)
   }
 
   override fun onDetachedFromWindow() {
     // A detached view (screen popped, activity recreated) must not lay out its
     // RecyclerView from a pending callback.
-    removeCallbacks(measureAndLayout)
-    removeCallbacks(syncOrigins)
-    removeCallbacks(afterLayout)
+    callbacks.removeCallbacks(measureAndLayout)
+    callbacks.removeCallbacks(syncOrigins)
+    callbacks.removeCallbacks(afterLayout)
     super.onDetachedFromWindow()
+    // Mutate the child hierarchy only after detach dispatch has finished.
+    if (disposed && recycler.adapter != null) callbacks.post { if (!isAttachedToWindow) finishDispose() }
   }
 
   private val measureAndLayout = Runnable {
-    if (!isAttachedToWindow || width == 0 || height == 0) return@Runnable
+    if (disposed || !isAttachedToWindow || width == 0 || height == 0) return@Runnable
     measure(
       MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
       MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
@@ -1990,7 +2053,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
       when (val r = rows[position]) {
         is Row.Insert -> VIEW_INSERT
         is Row.Block ->
-          when (blockType(r.index)) {
+          when (rowData.blockType(r.index)) {
             TYPE_IMAGE, TYPE_PAGE -> VIEW_IMAGE
             TYPE_SEPARATOR -> VIEW_SEPARATOR
             else -> VIEW_TEXT
@@ -2033,7 +2096,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
-      val r = rows.getOrNull(position)
+      val r = rows[position]
       val partial = payloads.isNotEmpty() && payloads.all { it == PAYLOAD_HIGHLIGHT }
       if (partial && r is Row.Block && (holder is TextHolder || holder is ImageHolder)) {
         // Highlight change: same text, styles and fonts, so the row height stays.
@@ -2059,7 +2122,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
         is Row.Insert -> bindInsert(holder as InsertHolder, r)
         is Row.Block ->
           when (holder) {
-            is TextHolder -> bindText(holder, r.index, t)
+            is TextHolder -> bindText(holder, r, t)
             is ImageHolder -> {
               bindImage(holder, r.index, t, r.page)
               holder.overlay.marks = pageMarks(r, t)
@@ -2073,9 +2136,10 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
       }
     }
 
-    private fun bindText(holder: TextHolder, index: Int, t: Theme) {
+    private fun bindText(holder: TextHolder, row: Row.Block, t: Theme) {
       val tv = holder.text
-      val level = if (blockType(index) == TYPE_HEADING) blockLevel(index) else 0
+      val index = row.index
+      val level = if (rowData.blockType(index) == TYPE_HEADING) rowData.blockLevel(index) else 0
       val scale = if (level > 0) HEADING_SCALE[min(level, 6)] else 1f
       tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, t.fontSizePx * scale)
       tv.typeface = if (level > 0) Typeface.create(t.typeface, Typeface.BOLD) else t.typeface
@@ -2094,7 +2158,7 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
           if (t.justify && level == 0) Layout.JUSTIFICATION_MODE_INTER_WORD else Layout.JUSTIFICATION_MODE_NONE
       }
       tv.textLocale = locale ?: Locale.getDefault()
-      tv.blockIndex = index
+      tv.boundRow = row
       tv.setSelectableText(selectable)
       tv.text = styledBlock(index, t)
       ViewCompat.setAccessibilityHeading(tv, level > 0)
@@ -2103,9 +2167,9 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     private fun bindImage(holder: ImageHolder, index: Int, t: Theme, page: Boolean) {
       val v = holder.frame
       val root = holder.itemView
-      val frame = blockFrame(index)
-      val w = blockTable[index * BLOCK_STRIDE + 4]
-      val h = blockTable[index * BLOCK_STRIDE + 5]
+      val frame = rowData.blockFrame(index)
+      val w = rowData.blockWidth(index)
+      val h = rowData.blockHeight(index)
       val avail = if (recycler.width > 0) recycler.width else resources.displayMetrics.widthPixels
       val viewport = if (recycler.height > 0) recycler.height else resources.displayMetrics.heightPixels
       if (page) {
@@ -2143,10 +2207,16 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     }
 
     override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
-      if (holder is TextHolder) holder.text.clearSelection()
-      if (holder is InsertHolder) {
-        holder.container.removeAllViews()
-        holder.container.host = null
+      when (holder) {
+        is TextHolder -> {
+          holder.text.boundRow = null
+          holder.text.clearSelection()
+        }
+        is ImageHolder -> holder.frame.setBufferId(null)
+        is InsertHolder -> {
+          holder.container.removeAllViews()
+          holder.container.host = null
+        }
       }
     }
   }
@@ -2186,8 +2256,6 @@ class SherpaReaderView(private val reactContext: ThemedReactContext) : FrameLayo
     private const val PAYLOAD_HIGHLIGHT = "highlight"
     private const val MENU_ITEM_BASE = 0x5e00
     private val DEFAULT_ACCENT = Color.rgb(0, 122, 255)
-    /** Ints per block in nativeBlockTable: type, level, section, frame, w, h, flags. */
-    private const val BLOCK_STRIDE = 7
     private const val TYPE_HEADING = 1
     private const val TYPE_IMAGE = 2
     private const val TYPE_SEPARATOR = 3
