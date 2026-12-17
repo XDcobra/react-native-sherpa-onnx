@@ -34,7 +34,9 @@ Features (STT, TTS, enhancement, punctuation, …) pass **`segmentation`** on th
 | --- | --- |
 | `errorRecovery`, `maxRetriesPerSegment`, `retryExhaustedFallback` | What happens when a segment fails |
 | `onProgress` | Called at the start of each segment and retry. Audio input adds `currentSegmentStartUs` / `currentSegmentEndUs` (position in the input, µs) |
-| `signal` | `AbortSignal`. Checked before the run and before each segment and retry; a running segment finishes first. Rejects with `code: 'ORCHESTRATION_CANCELLED'`, `name: 'AbortError'` |
+| `signal` | `AbortSignal`. Currently a cancel takes effect between segments; a segment that is already running finishes. Rejects with `code: 'ORCHESTRATION_CANCELLED'`, `name: 'AbortError'` |
+
+A cancel always rejects with an error whose `name` is `'AbortError'`. The `code` is `ORCHESTRATION_CANCELLED`, or the feature's cancelled code: `TTS_CANCELLED`, `DIARIZATION_CANCELLED`, `OCR_CANCELLED`, `SPEAKER_EMBEDDING_CANCELLED`, `VIDEO_CANCELLED`, `AUDIO_SAVE_CANCELLED`, `PDF_CANCELLED`, `IMAGE_CANCELLED`, `FILEIO_CANCELLED`, `DOWNLOAD_CANCELLED`, `DOCUMENT_CANCELLED`, `AUDIO_PEAKS_CANCELLED` or `DECODE_CANCELLED`.
 
 ### Evaluators (domain & behavior)
 

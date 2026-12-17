@@ -1,5 +1,7 @@
 # Speaker embedding manager: upstream export / import
 
+**Status (2026-12):** `exportEnrollments` and `importEnrollments` have shipped.
+
 **Status:** **Done** for readout. sherpa-onnx **2.0.1** ships `GetEmbedding` + `DestroyEmbedding` on the C-API. The SDK bridges that through `SpeakerEmbeddingManager.getEmbedding(name)` and SID `exportEnrollments` (JS enrollment mirror removed).  
 **Scope:** Named-speaker persistence for SID (`SpeakerEmbeddingManager` in sherpa-onnx).  
 **Motivation:** Export enrollments from the native store without a parallel JS copy of embedding vectors.

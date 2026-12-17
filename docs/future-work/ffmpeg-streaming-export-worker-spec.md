@@ -1,5 +1,7 @@
 # Future Work: Dedicated Streaming Export Worker (FFmpeg)
 
+**Status (2026-12):** Batch conversion already rejects a live buffer that is still recording with `AUDIO_SAVE_BUFFER_NOT_FINALIZED`. That code is documented in [audio-conversion.md](../audio-conversion.md). A later streaming export session would only add API.
+
 ## Context
 
 The current conversion direction is moving toward a pipeline-buffer-first API:

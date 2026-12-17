@@ -128,7 +128,7 @@ export type AlignmentCancelOptions = {
    * Stops the call. Checked before the call and, for `accurate` with
    * `segmentation.mode: 'auto'`, before each anchor and each retry; an anchor
    * that is already running finishes first. The other modes run one native
-   * pass, so only an abort before it starts has an effect. On abort the
+   * pass, so currently only an abort before it starts has an effect. On abort the
    * promise rejects with `code: 'ORCHESTRATION_CANCELLED'`
    * (`name: 'AbortError'`), the SDK releases its temporary buffers and link
    * map and `segmentOut` stays empty.

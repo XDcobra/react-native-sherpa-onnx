@@ -308,7 +308,7 @@ await engine.transcribe(audio, textOut, {
 });
 ```
 
-**Cancel.** Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment and retry. A segment that is already running in native code finishes first, so a run stops at segment granularity; with `segmentation.mode: 'off'` only an abort before the start has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'`, and `textOut` stays empty. If the signal aborts while the last segment runs, the call still resolves.
+**Cancel.** Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment and retry. Currently a cancel takes effect between segments; a segment that is already running finishes. Currently, with `segmentation.mode: 'off'`, only an abort before the start has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'`, and `textOut` stays empty. Currently, if the signal aborts while the last segment runs, the call still resolves.
 
 ```ts
 import { isOrchestrationCancelledError } from 'react-native-sherpa-onnx/stt';

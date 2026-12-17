@@ -1,5 +1,7 @@
 # VideoBuffer — video-specific performance (future work)
 
+**Status (2026-12):** The public time axis is already PTS in microseconds. Rotation from the display matrix, colour range, and VFR timing are implemented. The remaining items on this page stay performance candidates.
+
 **Status:** Candidates only — **not implemented, not measured.** Host RGB-layout benches in [`docs/internal/videobuffer/performance/videobuffer-experiment-findings.md`](../internal/videobuffer/performance/videobuffer-experiment-findings.md) cover mmap/zero-copy/lazy-RGB/ring (Image/Audio analogs). This list is the **video-only** layer on top: demux, GOP, seek, decode, color, dual sink.  
 **Decision rule:** each item gets a test vs a named baseline; ship only if the gate in that section holds.  
 **SOT:** C++ `VideoRegistry` (Android + iOS wrappers later).  

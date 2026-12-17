@@ -170,7 +170,8 @@ export type VadOfflineRunOptions = {
   /**
    * Stops the offline call. Checked before the call and before each segment
    * (`segmentation.mode: 'auto'`); a segment that is already running finishes
-   * first. With `mode: 'off'` only an abort before the start has an effect.
+   * first. Currently, with `mode: 'off'`, only an abort before the start has
+   * an effect.
    * On abort the promise rejects with `code: 'ORCHESTRATION_CANCELLED'`
    * (`name: 'AbortError'`) and the SDK releases its slice and staging
    * buffers. An offline `segmentOut` stays empty; a live `segmentOut` keeps

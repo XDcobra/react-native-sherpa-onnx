@@ -151,7 +151,8 @@ export interface OrchestrationConfig {
    * models after the current sentence). On abort the run releases its
    * temporary and output buffers and rejects with
    * {@link OrchestrationCancelledError} (`code: 'ORCHESTRATION_CANCELLED'`).
-   * If the signal aborts while the last segment runs, the run still resolves.
+   * Currently, if the signal aborts while the last segment runs, the run still
+   * resolves.
    */
   signal?: AbortSignal;
 }

@@ -114,7 +114,7 @@ Full policy reference: [segmentation-engine.md](segmentation-engine.md). Memory 
 
 ### Cancel
 
-Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment and retry. A segment that is already running in native code finishes first, so a run stops at segment granularity; with `segmentation.mode: 'off'` only an abort before the start has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary buffers and `textOut` stays empty. If the signal aborts while the last segment runs, the call still resolves.
+Pass an `AbortSignal` as `signal`. It is checked before the call starts and before each segment and retry. Currently a cancel takes effect between segments; a segment that is already running finishes. Currently, with `segmentation.mode: 'off'`, only an abort before the start has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary buffers and `textOut` stays empty. Currently, if the signal aborts while the last segment runs, the call still resolves.
 
 ```ts
 const controller = new AbortController();

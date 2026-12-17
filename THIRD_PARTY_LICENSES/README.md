@@ -8,6 +8,12 @@ FFmpeg VP9 software encode uses [libvpx](libvpx.txt) (BSD-3-Clause + WebM `PATEN
 
 The audio mixer (`react-native-sherpa-onnx/audiomix`) time-stretches clips with [signalsmith-stretch](signalsmith.txt) (MIT) and its FFT library signalsmith-linear (MIT). Both are header-only and vendored unmodified in `android/src/main/cpp/vendor/signalsmith` (versions in `VERSION.txt` there).
 
+ImageBuffer WebP decode and export use [libwebp](libwebp.txt) (BSD-3-Clause + WebM `PATENTS` grant; submodule `third_party/libwebp`, pin `v1.6.0`). Consumer prebuilts come from `third_party/libwebp_prebuilt`. Linking is opt-in (`sherpaOnnxEnableLibwebp` / `SHERPA_ONNX_ENABLE_LIBWEBP`).
+
+Alignment romanization uses rule data derived from [uroman](uroman.txt). The notice is `src/alignment/romanization/uroman/NOTICE.md` (MIT-style permission notice; upstream https://github.com/isi-nlp/uroman).
+
+Some model packs use the NVIDIA Open Model License. The text is [nvidia_omla.txt](nvidia_omla.txt). Per-model rows live in the licence CSVs (`nvidia-open-model-license`).
+
 OCR (PP-OCR spike / `PpocrBackend`) additionally attributes RapidOCR and PaddleOCR under Apache-2.0 — see [`rapidocr-paddleocr.txt`](rapidocr-paddleocr.txt).
 
 E-documents (`react-native-sherpa-onnx/document`) use [pugixml](pugixml.txt) (MIT; submodule `third_party/pugixml`, compiled into `sherpaonnx`) and [lexbor](lexbor.txt) (Apache-2.0; submodule `third_party/lexbor`, consumer prebuilts via `third_party/lexbor_prebuilt`). MOBI/KF8 decompress and record layout follow algorithms documented in [foliate-js `mobi.js`](https://github.com/johnfactotum/foliate-js/blob/main/mobi.js) (MIT; [foliate-js.txt](foliate-js.txt)). The SDK ships its own C++ port, not that JavaScript file.
