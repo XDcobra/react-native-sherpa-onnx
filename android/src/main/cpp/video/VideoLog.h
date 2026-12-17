@@ -7,6 +7,8 @@
 
 #include "codec/CodecLog.h"
 
+#include "../common/SoNativeEnvLock.h"
+
 #if defined(__ANDROID__)
 #include <android/log.h>
 #elif defined(__APPLE__)
@@ -19,6 +21,7 @@ namespace video {
 // Runtime info/debug gate. Errors always log. TS sets this from __DEV__.
 inline bool& VideoLogEnabled() {
   static bool enabled = [] {
+    sherpa_onnx::NativeEnvReadLock environment;
     const char* env = std::getenv("SHERPA_VIDEO_DEBUG");
     return env != nullptr && env[0] != '\0' && std::strcmp(env, "0") != 0;
   }();

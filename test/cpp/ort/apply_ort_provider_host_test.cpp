@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "common/SoNativeEnvLock.h"
 #include "ort/ApplyOrtProvider.h"
 #include "ort/QnnRuntime.h"
 
@@ -83,6 +84,7 @@ TEST(ApplyOrtProvider, QnnProbeUsesTheSelectedBackendAndRefusesConflictingKeys) 
   attempt.provider = "qnn";
   attempt.ep_options["htp_performance_mode"] = "balanced";
   std::string error;
+  NativeEnvReadLock environment;
   EXPECT_TRUE(AppendQnnForProbe(&api, options, attempt, &error));
   EXPECT_EQ(received, attempt.ep_options);
   SetQnnLibrariesForTesting(QNN_STUB_LIB, QNN_STUB_LIB);

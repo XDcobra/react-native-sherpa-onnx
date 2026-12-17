@@ -11,6 +11,7 @@
  * file (ctcModel path). The guard validates that the required metadata keys
  * exist and parse correctly so the upstream code won't call SHERPA_ONNX_EXIT(-1).
  */
+#include "common/SoNativeEnvLock.h"
 #include "sherpa-onnx-stt-online-guard.h"
 
 #include "sherpa-onnx-model-detect-helper.h"
@@ -171,6 +172,7 @@ OnlineGuardResult GuardCtcOnlineCompatibility(
     }
 
     try {
+        sherpa_onnx::NativeEnvReadLock environment;
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "stt_ctc_guard");
         Ort::SessionOptions opts;
         Ort::Session session = CreateOrtSession(env, modelPath, opts);

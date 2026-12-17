@@ -1,3 +1,4 @@
+#include "common/SoNativeEnvLock.h"
 #include "sherpa-onnx-qnn-binary-info.h"
 
 #include <dlfcn.h>
@@ -105,6 +106,7 @@ const SystemProvider* ResolveProvider(QnnBinaryInfo* why) {
         why->detail = load_error;
         return nullptr;
     }
+    sherpa_onnx::NativeEnvReadLock environment;
     auto get_providers = reinterpret_cast<GetProvidersFn>(dlsym(lib, "QnnSystemInterface_getProviders"));
     if (!get_providers) {
         why->status = "symbol_missing";
@@ -153,6 +155,7 @@ QnnBinaryInfo ReadOne(const SystemProvider* provider, const std::string& path) {
     }
 
     void* handle = nullptr;
+    sherpa_onnx::NativeEnvReadLock environment;
     const ErrorHandle cerr = provider->impl.create(&handle);
     if (cerr != 0 || handle == nullptr) {
         out.status = "info_failed";

@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "../common/SoNativeEnvLock.h"
+
 #if defined(__ANDROID__)
 #include <android/log.h>
 #elif defined(__APPLE__)
@@ -16,6 +18,7 @@ namespace codec {
 
 inline bool& CodecLogEnabled() {
   static bool enabled = [] {
+    sherpa_onnx::NativeEnvReadLock environment;
     const char* env = std::getenv("SHERPA_CODEC_DEBUG");
     if (env != nullptr && env[0] != '\0' && std::strcmp(env, "0") != 0) {
       return true;

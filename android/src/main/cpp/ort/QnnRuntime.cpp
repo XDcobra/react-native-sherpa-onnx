@@ -1,3 +1,4 @@
+#include "common/SoNativeEnvLock.h"
 #include "../common/SoJsonEscape.h"
 #include "ort/QnnRuntime.h"
 
@@ -239,12 +240,8 @@ void* PinLocked(const std::string& name, std::string* error) {
   return handle;
 }
 
-}  // namespace
-
-void* PinQnnLibrary(const std::string& name, std::string* error) {
-#ifdef QNN_STUB_LIB
-  if (auto hook = std::exchange(beforeQnnPinForTesting, nullptr)) hook();
-#endif
+// Engine builds and provider sessions already hold the environment read lock.
+void* PinSelectedLibrary(const std::string& name, std::string* error) {
   std::lock_guard<std::mutex> lock(g_lib_mutex);
   // A caller may have read a name just before prepare selected a directory.
   if (!g_lib_dir.empty() && name != g_backend_name && name != g_system_name) {
@@ -252,6 +249,16 @@ void* PinQnnLibrary(const std::string& name, std::string* error) {
     return nullptr;
   }
   return PinLocked(name, error);
+}
+
+}  // namespace
+
+void* PinQnnLibrary(const std::string& name, std::string* error) {
+#ifdef QNN_STUB_LIB
+  if (auto hook = std::exchange(beforeQnnPinForTesting, nullptr)) hook();
+#endif
+  NativeEnvReadLock environment;
+  return PinSelectedLibrary(name, error);
 }
 
 std::string QnnBackendLibrary() {
@@ -275,9 +282,12 @@ void SetQnnLibrariesForTesting(const std::string& backend, const std::string& sy
 }
 
 bool PinQnnEngineLibraries(std::string* error) {
+#ifndef NDEBUG
+  AssertNativeEnvReadLocked();
+#endif
   for (const std::string& name : {QnnBackendLibrary(), QnnSystemLibrary()}) {
     std::string e;
-    if (!PinQnnLibrary(name, &e)) {
+    if (!PinSelectedLibrary(name, &e)) {
       if (error) *error = e == kQnnSelectionChanged ? e : name + " cannot be loaded: " + e;
       return false;
     }
@@ -395,6 +405,7 @@ std::string QnnPrepareResult::ToJson() const {
 QnnRuntimeProbe ProbeQnnRuntime(const QnnRuntimeOptions& options) {
   const std::string sim = SimulationStage();
   if (!sim.empty()) {
+    NativeEnvReadLock environment;
     QnnRuntimeProbe p;
     p.simulated = true;
     p.ok = !IsProbeFailure(sim);
@@ -412,6 +423,8 @@ QnnRuntimeProbe ProbeQnnRuntime(const QnnRuntimeOptions& options) {
     return Fail("library_missing", error == kQnnSelectionChanged ? error : name + " cannot be loaded: " + error);
   }
 
+  // The pin has its own read lock. Once pinned, the library selection is fixed.
+  NativeEnvReadLock environment;
   dlerror();  // clear a stale error: the one read below belongs to this lookup
   auto get_providers = reinterpret_cast<GetProvidersFn>(dlsym(lib, "QnnInterface_getProviders"));
   if (!get_providers) {
@@ -556,6 +569,10 @@ std::string ComposeAdspLibraryPath(const std::string& skel_dir, const std::strin
 }
 
 QnnPrepareResult PrepareQnnRuntime(const QnnPrepareOptions& options) {
+  NativeEnvWriteLock environment;
+#if defined(SHERPAONNX_QNN_SIMULATION_HOST_TEST) && defined(QNN_STUB_LIB)
+  if (onQnnPrepareLockedForTesting) onQnnPrepareLockedForTesting();
+#endif
   QnnPrepareResult r;
   const std::string sim = SimulationStage();
   std::lock_guard<std::mutex> lock(g_lib_mutex);

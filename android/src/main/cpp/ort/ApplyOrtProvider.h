@@ -182,6 +182,7 @@ OrtSessionPlacement GetOrtSessionPlacement(const OrtApi* api, const OrtSession* 
  * The shared provider probe only: appends the QNN EP by name with the attempt's keys (what the
  * former Java probe did with an empty option map) and records the placement. The SDK's engine
  * sessions never append QNN (AppendOrtProvider refuses it). Applies the attempt's session keys.
+ * The caller holds NativeEnvReadLock across the append and session creation.
  */
 bool AppendQnnForProbe(const OrtApi* api, OrtSessionOptions* options, const OrtProviderAttempt& attempt,
                        std::string* error);

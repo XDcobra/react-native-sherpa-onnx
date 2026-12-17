@@ -17,6 +17,7 @@
  * NeMo transducer is identified when the decoder ONNX has >1 output
  * (the prediction network carries LSTM state outputs).
  */
+#include "common/SoNativeEnvLock.h"
 #include "sherpa-onnx-stt-online-guard.h"
 
 #include "sherpa-onnx-model-detect-helper.h"
@@ -372,6 +373,7 @@ OnlineGuardResult GuardIcefallTransducer(
     out.passed = false;
 
     try {
+        sherpa_onnx::NativeEnvReadLock environment;
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "stt_transducer_guard");
         Ort::SessionOptions opts;
 
@@ -474,6 +476,7 @@ OnlineGuardResult GuardTransducerOnlineCompatibility(
     // Decide between NeMo and Icefall by probing decoder output count.
     // NeMo decoder has >1 output (state outputs); Icefall decoders have exactly 1.
     try {
+        sherpa_onnx::NativeEnvReadLock environment;
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "stt_transducer_probe");
         Ort::SessionOptions opts;
         Ort::Session decoderProbe = CreateOrtSession(env, paths.decoder, opts);
@@ -528,6 +531,7 @@ OnlineGuardResult GuardZipformer2TransducerOnlineCompatibility(
     }
 
     try {
+        sherpa_onnx::NativeEnvReadLock environment;
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "kws_zipformer2_probe");
         Ort::SessionOptions opts;
         Ort::Session decoderProbe = CreateOrtSession(env, paths.decoder, opts);
@@ -602,6 +606,7 @@ OnlineGuardResult GuardTransducerOfflineCompatibility(
 
     std::string reason;
     try {
+        sherpa_onnx::NativeEnvReadLock environment;
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "stt_transducer_offline_guard");
         Ort::SessionOptions opts;
         Ort::Session encoderSession = CreateOrtSession(env, paths.encoder, opts);

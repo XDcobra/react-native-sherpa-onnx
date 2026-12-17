@@ -34,6 +34,7 @@
  */
 #pragma once
 
+#include "common/SoNativeEnvLock.h"
 #include <chrono>
 #include <cstdint>
 #include <exception>
@@ -286,8 +287,12 @@ ProviderLadderResult RunProviderLadderImpl(std::string_view requested, const cha
       continue;
     }
     (void)TakeAllocationFailure();
-    const bool ok = prepared && ladder_detail::Guarded([&] { return build(step, &error); }, &error,
-                                                        &out_of_memory);
+    const bool ok = prepared && ladder_detail::Guarded(
+        [&] {
+          NativeEnvReadLock environment;
+          return build(step, &error);
+        },
+        &error, &out_of_memory);
     // A failed create whose allocation failure was swallowed (sherpa-onnx's C API).
     if (TakeAllocationFailure() && !ok && !out_of_memory) {
       out_of_memory = true;

@@ -1,3 +1,4 @@
+#include "common/SoNativeEnvLock.h"
 #include "sherpa-onnx-speaker-embedding-online-guard.h"
 
 #include "sherpa-onnx-model-detect-helper.h"
@@ -57,6 +58,7 @@ OnlineGuardResult GuardCommonAndKind(
     }
 
     try {
+        sherpa_onnx::NativeEnvReadLock environment;
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "speaker_embedding_detect_guard");
         Ort::SessionOptions opts;
         Ort::Session session = CreateOrtSession(env, modelPath, opts);

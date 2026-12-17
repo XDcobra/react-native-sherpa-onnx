@@ -21,9 +21,8 @@
 // probe and the prepare call answer a chosen outcome without touching any library, so the code
 // above them can be exercised on a phone without a Snapdragon. Never compiled into a release build.
 //
-// PrepareQnnRuntime changes the process environment: call it before any engine is created (the
-// environment is read by FastRPC when the first device is created, and setenv is not thread safe
-// against other code reading the environment).
+// The SDK serializes preparation with native engine creation and device probes. Apps need no
+// cross-engine ordering. Await successful preparation when a QNN operation needs the new paths.
 
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +45,10 @@ inline constexpr const char* kQnnSystemLibrary = "libQnnSystem.so";
 inline constexpr const char* kQnnSelectionChanged =
     "qnn_selection_changed: QNN preparation changed the library selection. Retry after preparation finishes.";
 
+#if defined(SHERPAONNX_QNN_SIMULATION_HOST_TEST) && defined(QNN_STUB_LIB)
+inline thread_local std::function<void()> onQnnPrepareLockedForTesting;
+#endif
+
 #ifdef QNN_STUB_LIB
 // Host tests can pause a consumer after it reads the name and before it takes the pin lock.
 inline thread_local std::function<void()> beforeQnnPinForTesting;
@@ -63,6 +66,7 @@ std::string QnnSystemLibrary();
 // Test hook: reset the process selection and prepared flag. "" restores a default.
 void SetQnnLibrariesForTesting(const std::string& backend, const std::string& system);
 
+// Called under the engine or provider probe environment read lock.
 // Pins both QNN libraries for an engine about to be created with them (sherpa-onnx dlcloses its
 // own handles; the pin keeps the images mapped). False with `error` naming the missing library.
 bool PinQnnEngineLibraries(std::string* error);

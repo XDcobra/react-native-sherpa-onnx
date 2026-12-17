@@ -1,6 +1,7 @@
 #include "SegmentRegistry.h"
 
 #include "SegPayloadValidate.h"
+#include "../common/SoNativeEnvLock.h"
 #include "../common/SpoolMode.h"
 
 #include <algorithm>
@@ -103,6 +104,7 @@ void seg_configure_cache_dir(const std::string &cacheDir) { g_seg_cache_dir = ca
 
 std::string seg_temp_dir() {
   if (!g_seg_cache_dir.empty()) return g_seg_cache_dir;
+  sherpa_onnx::NativeEnvReadLock environment;
   const char *tmp = std::getenv("TMPDIR");
   if (tmp && *tmp) return std::string(tmp);
   return "/tmp";
