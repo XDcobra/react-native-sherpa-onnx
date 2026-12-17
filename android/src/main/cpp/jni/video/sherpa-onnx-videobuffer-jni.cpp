@@ -518,7 +518,11 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExtractAudioFromVideo(
       return BuildVideoErrorJsValue(code, message);
     }
     auto entry = pa_get_offline_entry(audioId);
-    if (!entry) return BuildVideoErrorJsValue("VIDEO_INTERNAL_ERROR", "Missing extracted audio buffer");
+    if (!entry) {
+      pa_release_buffer(audioId);
+      audioId.clear();
+      return BuildVideoErrorJsValue("VIDEO_INTERNAL_ERROR", "Missing extracted audio buffer");
+    }
     return BuildVideoAudioJsValue(result, audioId, entry->durationUs(), entry->storageKind());
   });
   if (!payload && !audioId.empty()) pa_release_buffer(audioId);

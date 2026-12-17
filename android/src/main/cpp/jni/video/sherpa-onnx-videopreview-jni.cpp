@@ -169,6 +169,7 @@ SeekDone SeekSettler(std::string requestId) {
     JNIEnv* je = EnvOrAttach(&attached);
     if (je == nullptr) return;
     jstring jr = sherpaonnx::NewJStringUtf8(je, requestId);
+    // If the request ID string cannot be created, the pending seek cannot be settled.
     if (jr) {
       jobject result = JniResult(je, [&] {
         return o.status.ok ? BuildPreviewSeekJsValue(o)

@@ -981,6 +981,7 @@ static dispatch_queue_t VideoWorkQueue() {
     }
     auto audio = pa_get_offline_entry(audioId);
     if (!audio) {
+      pa_release_buffer(audioId);
       dispatch_async(dispatch_get_main_queue(), ^{
         reject(@"VIDEO_INTERNAL_ERROR", @"Missing extracted audio buffer", nil);
       });
