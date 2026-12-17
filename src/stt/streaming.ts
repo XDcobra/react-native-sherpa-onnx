@@ -76,7 +76,7 @@ function normalizeToOnlineType(
 
 /**
  * Create an online (streaming) STT engine. Call `destroy()` when finished.
- * @throws {Error} `STT_INVALID_ARGUMENT` — model detection or the native transducer check reported a model incompatible with streaming, or custom paths are invalid.
+ * @throws {Error} `STT_INVALID_ARGUMENT` — auto detection reported a non-streaming model, native preflight confirmed an offline transducer export, or custom paths are invalid.
  * @throws {Error} Native init failed (`Streaming STT initialization failed` / `STT_INIT_FAILED`).
  */
 export async function createStreamingStt(

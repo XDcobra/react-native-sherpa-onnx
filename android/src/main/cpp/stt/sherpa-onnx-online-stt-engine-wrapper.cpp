@@ -117,16 +117,23 @@ static void applyHotwordsModelingUnit(
 
 static bool GuardOnlineTransducerPaths(
     const std::unordered_map<std::string, std::string>& paths,
-    std::string& error, int32_t& encoderChunkFrames) {
+    OnlineSttInitResult& result, int32_t& encoderChunkFrames) {
   SttModelPaths p;
   p.encoder = paths.at("encoder");
   p.decoder = paths.at("decoder");
   p.joiner = paths.at("joiner");
+  p.tokens = mapValue(paths, "tokens");
   const auto guard =
-      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(p, "");
+      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(p, /*confirmOffline=*/true);
   if (!guard.passed) {
-    error = SoModelDirectionMismatchMessage("createStreamingStt", true) +
-            " (" + guard.error + ")";
+    if (guard.offlineOnly) {
+      result.errorCode = kSttCodes.invalidArgument;
+      result.error = SoModelDirectionMismatchMessage("createStreamingStt", true) +
+                     " (" + guard.error + ")";
+    } else {
+      result.error = "streaming transducer is not compatible with the online recognizer: " +
+                     guard.error;
+    }
     return false;
   }
   encoderChunkFrames = guard.encoderChunkFrames;
@@ -231,8 +238,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
   if (!qnn.Empty()) {
     encoderChunkFrames = QnnStreamingChunkFrames(qnn.encoder);
   } else if ((modelType == "transducer" || modelType == "nemo_transducer") &&
-             !GuardOnlineTransducerPaths(paths, result.error, encoderChunkFrames)) {
-    result.errorCode = kSttCodes.invalidArgument;
+             !GuardOnlineTransducerPaths(paths, result, encoderChunkFrames)) {
     LOGE("%s", result.error.c_str());
     return result;
   }

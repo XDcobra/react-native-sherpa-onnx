@@ -217,6 +217,18 @@ sherpaonnx::OnlineSttInitResult InitFakeTransducer(
   return online_test::InitCustom(stt, paths, TestInitRequest("transducer", "modified_beam_search", "cpu", modelingUnit, bpeVocab));
 }
 
+TEST(SttOnlineHost, InitCustomWithAbsentTransducerFilesReportsInitFailure) {
+  const auto paths = FakeTransducerPaths();
+  sherpaonnx::OnlineSttWrapper stt;
+  const auto result = online_test::InitCustom(stt, paths, TestInitRequest("transducer", "", "", "", ""));
+  ASSERT_FALSE(result.success);
+  const auto failure = sherpaonnx::OnlineSttLoadError(result);
+  EXPECT_STREQ(sherpaonnx::kSttCodes.codeFor(failure.kind), "STT_INIT_FAILED");
+  EXPECT_EQ(failure.message, "streaming transducer is not compatible with the online recognizer: "
+                             "transducer: encoder file not found: " + paths.encoder);
+  EXPECT_FALSE(stt.isInitialized());
+}
+
 TEST(SttOnlineHost, InitCustomRejectsBpeModelingUnitWithoutVocab) {
   sherpaonnx::OnlineSttWrapper stt;
   const auto r = InitFakeTransducer(stt, FakeTransducerPaths(), "bpe", "");
@@ -316,10 +328,63 @@ TEST(SttOnlineHost, InitCustomTransducerWithIncompleteEncoderMetadataIsCodedErro
   const auto r = InitFakeTransducer(stt, paths, "", "");
   std::filesystem::remove_all(dir);
   EXPECT_FALSE(r.success);
-  EXPECT_EQ(r.errorCode, "STT_INVALID_ARGUMENT") << r.error;
-  EXPECT_EQ(r.error.find("model is incompatible with streaming; createStreamingStt needs a streaming model"), 0u)
+  EXPECT_STREQ(sherpaonnx::kSttCodes.codeFor(sherpaonnx::OnlineSttLoadError(r).kind), "STT_INIT_FAILED");
+  EXPECT_EQ(r.error.find("streaming transducer is not compatible with the online recognizer: "), 0u)
       << r.error;
   EXPECT_FALSE(stt.isInitialized());
+}
+
+TEST(SttOnlineHost, InitCustomWithUnreadableTransducerFilesReportsInitFailure) {
+  const auto dir = MakeFakeTransducerDir("rnso_online_unreadable_transducer", false);
+  std::ofstream(dir / "tokens.txt") << "<blk> 0\n";
+  sherpaonnx::OnlineSttModelPaths paths;
+  paths.encoder = (dir / "encoder.onnx").string();
+  paths.decoder = (dir / "decoder.onnx").string();
+  paths.joiner = (dir / "joiner.onnx").string();
+  paths.tokens = (dir / "tokens.txt").string();
+
+  sherpaonnx::OnlineSttWrapper stt;
+  const auto result = InitFakeTransducer(stt, paths, "", "");
+  std::filesystem::remove_all(dir);
+  ASSERT_FALSE(result.success);
+  const auto failure = sherpaonnx::OnlineSttLoadError(result);
+  EXPECT_STREQ(sherpaonnx::kSttCodes.codeFor(failure.kind), "STT_INIT_FAILED");
+  EXPECT_EQ(failure.message.find("streaming transducer is not compatible with the online recognizer: "
+                                 "transducer probe exception: "), 0u) << failure.message;
+  EXPECT_NE(failure.message.find(paths.decoder), std::string::npos) << failure.message;
+}
+
+TEST(SttOnlineHost, InitCustomWithConfirmedOfflineTransducerReportsDirectionMismatch) {
+  const auto dir = MakeFakeTransducerDir("rnso_offline_transducer_in_online_stt", false);
+  const auto encoder = dir / "encoder.onnx";
+  const auto decoder = dir / "decoder.onnx";
+  const auto joiner = dir / "joiner.onnx";
+  const auto tokens = dir / "tokens.txt";
+  std::ofstream(encoder, std::ios::binary) << StatesOnnx(
+      {{"model_type", "zipformer2"}}, {{"x", 1, {-1, -1, 80}}, {"x_lens", 7, {-1}}});
+  std::ofstream(decoder, std::ios::binary) << MetadataOnlyOnnx({});
+  std::ofstream(joiner, std::ios::binary) << MetadataOnlyOnnx({});
+  std::ofstream(tokens) << "<blk> 0\n";
+  sherpaonnx::OnlineSttModelPaths paths;
+  paths.encoder = encoder.string();
+  paths.decoder = decoder.string();
+  paths.joiner = joiner.string();
+  paths.tokens = tokens.string();
+
+  sherpaonnx::OnlineSttWrapper stt;
+  const auto offline = InitFakeTransducer(stt, paths, "", "");
+  std::ofstream(joiner, std::ios::binary).put('\0');
+  const auto unreadable = InitFakeTransducer(stt, paths, "", "");
+  std::filesystem::remove_all(dir);
+
+  EXPECT_FALSE(offline.success);
+  EXPECT_EQ(offline.errorCode, "STT_INVALID_ARGUMENT") << offline.error;
+  EXPECT_EQ(offline.error.find("model is incompatible with streaming; createStreamingStt needs a streaming model"), 0u)
+      << offline.error;
+  EXPECT_FALSE(unreadable.success);
+  EXPECT_STREQ(sherpaonnx::kSttCodes.codeFor(sherpaonnx::OnlineSttLoadError(unreadable).kind), "STT_INIT_FAILED");
+  EXPECT_EQ(unreadable.error.find("streaming transducer is not compatible with the online recognizer: "), 0u)
+      << unreadable.error;
 }
 
 namespace {
@@ -413,7 +478,7 @@ TEST(SttOnlineHost, ZapformerGuardReportsTAsTheEncoderChunkSize) {
   paths.decoder = plain;
   paths.joiner = plain;
   const auto r =
-      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, "");
+      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, /*confirmOffline=*/false);
   std::filesystem::remove_all(dir);
   ASSERT_TRUE(r.passed) << r.error;
   EXPECT_EQ(r.encoderChunkFrames, 45);
@@ -523,7 +588,7 @@ TEST(SttOnlineHost, TransducerGuardReportsTheEncoderChunkSize) {
   paths.decoder = onnx;
   paths.joiner = onnx;
   const auto r =
-      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, "");
+      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, /*confirmOffline=*/false);
   std::filesystem::remove_all(dir);
   ASSERT_TRUE(r.passed) << r.error;
   EXPECT_EQ(r.encoderChunkFrames, 141);
@@ -556,7 +621,7 @@ TEST(SttOnlineHost, NemoTransducerGuardReportsWindowSizeAsTheEncoderChunkSize) {
   paths.decoder = decoder;
   paths.joiner = encoder;
   const auto r =
-      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, "");
+      sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(paths, /*confirmOffline=*/false);
   std::filesystem::remove_all(dir);
   ASSERT_TRUE(r.passed) << r.error;
   EXPECT_EQ(r.encoderChunkFrames, 17);

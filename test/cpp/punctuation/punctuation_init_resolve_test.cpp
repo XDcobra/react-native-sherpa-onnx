@@ -255,8 +255,14 @@ TEST(PunctuationInitResolve, AutoInitRules) {
   e = ResolvePunctuationOfflineInit(Opts({{"modelDir", S("/no/such/punct/dir")}, {"numThreads", S("two")}}), {}, &off);
   EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
   EXPECT_EQ(e.key, "numThreads");
+}
+
+TEST(PunctuationInitResolve, DirectionMismatchMessagesMatchJavaScript) {
+  // Mirrored in src/detect/__tests__/modelDirectionMismatch.test.ts.
+  PunctuationOfflineEngineConfig off;
+  PunctuationOnlineEngineConfig on;
   ModelDir online("punct-online", {"bpe.vocab", "model.onnx"});
-  e = ResolvePunctuationOfflineInit(Opts({{"modelDir", S(online.str().c_str())}}), {}, &off);
+  auto e = ResolvePunctuationOfflineInit(Opts({{"modelDir", S(online.str().c_str())}}), {}, &off);
   EXPECT_STREQ(kPunctuationCodes.codeFor(e.kind), "PUNCTUATION_INVALID_ARGUMENT");
   EXPECT_EQ(e.message, "model is streaming-only; createPunctuation needs an offline model");
 

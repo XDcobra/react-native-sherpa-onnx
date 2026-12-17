@@ -170,7 +170,7 @@ SoInitError ResolveOnlineSttInit(const OptionMap& options, const OptionMap& mode
 
 SoInitError OnlineSttLoadError(const OnlineSttInitResult& result) {
   const std::string message = result.error.empty() ? "Streaming STT engine load failed" : result.error;
-  // The QNN file rule of the load: the same invalid path an init finds before it.
+  // The load can confirm a model direction mismatch or find an invalid QNN path.
   if (result.errorCode == kSttCodes.invalidArgument) return SoInitError::Invalid("modelPaths", message);
   return SoLoadError(result.errorCode == kSttCodes.outOfMemory, result.providerFailed, message);
 }

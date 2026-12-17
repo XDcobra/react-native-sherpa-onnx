@@ -35,7 +35,7 @@ OnlineGuardResult RunOnlineCompatibilityGuard(
     switch (kind) {
         case SttModelKind::kTransducer:
         case SttModelKind::kNemoTransducer:
-            return GuardTransducerOnlineCompatibility(paths, modelDir);
+            return GuardTransducerOnlineCompatibility(paths, /*confirmOffline=*/false);
         case SttModelKind::kParaformer:
             return GuardParaformerOnlineCompatibility(paths, modelDir);
         case SttModelKind::kNemoCtc:
