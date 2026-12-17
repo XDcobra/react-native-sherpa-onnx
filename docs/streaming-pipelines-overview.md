@@ -64,6 +64,7 @@ await handle.stop(); // the pipeline ended; the segmentation engine is detached 
 ## Coded errors
 
 - Import `PipelineErrorCode` as a type from `react-native-sherpa-onnx` for the corresponding code strings.
+- The root also exports `OrchestrationErrorCode` for [offline pipeline orchestration](feature-pipelines.md#pipeline-errors).
 
 Every error the SDK throws in JavaScript has the shape of a native rejection: an `Error` whose `code` is a catalog code and whose message starts with it, `CODE: detail`. The code is never added twice. JavaScript builds every such error with one builder (`sdkError(code, message)`), and a source guard in the tests fails on any other way to make an error or to reject (`new Error`, `Error(`, an alias of `Error`, a thrown literal, `Promise.reject` of a non-error, a class that extends `Error` outside the SDK error classes, a code that is not a catalog value). A native rejection that JavaScript normalizes (a document, PDF, image or alignment call) keeps its code and `userInfo`, and the native error is its `cause`.
 

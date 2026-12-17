@@ -25,6 +25,7 @@ export {
   type Quantization,
   type QuantizationPreference,
   type SizeTier,
+  type SourceSelectorOptions,
 } from './types';
 
 export {
@@ -82,8 +83,9 @@ export { getProtectedKeys } from './protectedModelKeys';
 
 export { purgeAll, type PurgeAllResult } from './bulkPurge';
 
-export { checkDiskSpace } from './validation';
 export {
+  checkDiskSpace,
+  type DiskSpaceCheckResult,
   validateChecksum as verifyFileSha256,
   type FileSha256VerificationResult,
 } from './validation';

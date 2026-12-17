@@ -357,7 +357,7 @@ Fetches remote source metadata and updates cache.
 ```ts
 function listModels(
   category: ModelCategory,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<ModelMeta[]>;
 ```
 
@@ -371,7 +371,7 @@ The detect fields of each entry (`modelType`, `languages`, `quantization`, `size
 function getModelById(
   category: ModelCategory,
   modelId: string,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<ModelMeta | null>;
 ```
 
@@ -382,7 +382,7 @@ Returns one model from cache or `null`.
 ```ts
 function getModelsCacheStatus(
   category: ModelCategory,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<CacheStatus>;
 ```
 
@@ -393,7 +393,7 @@ Returns cache timestamp metadata for one category/source. A cache that is not lo
 ```ts
 function clearModelsCache(
   category: ModelCategory,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<void>;
 ```
 
@@ -591,7 +591,7 @@ function buildHuggingFaceFolderAssets(
 const assets = buildHuggingFaceFolderAssets('org/model', 'main', metadata.siblings);
 ```
 
-Converts Hub file metadata to folder assets using repository-relative paths, byte sizes and LFS digests when present. Filter `files` first to implement an app-specific selection. Directory entries, Git metadata under `.git/`, and `espeak-ng-data/` are excluded. Invalid file paths reject with `DOWNLOAD_INVALID_ARGUMENT`.
+Converts Hub file metadata to folder assets using repository-relative paths, byte sizes and LFS digests when present. Filter `files` first to implement an app-specific selection. Directory entries, Git metadata under `.git/`, and `espeak-ng-data/` are excluded. Invalid file paths throw `DOWNLOAD_INVALID_ARGUMENT`.
 
 ### `getHuggingFaceFileUrl(fullRepo, revision, relativePath)`
 
@@ -867,7 +867,7 @@ Removes extraction state and partial output.
 function isModelDownloaded(
   category: ModelCategory,
   id: string,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<boolean>;
 ```
 
@@ -879,7 +879,7 @@ Checks whether a model is fully ready.
 function getModelPath(
   category: ModelCategory,
   id: string,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<string | null>;
 ```
 
@@ -890,7 +890,7 @@ Returns resolved local path for model initialization, or `null` when the model i
 ```ts
 function listDownloadedModels(
   category: ModelCategory,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<ModelMeta[]>;
 ```
 
@@ -901,7 +901,7 @@ Lists downloaded models. The detect fields (`modelType`, `isStreaming`, ...) are
 ```ts
 function listDownloadedModelsWithMetadata(
   category: ModelCategory,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<ModelWithMetadata[]>;
 ```
 
@@ -925,7 +925,7 @@ Deletes a fully downloaded model and local artifacts. A model id is one folder n
 function updateModelLastUsed(
   category: ModelCategory,
   id: string,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<void>;
 ```
 
@@ -1000,10 +1000,10 @@ Sets parallel download limit for multi-asset folder layouts.
 ### `checkDiskSpace(requiredBytes)`
 
 ```ts
-function checkDiskSpace(requiredBytes: number): Promise<ValidationResult>;
+function checkDiskSpace(requiredBytes: number): Promise<DiskSpaceCheckResult>;
 ```
 
-Checks free space on the app documents volume, where the SDK stores downloads, with a 20% buffer. On iOS, the filesystem provider reports `NSFileSystemFreeSize`, which can exclude reclaimable space. A failed or invalid query logs a warning and allows the download to proceed. A valid reading below the threshold or a native out-of-space write failure returns `DOWNLOAD_DISK_SPACE_INSUFFICIENT`.
+Checks free space on the app documents volume, where the SDK stores downloads, with a 20% buffer. On iOS, the filesystem provider reports `NSFileSystemFreeSize`, which can exclude reclaimable space. A failed or invalid query logs a warning and allows the download to proceed. A valid reading below the threshold returns `success: false` with `error: 'DOWNLOAD_DISK_SPACE_INSUFFICIENT'` and a message. The downloader can also report the same code if a native write runs out of space.
 
 ### `getStorageBasePath()`
 
@@ -1128,6 +1128,8 @@ type ChecksumMismatchInfo = {
 
 ### Additional exported types
 
+- `DiskSpaceCheckResult` — Result of the disk-space preflight, with `success` and optional `error` and `message`.
+- `SourceSelectorOptions` — Selects a named source or the default for registry and local-model operations.
 - `ChecksumMismatchReason` — Reason field in a `ChecksumMismatchInfo` record.
 - `DownloadFailedStep`, `DownloadResumeFrom` — Stage that failed and where a download can resume.
 - `RefreshModelsOptions`, `DownloadManagerConfig` — Options for `refreshModels` and `configureDownloadManager`, respectively.

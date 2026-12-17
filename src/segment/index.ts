@@ -210,7 +210,7 @@ export interface CommitSegmentOptions {
   meta?: Record<string, unknown>;
 }
 
-type SegmentBufferSource =
+export type SegmentBufferSource =
   | SegmentBufferRef
   | PipelineTextBufferIdSource
   | PipelineAudioBufferIdSource

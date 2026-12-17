@@ -710,6 +710,7 @@ export type {
   SttCohereTranscribeModelOptions,
   SttTranscribeOptions,
   SttTranscribeResult,
+  SttLivePipelineOptions,
   SttSegmentResult,
   SttSegmentationConfig,
   SttRuntimeConfig,

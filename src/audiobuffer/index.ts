@@ -1691,10 +1691,4 @@ export type {
   StreamingPipelineHandle,
 } from './streamingPipelineTypes';
 
-/**
- * Resolve an audio buffer source to a native buffer ID string.
- * Accepts buffer references, info objects, handles, or raw strings.
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — id is not `off_<uuid>` or `live_<uuid>`.
- */
-
 export type { PipelineAudioErrorCode, DecodeErrorCode } from './types';

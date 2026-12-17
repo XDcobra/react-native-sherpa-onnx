@@ -348,6 +348,7 @@ export type {
   EnhancementEngine,
   EnhancementEngineOf,
   EnhancementEngineForInit,
+  EnhancementLivePipelineOptions,
   EnhanceOptions,
   EnhancementResult,
   EnhanceSegmentationConfig,

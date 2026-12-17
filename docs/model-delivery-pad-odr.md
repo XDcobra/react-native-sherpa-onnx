@@ -595,6 +595,7 @@ Also ensure ship archives exist under `sherpa_models/models/` **before** Xcodeâ€
 
 - Import `OdrErrorCode` as a type from `react-native-sherpa-onnx/utils` for the corresponding code strings.
 - Import `PadErrorCode` as a type from `react-native-sherpa-onnx/utils` for the corresponding code strings.
+- The same subpath exports `AssetsErrorCode` for [asset listing and path resolution](model-setup.md#error-codes).
 
 | Code | Meaning |
 | --- | --- |

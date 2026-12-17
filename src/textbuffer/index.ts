@@ -1141,10 +1141,4 @@ export { TEXT_DEFAULT_SLICE_COUNT, TEXT_MAX_SLICE_COUNT } from './types';
 
 export type { JsonScalar, JsonValue } from './jsonMeta';
 
-/**
- * Resolve a text buffer source to a native buffer ID string.
- * Accepts buffer references, info objects, handles, or raw strings.
- * @throws {Error} `TEXT_INVALID_ARGUMENT` — id is not `txt_off_<uuid>` or `txt_live_<uuid>`.
- */
-
 export type { PipelineTextErrorCode } from './types';

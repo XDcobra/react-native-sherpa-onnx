@@ -418,10 +418,13 @@ Reading the SoC loads `libQnnSystem.so` into the process (kept loaded); detect o
 
 ## API reference
 
-### `detectModel(input)`
+### `detectModel(input, options?)`
 
 ```typescript
-function detectModel(input: DetectModelInput): Promise<DetectModelResult>;
+function detectModel(
+  input: DetectModelInput,
+  options?: DetectModelOptions
+): Promise<DetectModelResult>;
 ```
 
 ```typescript
@@ -612,6 +615,7 @@ The download module uses unified batch detection internally. App catalog code sh
 - `FileSourceResolveMode` — The `detect`, `dir`, `file`, or `files` mode of `resolveFileSource`.
 - `ResolvedDetectInput` — The model directory and optional asset name returned by `resolveFileSource` in detect mode.
 - `DetectModelNameInput` — Name-only input to model detection.
+- `DetectModelOptions` — Optional quantization preference for a single detection request.
 - `DetectModelsBatchOptions` — Options for a batch model detection request.
 - `CustomModelPathCategory`, `CustomModelPathValidationResult` — Supported custom-path schema categories and the returned validation result.
 - `SttDetectPathKey`, `SttDetectPaths` — Field names and path map returned for STT.

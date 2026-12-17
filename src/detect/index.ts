@@ -25,6 +25,7 @@ export {
   type DetectModelInput,
   type DetectModelMatchedResult,
   type DetectModelNameInput,
+  type DetectModelOptions,
   type DetectModelResult,
   type DetectModelsBatchOptions,
 } from './detectModel';

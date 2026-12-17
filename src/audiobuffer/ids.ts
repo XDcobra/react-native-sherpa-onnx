@@ -57,6 +57,10 @@ export function resolveLiveAudioBufferId(
   return assertValidAudioBufferId(String(source), 'live audio buffer source');
 }
 
+/**
+ * Resolve an audio buffer reference, info object, handle, or raw string to a native ID.
+ * @throws {Error} `AUDIO_INVALID_ARGUMENT` for a malformed ID.
+ */
 export function resolvePipelineAudioBufferId(
   source: PipelineAudioBufferIdSource
 ): string {

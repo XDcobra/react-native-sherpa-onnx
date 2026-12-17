@@ -30,6 +30,11 @@ export type FileSha256VerificationResult = Pick<
   'success' | 'error' | 'message'
 >;
 
+export type DiskSpaceCheckResult = Pick<
+  ValidationResult<'DOWNLOAD_DISK_SPACE_INSUFFICIENT'>,
+  'success' | 'error' | 'message'
+>;
+
 /**
  * Delete a directory and all contents (never following a symbolic link). No-op if the path is
  * missing. Best-effort: a failure is ignored.
@@ -318,7 +323,7 @@ export async function getAvailableDiskSpace(): Promise<number | undefined> {
 
 export async function checkDiskSpace(
   requiredBytes: number
-): Promise<ValidationResult> {
+): Promise<DiskSpaceCheckResult> {
   const available = await getAvailableDiskSpace();
   if (available === undefined) return new ValidationResult(true);
 

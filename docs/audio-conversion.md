@@ -19,7 +19,6 @@ Exports:
 - `SaveAudioOptions`
 - `AudioSaveProgressEvent`
 - `AudioSaveErrorCode`
-- `AudioSaveErrorCode`
 
 Key behavior:
 
@@ -336,7 +335,8 @@ import type {
 - Import `AudioSaveErrorCode` as a type from `react-native-sherpa-onnx/audio` for the corresponding code strings.
 - Import `DecodeErrorCode` as a type from `react-native-sherpa-onnx/audiobuffer` for the corresponding code strings.
 - Import `EncodeErrorCode` as a type from `react-native-sherpa-onnx/audio` for the corresponding code strings.
-- Import `ProbeErrorCode` as a type from `react-native-sherpa-onnx/audio` for the corresponding code strings.
+- Import `ProbeErrorCode` as a type from `react-native-sherpa-onnx/audio` for probe codes.
+- The same subpath exports `AudioSessionErrorCode` for the [audio session coordinator](audio-session.md#error-codes).
 
 Promise rejections use `AUDIO_SAVE_*` codes:
 
@@ -370,7 +370,7 @@ Promise rejections use `AUDIO_SAVE_*` codes:
 | `ENCODE_RESAMPLE_INIT_FAILED` | The resampler could not be initialized. |
 | `ENCODE_RESAMPLE_UNAVAILABLE` | Resampling needs FFmpeg, which is not available in this build. |
 
-Use `AudioSaveErrorCode` from `react-native-sherpa-onnx/audio` for stable comparisons.
+Compare `error.code` to the documented string literals.
 
 ## Platform notes
 

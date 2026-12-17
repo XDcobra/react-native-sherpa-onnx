@@ -54,6 +54,10 @@ export function resolveLiveTextBufferId(
   return assertValidTextBufferId(String(source), 'live text buffer source');
 }
 
+/**
+ * Resolve a text buffer reference, info object, handle, or raw string to a native ID.
+ * @throws {Error} `TEXT_INVALID_ARGUMENT` for a malformed ID.
+ */
 export function resolvePipelineTextBufferId(
   source: PipelineTextBufferIdSource
 ): string {

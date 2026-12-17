@@ -277,11 +277,7 @@ Commits one segment from live partial state. Fails when segmentation is disabled
 
 ```ts
 function getSegmentBuffer(
-  buffer:
-    | SegmentBufferRef
-    | PipelineTextBufferIdSource
-    | PipelineAudioBufferIdSource
-    | PipelineSegmentBufferIdSource
+  buffer: SegmentBufferSource
 ): Promise<SegmentBufferRef>;
 ```
 
@@ -296,11 +292,7 @@ Resolves the canonical segment buffer reference for text/speech sources.
 
 ```ts
 function getSegments(
-  buffer:
-    | SegmentBufferRef
-    | PipelineTextBufferIdSource
-    | PipelineAudioBufferIdSource
-    | PipelineSegmentBufferIdSource,
+  buffer: SegmentBufferSource,
   startIndex?: number,
   maxCount?: number
 ): Promise<Segment[]>;
@@ -318,11 +310,7 @@ Reads text or speech segments from the resolved source. Throws `SEGMENT_INDEX_OU
 
 ```ts
 function getSegmentCount(
-  buffer:
-    | SegmentBufferRef
-    | PipelineTextBufferIdSource
-    | PipelineAudioBufferIdSource
-    | PipelineSegmentBufferIdSource
+  buffer: SegmentBufferSource
 ): Promise<number>;
 ```
 
@@ -515,6 +503,7 @@ import type {
   SegmentationEvaluator, // policy.evaluator discriminator
   SegmentationMode, // off | manual | auto (feature/runtime wiring)
   Segment, // TextSegment | SpeechSegment
+  SegmentBufferSource, // segment reference or a pipeline text, audio, or segment buffer
   TextSegment,
   SpeechSegment,
   SegmentDomain,
