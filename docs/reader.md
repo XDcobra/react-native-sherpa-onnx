@@ -603,7 +603,7 @@ With `selectable`, a long press selects text with the platform's handles and men
 />
 ```
 
-- **One block:** a selection stays inside one paragraph or heading. A new selection elsewhere ends the previous one. An ordinary tap outside the selection dismisses it without firing `onTap`.
+- **One block:** a selection stays inside one paragraph or heading. A new selection elsewhere ends the previous one. An ordinary tap outside the selection dismisses it without firing `onTap`. On iOS, a tap must be shorter than 0.35 s, and a short tap on selected text or its handles keeps the selection.
 - **Snapping** (`selectionSnap`) is applied while the selection changes: `'sentence'` widens it to the sentences it touches ([sentence rules](#getreadersentencesdoc-blockids)), `'block'` to the whole block, `'none'` keeps the platform's word selection.
 - **Menu:** app items come first, then the system items. `systemImage` is an SF Symbol name (iOS only). iOS 16+ (`UITextView` edit menu); on iOS 15 only the system items are shown. Android uses the selection `ActionMode`.
 - Highlights can change while text is selected (read-aloud keeps running); the selection stays.

@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+using sherpa_onnx::reader::kReaderTapMaxSeconds;
 using sherpa_onnx::reader::ReaderTapAction;
 using sherpa_onnx::reader::TapAction;
 
@@ -27,6 +28,6 @@ TEST(ReaderTap, IgnoresHoldsEvenWithAnExistingSelection) {
 
 TEST(ReaderTap, RequiresACompletedTouchBelowTheTapLimit) {
   EXPECT_EQ(ReaderTapAction(-1, false, false, false), TapAction::Ignore);
-  EXPECT_EQ(ReaderTapAction(0.349, false, false, false), TapAction::Dispatch);
-  EXPECT_EQ(ReaderTapAction(0.35, false, false, false), TapAction::Ignore);
+  EXPECT_EQ(ReaderTapAction(kReaderTapMaxSeconds - 0.001, false, false, false), TapAction::Dispatch);
+  EXPECT_EQ(ReaderTapAction(kReaderTapMaxSeconds, false, false, false), TapAction::Ignore);
 }

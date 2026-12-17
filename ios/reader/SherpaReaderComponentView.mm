@@ -1789,11 +1789,13 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
   if (_tapSelectionRange.length == 0) return YES;
 
   UITextView *textView = selected.textView;
-  const CGPoint point = [touch locationInView:textView];
+  const CGPoint point = [touch locationInView:_tableView];
   UITextRange *range = textView.selectedTextRange;
-  if (range && CGRectContainsPoint(textView.bounds, point)) {
+  if (range) {
     for (UITextSelectionRect *rect in [textView selectionRectsForRange:range]) {
-      if (CGRectContainsPoint(rect.rect, point)) {
+      // The selection handles can extend beyond the text view's bounds.
+      const CGRect hitRect = [textView convertRect:CGRectInset(rect.rect, -22, -22) toView:_tableView];
+      if (CGRectContainsPoint(hitRect, point)) {
         _tapBeganInsideSelection = YES;
         break;
       }
