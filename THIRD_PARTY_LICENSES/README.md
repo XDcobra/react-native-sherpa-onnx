@@ -10,9 +10,11 @@ The audio mixer (`react-native-sherpa-onnx/audiomix`) time-stretches clips with 
 
 ImageBuffer WebP decode and export use [libwebp](libwebp.txt) (BSD-3-Clause + WebM `PATENTS` grant; submodule `third_party/libwebp`, pin `v1.6.0`). Consumer prebuilts come from `third_party/libwebp_prebuilt`. Linking is opt-in (`sherpaOnnxEnableLibwebp` / `SHERPA_ONNX_ENABLE_LIBWEBP`).
 
-Alignment romanization uses rule data derived from [uroman](uroman.txt). The notice is `src/alignment/romanization/uroman/NOTICE.md` (MIT-style permission notice; upstream https://github.com/isi-nlp/uroman).
+Alignment romanization uses rule data derived from [uroman](uroman.txt). The file starts with upstream `LICENSE.txt` (MIT-style permission notice; upstream https://github.com/isi-nlp/uroman). The SDK notice `src/alignment/romanization/uroman/NOTICE.md` follows after a separator.
 
 Some model packs use the NVIDIA Open Model License. The text is [nvidia_omla.txt](nvidia_omla.txt). Per-model rows live in the licence CSVs (`nvidia-open-model-license`).
+
+PDF (`react-native-sherpa-onnx/pdf`) uses opt-in PDFium. [pdfium/pdfium.txt](pdfium/pdfium.txt) is the PDFium licence (BSD-3-Clause, with Apache-2.0 parts). The other files in [pdfium/](pdfium/) are licences of components statically linked into `libpdfium`, plus the MIT licence of the pdfium-binaries build scripts. Prebuilts come from `third_party/pdfium_prebuilt`.
 
 OCR (PP-OCR spike / `PpocrBackend`) additionally attributes RapidOCR and PaddleOCR under Apache-2.0 — see [`rapidocr-paddleocr.txt`](rapidocr-paddleocr.txt).
 
