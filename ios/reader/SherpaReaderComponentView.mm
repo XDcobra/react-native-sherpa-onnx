@@ -7,6 +7,7 @@
 #import <React/RCTConversions.h>
 #import <React/RCTFont.h>
 #import <React/RCTLog.h>
+#import <UIKit/UIGestureRecognizerSubclass.h>
 
 #import <react/renderer/components/SherpaOnnxSpec/ComponentDescriptors.h>
 #import <react/renderer/components/SherpaOnnxSpec/EventEmitters.h>
@@ -19,6 +20,7 @@
 #include "ReaderMarkers.h"
 #include "ReaderRegistry.h"
 #include "ReaderSentences.h"
+#include "ReaderTap.h"
 #include "ReaderTracker.h"
 
 #include <algorithm>
@@ -231,9 +233,50 @@ static NSString *const kInsertCellId = @"SherpaReaderInsertCell";
 @implementation SherpaReaderAnchor
 @end
 
+// Keep UIKit's tap recognition and measure the delivered touch using its event timestamps.
+@interface SherpaReaderTapGestureRecognizer : UITapGestureRecognizer
+@property (nonatomic, readonly) NSTimeInterval touchDuration;
+- (BOOL)trackTouch:(UITouch *)touch;
+@end
+
+@implementation SherpaReaderTapGestureRecognizer {
+  __weak UITouch *_trackedTouch;
+  NSTimeInterval _touchStart;
+}
+
+- (BOOL)trackTouch:(UITouch *)touch
+{
+  if (_trackedTouch) return NO;
+  _trackedTouch = touch;
+  _touchStart = touch.timestamp;
+  _touchDuration = -1;
+  return YES;
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+  UITouch *touch = _trackedTouch;
+  if (touch && [touches containsObject:touch]) {
+    _touchDuration = touch.timestamp - _touchStart;
+  }
+  [super touchesEnded:touches withEvent:event];
+}
+
+- (void)reset
+{
+  [super reset];
+  _trackedTouch = nil;
+  _touchDuration = -1;
+}
+
+@end
+
 @implementation SherpaReaderComponentView {
   UITableView *_tableView;
-  UITapGestureRecognizer *_tap;
+  SherpaReaderTapGestureRecognizer *_tap;
+  __weak SherpaReaderTextCell *_tapSelectionCell;
+  NSRange _tapSelectionRange;
+  BOOL _tapBeganInsideSelection;
   NSMutableDictionary<NSString *, SherpaReaderInsertComponentView *> *_hostsByKey;
   // Mounted marker hosts (JS mounts only the markers near the visible range).
   NSMutableDictionary<NSString *, SherpaReaderInsertComponentView *> *_markerHostsById;
@@ -334,6 +377,7 @@ static NSString *const kInsertCellId = @"SherpaReaderInsertCell";
     _tableView.estimatedRowHeight = 80;
     _tableView.rowHeight = UITableViewAutomaticDimension;
     _tableView.allowsSelection = NO;
+    _tableView.scrollsToTop = NO;
     _tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     // Margins come from the theme / the app's layout; insert hosts must sit at
     // the same x as in React's layout.
@@ -344,7 +388,7 @@ static NSString *const kInsertCellId = @"SherpaReaderInsertCell";
     [_tableView registerClass:SherpaReaderSeparatorCell.class forCellReuseIdentifier:kSeparatorCellId];
     [_tableView registerClass:SherpaReaderInsertCell.class forCellReuseIdentifier:kInsertCellId];
 
-    _tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
+    _tap = [[SherpaReaderTapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
     _tap.cancelsTouchesInView = NO;
     _tap.delegate = self;
     [_tableView addGestureRecognizer:_tap];
@@ -1730,10 +1774,31 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
 {
+  if (gestureRecognizer != _tap) return YES;
   for (UIView *v = touch.view; v != nil && v != _tableView; v = v.superview) {
     // Inserts and marker views handle their own touches (a marker tap → onMarkerPress in JS).
     if ([v isKindOfClass:SherpaReaderInsertComponentView.class]) {
       return NO;
+    }
+  }
+  if (![_tap trackTouch:touch]) return YES;
+  SherpaReaderTextCell *selected = _selectionCell;
+  _tapSelectionCell = selected;
+  _tapSelectionRange = selected ? selected.selectedRange : NSMakeRange(0, 0);
+  _tapBeganInsideSelection = NO;
+  if (_tapSelectionRange.length == 0) return YES;
+
+  UITextView *textView = selected.textView;
+  const CGPoint point = [touch locationInView:_tableView];
+  UITextRange *range = textView.selectedTextRange;
+  if (range) {
+    for (UITextSelectionRect *rect in [textView selectionRectsForRange:range]) {
+      // The selection handles can extend beyond the text view's bounds.
+      const CGRect hitRect = [textView convertRect:CGRectInset(rect.rect, -22, -22) toView:_tableView];
+      if (CGRectContainsPoint(hitRect, point)) {
+        _tapBeganInsideSelection = YES;
+        break;
+      }
     }
   }
   return YES;
@@ -1748,14 +1813,21 @@ static bool ThemeChanged(const SherpaReaderViewProps &a, const SherpaReaderViewP
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer
 {
   if (gestureRecognizer != _tap) return YES;
-  // A tap while text is selected only ends the selection.
+  // UITextView can create or change its selection during this same touch.
   SherpaReaderTextCell *selected = _selectionCell;
-  if (selected && selected.selectedRange.length > 0) {
-    [selected clearSelection];
-    _selectionCell = nil;
+  const NSRange range = selected ? selected.selectedRange : NSMakeRange(0, 0);
+  const bool hasNewSelection = range.length > 0 &&
+      (selected != _tapSelectionCell || !NSEqualRanges(range, _tapSelectionRange));
+  const auto action = rdr::ReaderTapAction(_tap.touchDuration, _tapSelectionRange.length > 0,
+                                           _tapBeganInsideSelection, hasNewSelection);
+  if (action == rdr::TapAction::ClearSelection) {
+    if (selected && range.length > 0) {
+      [selected clearSelection];
+      if (_selectionCell == selected) _selectionCell = nil;
+    }
     return NO;
   }
-  return YES;
+  return action == rdr::TapAction::Dispatch;
 }
 
 - (void)handleTap:(UITapGestureRecognizer *)tap

@@ -1738,6 +1738,11 @@ else()
   message(STATUS "archive_extract_security_test: libarchive not found (skipped)")
 endif()
 
+add_executable(reader_tap_host_test reader/reader_tap_host_test.cpp)
+target_include_directories(reader_tap_host_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../ios/reader")
+target_link_libraries(reader_tap_host_test PRIVATE ${PDF_GTEST_LIBS})
+add_test(NAME reader_tap_host_test COMMAND $<TARGET_FILE:reader_tap_host_test>)
+
 # Reader core (structure → ReaderDocument, textHash, tracker); reuses the
 # document extractor for fixture-based tests.
 set(READER_CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
