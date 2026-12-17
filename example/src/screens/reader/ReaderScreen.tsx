@@ -271,6 +271,8 @@ export default function ReaderScreen() {
   const [position, setPosition] = useState<ReaderLocator | null>(null);
   const [finished, setFinished] = useState<Set<string>>(new Set());
   const [jumpBack, setJumpBack] = useState<ReaderLocator | null>(null);
+  // Counts onTap events so device checks can see whether a press was a tap.
+  const [tapCount, setTapCount] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
   // Marks, notes, selection, search
@@ -1255,6 +1257,7 @@ export default function ReaderScreen() {
                   )
                 }
                 onJump={(j) => setJumpBack(j.from)}
+                onTap={() => setTapCount((n) => n + 1)}
                 selectable
                 selectionSnap={selectionSnap}
                 selectionMenuItems={SELECTION_MENU}
@@ -1288,6 +1291,9 @@ export default function ReaderScreen() {
               <View style={styles.footerRow}>
                 <Text style={styles.footerChapter} numberOfLines={1}>
                   {chapter ? sectionTitle(chapter) : ' '}
+                </Text>
+                <Text style={styles.footerPercent} testID="reader-tap-count">
+                  {tapCount} taps
                 </Text>
                 <Text style={styles.footerPercent}>
                   {Math.round(progress * 100)} %
