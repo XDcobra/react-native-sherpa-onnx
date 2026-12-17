@@ -1,5 +1,6 @@
 #include "SegmentRegistry.h"
 
+#include "SegEngine.h"
 #include "SegPayloadValidate.h"
 #include "../common/SoNativeEnvLock.h"
 #include "../common/SpoolMode.h"
@@ -14,7 +15,7 @@
 namespace {
 
 std::string g_seg_cache_dir;
-SegAppendedEmitFn g_seg_appended_emit = nullptr;
+std::atomic<SegAppendedEmitFn> g_seg_appended_emit{nullptr};
 
 std::string makeUuidLike() {
   // Match TS dashed UUID; do not use unpadded std::hex.
@@ -42,27 +43,26 @@ SegLiveEntry::SpoolingMode toSegSpoolMode(SoSpoolMode mode) {
   return SegLiveEntry::SPOOL_ON;
 }
 
-void notifyAppended(const std::shared_ptr<SegLiveEntry> &entry, const SegRecord &seg, int idx) {
-  if (!entry->emitSegmentAppended) return;
+void notifyAppended(SegLiveEntry &entry, const SegLiveEntry::Commit &commit) {
+  if (!entry.emitSegmentAppended && !commit.forceEmitAppended) return;
   const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
                           std::chrono::system_clock::now().time_since_epoch())
                           .count();
-  int total;
+  std::shared_ptr<const SegLiveEntry::AppendedEmitter> emitter;
   {
-    std::lock_guard<std::mutex> guard(entry->lock);
-    if (entry->segmentEventMinIntervalMs > 0 &&
-        now - entry->lastSegmentEmitWallMs < entry->segmentEventMinIntervalMs) {
+    std::lock_guard<std::mutex> guard(entry.lock);
+    if (!commit.forceEmitAppended && entry.segmentEventMinIntervalMs > 0 &&
+        now - entry.lastSegmentEmitWallMs < entry.segmentEventMinIntervalMs) {
       return;
     }
-    entry->lastSegmentEmitWallMs = now;
-    total = static_cast<int>(entry->segments.size());
+    entry.lastSegmentEmitWallMs = now;
+    emitter = entry.segmentAppendedEmitter;
   }
-  // The record carries its kind: the store (seg_live_append_segment) defaults it to `speech`.
-  if (entry->segmentAppendedEmitter) {
-    entry->segmentAppendedEmitter(entry->bufferId, seg, idx, total);
+  if (emitter) {
+    (*emitter)(entry.bufferId, commit.record, commit.index, commit.totalSegments);
   }
-  if (g_seg_appended_emit) {
-    g_seg_appended_emit(entry->bufferId, seg, idx, total);
+  if (auto emit = g_seg_appended_emit.load()) {
+    emit(entry.bufferId, commit.record, commit.index, commit.totalSegments);
   }
 }
 
@@ -97,8 +97,10 @@ SEG_WEAK_ATTR bool seg_engine_peek_annotation(const std::string & /*segmentId*/,
                                               int64_t * /*createdAtMs*/, int * /*segmentIndex*/) {
   return false;
 }
+SEG_WEAK_ATTR void seg_engine_record_annotation(const std::string &, const std::string &,
+                                                  const std::string &, int64_t, int) {}
 
-void seg_set_appended_emit_fn(SegAppendedEmitFn fn) { g_seg_appended_emit = fn; }
+void seg_set_appended_emit_fn(SegAppendedEmitFn fn) { g_seg_appended_emit.store(fn); }
 
 void seg_configure_cache_dir(const std::string &cacheDir) { g_seg_cache_dir = cacheDir; }
 
@@ -204,12 +206,18 @@ bool seg_live_append_segment(const std::string &liveBufferId, const std::string 
                              const std::string &sourceAudioBufferId, int startSample, int endSample,
                              int sampleRate, int64_t durationUs, bool hasConfidence, double confidence,
                              const std::string &payloadJson, std::string *segmentId,
-                             int *segmentIndex, std::string *error, bool emitAppended) {
+                             int *segmentIndex, std::string *error,
+                             const SegAppendAnnotation *annotation, bool forceEmitAppended) {
   auto entry = seg_get_live_entry(liveBufferId);
   if (!entry) {
     if (error) *error = "SEGMENT_BUFFER_NOT_FOUND: Live segment buffer not found: " + liveBufferId;
     return false;
   }
+  decltype(entry->commitQueue)::Ticket notification;
+  const auto notify = [&entry](const SegLiveEntry::Commit &commit) {
+    entry->commitQueue.invokeObserver([&] { notifyAppended(*entry, commit); });
+    entry->notifyCommitListeners(commit.record.id, commit.index, commit.record);
+  };
   try {
     SegRecord seg;
     seg.id = "seg_" + seg_uuid();
@@ -242,6 +250,7 @@ bool seg_live_append_segment(const std::string &liveBufferId, const std::string 
     seg.payloadJson = payloadJson;
 
     int idx = 0;
+    const SegRecord *record = nullptr;
     {
       // Serialize writers through publication, including finalize and release.
       // Window readers need only the inner lock, even during checkpoint I/O.
@@ -271,48 +280,38 @@ bool seg_live_append_segment(const std::string &liveBufferId, const std::string 
       if (entry->segments.size() == entry->segments.capacity()) {
         entry->segments.reserve(std::max<size_t>(1, entry->segments.size() * 2));
       }
+      const int appendedSize = static_cast<int>(entry->segments.size() + 1);
+      const bool evicts = appendedSize > entry->maxSegments;
+      const auto &commit = entry->commitQueue.reserve(
+          notification, {std::move(seg), idx, appendedSize - evicts, forceEmitAppended});
+      record = &commit.record;
       window.unlock();
       entry->appendSegmentToSpoolLocked(pending);
       window.lock();
       entry->publishSpoolInfoLocked();
       entry->segments.push_back(std::move(pending));
-      if (static_cast<int>(entry->segments.size()) > entry->maxSegments) {
+      if (evicts) {
         entry->segments.erase(entry->segments.begin());
         entry->evictedCount++;
       }
       entry->totalSegmentsWritten++;
     }
-    if (emitAppended) notifyAppended(entry, seg, idx);
-    entry->notifyCommitListeners(seg.id, idx, seg);
-
-    if (segmentId) *segmentId = seg.id;
+    if (annotation) {
+      seg_engine_record_annotation(record->id, annotation->reason, annotation->source,
+                                   annotation->createdAtMs, idx);
+    }
+    if (segmentId) *segmentId = record->id;
     if (segmentIndex) *segmentIndex = idx;
+    entry->commitQueue.complete(entry->lock, notification, true, notify);
     return true;
   } catch (const std::exception &e) {
+    entry->commitQueue.complete(entry->lock, notification, false, notify);
     if (error) *error = e.what();
     return false;
+  } catch (...) {
+    entry->commitQueue.complete(entry->lock, notification, false, notify);
+    throw;
   }
-}
-
-void seg_live_emit_appended(const std::string &liveBufferId, const std::string &segmentId,
-                            int segmentIndex) {
-  if (segmentId.empty()) return;
-  auto entry = seg_get_live_entry(liveBufferId);
-  if (!entry) return;
-  SegRecord rec;
-  bool found = false;
-  {
-    std::lock_guard<std::mutex> lock(entry->lock);
-    for (const auto &s : entry->segments) {
-      if (s.id == segmentId) {
-        rec = s;
-        found = true;
-        break;
-      }
-    }
-  }
-  if (!found) return;
-  notifyAppended(entry, rec, segmentIndex);
 }
 
 bool seg_create_empty_offline(const std::string &sourceAudioBufferIdOrEmpty, std::string *bufferIdOut,

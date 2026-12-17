@@ -33,6 +33,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <mutex>
 #include <regex>
 #include <string>
@@ -402,6 +403,88 @@ TEST_F(TextRegistryFixture, LivePartialCommitFinalize) {
   EXPECT_EQ(live->snapshotText(), "");
   ASSERT_TRUE(txt_finalize_live(id, &err)) << err;
   EXPECT_TRUE(txt_release_buffer(id));
+}
+
+TEST_F(TextRegistryFixture, ConcurrentCommitsNotifyInOrderEvenWithReentrantCommit) {
+  TxtLiveEntry entry;
+  entry.spoolingMode = TxtLiveEntry::SPOOL_OFF;
+  entry.maxSegments = 1;
+
+  std::promise<void> firstAtAppendListener;
+  std::promise<void> resumeFirst;
+  auto firstWaiting = firstAtAppendListener.get_future();
+  auto resume = resumeFirst.get_future();
+  std::atomic<bool> first{true};
+  entry.addAppendListener([&] {
+    if (first.exchange(false)) {
+      firstAtAppendListener.set_value();
+      resume.wait();
+    }
+  });
+
+  std::mutex receivedMutex;
+  std::vector<int> received;
+  std::vector<std::string> texts;
+  entry.addCommitListener([&](const TextSegment &segment, int) {
+    if (segment.segmentIndex == 0) {
+      // Check that the window is readable here, then reenter before listener two runs.
+      EXPECT_EQ(entry.segmentCount(), 1);
+      EXPECT_EQ(entry.commitSegment("nested"), 2);
+    }
+  });
+  entry.addCommitListener([&](const TextSegment &segment, int) {
+    std::lock_guard<std::mutex> lock(receivedMutex);
+    received.push_back(segment.segmentIndex);
+    texts.push_back(segment.text);
+  });
+
+  std::thread writer([&] { EXPECT_EQ(entry.commitSegment("first"), 0); });
+  firstWaiting.wait();
+  EXPECT_EQ(entry.commitSegment("second"), 1);
+  {
+    std::lock_guard<std::mutex> lock(receivedMutex);
+    EXPECT_TRUE(received.empty());
+  }
+  resumeFirst.set_value();
+  writer.join();
+
+  EXPECT_EQ(received, (std::vector<int>{0, 1, 2}));
+  EXPECT_EQ(texts, (std::vector<std::string>{"first", "second", "nested"}));
+}
+
+TEST_F(TextRegistryFixture, StalledCommitListenerPreservesQueuedOrderAndCounts) {
+  TxtLiveEntry entry;
+  entry.spoolingMode = TxtLiveEntry::SPOOL_OFF;
+  entry.maxSegments = 3;
+
+  std::promise<void> firstAtListener;
+  std::promise<void> resumeFirst;
+  auto firstWaiting = firstAtListener.get_future();
+  auto resume = resumeFirst.get_future();
+  std::mutex receivedMutex;
+  std::vector<std::pair<int, int>> received;
+  entry.addCommitListener([&](const TextSegment &segment, int totalSegments) {
+    if (segment.segmentIndex == 0) {
+      firstAtListener.set_value();
+      resume.wait();
+    }
+    std::lock_guard<std::mutex> lock(receivedMutex);
+    received.emplace_back(segment.segmentIndex, totalSegments);
+  });
+
+  std::thread writer([&] { EXPECT_EQ(entry.commitSegment("first"), 0); });
+  firstWaiting.wait();
+  EXPECT_EQ(entry.commitSegment("second"), 1);
+  EXPECT_EQ(entry.commitSegment("third"), 2);
+  EXPECT_EQ(entry.commitSegment("fourth"), 3);
+  {
+    std::lock_guard<std::mutex> lock(receivedMutex);
+    EXPECT_TRUE(received.empty());
+  }
+  resumeFirst.set_value();
+  writer.join();
+
+  EXPECT_EQ(received, (std::vector<std::pair<int, int>>{{0, 1}, {1, 2}, {2, 3}, {3, 3}}));
 }
 
 TEST_F(TextRegistryFixture, LiveCommitStripsWindowAndKeepsRemainder) {

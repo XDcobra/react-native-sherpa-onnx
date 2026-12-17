@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Thin handle over shared C++ SegLiveEntry (window / cursors / spool SoT).
- * Kotlin keeps commit-listener tokens + optional JS append-event fan-out only (S8).
+ * Kotlin keeps wake signals for pipeline workers that read through native cursors.
  */
 class LiveSegmentEntry(
   val bufferId: String,
@@ -19,8 +19,6 @@ class LiveSegmentEntry(
   private val spoolPath: String? = null,
   private val spoolTemporary: Boolean = true,
   @Suppress("UNUSED_PARAMETER") private val spoolThresholdBytes: Long = 0,
-  private val emitSegmentAppendedEvents: Boolean = false,
-  private val segmentEventMinIntervalMs: Long = 0L,
 ) {
   data class CommittedSegment(
     val segmentId: String,
@@ -48,10 +46,9 @@ class LiveSegmentEntry(
         else -> State.GONE
       }
 
-  private val commitListeners =
-    CopyOnWriteArrayList<Pair<Int, (String, Int, SegmentRecord) -> Unit>>()
-  private val nextCommitListenerToken = AtomicInteger(0)
-  @Volatile private var lastSegmentEventEmitAtMs: Long = 0L
+  private val commitWakeListeners =
+    CopyOnWriteArrayList<Pair<Int, () -> Unit>>()
+  private val nextCommitWakeListenerToken = AtomicInteger(0)
 
   fun appendSegment(
     kind: String,
@@ -91,58 +88,20 @@ class LiveSegmentEntry(
         confidence != null,
         confidence ?: 0.0,
         payloadJson,
+        annotationReason,
+        annotationSource,
+        annotationCreatedAtMs ?: if (annotationReason != null && annotationSource != null) {
+          System.currentTimeMillis()
+        } else {
+          0L
+        },
+        forceEmitAppendedEvent,
         outIds,
       )
     }
     val segmentId = outIds[0] ?: ""
     val segmentIndex = outIds[1]?.toIntOrNull() ?: -1
-    val record =
-      SegmentRecord(
-        id = segmentId,
-        kind = normalizedKind,
-        sourceAudioBufferId = sourceAudioBufferId,
-        startSample = startSample,
-        endSample = endSample,
-        sampleRate = sampleRate,
-        durationUs = effectiveDurationUs,
-        confidence = confidence,
-        payloadJson = payloadJson,
-      )
-    val totalSegmentsInBuffer = segmentCount().coerceAtLeast(0)
-
-    if (annotationReason != null && annotationSource != null) {
-      com.sherpaonnx.segment.engine.SegmentationEngineRegistry.recordSegmentAnnotation(
-        segmentId = segmentId,
-        annotation =
-          com.sherpaonnx.segment.engine.SegmentAnnotationSnapshot(
-            reason = annotationReason,
-            source = annotationSource,
-            createdAtMs = annotationCreatedAtMs ?: System.currentTimeMillis(),
-            segmentIndex = segmentIndex,
-          ),
-      )
-    }
-
-    if (emitSegmentAppendedEvents || forceEmitAppendedEvent) {
-      val now = System.currentTimeMillis()
-      if (
-        forceEmitAppendedEvent ||
-          segmentEventMinIntervalMs <= 0L ||
-          now - lastSegmentEventEmitAtMs >= segmentEventMinIntervalMs
-      ) {
-        lastSegmentEventEmitAtMs = now
-        try {
-          SegmentBufferEventBridge.emit(
-            bufferId,
-            record,
-            segmentIndex,
-            totalSegmentsInBuffer,
-          )
-        } catch (_: Exception) {
-        }
-      }
-    }
-    notifyCommitListeners(segmentId, segmentIndex, record)
+    for ((_, wake) in commitWakeListeners) wake()
     return Pair(segmentId, segmentIndex)
   }
 
@@ -204,22 +163,14 @@ class LiveSegmentEntry(
     SegmentBufferNative.nativeReleaseSegmentCursor(bufferId, cursorId)
   }
 
-  fun addCommitListener(
-    listener: (segmentId: String, segmentIndex: Int, record: SegmentRecord) -> Unit,
-  ): Int {
-    val token = nextCommitListenerToken.getAndIncrement()
-    commitListeners.add(Pair(token, listener))
+  fun addCommitWakeListener(listener: () -> Unit): Int {
+    val token = nextCommitWakeListenerToken.getAndIncrement()
+    commitWakeListeners.add(Pair(token, listener))
     return token
   }
 
-  fun removeCommitListener(token: Int) {
-    commitListeners.removeAll { it.first == token }
-  }
-
-  private fun notifyCommitListeners(segmentId: String, segmentIndex: Int, record: SegmentRecord) {
-    for ((_, listener) in commitListeners) {
-      listener(segmentId, segmentIndex, record)
-    }
+  fun removeCommitWakeListener(token: Int) {
+    commitWakeListeners.removeAll { it.first == token }
   }
 
   fun segmentCount(): Int {
@@ -229,7 +180,7 @@ class LiveSegmentEntry(
 
   fun release() {
     SegmentBufferNative.nativeRelease(bufferId)
-    commitListeners.clear()
+    commitWakeListeners.clear()
   }
 
   fun toWritableMap(): WritableMap {

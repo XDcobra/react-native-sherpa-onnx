@@ -293,20 +293,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     )
   private var inputDevicesListenerRemove: (() -> Unit)? = null
   @Volatile private var micToLiveSink: com.sherpaonnx.audio.pipeline.MicToLiveBufferSink? = null
-  private fun emitLiveTextSegment(
-    liveBufferId: String,
-    segment: com.sherpaonnx.text.pipeline.TextSegment,
-    totalSegments: Int,
-  ) {
-    com.sherpaonnx.events.LiveEvents.emitTextSegmentAppended(
-      reactApplicationContext,
-      liveBufferId,
-      segment,
-      totalSegments,
-      onMainThread = true,
-    )
-  }
-
   private fun normalizeInputDeviceKind(type: Int): String =
     com.sherpaonnx.audio.session.AudioInputKinds.kindOf(type)
 
@@ -4152,14 +4138,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         spoolingTemporary = spoolingTemporary,
         spoolingThresholdBytes = spoolingThresholdBytes,
       )
-      // Match iOS: native commitSegment (STT/SLID/workers) must notify JS.
-      entry.addCommitListener { segment ->
-        emitLiveTextSegment(
-          liveBufferId = entry.bufferId,
-          segment = segment,
-          totalSegments = entry.segmentCount,
-        )
-      }
       promise.resolve(entry.toWritableMap())
     } catch (e: com.sherpaonnx.text.pipeline.TextPipelineException) {
       promise.reject(e.code, e.message, e)
@@ -4171,13 +4149,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun createLiveTextBufferFromOffline(offlineBufferId: String, promise: Promise) {
     try {
       val entry = com.sherpaonnx.text.pipeline.TextPipelineRegistry.createLiveFromOffline(offlineBufferId)
-      entry.addCommitListener { segment ->
-        emitLiveTextSegment(
-          liveBufferId = entry.bufferId,
-          segment = segment,
-          totalSegments = entry.segmentCount,
-        )
-      }
       promise.resolve(entry.toWritableMap())
     } catch (e: com.sherpaonnx.text.pipeline.TextPipelineException) {
       promise.reject(e.code, e.message, e)

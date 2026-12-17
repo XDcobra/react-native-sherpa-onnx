@@ -77,8 +77,6 @@ object SegmentPipelineRegistry {
         spoolPath = effectivePath,
         spoolTemporary = temporary,
         spoolThresholdBytes = spoolingThresholdBytes ?: 0L,
-        emitSegmentAppendedEvents = emitSegmentAppendedEvents,
-        segmentEventMinIntervalMs = segmentEventMinIntervalMs,
       )
     liveMap[id] = entry
     return entry

@@ -43,15 +43,19 @@ void seg_live_release_cursor(const std::string &liveBufferId, int cursorId);
  */
 int seg_live_input_state(const std::string &liveBufferId);
 
+struct SegAppendAnnotation {
+  std::string reason;
+  std::string source;
+  int64_t createdAtMs;
+};
+
 bool seg_live_append_segment(const std::string &liveBufferId, const std::string &kind,
                              const std::string &sourceAudioBufferId, int startSample, int endSample,
                              int sampleRate, int64_t durationUs, bool hasConfidence, double confidence,
                              const std::string &payloadJson, std::string *segmentId,
-                             int *segmentIndex, std::string *error, bool emitAppended = true);
-
-/** Emit pipelineLiveSegmentAppended for a segment already stored on the live buffer. */
-void seg_live_emit_appended(const std::string &liveBufferId, const std::string &segmentId,
-                            int segmentIndex);
+                             int *segmentIndex, std::string *error,
+                             const SegAppendAnnotation *annotation = nullptr,
+                             bool forceEmitAppended = false);
 
 bool seg_create_empty_offline(const std::string &sourceAudioBufferIdOrEmpty, std::string *bufferIdOut,
                               std::string *error = nullptr);

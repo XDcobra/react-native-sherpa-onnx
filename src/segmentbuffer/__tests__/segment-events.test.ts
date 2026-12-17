@@ -45,6 +45,7 @@ import {
   createEmptyLiveSegmentBuffer,
   readLiveSegment,
   subscribeLiveSegmentBufferEvents,
+  releasePipelineSegmentBuffer,
 } from '../index';
 
 describe('segmentbuffer appended event wiring', () => {
@@ -121,28 +122,42 @@ describe('segmentbuffer appended event wiring', () => {
     ref.unsubscribeEvents();
   });
 
-  it('dedupes repeated segmentIndex notifies', async () => {
-    const onSegmentAppended = jest.fn();
-    const ref = await createEmptyLiveSegmentBuffer({ onSegmentAppended });
+  it.each([true, false])(
+    'dedupes repeated segmentIndex with __DEV__ = %s',
+    async (dev) => {
+      const onSegmentAppended = jest.fn();
+      const ref = await createEmptyLiveSegmentBuffer({ onSegmentAppended });
 
-    const payload = {
-      segmentBufferId: liveBufferId,
-      segmentId: 'seg_0',
-      kind: 'speech',
-      segmentIndex: 1,
-      totalSegments: 2,
-      sourceAudioBufferId: 'live_audio_1',
-      startSample: 0,
-      endSample: 100,
-      sampleRate: 16000,
-      durationUs: 10_000,
-    };
-    emitEvent('pipelineLiveSegmentAppended', payload);
-    emitEvent('pipelineLiveSegmentAppended', payload);
-
-    expect(onSegmentAppended).toHaveBeenCalledTimes(1);
-    ref.unsubscribeEvents();
-  });
+      const payload = {
+        segmentBufferId: liveBufferId,
+        segmentId: 'seg_0',
+        kind: 'speech',
+        segmentIndex: 1,
+        totalSegments: 2,
+        sourceAudioBufferId: 'live_audio_1',
+        startSample: 0,
+        endSample: 100,
+        sampleRate: 16000,
+        durationUs: 10_000,
+      };
+      const flag = jest.replaceProperty(
+        globalThis as typeof globalThis & { __DEV__: boolean },
+        '__DEV__',
+        dev
+      );
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        emitEvent('pipelineLiveSegmentAppended', payload);
+        emitEvent('pipelineLiveSegmentAppended', payload);
+        expect(onSegmentAppended).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledTimes(dev ? 1 : 0);
+      } finally {
+        warn.mockRestore();
+        flag.restore();
+        await releasePipelineSegmentBuffer(ref.bufferId);
+      }
+    }
+  );
 
   it('readLiveSegment pulls via getLiveSegmentBufferSegments', async () => {
     const meta = await readLiveSegment({

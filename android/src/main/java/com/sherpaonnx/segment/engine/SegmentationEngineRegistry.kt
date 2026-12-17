@@ -2,7 +2,6 @@ package com.sherpaonnx.segment.engine
 
 import com.facebook.react.bridge.Promise
 import com.sherpaonnx.errors.ProviderErrors
-import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
 data class SegmentAnnotationSnapshot(
@@ -23,9 +22,6 @@ private class SegmentationEngineException(
 ) : RuntimeException(message)
 
 object SegmentationEngineRegistry {
-  private val segmentAnnotationBySegmentId =
-    ConcurrentHashMap<String, SegmentAnnotationSnapshot>()
-
   private fun policyJson(rawPolicy: Map<String, Any?>): String {
     return try {
       JSONObject(rawPolicy).toString()
@@ -86,26 +82,6 @@ object SegmentationEngineRegistry {
 
   fun releaseAll() {
     SegmentationEngineNative.nativeReleaseAll()
-    segmentAnnotationBySegmentId.clear()
-  }
-
-  fun recordSegmentAnnotation(
-    segmentId: String,
-    annotation: SegmentAnnotationSnapshot,
-  ) {
-    SegmentationEngineNative.nativeRecordAnnotation(
-      segmentId,
-      annotation.reason,
-      annotation.source,
-      annotation.createdAtMs,
-      annotation.segmentIndex,
-    )
-    // Keep a thin mirror for consumeSegmentAnnotation callers.
-    segmentAnnotationBySegmentId[segmentId] = annotation
-  }
-
-  fun consumeSegmentAnnotation(segmentId: String): SegmentAnnotationSnapshot? {
-    return segmentAnnotationBySegmentId.remove(segmentId) ?: peekSegmentAnnotation(segmentId)
   }
 
   fun peekSegmentAnnotation(segmentId: String): SegmentAnnotationSnapshot? {
@@ -121,7 +97,7 @@ object SegmentationEngineRegistry {
         )
       }
     }
-    return segmentAnnotationBySegmentId[segmentId]
+    return null
   }
 
   fun segmentOfflineBuffer(

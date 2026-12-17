@@ -4,16 +4,12 @@
  */
 #include "../../common/SoJson.h"
 #include "../../common/SoJsonEscape.h"
-#include <android/log.h>
-#include "jni/jni_scoped_env.h"
 #include "jni/jni_result.h"
 #include "jni/jni_utf8.h"
 #include <jni.h>
 #include "CodedSplit.h"
 
-#include "LiveSegmentAppendedJsValue.h"
 #include "SegEngineResultJsValue.h"
-#include "SegmentRegistry.h"
 
 #include <cctype>
 #include <cmath>
@@ -23,13 +19,7 @@
 #include <utility>
 #include <vector>
 
-#define SEG_ENGINE_JNI_TAG "SherpaOnnx:segengine"
-
 namespace {
-
-JavaVM *g_vm = nullptr;
-jclass g_bridge_class = nullptr;
-jmethodID g_emit_from_native = nullptr;
 
 jstring utf8ToJstring(JNIEnv *env, const std::string &s) { return sherpaonnx::NewJStringUtf8(env, s); }
 
@@ -150,59 +140,6 @@ bool isVadInitFailure(const std::string &code, const std::string &report) {
   return code == "VAD_OUT_OF_MEMORY" || code == "SEGMENTATION_POLICY_MODEL_UNAVAILABLE";
 }
 
-bool ensureBridge(JNIEnv *env) {
-  if (g_emit_from_native && g_bridge_class) return true;
-  if (!g_vm) {
-    env->GetJavaVM(&g_vm);
-  }
-  jclass local = env->FindClass("com/sherpaonnx/segment/pipeline/SegmentBufferEventBridge");
-  if (!local) {
-    if (env->ExceptionCheck()) env->ExceptionClear();
-    __android_log_print(ANDROID_LOG_ERROR, SEG_ENGINE_JNI_TAG,
-                        "FindClass SegmentBufferEventBridge failed");
-    return false;
-  }
-  g_bridge_class = static_cast<jclass>(env->NewGlobalRef(local));
-  env->DeleteLocalRef(local);
-  if (!g_bridge_class) return false;
-  g_emit_from_native = env->GetStaticMethodID(
-      g_bridge_class, "emitFromNative",
-      "(Ljava/util/HashMap;)V");
-  if (!g_emit_from_native) {
-    if (env->ExceptionCheck()) env->ExceptionClear();
-    __android_log_print(ANDROID_LOG_ERROR, SEG_ENGINE_JNI_TAG, "GetStaticMethodID emitFromNative failed");
-    return false;
-  }
-  return true;
-}
-
-// A committed segment of the segmentation engine: the shared builder decides the JS payload, the
-// bridge delivers it (SegmentBufferEventBridge.emitFromNative -> the module's emitter).
-void emitAppended(const std::string &bufferId, const SegRecord &rec, int segmentIndex,
-                  int totalSegments) {
-  sherpaonnx::ScopedJniEnv scoped(g_vm);
-  JNIEnv *env = scoped.env();
-  if (!env) return;
-  if (!ensureBridge(env)) return;
-  const so::Value payload = sherpaonnx::events::BuildLiveSegmentAppendedValue(
-      bufferId, rec, segmentIndex, totalSegments, sherpaonnx::events::PeekLiveSegmentAnnotation(rec.id),
-      sherpaonnx::events::LiveEventNowMs());
-  jobject jpayload = sherpaonnx::SoValueToJObject(env, payload);
-  if (!jpayload) return;
-  env->CallStaticVoidMethod(g_bridge_class, g_emit_from_native, jpayload);
-  if (env->ExceptionCheck()) {
-    env->ExceptionDescribe();
-    env->ExceptionClear();
-  }
-  env->DeleteLocalRef(jpayload);
-}
-
-void installSpeechEmitter(const std::string &segmentBufferId) {
-  if (segmentBufferId.empty()) return;
-  auto entry = seg_get_live_entry(segmentBufferId);
-  if (!entry) return;
-  entry->segmentAppendedEmitter = emitAppended;
-}
 
 }  // namespace
 
@@ -214,8 +151,6 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeAttach(JNIEnv 
                                                                         jstring domain,
                                                                         jstring policyJson) {
   return sherpaonnx::JniResult(env, "Attach segmentation engine", [&] {
-    env->GetJavaVM(&g_vm);
-    ensureBridge(env);
     SegEnginePolicy policy;
     std::string policyError;
     if (!policyFromJson(sherpaonnx::JStringToUtf8(env, policyJson), &policy, &policyError)) {
@@ -231,7 +166,6 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeAttach(JNIEnv 
                                          error.empty() ? "attach failed" : error,
                                          isVadInitFailure(code, report), report);
     }
-    installSpeechEmitter(info.segmentBufferId);
     auto out = BuildSegEngineInfoJsValue(info);
     out.Set("ok", so::Value::Bool(true));
     return out;
@@ -328,15 +262,6 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativePeekAnnotation
   j += ",\"segmentIndex\":" + std::to_string(segmentIndex);
   j += "}";
   return utf8ToJstring(env, j);
-}
-
-JNIEXPORT void JNICALL
-Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeRecordAnnotation(
-    JNIEnv *env, jclass, jstring segmentId, jstring reason, jstring source, jlong createdAtMs,
-    jint segmentIndex) {
-  seg_engine_record_annotation(sherpaonnx::JStringToUtf8(env, segmentId), sherpaonnx::JStringToUtf8(env, reason),
-                               sherpaonnx::JStringToUtf8(env, source), static_cast<int64_t>(createdAtMs),
-                               static_cast<int>(segmentIndex));
 }
 
 JNIEXPORT void JNICALL

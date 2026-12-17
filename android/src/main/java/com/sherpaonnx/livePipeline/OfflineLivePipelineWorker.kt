@@ -9,7 +9,6 @@ import com.sherpaonnx.audio.pipeline.StreamingPipelineWorker
 import com.sherpaonnx.segment.engine.SegmentationEngineRegistry
 import com.sherpaonnx.segment.pipeline.LiveSegmentEntry
 import com.sherpaonnx.text.pipeline.LiveTextEntry
-import com.sherpaonnx.text.pipeline.TextSegment
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -551,14 +550,14 @@ internal abstract class OfflineLivePipelineWorker(
 
   private fun attachCommitListeners() {
     audioInput?.let { input ->
-      val token = input.liveSegmentEntry.addCommitListener { _, _, _ ->
+      val token = input.liveSegmentEntry.addCommitWakeListener {
         workerThreadLock.withLock { dataAvailable.signalAll() }
       }
       audioCommitListenerToken = token
     }
 
     textInput?.let { input ->
-      val token = input.liveTextEntry.addCommitListener { _: TextSegment ->
+      val token = input.liveTextEntry.addCommitWakeListener {
         workerThreadLock.withLock { dataAvailable.signalAll() }
       }
       textCommitListenerToken = token
@@ -568,14 +567,14 @@ internal abstract class OfflineLivePipelineWorker(
   private fun detachCommitListeners() {
     audioInput?.let { input ->
       audioCommitListenerToken?.let { token ->
-        input.liveSegmentEntry.removeCommitListener(token)
+        input.liveSegmentEntry.removeCommitWakeListener(token)
       }
       audioCommitListenerToken = null
     }
 
     textInput?.let { input ->
       textCommitListenerToken?.let { token ->
-        input.liveTextEntry.removeCommitListener(token)
+        input.liveTextEntry.removeCommitWakeListener(token)
       }
       textCommitListenerToken = null
     }

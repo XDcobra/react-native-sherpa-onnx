@@ -8,26 +8,6 @@ package com.sherpaonnx.segment.pipeline
 internal object SegmentBufferNative {
   @JvmStatic external fun nativeInit(cacheDir: String)
 
-  /**
-   * The JS payload of `pipelineLiveSegmentAppended` for a committed segment (a plain map, built by
-   * the shared C++ builder; null when it cannot be built).
-   */
-  @JvmStatic
-  external fun nativeBuildAppendedPayload(
-    segmentBufferId: String,
-    segmentId: String,
-    kind: String,
-    segmentIndex: Int,
-    totalSegments: Int,
-    sourceAudioBufferId: String,
-    startSample: Int,
-    endSample: Int,
-    sampleRate: Int,
-    durationUs: Long,
-    hasConfidence: Boolean,
-    confidence: Double,
-  ): java.util.HashMap<String, Any?>?
-
   @JvmStatic external fun nativeCreateEmptyOffline(sourceAudioBufferId: String?): String?
 
   @JvmStatic
@@ -54,6 +34,10 @@ internal object SegmentBufferNative {
     hasConfidence: Boolean,
     confidence: Double,
     payloadJson: String?,
+    annotationReason: String?,
+    annotationSource: String?,
+    annotationCreatedAtMs: Long,
+    forceEmitAppendedEvent: Boolean,
     outIds: Array<String?>,
   )
 

@@ -47,10 +47,14 @@ Live segment buffers collect **time-range events** (VAD, future streaming alignm
 
 ## Committed segments: `onSegmentAppended` (notify + pull)
 
-Each time a worker (or `appendLiveSegment`) **commits** a segment, the live segment buffer emits **`onSegmentAppended`** with a notify-only [`LiveSegmentBufferSegmentAppendedEvent`](../src/segmentbuffer/types.ts):
+When a worker or `appendLiveSegment` **commits** a segment and emits an event, **`onSegmentAppended`** receives a notify-only [`LiveSegmentBufferSegmentAppendedEvent`](../src/segmentbuffer/types.ts):
 
 - `segmentBufferId`, `segmentIndex`, `totalSegments`, `kind`, `segmentId`
 - `sourceAudioBufferId`, `startSample`, `endSample`, `sampleRate`, `durationUs`, optional `confidence`
+
+`segmentIndex` strictly increases per live segment buffer. Events arrive in commit order even when several writers share a buffer. `totalSegments` is the number of segments retained immediately after that commit. Throttled notifications can leave gaps in the delivered indices. Event timing and source fields reflect the stored segment.
+
+A listener must not block waiting for another event from the same buffer. A slow listener delays delivery and queues later events.
 
 Pull `SegmentMeta` (including `payload`) with **`readLiveSegment(event)`** or `getLiveSegmentBufferSegments(segmentBufferId, segmentIndex, 1)`.
 

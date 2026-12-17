@@ -21,6 +21,7 @@
 #include <vector>
 #include <zlib.h>
 
+#include "../common/LiveCommitQueue.h"
 #include "TxtUtf16.h"
 
 // Segmentation / partial-event hooks (weak stubs on Android host tests).
@@ -72,6 +73,10 @@ struct TextSegment {
 	int segmentIndex;
 	std::string metaJson;
 };
+
+struct TxtLiveEntry;
+void txt_emit_pipeline_live_text_segment(TxtLiveEntry &entry, const TextSegment &segment,
+                                         int utf16Length, int totalSegments);
 
 /**
  * Lock order (outermost first). Take locks only in this order and never hold a later one while
@@ -134,6 +139,12 @@ struct TxtLiveEntry {
 
 	std::deque<TextSegment> segments;
 	std::mutex segmentMutex;
+	struct Commit {
+		TextSegment segment;
+		int utf16Length;
+		int totalSegments;
+	};
+	sherpaonnx::LiveCommitQueue<Commit> commitQueue;
 	int64_t evictedCount = 0;
 
 	SpoolingMode spoolingMode = SPOOL_ON;
@@ -226,7 +237,7 @@ struct TxtLiveEntry {
 
 	struct NativeCommitListener {
 		int token;
-		std::function<void(const TextSegment &)> callback;
+		std::function<void(const TextSegment &, int totalSegments)> callback;
 	};
 	std::vector<NativeAppendListener> appendListeners;
 	std::vector<NativeCommitListener> commitListeners;
@@ -260,7 +271,7 @@ struct TxtLiveEntry {
 		for (auto &cb : callbacks) cb();
 	}
 
-	int addCommitListener(std::function<void(const TextSegment &)> listener) {
+	int addCommitListener(std::function<void(const TextSegment &, int totalSegments)> listener) {
 		int token = nextCommitListenerToken.fetch_add(1);
 		std::lock_guard<std::mutex> lock(commitListenerMutex);
 		commitListeners.push_back({token, std::move(listener)});
@@ -275,14 +286,16 @@ struct TxtLiveEntry {
 			commitListeners.end());
 	}
 
-	void notifyCommitListeners(const TextSegment &segment) {
-		std::vector<std::function<void(const TextSegment &)>> callbacks;
+	void notifyCommitListeners(const TextSegment &segment, int totalSegments) {
+		std::vector<std::function<void(const TextSegment &, int)>> callbacks;
 		{
 			std::lock_guard<std::mutex> lock(commitListenerMutex);
 			callbacks.reserve(commitListeners.size());
 			for (auto &l : commitListeners) callbacks.push_back(l.callback);
 		}
-		for (auto &cb : callbacks) cb(segment);
+		for (auto &cb : callbacks) {
+			commitQueue.invokeObserver([&] { cb(segment, totalSegments); });
+		}
 	}
 
 	static std::string spoolingModeRaw(SpoolingMode mode) {
@@ -760,12 +773,18 @@ struct TxtLiveEntry {
 					  const std::string &metaJsonArg = {},
 					  int64_t startTimeUs = -1) {
 		int committedSegmentIndex = -1;
-		TextSegment committedSegment;
-		bool hasCommittedSegment = false;
+		decltype(commitQueue)::Ticket notification;
+		const auto notify = [this](const Commit &commit) {
+			commitQueue.invokeObserver([&] {
+				txt_emit_pipeline_live_text_segment(*this, commit.segment, commit.utf16Length,
+				                                    commit.totalSegments);
+			});
+			notifyCommitListeners(commit.segment, commit.totalSegments);
+		};
 		std::string spoolSnap;
 		bool doSpool = false;
-		{
-			std::lock_guard<std::mutex> stateLock(stateMutex);
+		try {
+			std::unique_lock<std::mutex> stateLock(stateMutex);
 			throwIfUnregisteredLocked();
 			if (state == FINISHED) {
 				throw makeCodedError("TEXT_ALREADY_FINALIZED", "Live text buffer is finalized: " + bufferId);
@@ -781,12 +800,14 @@ struct TxtLiveEntry {
 				seg.segmentIndex = (int)(evictedCount + (int64_t)segments.size());
 				seg.metaJson = metaJsonArg;
 				committedSegmentIndex = seg.segmentIndex;
-				// Push first, then one copy for notify.
+				// Prepare one copy for notify before publishing to the window.
 				// Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (C12).
+				const int charLen = txt_utf16_length(text);
+				const int appendedSize = static_cast<int>(segments.size() + 1);
+				const bool evicts = appendedSize > maxSegments;
+				commitQueue.reserve(notification, {seg, charLen, appendedSize - evicts});
 				segments.push_back(std::move(seg));
-				committedSegment = segments.back();
-				hasCommittedSegment = true;
-				if ((int)segments.size() > maxSegments) {
+				if (evicts) {
 					segments.pop_front();
 					evictedCount++;
 					std::lock_guard<std::mutex> cLock(cursorMutex);
@@ -796,7 +817,6 @@ struct TxtLiveEntry {
 						else pair.second->readPos.store(0);
 					}
 				}
-				int charLen = txt_utf16_length(text);
 				totalCharsWritten += charLen;
 				// A commit advances the revision even when it leaves the window unchanged.
 				partialSource = "unknown";
@@ -818,14 +838,16 @@ struct TxtLiveEntry {
 					doSpool = true;
 				}
 			}
+			stateLock.unlock();
+			if (doSpool) {
+				maybeWriteSnapshotToSpool(spoolSnap, true);
+			}
+			notifyAppendListeners();
+		} catch (...) {
+			commitQueue.complete(segmentMutex, notification, false, notify);
+			throw;
 		}
-		if (doSpool) {
-			maybeWriteSnapshotToSpool(spoolSnap, true);
-		}
-		notifyAppendListeners();
-		if (hasCommittedSegment) {
-			notifyCommitListeners(committedSegment);
-		}
+		commitQueue.complete(segmentMutex, notification, true, notify);
 		// A standalone commit advances revision even without a subsequent write.
 		// Publish that final window as well, or JS could retain the pre-commit prefix.
 		dispatchLatestPartial();

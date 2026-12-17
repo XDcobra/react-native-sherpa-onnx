@@ -191,6 +191,11 @@ function dispatchLiveTextSegmentNotify(
     typeof lastSegmentIndex === 'number' &&
     event.segmentIndex <= lastSegmentIndex
   ) {
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      console.warn(
+        `[textbuffer] Dropped segment index ${event.segmentIndex} for ${event.liveBufferId} after ${lastSegmentIndex}`
+      );
+    }
     return;
   }
   textLastSegmentIndexByBuffer.set(event.liveBufferId, event.segmentIndex);
@@ -1041,24 +1046,14 @@ export async function appendLiveTextSegment(
 ): Promise<{ segmentIndex: number }> {
   const id = resolveLiveTextBufferId(liveBufferId);
   const sanitizedMeta = sanitizeJsonMeta(meta);
-  const out = await getNative().appendLiveTextSegment(
+  // The native commit event is ordered with pipeline commits on the same buffer.
+  return getNative().appendLiveTextSegment(
     id,
     text,
     tokens,
     timestampsUs,
     sanitizedMeta
   );
-
-  // Local notify for JS-side append when native may also emit — dedupe by index.
-  dispatchLiveTextSegmentNotify({
-    liveBufferId: id,
-    segmentIndex: out.segmentIndex,
-    totalSegments: out.segmentIndex + 1,
-    utf16Length: text.length,
-    source: 'append',
-  });
-
-  return out;
 }
 
 /**

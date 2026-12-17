@@ -117,6 +117,10 @@ Each time the native worker (or `appendLiveTextSegment`) **commits** a new trans
 - `segmentIndex` / `totalSegments` / `utf16Length` / `source` — enough to know *what* changed  
 - Pull body/meta with **`readLiveTextSegment(event)`** or `getLiveTextBufferSegments(..., { includeMeta: true })`
 
+`segmentIndex` strictly increases per live text buffer. Events arrive in commit order even when several writers share a buffer. `totalSegments` is the number of segments retained immediately after that commit. For `appendLiveTextSegment`, the callback may run before or after the append promise resolves.
+
+A listener must not block waiting for another event from the same buffer. A slow listener delays delivery and queues later events.
+
 `meta` on pulled `LiveTextSegment` is a **Fabric-safe JSON tree** (`Record<string, JsonValue>`): scalars, nested objects, and arrays. Soft limits (values beyond these are dropped, not thrown): depth ≤ **4**, array length ≤ **64**, object keys per level ≤ **64**. Non-JSON values are stripped. Public views also remove reserved `__segment*` keys. TTS `meta.extra` remains string-valued only.
 
 This is the right hook when you want **“new subtitle line”** semantics instead of high-frequency **`onPartial`** updates. It complements (does not replace) **`onPartial`** for streaming STT.

@@ -639,19 +639,13 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
   std::string segmentId;
   int segmentIndex = 0;
   std::string err;
+  const SegAppendAnnotation annotation{reason, "segmentation_engine", seg_now_ms()};
   const bool ok = seg_live_append_segment(
       engine->segmentBufferId, "speech", engine->attachedBufferId,
       static_cast<int>(engine->segmentStartSample), static_cast<int>(endSampleExclusive),
       live->sampleRate, durationUs, false, 0.0, payloadJson, &segmentId, &segmentIndex, &err,
-      false);
+      &annotation);
   if (!ok) return false;
-
-  {
-    std::lock_guard<std::mutex> annLock(g_seg_engine_mutex);
-    g_seg_engine_annotation_by_segment[segmentId] = SegEngineAnnotation{
-        reason, "segmentation_engine", seg_now_ms(), segmentIndex};
-  }
-  seg_live_emit_appended(engine->segmentBufferId, segmentId, segmentIndex);
   engine->totalSegmentsCommitted += 1;
   engine->lastSegmentId = segmentId;
   engine->segmentStartSample = endSampleExclusive;
@@ -677,18 +671,12 @@ std::string seg_status_message(const sherpaonnx::speaker_embedding::Status &stat
   std::string segmentId;
   int segmentIndex = 0;
   std::string err;
+  const SegAppendAnnotation annotation{reason, "segmentation_engine", seg_now_ms()};
   const bool ok = seg_live_append_segment(
       engine->segmentBufferId, "speech", engine->attachedBufferId, static_cast<int>(startSample),
       static_cast<int>(endSampleExclusive), live->sampleRate, durationUs, false, 0.0, payloadJson,
-      &segmentId, &segmentIndex, &err, false);
+      &segmentId, &segmentIndex, &err, &annotation);
   if (!ok) return false;
-
-  {
-    std::lock_guard<std::mutex> annLock(g_seg_engine_mutex);
-    g_seg_engine_annotation_by_segment[segmentId] = SegEngineAnnotation{
-        reason, "segmentation_engine", seg_now_ms(), segmentIndex};
-  }
-  seg_live_emit_appended(engine->segmentBufferId, segmentId, segmentIndex);
   engine->totalSegmentsCommitted += 1;
   engine->lastSegmentId = segmentId;
   seg_engine_log("commit vad id=%s reason=%s start=%lld end=%lld", segmentId.c_str(),

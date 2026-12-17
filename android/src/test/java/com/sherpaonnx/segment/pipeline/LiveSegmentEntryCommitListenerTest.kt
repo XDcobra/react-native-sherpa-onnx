@@ -3,6 +3,7 @@ package com.sherpaonnx.segment.pipeline
 import com.sherpaonnx.common.SpoolingMode
 import com.sherpaonnx.NativeLibrarySupport
 import java.util.concurrent.atomic.AtomicInteger
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -10,52 +11,27 @@ import org.junit.Test
 
 class LiveSegmentEntryCommitListenerTest {
 
+  private lateinit var entry: LiveSegmentEntry
+
   @Before
-  fun requireNative() = NativeLibrarySupport.assumeNativeLibrary()
-
-  private fun newEntry(): LiveSegmentEntry = LiveSegmentEntry(
-    bufferId = "seg_live_test",
-    sourceAudioBufferId = "audio_live_test",
-    maxSegments = 32,
-    spoolingMode = SpoolingMode.OFF,
-  )
-
-  @Test
-  fun addCommitListener_firesOnAppend() {
-    val entry = newEntry()
-    val callbacks = AtomicInteger(0)
-    var observedId = ""
-    var observedIndex = -1
-
-    entry.addCommitListener { segmentId, segmentIndex, record ->
-      callbacks.incrementAndGet()
-      observedId = segmentId
-      observedIndex = segmentIndex
-      assertEquals("speech", record.kind)
-    }
-
-    val (segmentId, segmentIndex) = entry.appendSegment(
-      kind = "speech",
-      sourceAudioBufferId = "audio_live_test",
-      startSample = 0,
-      endSample = 1600,
-      sampleRate = 16000,
-      durationUs = 100_000L,
-      confidence = null,
-      payloadJson = """{"source":"manual"}""",
+  fun createEntry() {
+    NativeLibrarySupport.assumeNativeLibrary()
+    val id = requireNotNull(
+      SegmentBufferNative.nativeCreateLive("audio_live_test", 32, "off", null, true, 0, false, 0)
     )
+    entry = LiveSegmentEntry(bufferId = id, spoolingMode = SpoolingMode.OFF)
+  }
 
-    assertEquals(1, callbacks.get())
-    assertEquals(segmentId, observedId)
-    assertEquals(segmentIndex, observedIndex)
+  @After
+  fun releaseEntry() {
+    if (::entry.isInitialized) entry.release()
   }
 
   @Test
-  fun removeCommitListener_stopsCallbacks() {
-    val entry = newEntry()
+  fun commitWakeFiresAfterPublication() {
     val callbacks = AtomicInteger(0)
-
-    val token = entry.addCommitListener { _, _, _ ->
+    entry.addCommitWakeListener {
+      assertEquals(1, entry.segmentCount())
       callbacks.incrementAndGet()
     }
 
@@ -69,7 +45,54 @@ class LiveSegmentEntryCommitListenerTest {
       confidence = null,
       payloadJson = """{"source":"manual"}""",
     )
-    entry.removeCommitListener(token)
+
+    assertEquals(1, callbacks.get())
+  }
+
+  @Test
+  fun forcedEventUsesTheNativeCommitPath() {
+    SegmentBufferNative.nativeInit(requireNotNull(System.getProperty("java.io.tmpdir")))
+    val previous = SegmentBufferEventBridge.emitSegmentAppended
+    var event: Map<String, Any?>? = null
+    SegmentBufferEventBridge.emitSegmentAppended = { event = it }
+    try {
+      val (id, index) = entry.appendSegment(
+        kind = "alignment",
+        sourceAudioBufferId = "audio_live_test",
+        startSample = 0,
+        endSample = 1600,
+        sampleRate = 16000,
+        durationUs = 100_000L,
+        confidence = null,
+        payloadJson = null,
+        forceEmitAppendedEvent = true,
+      )
+      assertEquals(id, event?.get("segmentId"))
+      assertEquals(index, event?.get("segmentIndex"))
+    } finally {
+      SegmentBufferEventBridge.emitSegmentAppended = previous
+    }
+  }
+
+  @Test
+  fun removeCommitWakeListener_stopsCallbacks() {
+    val callbacks = AtomicInteger(0)
+
+    val token = entry.addCommitWakeListener {
+      callbacks.incrementAndGet()
+    }
+
+    entry.appendSegment(
+      kind = "speech",
+      sourceAudioBufferId = "audio_live_test",
+      startSample = 0,
+      endSample = 1600,
+      sampleRate = 16000,
+      durationUs = 100_000L,
+      confidence = null,
+      payloadJson = """{"source":"manual"}""",
+    )
+    entry.removeCommitWakeListener(token)
     entry.appendSegment(
       kind = "speech",
       sourceAudioBufferId = "audio_live_test",
@@ -86,10 +109,9 @@ class LiveSegmentEntryCommitListenerTest {
 
   @Test
   fun finalize_blocksFurtherCommits() {
-    val entry = newEntry()
     val callbacks = AtomicInteger(0)
 
-    entry.addCommitListener { _, _, _ ->
+    entry.addCommitWakeListener {
       callbacks.incrementAndGet()
     }
 
