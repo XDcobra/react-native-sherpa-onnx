@@ -352,7 +352,7 @@
   "peerDependencies": {
     "@dr.pogodin/react-native-fs": "*",
     "react": "*",
-    "react-native": ">=0.74.0"
+    "react-native": ">=0.81.0"
   },
   "workspaces": [
     "example"
