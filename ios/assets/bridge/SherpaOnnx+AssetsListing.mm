@@ -75,7 +75,9 @@
         }
       }
     } else {
-      NSURL *baseURL = [NSURL fileURLWithPath:basePath];
+      // Compare resolved paths: the enumerator reports /private/var/... for a /var/... base.
+      NSURL *baseURL = [[NSURL fileURLWithPath:basePath] URLByResolvingSymlinksInPath];
+      NSString *resolvedBase = baseURL.path;
       NSArray<NSURLResourceKey> *keys = @[ NSURLIsDirectoryKey ];
       NSDirectoryEnumerator *enumerator = [fileManager enumeratorAtURL:baseURL
                                             includingPropertiesForKeys:keys
@@ -92,15 +94,11 @@
           continue;
         }
 
-        NSString *fullPath = url.path;
-        NSString *relativePath = nil;
-        if ([fullPath hasPrefix:[basePath stringByAppendingString:@"/"]]) {
-          relativePath = [fullPath substringFromIndex:basePath.length + 1];
-        } else if ([fullPath isEqualToString:basePath]) {
-          continue;
-        } else {
+        NSString *fullPath = [url URLByResolvingSymlinksInPath].path;
+        if (![fullPath hasPrefix:[resolvedBase stringByAppendingString:@"/"]]) {
           continue;
         }
+        NSString *relativePath = [fullPath substringFromIndex:resolvedBase.length + 1];
 
         if (relativePath.length == 0 || [seen containsObject:relativePath]) {
           continue;
