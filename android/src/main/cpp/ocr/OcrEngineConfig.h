@@ -10,6 +10,7 @@
 #define SHERPA_ONNX_OCR_ENGINE_CONFIG_H
 
 #include "OcrTypes.h"
+#include "ort/ProviderAttemptInfo.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-model-path-fill.h"
 
@@ -45,6 +46,7 @@ struct OcrInitializeResult {
   std::string error;
   /** The attempt report of this init (ProviderLadderResult::ReportJson); "" before the attempt list. */
   std::string providerReport;
+  std::vector<ProviderAttemptInfo> providerAttempts;
 };
 
 /**

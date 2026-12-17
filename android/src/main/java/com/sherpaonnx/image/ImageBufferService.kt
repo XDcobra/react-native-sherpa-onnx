@@ -95,39 +95,7 @@ internal object ImageBufferService {
    * @return frame info map on success; map with errorCode/errorMessage on failure; null if JNI null.
    */
   fun ensureFrame(bufferId: String, frameIndex: Int): Map<String, Any>? {
-    val result = ImageBufferNative.nativeEnsureFrame(bufferId, frameIndex) ?: return null
-    val ok = result["ok"] as? Boolean ?: false
-    if (!ok) {
-      return mapOf(
-        "errorCode" to (result["errorCode"] as? String ?: "IMAGE_INTERNAL_ERROR"),
-        "errorMessage" to (result["errorMessage"] as? String ?: "ensure frame failed"),
-      )
-    }
-    val out = mutableMapOf<String, Any>(
-      "index" to ((result["index"] as? Number)?.toInt() ?: frameIndex),
-      "width" to ((result["width"] as? Number)?.toInt() ?: 0),
-      "height" to ((result["height"] as? Number)?.toInt() ?: 0),
-      "byteSize" to ((result["byteSize"] as? Number)?.toLong() ?: 0L),
-      "storageKind" to (result["storageKind"] as? String ?: "ram"),
-    )
-    (result["pageNumber"] as? Number)?.toInt()?.takeIf { it > 0 }?.let {
-      out["pageNumber"] = it
-    }
-    (result["dpi"] as? Number)?.toInt()?.takeIf { it > 0 }?.let {
-      out["dpi"] = it
-    }
-    (result["sectionIndex"] as? Number)?.toInt()?.takeIf { it >= 0 }?.let {
-      out["sectionIndex"] = it
-    }
-    (result["href"] as? String)?.takeIf { it.isNotEmpty() }?.let {
-      out["href"] = it
-    }
-    (result["sourceVideoBufferId"] as? String)?.takeIf { it.isNotEmpty() }?.let { id ->
-      out["sourceVideoBufferId"] = id
-      (result["sourcePtsUs"] as? Number)?.toLong()?.let { out["sourcePtsUs"] = it }
-      (result["sourceFrameIndex"] as? Number)?.toLong()?.let { out["sourceFrameIndex"] = it }
-    }
-    return out
+    return ImageBufferNative.nativeEnsureFrame(bufferId, frameIndex)
   }
 
   /**
@@ -138,6 +106,8 @@ internal object ImageBufferService {
     bufferId: String,
     frameIndex: Int,
     outPath: String,
+    resultKind: String,
+    resultPath: String,
     format: String,
     quality: Int,
     maxSide: Int,
@@ -147,6 +117,8 @@ internal object ImageBufferService {
       bufferId,
       frameIndex,
       outPath,
+      resultKind,
+      resultPath,
       format,
       quality,
       maxSide,

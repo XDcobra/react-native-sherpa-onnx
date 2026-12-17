@@ -97,7 +97,7 @@ OcrInitializeResult OcrEngine::Initialize(const OcrEngineConfig& config) {
     out.outOfMemory = sherpaonnx::IsOutOfMemory(e);
     return out;
   }
-  const ProviderLadderResult& ladder = loaded.ladder;
+  ProviderLadderResult& ladder = loaded.ladder;
   provider_report_ = ladder.ReportJson();
   out.providerReport = provider_report_;
   if (!ladder.ok) {
@@ -111,6 +111,7 @@ OcrInitializeResult OcrEngine::Initialize(const OcrEngineConfig& config) {
   backend_ = std::move(loaded.backend);
   execution_provider_ = ladder.execution_provider;
   out.executionProvider = execution_provider_;
+  out.providerAttempts = std::move(ladder.attempts);
   out.success = true;
   OCR_LOGI(
       "loaded family=%s provider=%s threads=%d maxSide=%d maxNew=%d maxPixels=%d "

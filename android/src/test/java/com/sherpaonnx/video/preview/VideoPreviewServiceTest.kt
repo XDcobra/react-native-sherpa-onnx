@@ -22,12 +22,12 @@ class VideoPreviewServiceTest {
     assertThrows(IllegalStateException::class.java) {
       VideoPreviewService.postSeek(requestId, promise) { error("post failed") }
     }
-    VideoPreviewService.onSeekSettled(requestId, "", 0, 0, "stale", "")
+    VideoPreviewService.onSeekSettled(requestId, hashMapOf("errorCode" to "stale"))
     assertEquals(emptyList<String>(), calls)
 
     VideoPreviewService.postSeek(requestId, promise) { emptyMap() }
-    VideoPreviewService.onSeekSettled(requestId, "", 0, 0, "cancelled", "")
-    VideoPreviewService.onSeekSettled(requestId, "", 0, 0, "cancelled", "")
+    VideoPreviewService.onSeekSettled(requestId, hashMapOf("errorCode" to "cancelled"))
+    VideoPreviewService.onSeekSettled(requestId, hashMapOf("errorCode" to "cancelled"))
     assertEquals(listOf("reject:cancelled"), calls)
   }
 }

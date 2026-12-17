@@ -114,6 +114,8 @@ internal object VideoBufferNative {
   external fun nativeExportVideo(
     bufferId: String,
     outPath: String,
+    resultKind: String,
+    resultPath: String,
     format: String,
     codec: String,
     bitrate: Int,
@@ -204,9 +206,9 @@ internal object VideoBufferNative {
     framing: DoubleArray?,
     canvasColor: String?,
     compositionJson: String?,
-  ): String
+  ): HashMap<String, Any>?
 
   external fun nativeSetDecodePolicy(bufferId: String, policy: String?)
 
-  external fun nativeProbeVideoFile(path: String): HashMap<String, Any>?
+  external fun nativeProbeVideoFile(path: String, durationOnly: Boolean): HashMap<String, Any>?
 }

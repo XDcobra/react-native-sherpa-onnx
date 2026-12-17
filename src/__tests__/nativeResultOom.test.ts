@@ -16,7 +16,7 @@ function sources(dir: string, ext: string) {
 }
 
 // Discover JNI users, including the small C++ adapters that wrap JniResult.
-// Segment and text buffer payloads go to live events, never to promises.
+// The segmentation engine JNI has promise results as well as live events.
 function resultCalls() {
   const names = new Set([
     'soValueMap',
@@ -36,7 +36,11 @@ function resultCalls() {
     'getCustomModelPathRequirementsNative',
   ]);
   for (const { file, text } of sources('cpp/jni', '.cpp')) {
-    if (/^(segmentbuffer|textbuffer)\//.test(file)) continue;
+    if (
+      /^(segmentbuffer|textbuffer)\//.test(file) &&
+      file !== 'segmentbuffer/sherpa-onnx-segengine-jni.cpp'
+    )
+      continue;
     for (const [, name, body] of text.matchAll(
       /Java_com_sherpaonnx_\w+_(native\w+)\(([\s\S]*?)\n}/g
     )) {
@@ -73,7 +77,7 @@ function handles(text: string, at: number, code: string) {
     if (start.index! >= at) continue;
     let pos = blockEnd(text, start.index! + start[0].length);
     if (pos <= at) continue;
-    const clause = /\s*catch\s*\(\w+:\s*(\w+)\)\s*\{/y;
+    const clause = /\s*catch\s*\(\w+:\s*(?:\w+\.)*(\w+)\)\s*\{/y;
     clause.lastIndex = pos;
     for (let m = clause.exec(text); m; m = clause.exec(text)) {
       const type = m[1]!;
@@ -110,6 +114,37 @@ const codes: Record<string, string> = {
   vad: 'VadErrorCodes.OUT_OF_MEMORY',
 };
 
+const mediaResultCodes: Record<string, string> = {
+  appendLiveImageFrameOnWorker: '"IMAGE_INTERNAL_ERROR"',
+  attachSegmentationEngine: '"SEGMENT_INTERNAL_ERROR"',
+  createEmptyLiveImageBuffer: '"IMAGE_INTERNAL_ERROR"',
+  createEmptyLiveVideoBuffer: '"VIDEO_INTERNAL_ERROR"',
+  createEmptyOfflineImageBuffer: '"IMAGE_INTERNAL_ERROR"',
+  createOfflineAudioBufferFromVideo: '"VIDEO_INTERNAL_ERROR"',
+  createOfflineImageBufferFromBase64: '"IMAGE_DECODE_FAILED"',
+  createOfflineImageBufferFromFilesOnWorker: '"IMAGE_DECODE_FAILED"',
+  createOfflineImageBufferFromVideo: '"VIDEO_INTERNAL_ERROR"',
+  createOfflineVideoBufferFromFileOnWorker: '"VIDEO_INTERNAL_ERROR"',
+  ensureOfflineImageBufferFrame: '"IMAGE_INTERNAL_ERROR"',
+  exportOfflineImageBufferFrame: '"IMAGE_ENCODE_FAILED"',
+  exportVideo: '"VIDEO_INTERNAL_ERROR"',
+  finalizeLiveImageBufferOnWorker: '"IMAGE_INVALID_STATE"',
+  finalizeLiveVideoBuffer: '"VIDEO_INTERNAL_ERROR"',
+  getExportOutputSize: '"VIDEO_INTERNAL_ERROR"',
+  getOfflineImageBufferFrameInfo: '"IMAGE_INTERNAL_ERROR"',
+  getOfflineImageBufferInfo: '"IMAGE_INTERNAL_ERROR"',
+  getSegmentationEngineInfo: '"SEGMENT_INTERNAL_ERROR"',
+  getVideoBufferInfo: '"VIDEO_INTERNAL_ERROR"',
+  ingestFileToLiveImageBufferOnWorker: '"IMAGE_INTERNAL_ERROR"',
+  ingestFileToLiveVideoBufferOnWorker: '"VIDEO_INTERNAL_ERROR"',
+  probeImageFileContainer: '"IMAGE_DECODE_FAILED"',
+  probeVideoFileNative: '"VIDEO_INTERNAL_ERROR"',
+  renderVideoFrame: '"VIDEO_INTERNAL_ERROR"',
+  renderVideoThumbnails: '"VIDEO_INTERNAL_ERROR"',
+  segmentOfflineBuffer: '"SEGMENT_INTERNAL_ERROR"',
+  startLiveVideoAudioTap: '"VIDEO_INTERNAL_ERROR"',
+};
+
 // Non-promise adapters. Their callers own the rejection, either in a facade,
 // a streaming runLoop or the shared processDrained. System TTS has no RN promise.
 const adapters = new Set([
@@ -136,6 +171,26 @@ const adapters = new Set([
   'SttPipelineWorker.readResult',
   'KwsStreamingPipelineWorker.readResult',
   'TtsOfflineLivePipelineWorker.onSegmentCommitted',
+  'ImageBufferService.createEmpty',
+  'ImageBufferService.getInfo',
+  'ImageBufferService.appendLive',
+  'ImageBufferService.getFrameInfo',
+  'ImageBufferService.ensureFrame',
+  'ImageBufferService.exportFrameToPath',
+  'VideoBufferService.getInfo',
+  'VideoBufferService.startLiveAudioTap',
+  'VideoBufferService.createImageFromVideo',
+  'VideoBufferService.extractAudioFromVideo',
+  'VideoBufferService.exportVideo',
+  'VideoBufferService.probeVideoFile',
+  'PyannoteSegmentationRuntime.process',
+  'PyannoteSegmentationRuntime.create',
+  'SegmentationEngineRegistry.attachEngine',
+  'SegmentationEngineRegistry.getEngineInfo',
+  'SegmentationEngineRegistry.segmentOfflineBuffer',
+  'VideoPreviewService.create',
+  'VideoPreviewService.setComposition',
+  'VideoPreviewService.snapshotFromRaw',
 ]);
 
 // These JNI calls are synchronous. Each private helper closes the source in
@@ -209,17 +264,26 @@ it('maps both allocation failures before generic catches at native result bounda
       expect(text).toMatch(/is PipelineFailureException -> \w+\.code/);
     }
     // Ignore class-level callback wiring. Check invocation in the injected service.
-    for (const part of text.split(/\bfun\s+(?=\w+\()/).slice(1)) {
+    // Inline progress callbacks and number readers belong to the surrounding
+    // promise method. Keep its try block in view when checking the native call.
+    const methods =
+      file === 'SherpaOnnxModule.kt'
+        ? /\bfun\s+(?!(?:num|onum|onProgress)\()(?=\w+\()/
+        : /\bfun\s+(?=\w+\()/;
+    for (const part of text.split(methods).slice(1)) {
       const body = part.split(/\n {2}private val /, 1)[0]!;
       const method = body.split('(', 1)[0]!;
       const key = file.split('/').pop()!.replace('.kt', '') + '.' + method;
       if (adapters.has(key)) continue;
       let code = expected;
+      if (key === 'VideoPreviewService.onSeekSettled')
+        code = '"VIDEO_PREVIEW_INVALID_STATE"';
       if (file === 'SherpaOnnxModule.kt') {
         // Blocking TTS returns null. Unified detection and QNN runtime
         // operations use their existing fallback codes.
         const feature = /^detect(\w+)Model$/.exec(method)?.[1]?.toLowerCase();
-        if (method === 'prepareQnnRuntime' || method === 'probeQnnRuntime')
+        if (mediaResultCodes[method]) code = mediaResultCodes[method];
+        else if (method === 'prepareQnnRuntime' || method === 'probeQnnRuntime')
           code = '"PROVIDER_QNN_RUNTIME_FAILED"';
         else if (method === 'detectTtsModelBlocking') code = 'null';
         else if (method === 'getCustomModelPathRequirements')
@@ -288,9 +352,12 @@ it('maps both allocation failures before generic catches at native result bounda
           module !== 'tts'
         )
           continue;
+        const forwardedResult =
+          forwardedCall &&
+          (site[1] === forwardedCall || site[1] === 'soValueMap');
         if (
           !code ||
-          (site[1] !== forwardedCall && !handles(expanded, site.index!, code))
+          (!forwardedResult && !handles(expanded, site.index!, code))
         )
           failures.push(key + ' ' + site[1]);
       }

@@ -3,7 +3,8 @@
 #import "../../fileio/FileIOSeekable.h"
 #include "TextRegistry.h"
 #import "PdfLazyIo.h"
-#import "../../document/bridge/SherpaDocStructureSummary.h"
+#include "pdf/PdfResultJsValue.h"
+#include "SoValueObjC.h"
 
 #include "ImageRegistry.h"
 #include "pdf/PdfFeatureGuard.h"
@@ -165,16 +166,7 @@ RCT_EXPORT_METHOD(extractPdfTextLayer : (NSDictionary *)source textOutBufferId :
                        body:@{@"done" : @1, @"total" : @1, @"phase" : @"done"}];
   }
 
-  NSMutableDictionary *out = [@{
-    @"pageCount" : @(result.page_count),
-    @"pagesWithText" : @(result.pages_with_text),
-    @"utf16Length" : @(txt_utf16_length(result.text)),
-    @"spatialSpanCount" : @((NSInteger)result.spans.size()),
-  } mutableCopy];
-  if (result.structure) {
-    out[@"structure"] = SherpaDocStructureSummary(*result.structure);
-  }
-  resolve(out);
+  resolve(SoValueToNSDictionary(sherpa_onnx::pdf::BuildPdfTextLayerJsValue(result)));
   } @catch (NSException *exception) {
     reject(@"PDF_OPEN_FAILED", exception.reason ?: @"Native operation failed", nil);
   } @catch (...) {
@@ -302,18 +294,8 @@ RCT_EXPORT_METHOD(rasterizePdfPages : (NSDictionary *)source options : (
       [self sendEventWithName:@"SherpaOnnxPdfProgress"
                          body:@{@"done" : @1, @"total" : @1, @"phase" : @"done"}];
     }
-    resolve(@{
-      @"bufferId" : bufferId,
-      @"kind" : @"offlineImageBuffer",
-      @"state" : [NSString
-          stringWithUTF8String:sherpa_onnx::image::BufferStateName(created.info.state)],
-      @"frameCount" : @(created.info.frameCount),
-      @"totalBytes" : @(created.info.totalBytes),
-      @"storageKind" : [NSString
-          stringWithUTF8String:sherpa_onnx::image::StorageKindName(
-                                   created.info.storageKind)],
-      @"pageCount" : @(page_count),
-    });
+    resolve(SoValueToNSDictionary(sherpa_onnx::pdf::BuildPdfRasterJsValue(
+        created.info, page_count)));
     return;
   }
 
@@ -355,18 +337,8 @@ RCT_EXPORT_METHOD(rasterizePdfPages : (NSDictionary *)source options : (
                        body:@{@"done" : @1, @"total" : @1, @"phase" : @"done"}];
   }
 
-  resolve(@{
-    @"bufferId" : [NSString stringWithUTF8String:created.info.bufferId.c_str()],
-    @"kind" : @"offlineImageBuffer",
-    @"state" : [NSString
-        stringWithUTF8String:sherpa_onnx::image::BufferStateName(created.info.state)],
-    @"frameCount" : @(created.info.frameCount),
-    @"totalBytes" : @(created.info.totalBytes),
-    @"storageKind" : [NSString
-        stringWithUTF8String:sherpa_onnx::image::StorageKindName(
-                                 created.info.storageKind)],
-    @"pageCount" : @(raster.page_count),
-  });
+  resolve(SoValueToNSDictionary(sherpa_onnx::pdf::BuildPdfRasterJsValue(
+      created.info, raster.page_count)));
   } @catch (NSException *exception) {
     reject(@"PDF_OPEN_FAILED", exception.reason ?: @"Native operation failed", nil);
   } @catch (...) {

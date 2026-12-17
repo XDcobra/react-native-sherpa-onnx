@@ -6,7 +6,6 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
-import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.bridge.JniWritables
 import com.sherpaonnx.errors.NativeCodedException
@@ -133,18 +132,12 @@ class SherpaOnnxPdfHelper(
     }
     emitProgress(1, 1, "done")
 
-    val result: WritableMap = Arguments.createMap()
-    result.putInt("pageCount", (raw["pageCount"] as? Number)?.toInt() ?: 0)
-    result.putInt("pagesWithText", (raw["pagesWithText"] as? Number)?.toInt() ?: 0)
-    result.putInt("utf16Length", (raw["utf16Length"] as? Number)?.toInt() ?: 0)
-    result.putInt("spatialSpanCount", (raw["spatialSpanCount"] as? Number)?.toInt() ?: 0)
-    (raw["structure"] as? Map<*, *>)?.let { result.putMap("structure", JniWritables.map(it, ERR_INTERNAL)) }
     Log.i(
       TAG,
       "extract ok pages=${raw["pageCount"]} withText=${raw["pagesWithText"]} " +
         "spans=${raw["spatialSpanCount"]} layout=${layout ?: "lines"}",
     )
-    promise.resolve(result)
+    promise.resolve(JniWritables.soValueMap(raw - "ok", ERR_INTERNAL))
   }
 
   private fun doRasterize(
@@ -229,15 +222,7 @@ class SherpaOnnxPdfHelper(
         "pageCount=${raw["pageCount"]} state=${raw["state"]}",
     )
 
-    val result: WritableMap = Arguments.createMap()
-    result.putString("bufferId", bufferId)
-    result.putString("kind", raw["kind"] as? String ?: "offlineImageBuffer")
-    result.putString("state", raw["state"] as? String ?: "immutable")
-    result.putInt("frameCount", (raw["frameCount"] as? Number)?.toInt() ?: 0)
-    result.putDouble("totalBytes", (raw["totalBytes"] as? Number)?.toDouble() ?: 0.0)
-    result.putString("storageKind", raw["storageKind"] as? String ?: "ram")
-    result.putInt("pageCount", (raw["pageCount"] as? Number)?.toInt() ?: 0)
-    promise.resolve(result)
+    promise.resolve(JniWritables.soValueMap(raw - "ok", ERR_INTERNAL))
   }
 
   private fun openSeekable(source: ReadableMap, promise: Promise): SeekableOpenedSource? =

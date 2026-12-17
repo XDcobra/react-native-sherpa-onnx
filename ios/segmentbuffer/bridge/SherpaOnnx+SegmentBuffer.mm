@@ -4,7 +4,7 @@
 #include "CodedSplit.h"
 #include "SegmentRegistry.h"
 #include "SegJson.h"
-#include "SegEngine.h"
+#include "SegEngineResultJsValue.h"
 #include "LiveSegmentAppendedJsValue.h"
 #include "SoReject.h"
 #import "SoValueObjC.h"
@@ -181,59 +181,6 @@ static SegEnginePolicy seg_policy_from_dict(NSDictionary *policy) {
   return out;
 }
 
-static NSDictionary *seg_engine_policy_to_dict(const SegEnginePolicy &p) {
-  NSMutableDictionary *md = [@{
-    @"evaluator": seg_nsstring_from_std(p.evaluator),
-    @"maxLengthChars": @(p.maxLengthChars),
-    @"sentenceBoundary": @(p.sentenceBoundary),
-    @"silenceThresholdMs": @(p.silenceThresholdMs),
-    @"energyThresholdDb": @(p.energyThresholdDb),
-    @"minSegmentMs": @(p.minSegmentMs),
-    @"maxSegmentMs": @(p.maxSegmentMs),
-    @"hangoverMs": @(p.hangoverMs),
-    @"checkpointIntervalMs": @(p.checkpointIntervalMs),
-    @"punctuationInstanceId": seg_nsstring_from_std(p.punctuationInstanceId),
-    @"vadThreshold": @(p.vadThreshold),
-    @"vadMinSpeechMs": @(p.vadMinSpeechMs),
-    @"vadMinSilenceMs": @(p.vadMinSilenceMs),
-    @"windowShiftRatio": @(p.windowShiftRatio),
-    @"minDurationOnMs": @(p.minDurationOn * 1000.0),
-    @"minDurationOffMs": @(p.minDurationOff * 1000.0),
-  } mutableCopy];
-  if (!p.sentenceBoundaryChars.empty()) {
-    NSMutableArray *arr = [NSMutableArray array];
-    for (const auto &s : p.sentenceBoundaryChars) {
-      [arr addObject:seg_nsstring_from_std(s)];
-    }
-    md[@"sentenceBoundaryChars"] = arr;
-  }
-  if (!p.modelPath.empty()) {
-    md[@"modelPath"] = @{
-      @"kind": @"fs",
-      @"path": seg_nsstring_from_std(p.modelPath),
-    };
-  }
-  if (!p.modelType.empty()) {
-    md[@"modelType"] = seg_nsstring_from_std(p.modelType);
-  }
-  return md;
-}
-
-static NSDictionary *seg_engine_info_to_dict(const SegEngineInfoSnapshot &info) {
-  NSMutableDictionary *out = [NSMutableDictionary dictionary];
-  out[@"engineId"] = seg_nsstring_from_std(info.engineId);
-  out[@"attachedBufferId"] = seg_nsstring_from_std(info.attachedBufferId);
-  out[@"domain"] = seg_nsstring_from_std(info.domain);
-  out[@"policy"] = seg_engine_policy_to_dict(info.policy);
-  out[@"state"] = [seg_nsstring_from_std(info.state) isEqualToString:@"active"] ? @"active" : @"detached";
-  out[@"totalSegmentsCommitted"] = @(info.totalSegmentsCommitted);
-  if (!info.lastSegmentId.empty()) out[@"lastSegmentId"] = seg_nsstring_from_std(info.lastSegmentId);
-  if (!info.segmentBufferId.empty()) {
-    out[@"segmentBufferId"] = seg_nsstring_from_std(info.segmentBufferId);
-  }
-  return out;
-}
-
 static void seg_reject_coded(RCTPromiseRejectBlock reject, const std::string &code,
                              const std::string &error) {
   std::string message = error;
@@ -338,7 +285,7 @@ static void segRejectError(RCTPromiseRejectBlock reject, const std::string &erro
       auto entry = seg_get_live_entry(info.segmentBufferId);
       if (entry) seg_bind_live_appended_emitter(self, entry);
     }
-    resolve(seg_engine_info_to_dict(info));
+    resolve(SoValueToNSDictionary(BuildSegEngineInfoJsValue(info)));
   } catch (const std::exception &e) {
     reject(@"SEGMENT_INTERNAL_ERROR", seg_nsstring_from_std(e.what()), nil);
   }
@@ -378,7 +325,7 @@ static void segRejectError(RCTPromiseRejectBlock reject, const std::string &erro
     seg_reject_coded(reject, code.empty() ? std::string("SEGMENTATION_ENGINE_DETACHED") : code, error);
     return;
   }
-  resolve(seg_engine_info_to_dict(info));
+  resolve(SoValueToNSDictionary(BuildSegEngineInfoJsValue(info)));
 #else
   reject(@"SEGMENT_INTERNAL_ERROR", @"Segmentation engine unavailable", nil);
 #endif
@@ -407,34 +354,8 @@ static void segRejectError(RCTPromiseRejectBlock reject, const std::string &erro
       seg_reject_engine(reject, code, error, report);
       return;
     }
-    if (domainRaw == "text") {
-      NSMutableArray *arr = [NSMutableArray arrayWithCapacity:segments.size()];
-      for (const auto &segment : segments) {
-        [arr addObject:@{
-          @"segmentId": seg_nsstring_from_std(segment.segmentId),
-          @"startOffset": @(segment.startOffset),
-          @"endOffset": @(segment.endOffset),
-          @"reason": seg_nsstring_from_std(segment.reason),
-          @"source": seg_nsstring_from_std(segment.source),
-          @"text": seg_nsstring_from_std(segment.text),
-        }];
-      }
-      resolve(@{
-        @"bufferId": bufferId ?: @"",
-        @"kind": @"offlineTextBuffer",
-        @"state": @"immutable",
-        @"segmentCount": @(count),
-        @"segments": arr,
-      });
-      return;
-    }
-    resolve(@{
-      @"bufferId": seg_nsstring_from_std(outId),
-      @"kind": @"offlineSegmentBuffer",
-      @"state": @"immutable",
-      @"segmentCount": @(count),
-      @"sourceAudioBufferId": bufferId ?: @"",
-    });
+    resolve(SoValueToNSDictionary(
+        BuildSegOfflineJsValue(domainRaw == "text", bid, outId, count, segments)));
   } @catch (NSException *exception) {
     reject(@"SEGMENT_INTERNAL_ERROR", exception.reason, nil);
   }

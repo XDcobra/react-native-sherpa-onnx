@@ -3,7 +3,8 @@
 #import "../../fileio/FileIOSeekable.h"
 #include "TextRegistry.h"
 
-#import "SherpaDocStructureSummary.h"
+#include "DocumentResultJsValue.h"
+#include "SoValueObjC.h"
 #import "../../pdf/bridge/PdfLazyIo.h"
 #include "DocImagePopulate.h"
 #include "DocTextPopulate.h"
@@ -113,38 +114,7 @@ RCT_EXPORT_METHOD(extractDocumentText : (NSDictionary *)source textOutBufferId :
       return;
     }
 
-    NSMutableArray *sections = [NSMutableArray array];
-    for (const auto &sec : result.sections) {
-      NSMutableDictionary *m = [NSMutableDictionary dictionary];
-      m[@"sectionIndex"] = @(sec.section_index);
-      m[@"kind"] = [NSString stringWithUTF8String:sec.kind.c_str()] ?: @"text";
-      if (!sec.href.empty()) {
-        m[@"href"] = [NSString stringWithUTF8String:sec.href.c_str()];
-      }
-      [sections addObject:m];
-    }
-    NSMutableArray *imageOnly = [NSMutableArray array];
-    for (const auto &sec : result.image_only_sections) {
-      NSMutableDictionary *m = [NSMutableDictionary dictionary];
-      m[@"sectionIndex"] = @(sec.section_index);
-      m[@"kind"] = @"image";
-      if (!sec.href.empty()) {
-        m[@"href"] = [NSString stringWithUTF8String:sec.href.c_str()];
-      }
-      [imageOnly addObject:m];
-    }
-
-    NSMutableDictionary *out = [@{
-      @"format" : [NSString stringWithUTF8String:result.format.c_str()] ?: @"",
-      @"sectionCount" : @((NSInteger)result.sections.size()),
-      @"sections" : sections,
-      @"imageOnlySections" : imageOnly,
-      @"spatialSpanCount" : @((NSInteger)result.spans.size()),
-    } mutableCopy];
-    if (result.structure) {
-      out[@"structure"] = SherpaDocStructureSummary(*result.structure);
-    }
-    resolve(out);
+    resolve(SoValueToNSDictionary(sherpa_onnx::document::BuildDocumentTextJsValue(result)));
     } @catch (NSException *exception) {
       reject(@"DOCUMENT_OPEN_FAILED", exception.reason ?: @"Native operation failed", nil);
     } @catch (...) {
@@ -293,12 +263,8 @@ RCT_EXPORT_METHOD(extractDocumentImages : (NSDictionary *)source options : (
       reject(code, msg, nil);
       return;
     }
-    resolve(@{
-      @"bufferId" :
-          [NSString stringWithUTF8String:created.info.bufferId.c_str()],
-      @"format" : [NSString stringWithUTF8String:result.format.c_str()] ?: @"",
-      @"frameCount" : @(created.info.frameCount),
-    });
+    resolve(SoValueToNSDictionary(
+        sherpa_onnx::document::BuildDocumentImagesJsValue(result.format, created.info)));
     } @catch (NSException *exception) {
       reject(@"DOCUMENT_OPEN_FAILED", exception.reason ?: @"Native operation failed", nil);
     } @catch (...) {

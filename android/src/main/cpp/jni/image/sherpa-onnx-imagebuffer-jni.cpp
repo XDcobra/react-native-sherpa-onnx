@@ -1,4 +1,5 @@
-#include "ImageFrameEncoder.h"
+#include "ImageResultJsValue.h"
+#include "jni/jni_result.h"
 #include "jni/jni_utf8.h"
 #include "ImageRegistry.h"
 #include "decode/ImageDecoder.h"
@@ -11,81 +12,27 @@
 #include <cstring>
 #include <string>
 #include <vector>
-#include "jni/jni_common.h"
-
-using sherpaonnx::NewHashMap;
 
 #define TAG "SherpaOnnx:image"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 
 namespace {
 
-void PutString(JNIEnv* env, jobject map, jmethodID put, const char* key,
-               const std::string& value) {
-  jstring jkey = env->NewStringUTF(key);
-  jstring jval = sherpaonnx::NewJStringUtf8(env, value);
-  env->CallObjectMethod(map, put, jkey, jval);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(jval);
+using namespace sherpa_onnx::image;
+using sherpaonnx::JniResult;
+
+jobject ImageFailure(JNIEnv* env, const std::string& code, const std::string& message) {
+  return JniResult(env, [&] {
+    auto out = so::Value::MakeMap();
+    out.Set("ok", so::Value::Bool(false));
+    out.Set("errorCode", so::Value::String(code));
+    out.Set("errorMessage", so::Value::String(message));
+    return out;
+  });
 }
 
-void PutInt(JNIEnv* env, jobject map, jmethodID put, const char* key, jint value) {
-  jclass intClass = env->FindClass("java/lang/Integer");
-  jmethodID valueOf =
-      env->GetStaticMethodID(intClass, "valueOf", "(I)Ljava/lang/Integer;");
-  jobject boxed = env->CallStaticObjectMethod(intClass, valueOf, value);
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, put, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  env->DeleteLocalRef(intClass);
-}
-
-void PutLong(JNIEnv* env, jobject map, jmethodID put, const char* key, jlong value) {
-  jclass longClass = env->FindClass("java/lang/Long");
-  jmethodID valueOf =
-      env->GetStaticMethodID(longClass, "valueOf", "(J)Ljava/lang/Long;");
-  jobject boxed = env->CallStaticObjectMethod(longClass, valueOf, value);
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, put, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  env->DeleteLocalRef(longClass);
-}
-
-void PutBool(JNIEnv* env, jobject map, jmethodID put, const char* key, jboolean value) {
-  jclass boolClass = env->FindClass("java/lang/Boolean");
-  jmethodID valueOf =
-      env->GetStaticMethodID(boolClass, "valueOf", "(Z)Ljava/lang/Boolean;");
-  jobject boxed = env->CallStaticObjectMethod(boolClass, valueOf, value);
-  jstring jkey = env->NewStringUTF(key);
-  env->CallObjectMethod(map, put, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  env->DeleteLocalRef(boolClass);
-}
-
-jobject InfoToMap(JNIEnv* env, const sherpa_onnx::image::ImageBufferInfo& info) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  if (!map) return nullptr;
-  PutBool(env, map, put, "ok", JNI_TRUE);
-  PutString(env, map, put, "bufferId", info.bufferId);
-  PutString(env, map, put, "kind",
-            sherpa_onnx::image::BufferKindName(info.kind));
-  if (info.kind == sherpa_onnx::image::ImageBufferKind::Live) {
-    PutLong(env, map, put, "totalFramesWritten", info.totalFramesWritten);
-    PutLong(env, map, put, "ringEvictedFrames", info.ringEvictedFrames);
-    PutBool(env, map, put, "hasActiveSpool",
-            info.hasActiveSpool ? JNI_TRUE : JNI_FALSE);
-  }
-  PutString(env, map, put, "state",
-            sherpa_onnx::image::BufferStateName(info.state));
-  PutInt(env, map, put, "frameCount", info.frameCount);
-  PutLong(env, map, put, "totalBytes", info.totalBytes);
-  PutString(env, map, put, "storageKind",
-            sherpa_onnx::image::StorageKindName(info.storageKind));
-  return map;
+jobject ImageInfoResult(JNIEnv* env, const ImageBufferInfo& info) {
+  return JniResult(env, [&] { return BuildImageBufferInfoJsValue(info); });
 }
 
 JavaVM* gJvm = nullptr;
@@ -223,16 +170,7 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_image_ImageBufferNative_nativeCreateFromFiles(
     JNIEnv* env, jclass, jobjectArray jPaths, jint maxSide, jint hotFrames,
     jstring jDecodePolicy) {
-  jmethodID put = nullptr;
-  jobject errMap = NewHashMap(env, &put);
-  if (!jPaths) {
-    if (errMap) {
-      PutBool(env, errMap, put, "ok", JNI_FALSE);
-      PutString(env, errMap, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
-      PutString(env, errMap, put, "errorMessage", "paths required");
-    }
-    return errMap;
-  }
+  if (!jPaths) return ImageFailure(env, "IMAGE_INVALID_ARGUMENT", "paths required");
   const jsize n = env->GetArrayLength(jPaths);
   std::vector<std::string> paths;
   paths.reserve(static_cast<size_t>(n));
@@ -247,32 +185,15 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeCreateFromFiles(
   opts.decodePolicy = sherpaonnx::JStringToUtf8(env, jDecodePolicy);
   auto result =
       sherpa_onnx::image::ImageRegistry::Instance().CreateFromFiles(paths, opts);
-  if (!result.ok) {
-    if (errMap) {
-      PutBool(env, errMap, put, "ok", JNI_FALSE);
-      PutString(env, errMap, put, "errorCode", result.errorCode);
-      PutString(env, errMap, put, "errorMessage", result.errorMessage);
-    }
-    return errMap;
-  }
-  if (errMap) env->DeleteLocalRef(errMap);
-  return InfoToMap(env, result.info);
+  if (!result.ok) return ImageFailure(env, result.errorCode, result.errorMessage);
+  return ImageInfoResult(env, result.info);
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_image_ImageBufferNative_nativeCreateFromBytesList(
     JNIEnv* env, jclass, jobjectArray jBlobs, jint maxSide, jint hotFrames,
     jboolean fileOrigin, jstring jDecodePolicy) {
-  jmethodID put = nullptr;
-  jobject errMap = NewHashMap(env, &put);
-  if (!jBlobs) {
-    if (errMap) {
-      PutBool(env, errMap, put, "ok", JNI_FALSE);
-      PutString(env, errMap, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
-      PutString(env, errMap, put, "errorMessage", "blobs required");
-    }
-    return errMap;
-  }
+  if (!jBlobs) return ImageFailure(env, "IMAGE_INVALID_ARGUMENT", "blobs required");
   const jsize n = env->GetArrayLength(jBlobs);
   std::vector<std::vector<uint8_t>> blobs;
   blobs.reserve(static_cast<size_t>(n));
@@ -301,16 +222,8 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeCreateFromBytesList(
                  : sherpa_onnx::image::ImageThresholdPathType::HeapOrigin;
   auto result = sherpa_onnx::image::ImageRegistry::Instance().CreateFromBytesList(
       blobs, opts, pathType);
-  if (!result.ok) {
-    if (errMap) {
-      PutBool(env, errMap, put, "ok", JNI_FALSE);
-      PutString(env, errMap, put, "errorCode", result.errorCode);
-      PutString(env, errMap, put, "errorMessage", result.errorMessage);
-    }
-    return errMap;
-  }
-  if (errMap) env->DeleteLocalRef(errMap);
-  return InfoToMap(env, result.info);
+  if (!result.ok) return ImageFailure(env, result.errorCode, result.errorMessage);
+  return ImageInfoResult(env, result.info);
 }
 
 JNIEXPORT jstring JNICALL
@@ -329,7 +242,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeGetInfo(JNIEnv* env, jclass,
           sherpaonnx::JStringToUtf8(env, jBufferId), info)) {
     return nullptr;
   }
-  return InfoToMap(env, info);
+  return ImageInfoResult(env, info);
 }
 
 JNIEXPORT jobject JNICALL
@@ -340,42 +253,7 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeGetFrameInfo(
           sherpaonnx::JStringToUtf8(env, jBufferId), frameIndex, info)) {
     return nullptr;
   }
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  if (!map) return nullptr;
-  PutInt(env, map, put, "index", info.index);
-  PutInt(env, map, put, "width", info.width);
-  PutInt(env, map, put, "height", info.height);
-  if (info.expectedWidth > 0 && info.expectedHeight > 0) {
-    PutInt(env, map, put, "expectedWidth", info.expectedWidth);
-    PutInt(env, map, put, "expectedHeight", info.expectedHeight);
-  }
-  PutLong(env, map, put, "byteSize", info.byteSize);
-  PutString(env, map, put, "storageKind",
-            sherpa_onnx::image::StorageKindName(info.storageKind));
-  if (info.pageNumber > 0) {
-    PutInt(env, map, put, "pageNumber", info.pageNumber);
-  }
-  if (info.dpi > 0) {
-    PutInt(env, map, put, "dpi", info.dpi);
-  }
-  if (info.sectionIndex >= 0) {
-    PutInt(env, map, put, "sectionIndex", info.sectionIndex);
-  }
-  if (!info.href.empty()) {
-    PutString(env, map, put, "href", info.href);
-  }
-  if (!info.sourceVideoBufferId.empty()) {
-    PutString(env, map, put, "sourceVideoBufferId", info.sourceVideoBufferId);
-    PutLong(env, map, put, "sourcePtsUs", info.sourcePtsUs);
-    PutLong(env, map, put, "sourceFrameIndex", info.sourceFrameIndex);
-  }
-  if (!info.decoderProvider.empty()) {
-    PutString(env, map, put, "decoderProvider", info.decoderProvider);
-    PutString(env, map, put, "decoderTier", info.decoderTier);
-    PutString(env, map, put, "decoderOrigin", info.decoderOrigin);
-  }
-  return map;
+  return JniResult(env, [&] { return BuildImageFrameInfoJsValue(info); });
 }
 
 JNIEXPORT jboolean JNICALL
@@ -390,25 +268,14 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeRelease(JNIEnv* env, jclass,
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_image_ImageBufferNative_nativeProbe(
     JNIEnv* env, jclass, jbyteArray jBytes) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  if (!map) return nullptr;
-  if (!jBytes) {
-    PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "IMAGE_DECODE_FAILED");
-    PutString(env, map, put, "errorMessage", "empty image bytes");
-    return map;
-  }
+  if (!jBytes) return ImageFailure(env, "IMAGE_DECODE_FAILED", "empty image bytes");
   const jsize len = env->GetArrayLength(jBytes);
   jbyte* bytes = env->GetByteArrayElements(jBytes, nullptr);
   if (!bytes || len <= 0) {
     if (bytes) {
       env->ReleaseByteArrayElements(jBytes, bytes, JNI_ABORT);
     }
-    PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "IMAGE_DECODE_FAILED");
-    PutString(env, map, put, "errorMessage", "empty image bytes");
-    return map;
+    return ImageFailure(env, "IMAGE_DECODE_FAILED", "empty image bytes");
   }
   const auto* data = reinterpret_cast<const uint8_t*>(bytes);
   auto probe = sherpa_onnx::image::ImageDecoder::ProbeBytes(
@@ -424,41 +291,27 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeProbe(
     }
   }
   env->ReleaseByteArrayElements(jBytes, bytes, JNI_ABORT);
-  if (!probe.ok) {
-    PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", probe.errorCode);
-    PutString(env, map, put, "errorMessage", probe.errorMessage);
-    return map;
-  }
-  const char* name = sherpa_onnx::image::DecodeFormatName(probe.format);
-  PutBool(env, map, put, "ok", JNI_TRUE);
-  PutString(env, map, put, "inputFormatName", name);
-  PutString(env, map, put, "codecName", name);
-  PutInt(env, map, put, "codedWidth", probe.codedWidth);
-  PutInt(env, map, put, "codedHeight", probe.codedHeight);
+  if (!probe.ok) return ImageFailure(env, probe.errorCode, probe.errorMessage);
+  const char* name = DecodeFormatName(probe.format);
   LOGI("image.probe format=%s %dx%d", name, probe.codedWidth,
        probe.codedHeight);
-  return map;
+  return JniResult(env, [&] {
+    return BuildImageProbeJsValue(probe.format, probe.codedWidth, probe.codedHeight);
+  });
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_image_ImageBufferNative_nativeExportFrame(
     JNIEnv* env, jclass, jstring jBufferId, jint frameIndex, jstring jOutPath,
-    jstring jFormat, jint quality, jint maxSide, jstring jEncodePolicy) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  if (!map) return nullptr;
-
+    jstring jResultKind, jstring jResultPath, jstring jFormat, jint quality, jint maxSide,
+    jstring jEncodePolicy) {
   const std::string bufferId = sherpaonnx::JStringToUtf8(env, jBufferId);
   const std::string outPath = sherpaonnx::JStringToUtf8(env, jOutPath);
   const std::string formatName = sherpaonnx::JStringToUtf8(env, jFormat);
 
   sherpa_onnx::image::ExportFormat format = sherpa_onnx::image::ExportFormat::Jpeg;
   if (!sherpa_onnx::image::ParseExportFormat(formatName, &format)) {
-    PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
-    PutString(env, map, put, "errorMessage", "unsupported export format");
-    return map;
+    return ImageFailure(env, "IMAGE_INVALID_ARGUMENT", "unsupported export format");
   }
 
   sherpa_onnx::image::ExportOptions opts;
@@ -469,27 +322,17 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeExportFrame(
 
   const auto result = sherpa_onnx::image::ExportFrameToFile(
       bufferId, frameIndex, outPath, opts);
-  PutBool(env, map, put, "ok", result.ok ? JNI_TRUE : JNI_FALSE);
-  if (!result.ok) {
-    PutString(env, map, put, "errorCode", result.errorCode);
-    PutString(env, map, put, "errorMessage", result.errorMessage);
-  } else {
-    if (!result.codecProvider.empty()) {
-      PutString(env, map, put, "codecProvider", result.codecProvider);
-    }
-    if (!result.codecTier.empty()) {
-      PutString(env, map, put, "codecTier", result.codecTier);
-    }
-    if (!result.codecOrigin.empty()) {
-      PutString(env, map, put, "codecOrigin", result.codecOrigin);
-    }
-    LOGI("[SherpaOnnx:image] exportFrame buffer=%s frame=%d format=%s "
-         "provider=%s tier=%s origin=%s",
-         bufferId.c_str(), frameIndex, formatName.c_str(),
-         result.codecProvider.c_str(), result.codecTier.c_str(),
-         result.codecOrigin.c_str());
-  }
-  return map;
+  if (!result.ok) return ImageFailure(env, result.errorCode, result.errorMessage);
+  LOGI("[SherpaOnnx:image] exportFrame buffer=%s frame=%d format=%s "
+       "provider=%s tier=%s origin=%s",
+       bufferId.c_str(), frameIndex, formatName.c_str(),
+       result.codecProvider.c_str(), result.codecTier.c_str(), result.codecOrigin.c_str());
+  return JniResult(env, [&] {
+    auto out = BuildImageExportJsValue(result, sherpaonnx::JStringToUtf8(env, jResultKind),
+                                      sherpaonnx::JStringToUtf8(env, jResultPath));
+    out.Set("ok", so::Value::Bool(true));
+    return out;
+  });
 }
 
 JNIEXPORT jobject JNICALL
@@ -497,45 +340,8 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeEnsureFrame(
     JNIEnv* env, jclass, jstring jBufferId, jint frameIndex) {
   auto ensured = sherpa_onnx::image::ImageRegistry::Instance().EnsureFrame(
       sherpaonnx::JStringToUtf8(env, jBufferId), frameIndex);
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  if (!map) return nullptr;
-  PutBool(env, map, put, "ok", ensured.ok ? JNI_TRUE : JNI_FALSE);
-  if (!ensured.ok) {
-    PutString(env, map, put, "errorCode", ensured.errorCode);
-    PutString(env, map, put, "errorMessage", ensured.errorMessage);
-    return map;
-  }
-  PutInt(env, map, put, "index", ensured.info.index);
-  PutInt(env, map, put, "width", ensured.info.width);
-  PutInt(env, map, put, "height", ensured.info.height);
-  PutLong(env, map, put, "byteSize", ensured.info.byteSize);
-  PutString(env, map, put, "storageKind",
-            sherpa_onnx::image::StorageKindName(ensured.info.storageKind));
-  if (ensured.info.pageNumber > 0) {
-    PutInt(env, map, put, "pageNumber", ensured.info.pageNumber);
-  }
-  if (ensured.info.dpi > 0) {
-    PutInt(env, map, put, "dpi", ensured.info.dpi);
-  }
-  if (ensured.info.sectionIndex >= 0) {
-    PutInt(env, map, put, "sectionIndex", ensured.info.sectionIndex);
-  }
-  if (!ensured.info.href.empty()) {
-    PutString(env, map, put, "href", ensured.info.href);
-  }
-  if (!ensured.info.sourceVideoBufferId.empty()) {
-    PutString(env, map, put, "sourceVideoBufferId",
-              ensured.info.sourceVideoBufferId);
-    PutLong(env, map, put, "sourcePtsUs", ensured.info.sourcePtsUs);
-    PutLong(env, map, put, "sourceFrameIndex", ensured.info.sourceFrameIndex);
-  }
-  if (!ensured.info.decoderProvider.empty()) {
-    PutString(env, map, put, "decoderProvider", ensured.info.decoderProvider);
-    PutString(env, map, put, "decoderTier", ensured.info.decoderTier);
-    PutString(env, map, put, "decoderOrigin", ensured.info.decoderOrigin);
-  }
-  return map;
+  if (!ensured.ok) return ImageFailure(env, ensured.errorCode, ensured.errorMessage);
+  return JniResult(env, [&] { return BuildImageFrameInfoJsValue(ensured.info); });
 }
 
 JNIEXPORT jobject JNICALL
@@ -628,20 +434,15 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeCreateLive(
                                     : sherpa_onnx::image::ImageRetention::None;
   auto created =
       sherpa_onnx::image::ImageRegistry::Instance().CreateLive(opts);
-  return InfoToMap(env, created.info);
+  return ImageInfoResult(env, created.info);
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_image_ImageBufferNative_nativeAppendLive(
     JNIEnv* env, jclass, jstring jBufferId, jbyteArray jBytes) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
   const std::string bufferId = sherpaonnx::JStringToUtf8(env, jBufferId);
   if (!jBytes) {
-    PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", "IMAGE_INVALID_ARGUMENT");
-    PutString(env, map, put, "errorMessage", "bytes required");
-    return map;
+    return ImageFailure(env, "IMAGE_INVALID_ARGUMENT", "bytes required");
   }
   const jsize len = env->GetArrayLength(jBytes);
   jbyte* bytes = env->GetByteArrayElements(jBytes, nullptr);
@@ -652,32 +453,24 @@ Java_com_sherpaonnx_image_ImageBufferNative_nativeAppendLive(
   }
   auto st = sherpa_onnx::image::ImageRegistry::Instance().AppendLiveCompressed(
       bufferId, std::move(blob));
-  PutBool(env, map, put, "ok", st.ok ? JNI_TRUE : JNI_FALSE);
-  if (!st.ok) {
-    PutString(env, map, put, "errorCode", st.errorCode);
-    PutString(env, map, put, "errorMessage", st.errorMessage);
-  }
-  return map;
+  if (!st.ok) return ImageFailure(env, st.errorCode, st.errorMessage);
+  return JniResult(env, [] {
+    auto out = so::Value::MakeMap();
+    out.Set("ok", so::Value::Bool(true));
+    return out;
+  });
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_image_ImageBufferNative_nativeFinishLive(JNIEnv* env, jclass,
                                                              jstring jBufferId) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
   auto st = sherpa_onnx::image::ImageRegistry::Instance().FinishLive(
       sherpaonnx::JStringToUtf8(env, jBufferId));
-  if (!st.ok) {
-    PutBool(env, map, put, "ok", JNI_FALSE);
-    PutString(env, map, put, "errorCode", st.errorCode);
-    PutString(env, map, put, "errorMessage", st.errorMessage);
-    return map;
-  }
+  if (!st.ok) return ImageFailure(env, st.errorCode, st.errorMessage);
   sherpa_onnx::image::ImageBufferInfo info;
   sherpa_onnx::image::ImageRegistry::Instance().GetInfo(
       sherpaonnx::JStringToUtf8(env, jBufferId), info);
-  if (map) env->DeleteLocalRef(map);
-  return InfoToMap(env, info);
+  return ImageInfoResult(env, info);
 }
 
 }  // extern "C"

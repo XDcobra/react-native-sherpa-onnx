@@ -175,7 +175,7 @@ const info = await getSegmentationEngineInfo(engine);
 console.log(info.state, info.totalSegmentsCommitted);
 ```
 
-Returns state, attached buffer id, domain, policy, and counters for observability.
+Returns state, attached buffer id, domain, policy, and counters for observability. The resolved policy includes the same settings on Android and iOS, including VAD model types and any punctuation instance id.
 
 ### Offline segmentation entrypoint
 
@@ -198,7 +198,7 @@ const ref = await segmentOfflineBuffer(offlineAudioBuffer, {
 });
 ```
 
-Materializes segments for offline text/audio. For `speech_vad_model`, pass either auto `modelPath` (**`FileSource`**) or custom `initMode: 'custom'` with `customConfig.model` — see [Custom model path](#custom-model-path-initmode-custom) below. For `speech_pyannote_segmentation`, pass `modelPath` (**`FileSource`**) to a pyannote/reverb pack; JS resolves via **`detectDiarizationModel`**. Live attach of pyannote is rejected (offline-only).
+Materializes segments for offline text/audio. The native offline text result includes an empty segment list when there are no segments. For `speech_vad_model`, pass either auto `modelPath` (**`FileSource`**) or custom `initMode: 'custom'` with `customConfig.model` — see [Custom model path](#custom-model-path-initmode-custom) below. For `speech_pyannote_segmentation`, pass `modelPath` (**`FileSource`**) to a pyannote/reverb pack; JS resolves via **`detectDiarizationModel`**. Live attach of pyannote is rejected (offline-only).
 
 The VAD's `provider` is a [`ProviderRequest`](execution-providers.md#providerrequest) like the one of `createStreamingVad` (`'cpu'` by default): a string is one attempt, a list is tried in order, nothing is added. When no attempt creates the VAD the call rejects with `VAD_PROVIDER_FAILED` (the last attempt was not cpu; `error.userInfo` is `{ provider, phase: 'init', attempts }`) or `VAD_OUT_OF_MEMORY` (`userInfo.attempts`); a failure whose last attempt was cpu, or that happened before the first attempt, stays `SEGMENTATION_POLICY_MODEL_UNAVAILABLE` (`userInfo.attempts`, empty before the first attempt). An invalid request is `PROVIDER_INVALID_REQUEST`.
 

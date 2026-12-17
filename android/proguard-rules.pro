@@ -86,9 +86,9 @@
 -keep class com.sherpaonnx.video.VideoBufferService {
     public static void emitNative(java.lang.String, java.lang.String, java.lang.String, java.lang.String);
 }
-# Preview seek commands settle from the native player (requestId, status, requestedUs, actualUs, code, message).
+# Preview seek commands settle from the native player with a request ID and a result map.
 -keep class com.sherpaonnx.video.preview.VideoPreviewService {
-    public static void onSeekSettled(java.lang.String, java.lang.String, long, long, java.lang.String, java.lang.String);
+    public static void onSeekSettled(java.lang.String, java.util.HashMap);
 }
 -keep class com.sherpaonnx.image.ImageBufferService {
     public static java.util.HashMap decodeHeicToRgbNative(byte[], int);

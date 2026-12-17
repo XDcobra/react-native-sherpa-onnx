@@ -723,7 +723,9 @@ target_sources(result_fixtures INTERFACE "${MODEL_DETECT_DIR}/common/sherpa-onnx
 target_include_directories(result_fixtures INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/sherpa-onnx" "${MODEL_DETECT_DIR}/stt"
   "${CMAKE_CURRENT_SOURCE_DIR}/so_value" "${JNI_DIR}/.." "${JNI_DIR}/../common"
-  "${MODEL_DETECT_DIR}/common" "${JNI_DIR}/../speaker-embedding")
+  "${MODEL_DETECT_DIR}/common" "${JNI_DIR}/../speaker-embedding" "${OCR_CPP_ROOT}"
+  "${JNI_DIR}/../image" "${JNI_DIR}/../textbuffer" "${JNI_DIR}/../video"
+  "${JNI_DIR}/../audiobuffer")
 target_compile_definitions(result_fixtures INTERFACE
   RESULT_GOLDEN_FILE="${CMAKE_CURRENT_SOURCE_DIR}/so_value/result_goldens.txt")
 add_executable(result_js_value_host_test "so_value/result_js_value_host_test.cpp")

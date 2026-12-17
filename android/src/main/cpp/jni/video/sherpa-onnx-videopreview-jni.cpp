@@ -5,7 +5,8 @@
 #include "../../common/SoJson.h"
 #include "compose/text/TextSpec.h"
 #include "preview/PreviewOptions.h"
-#include "preview/PreviewPlayer.h"
+#include "preview/PreviewSeekJsValue.h"
+#include "jni/jni_result.h"
 
 #ifdef __ANDROID__
 #include "platform/android/JniAudioTrackRenderer.h"
@@ -24,6 +25,7 @@
 using sherpa_onnx::video::VideoKind;
 using sherpa_onnx::video::VideoRegistry;
 using sherpa_onnx::video::preview::AudioDecision;
+using sherpa_onnx::video::preview::BuildPreviewSeekJsValue;
 using sherpa_onnx::video::preview::PreviewInput;
 using sherpa_onnx::video::preview::PreviewInputKind;
 using sherpa_onnx::video::preview::PreviewPlayer;
@@ -35,9 +37,7 @@ using sherpa_onnx::video::preview::PreviewRegistry;
 using sherpa_onnx::video::preview::PreviewStateName;
 using sherpa_onnx::video::SeekMode;
 
-#include "jni/jni_common.h"
-
-using sherpaonnx::NewHashMap;
+using sherpaonnx::JniResult;
 
 #define TAG "SherpaOnnx:video.preview"
 #if defined(__ANDROID__)
@@ -56,15 +56,6 @@ jmethodID gEmitMid = nullptr;
 // seek ends (on the thread that shows its frame), not when it is posted.
 jclass gPreviewServiceClass = nullptr;
 jmethodID gSeekSettledMid = nullptr;
-
-void PutString(JNIEnv* env, jobject map, jmethodID put, const char* k,
-               const std::string& v) {
-  jstring jk = env->NewStringUTF(k);
-  jstring jv = sherpaonnx::NewJStringUtf8(env, v);
-  env->CallObjectMethod(map, put, jk, jv);
-  env->DeleteLocalRef(jk);
-  env->DeleteLocalRef(jv);
-}
 
 JNIEnv* EnvOrAttach(bool* attached) {
   *attached = false;
@@ -102,7 +93,7 @@ void EnsureSink(JNIEnv* env) {
       env->DeleteLocalRef(cls);
       gSeekSettledMid = env->GetStaticMethodID(
           gPreviewServiceClass, "onSeekSettled",
-          "(Ljava/lang/String;Ljava/lang/String;JJLjava/lang/String;Ljava/lang/String;)V");
+          "(Ljava/lang/String;Ljava/util/HashMap;)V");
     }
     if (env->ExceptionCheck()) env->ExceptionClear();
   }
@@ -139,12 +130,32 @@ std::shared_ptr<PreviewPlayer> Player(JNIEnv* env, jstring jId) {
   return PreviewRegistry::Instance().Get(sherpaonnx::JStringToUtf8(env, jId));
 }
 
+so::Value PreviewFailure(const std::string& code, const std::string& message) {
+  auto out = so::Value::MakeMap();
+  out.Set("errorCode", so::Value::String(code));
+  out.Set("message", so::Value::String(message));
+  return out;
+}
+
 jobject ErrorMap(JNIEnv* env, const char* code, const char* msg) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  PutString(env, map, put, "errorCode", code);
-  PutString(env, map, put, "message", msg);
-  return map;
+  return JniResult(env, [&] { return PreviewFailure(code, msg); });
+}
+
+jobject SnapshotResult(JNIEnv* env, const PreviewPlayer& player, bool audioPlayable = false,
+                       int rate = 48000, int channels = 2) {
+  return JniResult(env, [&] {
+    using so::Value;
+    auto out = Value::MakeMap();
+    out.Reserve(5);
+    out.Set("playerId", Value::String(player.id()));
+    out.Set("snapshotJson", Value::String(player.SnapshotJson()));
+    out.Set("audioPlayable", Value::Bool(audioPlayable));
+    if (audioPlayable) {
+      out.Set("audioSampleRate", Value::Int(rate));
+      out.Set("audioChannels", Value::Int(channels));
+    }
+    return out;
+  });
 }
 
 /** Settles the Kotlin promise stored under `requestId` (any thread). */
@@ -158,27 +169,32 @@ SeekDone SeekSettler(std::string requestId) {
     JNIEnv* je = EnvOrAttach(&attached);
     if (je == nullptr) return;
     jstring jr = sherpaonnx::NewJStringUtf8(je, requestId);
-    jstring js = je->NewStringUTF(o.status.ok ? o.result : "");
-    jstring jc = sherpaonnx::NewJStringUtf8(je, o.status.ok ? "" : o.status.errorCode);
-    jstring jm = sherpaonnx::NewJStringUtf8(je, o.status.ok ? "" : o.status.errorMessage);
-    je->CallStaticVoidMethod(gPreviewServiceClass, gSeekSettledMid, jr, js,
-                             static_cast<jlong>(o.requestedUs),
-                             static_cast<jlong>(o.actualUs), jc, jm);
-    if (je->ExceptionCheck()) je->ExceptionClear();
-    je->DeleteLocalRef(jr);
-    je->DeleteLocalRef(js);
-    je->DeleteLocalRef(jc);
-    je->DeleteLocalRef(jm);
+    // If the request ID string cannot be created, the pending seek cannot be settled.
+    if (jr) {
+      jobject result = JniResult(je, [&] {
+        return o.status.ok ? BuildPreviewSeekJsValue(o)
+                           : PreviewFailure(o.status.errorCode, o.status.errorMessage);
+      });
+      // A failed conversion must settle the pending promise too.
+      if (je->ExceptionCheck()) je->ExceptionClear();
+      je->CallStaticVoidMethod(gPreviewServiceClass, gSeekSettledMid, jr, result);
+      if (je->ExceptionCheck()) je->ExceptionClear();
+      if (result) je->DeleteLocalRef(result);
+      je->DeleteLocalRef(jr);
+    } else if (je->ExceptionCheck()) {
+      je->ExceptionClear();
+    }
     if (attached) gVm->DetachCurrentThread();
   };
 }
 
 /** The command was taken: its result comes through onSeekSettled. */
 jobject AcceptedMap(JNIEnv* env) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  PutString(env, map, put, "ok", "true");
-  return map;
+  return JniResult(env, [] {
+    auto out = so::Value::MakeMap();
+    out.Set("ok", so::Value::Bool(true));
+    return out;
+  });
 }
 
 }  // namespace
@@ -186,7 +202,7 @@ jobject AcceptedMap(JNIEnv* env) {
 extern "C" {
 
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
+Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreatePlayer(
     JNIEnv* env, jclass, jstring jBufferId, jstring jOptionsJson) {
   EnsureSink(env);
   const std::string bufferId = sherpaonnx::JStringToUtf8(env, jBufferId);
@@ -249,22 +265,13 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCreate(
   PreviewInput prepared;
   prepared.kind = PreviewInputKind::Prepared;
   player->Post(prepared, 0);
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  PutString(env, map, put, "snapshotJson", player->SnapshotJson());
-  PutString(env, map, put, "playerId", player->id());
-  PutString(env, map, put, "bufferId", bufferId);
-  PutString(env, map, put, "audioPlayable",
-            popts.audioDecision == AudioDecision::Track ? "true" : "false");
-  if (info.audio) {
-    PutString(env, map, put, "audioSampleRate",
-              std::to_string(info.audio->sampleRate));
-    PutString(env, map, put, "audioChannels",
-              std::to_string(info.audio->channels));
-  }
   LOGI("video.preview create id=%s buf=%s audio=%d", player->id().c_str(),
        bufferId.c_str(), static_cast<int>(popts.audioDecision));
-  return map;
+  auto result = SnapshotResult(env, *player, popts.audioDecision == AudioDecision::Track,
+                               info.audio ? info.audio->sampleRate : 48000,
+                               info.audio ? info.audio->channels : 2);
+  if (!result) PreviewRegistry::Instance().Release(player->id());
+  return result;
 }
 
 JNIEXPORT jobject JNICALL
@@ -276,11 +283,7 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCommand(
   const std::string arg = sherpaonnx::JStringToUtf8(env, jArg);
   if (cmd == "audioInterrupted") {
     p->AudioInterrupted(arg.empty() ? "focusLoss" : arg);
-    jmethodID put = nullptr;
-    jobject map = NewHashMap(env, &put);
-    PutString(env, map, put, "ok", "true");
-    PutString(env, map, put, "snapshotJson", p->SnapshotJson());
-    return map;
+    return AcceptedMap(env);
   }
   PreviewInput in;
   if (cmd == "play") {
@@ -297,11 +300,7 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeCommand(
     return ErrorMap(env, r.status.errorCode.c_str(),
                     r.status.errorMessage.c_str());
   }
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  PutString(env, map, put, "ok", "true");
-  PutString(env, map, put, "snapshotJson", p->SnapshotJson());
-  return map;
+  return SnapshotResult(env, *p);
 }
 
 JNIEXPORT jobject JNICALL
@@ -450,18 +449,10 @@ Java_com_sherpaonnx_video_preview_VideoPreviewNative_nativeSetComposition(
   }
   auto st = p->SetComposition(spec);
   if (!st.ok) return ErrorMap(env, st.errorCode.c_str(), st.errorMessage.c_str());
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  PutString(env, map, put, "snapshotJson", p->SnapshotJson());
   int rate = 0;
   int channels = 0;
   const bool playable = p->CompositionAudioFormat(&rate, &channels);
-  PutString(env, map, put, "audioPlayable", playable ? "true" : "false");
-  if (playable) {
-    PutString(env, map, put, "audioSampleRate", std::to_string(rate));
-    PutString(env, map, put, "audioChannels", std::to_string(channels));
-  }
-  return map;
+  return SnapshotResult(env, *p, playable, rate, channels);
 }
 
 JNIEXPORT jstring JNICALL

@@ -7,6 +7,8 @@
 #include "VideoImageBridge.h"
 #include "VideoLog.h"
 #include "VideoRegistry.h"
+#include "VideoResultJsValue.h"
+#include "SoValueObjC.h"
 #include "demux/FfmpegProbe.h"
 #include "mix/AudioMixer.h"
 #include "encode/EncoderBackend.h"
@@ -57,8 +59,6 @@ using sherpa_onnx::video::RegisterDecoderFactory;
 using sherpa_onnx::video::SamplingMode;
 using sherpa_onnx::video::SetVideoLogEnabled;
 using sherpa_onnx::video::VideoBufferInfo;
-using sherpa_onnx::video::VideoBufferState;
-using sherpa_onnx::video::VideoKind;
 using sherpa_onnx::video::VideoRegistry;
 using sherpa_onnx::video::VideoToolboxDecoder;
 using sherpa_onnx::video::VideoToolboxEncoder;
@@ -199,44 +199,7 @@ void EnsureVideoInit() {
 }
 
 NSDictionary *VideoInfoDict(const VideoBufferInfo &info) {
-  NSString *kind = info.kind == VideoKind::Live ? @"liveVideoBuffer"
-                                                : @"offlineVideoBuffer";
-  NSString *state = @"immutable";
-  if (info.state == VideoBufferState::Recording) {
-    state = @"recording";
-  } else if (info.state == VideoBufferState::Finished) {
-    state = @"finished";
-  }
-  NSMutableDictionary *dict = [@{
-    @"bufferId" : [NSString stringWithUTF8String:info.bufferId.c_str()],
-    @"kind" : kind,
-    @"state" : state,
-    @"frameCount" : @(info.frameCount),
-    @"liveEdgeUs" : @(info.liveEdgeUs),
-    @"totalFramesWritten" : @(info.totalFramesWritten),
-    @"ringEvictedFrames" : @(info.ringEvictedFrames),
-    @"hasActiveSpool" : info.hasActiveSpool ? @"true" : @"false",
-    @"seekableStartUs" : @(info.seekableRange.startUs),
-    @"seekableEndUs" : @(info.seekableRange.endUs),
-  } mutableCopy];
-  if (info.audio) {
-    const char *codec = info.audio->codecName.empty()
-                            ? sherpa_onnx::video::AudioCodecName(info.audio->codec)
-                            : info.audio->codecName.c_str();
-    dict[@"audioCodec"] = [NSString stringWithUTF8String:codec];
-    dict[@"audioDecodable"] = info.audio->decodable ? @"true" : @"false";
-    dict[@"audioSampleRate"] = @(info.audio->sampleRate);
-    dict[@"audioChannels"] = @(info.audio->channels);
-    dict[@"audioStartUs"] = @(info.audioRange.startUs);
-    dict[@"audioDurationUs"] =
-        @(info.audioRange.endUs > info.audioRange.startUs
-              ? info.audioRange.endUs - info.audioRange.startUs
-              : 0);
-  }
-  if (!info.decoderJson.empty()) {
-    dict[@"decoder"] = [NSString stringWithUTF8String:info.decoderJson.c_str()];
-  }
-  return dict;
+  return SoValueToNSDictionary(sherpa_onnx::video::BuildVideoBufferInfoJsValue(info));
 }
 
 std::optional<sherpa_onnx::codec::Policy> PolicyFromDict(NSDictionary *options,
@@ -248,10 +211,8 @@ std::optional<sherpa_onnx::codec::Policy> PolicyFromDict(NSDictionary *options,
 }
 
 NSDictionary *VideoError(const char *code, const std::string &msg) {
-  return @{
-    @"errorCode" : [NSString stringWithUTF8String:code ? code : "VIDEO_INTERNAL_ERROR"],
-    @"errorMessage" : [NSString stringWithUTF8String:msg.c_str()] ?: @"",
-  };
+  return SoValueToNSDictionary(sherpa_onnx::video::BuildVideoErrorJsValue(
+      code ? code : "VIDEO_INTERNAL_ERROR", msg));
 }
 
 }  // namespace
@@ -514,31 +475,8 @@ static dispatch_queue_t VideoWorkQueue() {
       return;
     }
     if (durationOnly) {
-      resolve(@{
-        @"durationUs" : @(probe.durationUs),
-        @"isExact" : @(probe.durationExact),
-      });
+      resolve(SoValueToNSDictionary(sherpa_onnx::video::BuildVideoDurationJsValue(probe)));
       return;
-    }
-    NSMutableDictionary *dict = [@{
-      @"inputFormatName" : [NSString stringWithUTF8String:probe.inputFormatName.c_str()]
-          ?: @"unknown",
-      @"codecName" : [NSString stringWithUTF8String:probe.codecName.c_str()] ?: @"unknown",
-      @"codedWidth" : @(probe.codedWidth),
-      @"codedHeight" : @(probe.codedHeight),
-      @"displayWidth" : @(probe.displayWidth),
-      @"displayHeight" : @(probe.displayHeight),
-      @"rotation" : @(probe.rotation),
-      @"color" : @{
-        @"primaries" : @(probe.color.primaries),
-        @"transfer" : @(probe.color.transfer),
-        @"matrix" : @(probe.color.matrix),
-        @"range" : @(probe.color.range),
-      },
-    } mutableCopy];
-    if (probe.audioCodecName && !probe.audioCodecName->empty()) {
-      dict[@"audioCodecName"] =
-          [NSString stringWithUTF8String:probe.audioCodecName->c_str()];
     }
     // E25: Apple's own reading of the log transfer function (iOS 17.2+), in
     // case a file carries it where the sample entry's `logs` atom parse does not
@@ -547,9 +485,8 @@ static dispatch_queue_t VideoWorkQueue() {
       probe.log = SherpaAppleLogCurve(path);
     }
     // E25: curve, bit depth, Dolby Vision, HDR metadata (one JSON from C++).
-    dict[@"colorJson"] =
-        [NSString stringWithUTF8String:sherpa_onnx::video::ProbeColourJson(probe).c_str()] ?: @"{}";
-    resolve(dict);
+    resolve(SoValueToNSDictionary(sherpa_onnx::video::BuildVideoProbeJsValue(
+        probe, sherpa_onnx::video::ProbeColourJson(probe))));
   });
 }
 
@@ -859,7 +796,7 @@ static dispatch_queue_t VideoWorkQueue() {
     gLiveAudioTaps[vid] = std::move(tap);
   }
   // Media time of the tap's PCM sample 0 (the oldest audio the buffer held).
-  resolve(@{ @"mediaStartUs" : @((double)mediaStartUs) });
+  resolve(SoValueToNSDictionary(sherpa_onnx::video::BuildVideoAudioTapJsValue(mediaStartUs)));
   });
 }
 
@@ -954,14 +891,9 @@ static dispatch_queue_t VideoWorkQueue() {
       });
       return;
     }
-    NSString *imageId =
-        [NSString stringWithUTF8String:r.imageBufferId.c_str()];
-    NSNumber *frameCount = @(r.frameCount);
+    NSDictionary *payload = SoValueToNSDictionary(sherpa_onnx::video::BuildVideoImageJsValue(r));
     dispatch_async(dispatch_get_main_queue(), ^{
-      resolve(@{
-        @"imageBufferId" : imageId,
-        @"frameCount" : frameCount,
-      });
+      resolve(payload);
     });
   });
 }
@@ -1038,7 +970,7 @@ static dispatch_queue_t VideoWorkQueue() {
     std::string audioId;
     std::string errCode;
     std::string errMsg;
-    if (!pa_create_offline_from_f32_file(result.path, result.sampleRate, 1,
+    if (!pa_create_offline_from_f32_file(result.path, result.sampleRate, result.channels,
                                          &audioId, &errCode, &errMsg)) {
       unlink(result.path.c_str());
       dispatch_async(dispatch_get_main_queue(), ^{
@@ -1047,25 +979,18 @@ static dispatch_queue_t VideoWorkQueue() {
       });
       return;
     }
-    const int64_t durationUs =
-        result.sampleRate > 0
-            ? (int64_t)result.numSamples * 1000000 / (int64_t)result.sampleRate
-            : 0;
-    dispatch_async(dispatch_get_main_queue(), ^{
-      resolve(@{
-        @"bufferId" : [NSString stringWithUTF8String:audioId.c_str()],
-        @"kind" : @"offlinePcmBuffer",
-        @"state" : @"immutable",
-        @"sampleRate" : @(result.sampleRate),
-        @"channelCount" : @(1),
-        @"numSamples" : @(result.numSamples),
-        @"durationUs" : @((double)durationUs),
-        @"mediaStartUs" : @((double)result.mediaStartUs),
-        @"sourceCodec" : [NSString stringWithUTF8String:result.sourceCodec.c_str()]
-            ?: @"",
-        @"sourceSampleRate" : @(result.sourceSampleRate),
-        @"sourceChannels" : @(result.sourceChannels),
+    auto audio = pa_get_offline_entry(audioId);
+    if (!audio) {
+      pa_release_buffer(audioId);
+      dispatch_async(dispatch_get_main_queue(), ^{
+        reject(@"VIDEO_INTERNAL_ERROR", @"Missing extracted audio buffer", nil);
       });
+      return;
+    }
+    NSDictionary *payload = SoValueToNSDictionary(sherpa_onnx::video::BuildVideoAudioJsValue(
+        result, audioId, audio->durationUs(), audio->storageKind()));
+    dispatch_async(dispatch_get_main_queue(), ^{
+      resolve(payload);
     });
   });
 }
@@ -1326,21 +1251,9 @@ static dispatch_queue_t VideoWorkQueue() {
     }
     NSString *resultPath = wh.resultPath.length > 0 ? wh.resultPath : wh.filePath;
     [wh cleanup];
-    NSMutableDictionary *out = [@{
-      @"outputKind" : @"fs",
-      @"outputPath" : resultPath ?: wh.filePath,
-    } mutableCopy];
-    // `mutOpts` is what Run filled in (`opts` is the block's const copy).
-    if (!mutOpts.decoderDecision.provider.empty()) {
-      out[@"decoder"] = [NSString stringWithUTF8String:
-          sherpa_onnx::codec::DecisionToJson(mutOpts.decoderDecision).c_str()];
-    }
-    if (!mutOpts.encoderDecision.provider.empty()) {
-      out[@"encoder"] = [NSString stringWithUTF8String:
-          sherpa_onnx::codec::DecisionToJson(mutOpts.encoderDecision).c_str()];
-    }
-    out[@"report"] = [NSString stringWithUTF8String:
-        sherpa_onnx::video::ExportReportToJson(mutOpts.report).c_str()];
+    NSDictionary *out = SoValueToNSDictionary(sherpa_onnx::video::BuildVideoExportJsValue(
+        "fs", [(resultPath ?: wh.filePath) UTF8String] ?: "",
+        sherpa_onnx::video::ExportReportToJson(mutOpts.report)));
     dispatch_async(dispatch_get_main_queue(), ^{
       resolve(out);
     });
@@ -1415,7 +1328,7 @@ static dispatch_queue_t VideoWorkQueue() {
            [NSString stringWithUTF8String:st.errorMessage.c_str()], nil);
     return;
   }
-  resolve(@{@"width" : @(w), @"height" : @(h)});
+  resolve(SoValueToNSDictionary(sherpa_onnx::video::BuildVideoSizeJsValue(w, h)));
 }
 
 /**
@@ -1511,7 +1424,7 @@ static dispatch_queue_t VideoWorkQueue() {
                [NSString stringWithUTF8String:st.errorMessage.c_str()], nil);
         return;
       }
-      resolve(@{@"imageBufferId" : [NSString stringWithUTF8String:imageId.c_str()]});
+      resolve(SoValueToNSDictionary(sherpa_onnx::video::BuildVideoStillJsValue(imageId)));
     });
   });
 }
@@ -1578,23 +1491,14 @@ static dispatch_queue_t VideoWorkQueue() {
                [NSString stringWithUTF8String:st.errorMessage.c_str()], nil);
         return;
       }
-      NSMutableArray *frames = [NSMutableArray arrayWithCapacity:th.outPtsUs.size()];
-      for (size_t i = 0; i < th.outPtsUs.size(); ++i) {
-        [frames addObject:@{
-          @"outPtsUs" : @(th.outPtsUs[i]),
-          @"sourceFrameIndex" : @(th.sourceFrames[i]),
-          @"sourcePtsUs" : @(th.sourcePtsUs[i]),
-        }];
+      NSDictionary *payload =
+          SoValueToNSDictionary(sherpa_onnx::video::BuildVideoThumbnailsJsValue(th));
+      NSString *errorCode = payload[@"errorCode"];
+      if (errorCode.length > 0) {
+        reject(errorCode, payload[@"errorMessage"], nil);
+        return;
       }
-      resolve(@{
-        @"imageBufferId" : [NSString stringWithUTF8String:th.imageBufferId.c_str()],
-        @"width" : @(th.width),
-        @"height" : @(th.height),
-        @"renderer" : [NSString stringWithUTF8String:th.renderer.c_str()],
-        @"decodePath" : [NSString stringWithUTF8String:th.decodePath.c_str()],
-        @"renderMs" : @(th.renderMs),
-        @"frames" : frames,
-      });
+      resolve(payload);
     });
   });
 }

@@ -5,7 +5,6 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
-import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.sherpaonnx.bridge.JniWritables
@@ -133,14 +132,7 @@ class SherpaOnnxDocumentHelper(
     }
 
     emitProgress(1, 1, "done")
-    val result = Arguments.createMap()
-    result.putString("format", raw["format"] as? String ?: "")
-    result.putInt("sectionCount", (raw["sectionCount"] as? Number)?.toInt() ?: 0)
-    result.putInt("spatialSpanCount", (raw["spatialSpanCount"] as? Number)?.toInt() ?: 0)
-    result.putArray("sections", sectionArray(raw["sections"]))
-    result.putArray("imageOnlySections", sectionArray(raw["imageOnlySections"]))
-    (raw["structure"] as? Map<*, *>)?.let { result.putMap("structure", JniWritables.map(it, ERR_OPEN)) }
-    promise.resolve(result)
+    promise.resolve(JniWritables.soValueMap(raw - "ok", ERR_OPEN))
   }
 
   private fun doExtractImages(
@@ -192,30 +184,11 @@ class SherpaOnnxDocumentHelper(
       return
     }
     emitProgress(1, 1, "done")
-    val result = Arguments.createMap()
-    result.putString("bufferId", raw["bufferId"] as? String ?: "")
-    result.putString("format", raw["format"] as? String ?: "")
-    result.putInt("frameCount", (raw["frameCount"] as? Number)?.toInt() ?: 0)
-    promise.resolve(result)
+    promise.resolve(JniWritables.soValueMap(raw - "ok", ERR_OPEN))
   }
 
   private fun openSeekable(source: ReadableMap, promise: Promise): SeekableOpenedSource? =
     fileIO.openSeekableSourceOrReject(source, promise, ERR_OPEN, TAG)
-
-  private fun sectionArray(raw: Any?): WritableArray {
-    val arr = Arguments.createArray()
-    val list = raw as? List<*> ?: return arr
-    for (item in list) {
-      val m = item as? Map<*, *> ?: continue
-      val wm = Arguments.createMap()
-      wm.putInt("sectionIndex", (m["sectionIndex"] as? Number)?.toInt() ?: 0)
-      val href = m["href"] as? String
-      if (!href.isNullOrEmpty()) wm.putString("href", href)
-      wm.putString("kind", m["kind"] as? String ?: "text")
-      arr.pushMap(wm)
-    }
-    return arr
-  }
 
   private fun emitProgress(done: Int, total: Int, phase: String) {
     try {

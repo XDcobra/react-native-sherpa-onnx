@@ -22,7 +22,17 @@ struct OcrFamilyCapabilities {
 
 OcrFamilyCapabilities CapabilitiesForFamily(const std::string& family);
 
-const char* GranularityName(OcrGranularity granularity);
+inline const char* GranularityName(OcrGranularity granularity) {
+  switch (granularity) {
+    case OcrGranularity::kWord:
+      return "word";
+    case OcrGranularity::kBlock:
+      return "block";
+    case OcrGranularity::kLine:
+    default:
+      return "line";
+  }
+}
 
 struct OcrValidateResult {
   bool ok = false;

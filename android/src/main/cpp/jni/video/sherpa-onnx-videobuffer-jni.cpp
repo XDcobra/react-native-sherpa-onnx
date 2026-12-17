@@ -6,6 +6,7 @@
 #include "MemoryPressureMap.h"
 #include "VideoLog.h"
 #include "VideoRegistry.h"
+#include "VideoResultJsValue.h"
 #include "codec/CodecEvents.h"
 #include "codec/CodecRuntime.h"
 #include "codec/CodecTypes.h"
@@ -35,12 +36,13 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unistd.h>
 #include <vector>
 
 #include "platform/android/SurfaceTextureBridge.h"
-#include "jni/jni_common.h"
+#include "jni/jni_result.h"
 
-using sherpaonnx::NewHashMap;
+using sherpaonnx::JniResult;
 using sherpaonnx::JStringToUtf8;
 
 #define TAG "SherpaOnnx:video"
@@ -133,67 +135,14 @@ void InstallAndroidEventSink(JNIEnv* env) {
   LOGI("VideoBuffer Android event sink installed");
 }
 
-void PutString(JNIEnv* env, jobject map, jmethodID put, const char* k,
-               const std::string& v) {
-  jstring jk = env->NewStringUTF(k);
-  jstring jv = sherpaonnx::NewJStringUtf8(env, v);
-  env->CallObjectMethod(map, put, jk, jv);
-  env->DeleteLocalRef(jk);
-  env->DeleteLocalRef(jv);
+using namespace sherpa_onnx::video;
+
+jobject VideoFailure(JNIEnv* env, const std::string& code, const std::string& message = {}) {
+  return JniResult(env, [&] { return BuildVideoErrorJsValue(code, message); });
 }
 
-void PutLong(JNIEnv* env, jobject map, jmethodID put, const char* k, int64_t v) {
-  jclass lc = env->FindClass("java/lang/Long");
-  jmethodID box = env->GetStaticMethodID(lc, "valueOf", "(J)Ljava/lang/Long;");
-  jobject jv = env->CallStaticObjectMethod(lc, box, static_cast<jlong>(v));
-  jstring jk = env->NewStringUTF(k);
-  env->CallObjectMethod(map, put, jk, jv);
-  env->DeleteLocalRef(jk);
-  env->DeleteLocalRef(jv);
-  env->DeleteLocalRef(lc);
-}
-
-jobject InfoToMap(JNIEnv* env, const sherpa_onnx::video::VideoBufferInfo& info) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  PutString(env, map, put, "bufferId", info.bufferId);
-  PutString(env, map, put, "kind",
-            info.kind == sherpa_onnx::video::VideoKind::Live
-                ? "liveVideoBuffer"
-                : "offlineVideoBuffer");
-  const char* state = "immutable";
-  if (info.state == sherpa_onnx::video::VideoBufferState::Recording) {
-    state = "recording";
-  } else if (info.state == sherpa_onnx::video::VideoBufferState::Finished) {
-    state = "finished";
-  }
-  PutString(env, map, put, "state", state);
-  PutLong(env, map, put, "frameCount", info.frameCount);
-  PutLong(env, map, put, "liveEdgeUs", info.liveEdgeUs);
-  PutLong(env, map, put, "totalFramesWritten", info.totalFramesWritten);
-  PutLong(env, map, put, "ringEvictedFrames", info.ringEvictedFrames);
-  PutString(env, map, put, "hasActiveSpool", info.hasActiveSpool ? "true" : "false");
-  PutLong(env, map, put, "seekableStartUs", info.seekableRange.startUs);
-  PutLong(env, map, put, "seekableEndUs", info.seekableRange.endUs);
-  if (info.audio) {
-    PutString(env, map, put, "audioCodec",
-              info.audio->codecName.empty()
-                  ? sherpa_onnx::video::AudioCodecName(info.audio->codec)
-                  : info.audio->codecName);
-    PutString(env, map, put, "audioDecodable",
-              info.audio->decodable ? "true" : "false");
-    PutLong(env, map, put, "audioSampleRate", info.audio->sampleRate);
-    PutLong(env, map, put, "audioChannels", info.audio->channels);
-    PutLong(env, map, put, "audioStartUs", info.audioRange.startUs);
-    PutLong(env, map, put, "audioDurationUs",
-            info.audioRange.endUs > info.audioRange.startUs
-                ? info.audioRange.endUs - info.audioRange.startUs
-                : 0);
-  }
-  if (!info.decoderJson.empty()) {
-    PutString(env, map, put, "decoder", info.decoderJson);
-  }
-  return map;
+jobject VideoInfoResult(JNIEnv* env, const VideoBufferInfo& info) {
+  return JniResult(env, [&] { return BuildVideoBufferInfoJsValue(info); });
 }
 
 }  // namespace
@@ -351,15 +300,10 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateOfflineFromFile(
     JNIEnv* env, jclass, jstring jPath) {
   auto r = VideoRegistry::Instance().CreateOfflineFromFile(sherpaonnx::JStringToUtf8(env, jPath));
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
   if (!r.ok()) {
-    PutString(env, map, put, "errorCode", r.status.errorCode);
-    PutString(env, map, put, "errorMessage", r.status.errorMessage);
-    return map;
+    return VideoFailure(env, r.status.errorCode, r.status.errorMessage);
   }
-  env->DeleteLocalRef(map);
-  return InfoToMap(env, r.value->Info());
+  return VideoInfoResult(env, r.value->Info());
 }
 
 JNIEXPORT jobject JNICALL
@@ -370,21 +314,13 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateLive(
   const auto parsed = sherpa_onnx::video::ParseLiveVideoOptions(
       ringMs, retentionMode, retentionMs, sherpaonnx::JStringToUtf8(env, jPath), &opts);
   if (!parsed.ok) {
-    jmethodID put = nullptr;
-    jobject map = NewHashMap(env, &put);
-    PutString(env, map, put, "errorCode", parsed.errorCode);
-    PutString(env, map, put, "errorMessage", parsed.errorMessage);
-    return map;
+    return VideoFailure(env, parsed.errorCode, parsed.errorMessage);
   }
   auto r = VideoRegistry::Instance().CreateLive(opts);
   if (!r.ok() || !r.value) {
-    jmethodID put = nullptr;
-    jobject map = NewHashMap(env, &put);
-    PutString(env, map, put, "errorCode", "VIDEO_INTERNAL_ERROR");
-    PutString(env, map, put, "errorMessage", "live video create failed");
-    return map;
+    return VideoFailure(env, "VIDEO_INTERNAL_ERROR", "live video create failed");
   }
-  return InfoToMap(env, r.value->Info());
+  return VideoInfoResult(env, r.value->Info());
 }
 
 JNIEXPORT jobject JNICALL
@@ -392,7 +328,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeGetInfo(JNIEnv* env, jclass,
                                                          jstring jId) {
   auto e = VideoRegistry::Instance().Get(sherpaonnx::JStringToUtf8(env, jId));
   if (!e) return nullptr;
-  return InfoToMap(env, e->Info());
+  return VideoInfoResult(env, e->Info());
 }
 
 JNIEXPORT jboolean JNICALL
@@ -407,20 +343,14 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeFinalizeLive(JNIEnv* env,
                                                               jclass,
                                                               jstring jId) {
   auto live = VideoRegistry::Instance().GetLive(sherpaonnx::JStringToUtf8(env, jId));
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
   if (!live) {
-    PutString(env, map, put, "errorCode", "VIDEO_BUFFER_NOT_FOUND");
-    return map;
+    return VideoFailure(env, "VIDEO_BUFFER_NOT_FOUND");
   }
   auto st = live->Finish();
   if (!st.ok) {
-    PutString(env, map, put, "errorCode", st.errorCode);
-    PutString(env, map, put, "errorMessage", st.errorMessage);
-    return map;
+    return VideoFailure(env, st.errorCode, st.errorMessage);
   }
-  env->DeleteLocalRef(map);
-  return InfoToMap(env, live->Info());
+  return VideoInfoResult(env, live->Info());
 }
 
 JNIEXPORT jobject JNICALL
@@ -430,11 +360,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeIngestFile(JNIEnv* env, jclass
                                                             jboolean realtime,
                                                             jboolean includeAudio) {
   auto live = VideoRegistry::Instance().GetLive(sherpaonnx::JStringToUtf8(env, jId));
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
   if (!live) {
-    PutString(env, map, put, "errorCode", "VIDEO_BUFFER_NOT_FOUND");
-    return map;
+    return VideoFailure(env, "VIDEO_BUFFER_NOT_FOUND");
   }
   LiveIngestOptions opts;
   opts.pacing = realtime ? sherpa_onnx::video::IngestPacing::Realtime
@@ -442,12 +369,9 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeIngestFile(JNIEnv* env, jclass
   opts.includeAudio = includeAudio == JNI_TRUE;
   auto st = LiveIngest::Run(sherpaonnx::JStringToUtf8(env, jPath), live.get(), opts);
   if (!st.ok) {
-    PutString(env, map, put, "errorCode", st.errorCode);
-    PutString(env, map, put, "errorMessage", st.errorMessage);
-    return map;
+    return VideoFailure(env, st.errorCode, st.errorMessage);
   }
-  env->DeleteLocalRef(map);
-  return InfoToMap(env, live->Info());
+  return VideoInfoResult(env, live->Info());
 }
 
 JNIEXPORT jobject JNICALL
@@ -494,16 +418,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeCreateImageFromVideo(
   if (progressGlobal) {
     env->DeleteGlobalRef(progressGlobal);
   }
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  if (!r.status.ok) {
-    PutString(env, map, put, "errorCode", r.status.errorCode);
-    PutString(env, map, put, "errorMessage", r.status.errorMessage);
-    return map;
-  }
-  PutString(env, map, put, "imageBufferId", r.imageBufferId);
-  PutLong(env, map, put, "frameCount", r.frameCount);
-  return map;
+  if (!r.status.ok) return VideoFailure(env, r.status.errorCode, r.status.errorMessage);
+  return JniResult(env, [&] { return BuildVideoImageJsValue(r); });
 }
 
 JNIEXPORT jobject JNICALL
@@ -544,14 +460,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExtractAudioFromVideo(
   using sherpa_onnx::video::AudioExtractResult;
   using sherpa_onnx::video::UuidV4;
   using sherpa_onnx::video::VideoAudioExtractor;
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
   auto e = VideoRegistry::Instance().Get(sherpaonnx::JStringToUtf8(env, jId));
-  if (!e) {
-    PutString(env, map, put, "errorCode", "VIDEO_BUFFER_NOT_FOUND");
-    PutString(env, map, put, "errorMessage", "extract");
-    return map;
-  }
+  if (!e) return VideoFailure(env, "VIDEO_BUFFER_NOT_FOUND", "extract");
   AudioExtractOptions opts;
   opts.rangeStartUs = startUs;
   opts.rangeEndUs = endUs;
@@ -592,19 +502,31 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExtractAudioFromVideo(
   if (progressGlobal) {
     env->DeleteGlobalRef(progressGlobal);
   }
-  if (!st.ok) {
-    PutString(env, map, put, "errorCode", st.errorCode);
-    PutString(env, map, put, "errorMessage", st.errorMessage);
-    return map;
+  if (!st.ok) return VideoFailure(env, st.errorCode, st.errorMessage);
+  if (result.numSamples <= 0) {
+    return VideoFailure(env, "VIDEO_AUDIO_DECODE_FAILED", "no samples in range");
   }
-  PutString(env, map, put, "path", result.path);
-  PutLong(env, map, put, "numSamples", result.numSamples);
-  PutLong(env, map, put, "sampleRate", result.sampleRate);
-  PutLong(env, map, put, "mediaStartUs", result.mediaStartUs);
-  PutString(env, map, put, "sourceCodec", result.sourceCodec);
-  PutLong(env, map, put, "sourceSampleRate", result.sourceSampleRate);
-  PutLong(env, map, put, "sourceChannels", result.sourceChannels);
-  return map;
+  // The same registry adopts the temporary file on both platforms. It reads
+  // small files directly into native RAM and owns mapped files until release.
+  std::string audioId;
+  jobject payload = JniResult(env, [&] {
+    std::string code;
+    std::string message;
+    if (!pa_create_offline_from_f32_file(result.path, result.sampleRate, result.channels,
+                                         &audioId, &code, &message)) {
+      unlink(result.path.c_str());
+      return BuildVideoErrorJsValue(code, message);
+    }
+    auto entry = pa_get_offline_entry(audioId);
+    if (!entry) {
+      pa_release_buffer(audioId);
+      audioId.clear();
+      return BuildVideoErrorJsValue("VIDEO_INTERNAL_ERROR", "Missing extracted audio buffer");
+    }
+    return BuildVideoAudioJsValue(result, audioId, entry->durationUs(), entry->storageKind());
+  });
+  if (!payload && !audioId.empty()) pa_release_buffer(audioId);
+  return payload;
 }
 
 namespace {
@@ -616,14 +538,11 @@ std::unordered_map<std::string, std::unique_ptr<sherpa_onnx::video::LiveAudioTap
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeStartLiveAudioTap(
     JNIEnv* env, jclass, jstring jVideoId, jstring jAudioId, jint targetRate) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
   const std::string videoId = sherpaonnx::JStringToUtf8(env, jVideoId);
   const std::string audioId = sherpaonnx::JStringToUtf8(env, jAudioId);
   auto entry = VideoRegistry::Instance().Get(videoId);
   if (!entry) {
-    PutString(env, map, put, "errorCode", "VIDEO_BUFFER_NOT_FOUND");
-    return map;
+    return VideoFailure(env, "VIDEO_BUFFER_NOT_FOUND");
   }
   auto tap = std::make_unique<sherpa_onnx::video::LiveAudioTap>();
   int64_t mediaStartUs = 0;
@@ -638,9 +557,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeStartLiveAudioTap(
       },
       &mediaStartUs);
   if (!st.ok) {
-    PutString(env, map, put, "errorCode", st.errorCode);
-    PutString(env, map, put, "errorMessage", st.errorMessage);
-    return map;
+    return VideoFailure(env, st.errorCode, st.errorMessage);
   }
   {
     std::lock_guard<std::mutex> lock(gTapMu);
@@ -648,9 +565,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeStartLiveAudioTap(
     if (it != gTaps.end()) it->second->Stop();
     gTaps[videoId] = std::move(tap);
   }
-  PutString(env, map, put, "ok", "true");
-  PutLong(env, map, put, "mediaStartUs", mediaStartUs);
-  return map;
+  return JniResult(env, [&] { return BuildVideoAudioTapJsValue(mediaStartUs); });
 }
 
 JNIEXPORT jboolean JNICALL
@@ -694,7 +609,8 @@ static std::vector<double> ReadDoubleArray(JNIEnv* env, jdoubleArray arr) {
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
-    JNIEnv* env, jclass, jstring jId, jstring jOutPath, jstring jFormat,
+    JNIEnv* env, jclass, jstring jId, jstring jOutPath, jstring jResultKind,
+    jstring jResultPath, jstring jFormat,
     jstring jCodec, jint bitrate, jlong fromUs, jlong toUs, jint maxSide,
     jlong cancelAddr, jobject progress, jstring jDecodePolicy,
     jstring jEncodePolicy, jstring jAudioSource, jstring jAudioBufferId,
@@ -713,12 +629,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
   using sherpa_onnx::video::VideoCodecFromName;
   using sherpa_onnx::video::VideoExportOptions;
   using sherpa_onnx::video::VideoExportSession;
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
   auto fail = [&](const char* code, const std::string& message) {
-    PutString(env, map, put, "errorCode", code);
-    PutString(env, map, put, "errorMessage", message);
-    return map;
+    return VideoFailure(env, code, message);
   };
   VideoExportOptions opts;
   const std::string codec = sherpaonnx::JStringToUtf8(env, jCodec);
@@ -909,59 +821,28 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeExportVideo(
     env->DeleteGlobalRef(progressGlobal);
   }
   if (!st.ok) {
-    PutString(env, map, put, "errorCode", st.errorCode);
-    PutString(env, map, put, "errorMessage", st.errorMessage);
-    if (!st.codecReason.empty()) {
-      PutString(env, map, put, "codecReason", st.codecReason);
-    }
-    return map;
+    return JniResult(env, [&] {
+      auto out = BuildVideoErrorJsValue(st.errorCode, st.errorMessage);
+      if (!st.codecReason.empty()) out.Set("codecReason", so::Value::String(st.codecReason));
+      return out;
+    });
   }
-  PutString(env, map, put, "ok", "true");
-  if (!opts.decoderDecision.provider.empty()) {
-    PutString(env, map, put, "decoder",
-              sherpa_onnx::codec::DecisionToJson(opts.decoderDecision));
-  }
-  if (!opts.encoderDecision.provider.empty()) {
-    PutString(env, map, put, "encoder",
-              sherpa_onnx::codec::DecisionToJson(opts.encoderDecision));
-  }
-  PutString(env, map, put, "report",
-            sherpa_onnx::video::ExportReportToJson(opts.report));
-  return map;
+  return JniResult(env, [&] {
+    return BuildVideoExportJsValue(JStringToUtf8(env, jResultKind), JStringToUtf8(env, jResultPath),
+                                   ExportReportToJson(opts.report));
+  });
 }
 
 JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeProbeVideoFile(
-    JNIEnv* env, jclass, jstring jPath) {
-  using sherpa_onnx::video::ProbeVideoFile;
-  using sherpa_onnx::video::VideoFileProbe;
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  VideoFileProbe probe;
-  auto st = ProbeVideoFile(sherpaonnx::JStringToUtf8(env, jPath), &probe);
-  if (!st.ok) {
-    PutString(env, map, put, "errorCode", st.errorCode);
-    PutString(env, map, put, "errorMessage", st.errorMessage);
-    return map;
-  }
-  PutString(env, map, put, "inputFormatName", probe.inputFormatName);
-  PutString(env, map, put, "codecName", probe.codecName);
-  PutLong(env, map, put, "codedWidth", probe.codedWidth);
-  PutLong(env, map, put, "codedHeight", probe.codedHeight);
-  PutLong(env, map, put, "durationUs", probe.durationUs);
-  PutLong(env, map, put, "isExact", probe.durationExact ? 1 : 0);
-  PutLong(env, map, put, "displayWidth", probe.displayWidth);
-  PutLong(env, map, put, "displayHeight", probe.displayHeight);
-  PutLong(env, map, put, "rotation", probe.rotation);
-  PutLong(env, map, put, "colorPrimaries", probe.color.primaries);
-  PutLong(env, map, put, "colorTransfer", probe.color.transfer);
-  PutLong(env, map, put, "colorMatrix", probe.color.matrix);
-  PutLong(env, map, put, "colorRange", probe.color.range);
-  PutString(env, map, put, "colorJson", sherpa_onnx::video::ProbeColourJson(probe));
-  if (probe.audioCodecName && !probe.audioCodecName->empty()) {
-    PutString(env, map, put, "audioCodecName", *probe.audioCodecName);
-  }
-  return map;
+    JNIEnv* env, jclass, jstring jPath, jboolean durationOnly) {
+  return JniResult(env, "Probe video file", [&] {
+    VideoFileProbe probe;
+    auto st = ProbeVideoFile(JStringToUtf8(env, jPath), &probe);
+    if (!st.ok) return BuildVideoErrorJsValue(st.errorCode, st.errorMessage);
+    return durationOnly ? BuildVideoDurationJsValue(probe)
+                        : BuildVideoProbeJsValue(probe, ProbeColourJson(probe));
+  });
 }
 
 /**
@@ -977,12 +858,8 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
     jdoubleArray jFraming, jstring jCanvasColor, jstring jCompositionJson) {
   using sherpa_onnx::video::ExportOverlaySpec;
   using sherpa_onnx::video::ExportRange;
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
   auto fail = [&](const char* code, const std::string& message) {
-    PutString(env, map, put, "errorCode", code);
-    PutString(env, map, put, "errorMessage", message);
-    return map;
+    return VideoFailure(env, code, message);
   };
   sherpa_onnx::video::VideoExportOptions opts;
   opts.fromUs = fromUs;
@@ -1038,11 +915,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoFrame(
   if (!st.ok) {
     return fail(st.errorCode.c_str(), st.errorMessage);
   }
-  PutString(env, map, put, "imageBufferId", imageId);
-  if (!opts.decoderDecision.provider.empty()) {
-    PutString(env, map, put, "decoder", sherpa_onnx::codec::DecisionToJson(opts.decoderDecision));
-  }
-  return map;
+  return JniResult(env, [&] { return BuildVideoStillJsValue(imageId); });
 }
 
 /**
@@ -1080,8 +953,6 @@ JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeGetExportOutputSize(
     JNIEnv* env, jclass, jstring jId, jint maxSide, jdoubleArray jFraming,
     jstring jCanvasColor) {
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
   int w = 0;
   int h = 0;
   sherpa_onnx::video::compose::FramingWire framing;
@@ -1089,30 +960,22 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeGetExportOutputSize(
   framing.canvasColor = sherpaonnx::JStringToUtf8(env, jCanvasColor);
   auto st = sherpa_onnx::video::ComputeExportOutputSize(sherpaonnx::JStringToUtf8(env, jId), maxSide, framing,
                                                         &w, &h);
-  if (!st.ok) {
-    PutString(env, map, put, "errorCode", st.errorCode);
-    PutString(env, map, put, "errorMessage", st.errorMessage);
-    return map;
-  }
-  PutLong(env, map, put, "width", w);
-  PutLong(env, map, put, "height", h);
-  return map;
+  if (!st.ok) return VideoFailure(env, st.errorCode, st.errorMessage);
+  return JniResult(env, [&] { return BuildVideoSizeJsValue(w, h); });
 }
 
 /**
  * renderVideoThumbnails (G6): the composition's frames at `timesUs`, small, on
- * the GPU, into one image buffer. Returns JSON (the result or `errorCode`).
+ * the GPU, into one image buffer. Returns the result or `errorCode`.
  */
-JNIEXPORT jstring JNICALL
+JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
     JNIEnv* env, jclass, jstring jId, jlongArray jTimes, jlong fromUs, jlong toUs, jint maxSide,
     jstring jDecodePolicy, jlongArray jSegments, jdoubleArray jFraming, jstring jCanvasColor,
     jstring jCompositionJson) {
   using sherpa_onnx::video::ExportRange;
   auto fail = [&](const std::string& code, const std::string& message) {
-    std::string m;
-    for (char c : message) m += (c == '"' || c == '\\') ? ' ' : c;
-    return env->NewStringUTF(("{\"errorCode\":\"" + code + "\",\"errorMessage\":\"" + m + "\"}").c_str());
+    return VideoFailure(env, code, message);
   };
   sherpa_onnx::video::VideoExportOptions opts;
   opts.fromUs = fromUs;
@@ -1145,19 +1008,7 @@ Java_com_sherpaonnx_video_VideoBufferNative_nativeRenderVideoThumbnails(
   sherpa_onnx::video::GpuThumbnails th;
   auto st = sherpa_onnx::video::RenderGpuThumbnails(sherpaonnx::JStringToUtf8(env, jId), times, opts, &th);
   if (!st.ok) return fail(st.errorCode, st.errorMessage);
-  std::string j = "{\"imageBufferId\":\"" + th.imageBufferId +
-                  "\",\"width\":" + std::to_string(th.width) +
-                  ",\"height\":" + std::to_string(th.height) + ",\"renderer\":\"" + th.renderer +
-                  "\",\"decodePath\":\"" + th.decodePath + "\",\"renderMs\":" +
-                  std::to_string(static_cast<int64_t>(th.renderMs)) + ",\"frames\":[";
-  for (size_t i = 0; i < th.outPtsUs.size(); ++i) {
-    if (i) j += ",";
-    j += "{\"outPtsUs\":" + std::to_string(th.outPtsUs[i]) +
-         ",\"sourceFrameIndex\":" + std::to_string(th.sourceFrames[i]) +
-         ",\"sourcePtsUs\":" + std::to_string(th.sourcePtsUs[i]) + "}";
-  }
-  j += "]}";
-  return env->NewStringUTF(j.c_str());
+  return JniResult(env, [&] { return BuildVideoThumbnailsJsValue(th); });
 }
 
 }  // extern "C"
