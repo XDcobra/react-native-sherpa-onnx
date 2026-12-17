@@ -8,9 +8,11 @@ import {
 import {
   DocumentDirectoryPath,
   ExternalDirectoryPath,
+  MainBundlePath,
   appendFile,
   copyFile,
   exists,
+  existsAssets,
   mkdir,
   moveFile,
   readDir,
@@ -19,6 +21,50 @@ import {
   stat,
   writeFile,
 } from '@dr.pogodin/react-native-fs';
+import { createAudioMixer } from 'react-native-sherpa-onnx/audiomix';
+import { computeAudioPeaks } from 'react-native-sherpa-onnx/audiopeaks';
+import { configureCodecs, getCodecInfo } from 'react-native-sherpa-onnx/codec';
+import {
+  detectDocumentFormat,
+  extractDocumentText,
+} from 'react-native-sherpa-onnx/document';
+import {
+  getHuggingFaceFileUrl,
+  runDownloadJobs,
+  verifyFileSha256,
+} from 'react-native-sherpa-onnx/download';
+import {
+  extractArchive,
+  listBundledArchives,
+} from 'react-native-sherpa-onnx/extraction';
+import { parseMemoryPressureEvent } from 'react-native-sherpa-onnx/memory';
+import {
+  getWhisperLanguages,
+  iso6391HintsForOcrModelType,
+} from 'react-native-sherpa-onnx/model-languages';
+import {
+  extractPdfTextLayer,
+  isPdfiumEnabled,
+} from 'react-native-sherpa-onnx/pdf';
+import {
+  getReaderBlocks,
+  getReaderToc,
+  loadReaderDocument,
+  releaseReaderDocument,
+} from 'react-native-sherpa-onnx/reader';
+import {
+  appendPartial,
+  commitSegment,
+  getSegmentCount,
+  getSegments,
+  setPartial,
+} from 'react-native-sherpa-onnx/segment';
+import {
+  bundledModelFileSource,
+  listModelsAtPath,
+} from 'react-native-sherpa-onnx/utils';
+import { createVideoPreviewPlayer } from 'react-native-sherpa-onnx/videopreview';
+import { computeAudioVisualizationProfile } from 'react-native-sherpa-onnx/visualization';
 import { getModelLicenses } from 'react-native-sherpa-onnx/licenses';
 import {
   createEmptyLiveVideoBuffer,
@@ -57,6 +103,8 @@ import {
 import { saveAudioAsFile } from 'react-native-sherpa-onnx/audio';
 import {
   createOfflineImageBufferFromFiles,
+  ensureOfflineImageBufferFrame,
+  exportOfflineImageBufferFrame,
   releasePipelineImageBuffer,
 } from 'react-native-sherpa-onnx/imagebuffer';
 import {
@@ -155,7 +203,10 @@ import {
 import { resolveTextInputNormalization } from '../../src/punctuation/textInputNormalization';
 import { fileSourceFromBundledPath } from './utils/fileSourceFromUri';
 import { TEST_VIDEO_FILES } from './videoConfig';
-import { TEST_AUDIO_FILES } from './audioConfig';
+import { TEST_AUDIO_FILES, TEST_CODEC_FILES } from './audioConfig';
+import { TEST_EDOC_FILES } from './documentConfig';
+import { TEST_IMAGE_CODEC_FILES } from './imageConfig';
+import { TEST_PDF_FILES } from './pdfConfig';
 
 /**
  * Automated checks of the live video retention cap, the live audio tap, the
@@ -10540,6 +10591,566 @@ async function nativeCancelChecks(video: FileSource): Promise<CaseResult[]> {
   return cases;
 }
 
+// ── Public SDK subpaths ───────────────────────────────────────────────────────────────────────
+
+async function hasBundledCheckFile(path: string): Promise<boolean> {
+  return Platform.OS === 'android'
+    ? existsAssets(path)
+    : exists(`${MainBundlePath}/${path}`);
+}
+
+async function audioMixCheck(name: string): Promise<CaseResult> {
+  const sampleRate = 16000;
+  const numSamples = 1600;
+  const durationUs = 100_000;
+  const a = createOfflineAudioBufferFromSamples(
+    new Float32Array(numSamples).fill(0.25),
+    sampleRate
+  );
+  const cleanup: Array<() => Promise<unknown>> = [
+    () => releasePipelineAudioBuffer(a),
+  ];
+  try {
+    const b = createOfflineAudioBufferFromSamples(
+      new Float32Array(numSamples).fill(-0.125),
+      sampleRate
+    );
+    cleanup.push(() => releasePipelineAudioBuffer(b));
+    const mixer = await createAudioMixer({
+      sampleRate,
+      channels: 1,
+      durationUs,
+      clips: [
+        { id: 'a', source: { buffer: a }, startUs: 0 },
+        { id: 'b', source: { buffer: b }, startUs: 0 },
+      ],
+    });
+    cleanup.push(() => mixer.destroy());
+    const mixed = await mixer.renderToBuffer();
+    cleanup.push(() => releasePipelineAudioBuffer(mixed));
+    const samples = getOfflineAudioBufferSamplesSlice(mixed, 0, numSamples);
+    const [level] = await mixer.measureLevels([
+      { fromUs: 0, toUs: durationUs },
+    ]);
+    return {
+      name,
+      ok:
+        mixed.info.sampleRate === sampleRate &&
+        mixed.info.numSamples === numSamples &&
+        samples.length === numSamples &&
+        Math.abs(samples[800]! - 0.125) < 1e-4 &&
+        level !== undefined &&
+        Math.abs(level.peak[0] - 0.125) < 1e-4,
+      numSamples: mixed.info.numSamples,
+      middleSample: samples[800],
+      level,
+    };
+  } finally {
+    for (const release of cleanup.reverse()) {
+      await release().catch(() => undefined);
+    }
+  }
+}
+
+async function audioPeaksCheck(name: string): Promise<CaseResult> {
+  const samples = new Float32Array(1600);
+  samples.fill(-0.5, 0, 400);
+  samples.fill(-0.25, 400, 800);
+  samples.fill(0.125, 800, 1200);
+  samples.fill(0.25, 1200);
+  const buffer = createOfflineAudioBufferFromSamples(samples, 16000);
+  try {
+    const peaks = await computeAudioPeaks({ buffer }, { bucketUs: 50_000 });
+    try {
+      const values = Array.from(peaks.read());
+      return {
+        name,
+        ok:
+          peaks.bucketCount === 2 &&
+          peaks.floatsPerBucket === 2 &&
+          values.join(',') === '-0.5,-0.25,0.125,0.25',
+        bucketCount: peaks.bucketCount,
+        values,
+      };
+    } finally {
+      await peaks.destroy().catch(() => undefined);
+    }
+  } finally {
+    await releasePipelineAudioBuffer(buffer).catch(() => undefined);
+  }
+}
+
+async function codecRoundTripCheck(name: string): Promise<CaseResult> {
+  const asset = TEST_IMAGE_CODEC_FILES.png;
+  if (!(await hasBundledCheckFile(asset))) {
+    return skippedCase(name, `bundled image missing (${asset})`);
+  }
+  const path = `${baseDir()}/codec-round-trip.png`;
+  const { policies: before } = await getCodecInfo();
+  try {
+    await configureCodecs({
+      image: { decode: 'software', encode: 'software' },
+    });
+    const { policies } = await getCodecInfo();
+    const input = await createOfflineImageBufferFromFiles(
+      fileSourceFromBundledPath(asset)
+    );
+    try {
+      const original = await ensureOfflineImageBufferFrame(input, 0);
+      const output = await exportOfflineImageBufferFrame(
+        input,
+        0,
+        { kind: 'fs', path },
+        { format: 'png' }
+      );
+      const decoded = await createOfflineImageBufferFromFiles(output);
+      try {
+        const frame = await ensureOfflineImageBufferFrame(decoded, 0);
+        return {
+          name,
+          ok:
+            policies.imageDecode === 'software' &&
+            policies.imageEncode === 'software' &&
+            original.width === 64 &&
+            original.height === 48 &&
+            decoded.info.frameCount === 1 &&
+            frame.width === original.width &&
+            frame.height === original.height,
+          policies,
+          width: frame.width,
+          height: frame.height,
+        };
+      } finally {
+        await releasePipelineImageBuffer(decoded).catch(() => undefined);
+      }
+    } finally {
+      await releasePipelineImageBuffer(input).catch(() => undefined);
+    }
+  } finally {
+    await unlink(path).catch(() => undefined);
+    await configureCodecs({
+      image: { decode: before.imageDecode, encode: before.imageEncode },
+    });
+  }
+}
+
+async function documentCheck(name: string): Promise<CaseResult> {
+  const asset = TEST_EDOC_FILES.HELLO_FB2;
+  if (!(await hasBundledCheckFile(asset))) {
+    return skippedCase(name, `bundled FB2 missing (${asset})`);
+  }
+  const source = fileSourceFromBundledPath(asset);
+  const out = await createEmptyOfflineTextBuffer();
+  try {
+    const detected = await detectDocumentFormat(source);
+    const result = await extractDocumentText(source, out);
+    const text = await getOfflineTextBufferTextSlice(out, 0, 1024);
+    return {
+      name,
+      ok:
+        detected === 'fb2' &&
+        result.format === 'fb2' &&
+        result.sectionCount === 2 &&
+        result.imageOnlySections.length === 0 &&
+        text.includes('the traveler took off his cloak'),
+      detected,
+      sectionCount: result.sectionCount,
+      text,
+    };
+  } catch (e) {
+    if (codeOf(e) === 'DOCUMENT_ARCHIVE_DISABLED') {
+      return skippedCase(name, 'libarchive is disabled in this build');
+    }
+    throw e;
+  } finally {
+    await releasePipelineTextBuffer(out).catch(() => undefined);
+  }
+}
+
+async function downloadHelpersCheck(name: string): Promise<CaseResult> {
+  const asset = TEST_EDOC_FILES.HELLO_FB2;
+  if (!(await hasBundledCheckFile(asset))) {
+    return skippedCase(name, `bundled FB2 missing (${asset})`);
+  }
+  const path = await resolveFileSource(
+    fileSourceFromBundledPath(asset),
+    'file'
+  );
+  const checksum = await verifyFileSha256(
+    path,
+    '0f8cc7be1f37614fbdfddb1f8998240db98a5c1a180c684b69f4e4f42b6e5313'
+  );
+  const mismatch = await verifyFileSha256(path, '0'.repeat(64));
+  const url = getHuggingFaceFileUrl(
+    'owner/repo',
+    'refs/pr/1',
+    'models/a b.onnx'
+  );
+  return {
+    name,
+    ok:
+      checksum.success === true &&
+      mismatch.success === false &&
+      mismatch.error === 'DOWNLOAD_CHECKSUM_MISMATCH' &&
+      url ===
+        'https://huggingface.co/owner/repo/resolve/refs%2Fpr%2F1/models/a%20b.onnx',
+    checksum,
+    mismatch: mismatch.error,
+    url,
+  };
+}
+
+async function downloadJobsCheck(name: string): Promise<CaseResult> {
+  const order: string[] = [];
+  const failure = new Error('local job failed');
+  const rejected = await runDownloadJobs([3, 1, 2], 2, async (index) => {
+    order.push(`start ${index}`);
+    if (index === 3) throw failure;
+    await sleep(0);
+    order.push(`finish ${index}`);
+  }).then(
+    () => false,
+    (e: unknown) => {
+      order.push('reject');
+      return e === failure;
+    }
+  );
+  return {
+    name,
+    ok: rejected && order.join(',') === 'start 3,start 1,finish 1,reject',
+    rejected,
+    order,
+  };
+}
+
+async function extractionCheck(name: string): Promise<CaseResult> {
+  // The iOS bundle already copies this fixture directory from Android.
+  const asset = 'test_edocs/release-check.tar.bz2';
+  if (!(await hasBundledCheckFile(asset))) {
+    return skippedCase(name, `bundled archive missing (${asset})`);
+  }
+  const archivePath = await resolveFileSource(
+    fileSourceFromBundledPath(asset),
+    'file'
+  );
+  const archives = await listBundledArchives(
+    archivePath.slice(0, archivePath.lastIndexOf('/'))
+  );
+  const archive = archives.find((entry) => entry.archivePath === archivePath);
+  if (!archive) return { name, ok: false, archivePath, archives };
+  const target = `${baseDir()}/extract-bundled-archive`;
+  if (await exists(target)) await unlink(target);
+  try {
+    const result = await extractArchive(archive, target, {
+      showNotificationsEnabled: false,
+    });
+    const text = await readFile(`${target}/fixture.txt`, 'utf8');
+    return {
+      name,
+      ok:
+        result.success &&
+        archive.format === 'tar.bz2' &&
+        text === 'release check archive\n',
+      result,
+      text,
+    };
+  } catch (e) {
+    if (String(e).includes('libarchive not available:')) {
+      return skippedCase(name, 'libarchive is disabled in this build');
+    }
+    throw e;
+  } finally {
+    await unlink(target).catch(() => undefined);
+  }
+}
+
+function memoryPressureCheck(name: string): CaseResult {
+  const usage = {
+    frameCacheBytesBefore: 8192,
+    frameCacheBytesAfter: 1024,
+    videoBuffers: 2,
+    decodeSessionsDropped: 1,
+    idleDecodersClosed: true,
+    budgetUsedBytes: 1024,
+    budgetLimitBytes: 16384,
+  };
+  const android = parseMemoryPressureEvent(
+    JSON.stringify({
+      platform: 'android',
+      source: 'trimMemory',
+      sdkInt: 34,
+      platformLevel: 40,
+      timestampMs: 42,
+      native: usage,
+    })
+  );
+  const ios = parseMemoryPressureEvent({
+    platform: 'ios',
+    source: 'memoryWarning',
+    platformLevel: 'warning',
+    timestampMs: 42,
+    native: null,
+  });
+  return {
+    name,
+    ok:
+      android?.level === 'critical' &&
+      android.platformLevelName === 'BACKGROUND' &&
+      android.timestampMs === 42 &&
+      android.native?.frameCacheBytesFreed === 7168 &&
+      android.native.budgetLimitBytes === 16384 &&
+      android.dropped.join(',') ===
+        'decodedFrames,decodeSessions,idleDecoders' &&
+      ios?.level === 'critical' &&
+      ios.platformLevelName === 'MEMORY_WARNING' &&
+      ios.native === null &&
+      ios.dropped.length === 0 &&
+      parseMemoryPressureEvent('{}') === null,
+    android,
+    ios,
+  };
+}
+
+function modelLanguagesCheck(name: string): CaseResult {
+  const english = getWhisperLanguages().find((row) => row.id === 'en');
+  const hints = iso6391HintsForOcrModelType('ppocr', 'ppocrv6-tiny');
+  return {
+    name,
+    ok:
+      english?.name === 'english' &&
+      hints !== undefined &&
+      ['zh', 'en', 'de'].every((lang) => hints.includes(lang)) &&
+      !hints.includes('ja'),
+    english,
+    hints,
+  };
+}
+
+async function pdfCheck(name: string): Promise<CaseResult> {
+  if (!(await isPdfiumEnabled())) {
+    return skippedCase(name, 'PDFium is disabled in this build');
+  }
+  const asset = TEST_PDF_FILES.DIGITAL_HELLO;
+  if (!(await hasBundledCheckFile(asset))) {
+    return skippedCase(name, `bundled PDF missing (${asset})`);
+  }
+  const out = await createEmptyOfflineTextBuffer();
+  try {
+    const result = await extractPdfTextLayer(
+      fileSourceFromBundledPath(asset),
+      out,
+      { layout: 'paragraphs' }
+    );
+    const text = await getOfflineTextBufferTextSlice(
+      out,
+      0,
+      result.utf16Length
+    );
+    return {
+      name,
+      ok:
+        result.pageCount === 1 &&
+        result.pagesWithText === 1 &&
+        result.structure?.sections[0]?.href === 'page:1' &&
+        text.includes('Hello World'),
+      pageCount: result.pageCount,
+      pagesWithText: result.pagesWithText,
+      text,
+    };
+  } finally {
+    await releasePipelineTextBuffer(out).catch(() => undefined);
+  }
+}
+
+async function readerCheck(name: string): Promise<CaseResult> {
+  const asset = TEST_EDOC_FILES.HELLO_FB2;
+  if (!(await hasBundledCheckFile(asset))) {
+    return skippedCase(name, `bundled FB2 missing (${asset})`);
+  }
+  const doc = await loadReaderDocument(fileSourceFromBundledPath(asset)).catch(
+    (e: unknown) => {
+      if (codeOf(e) === 'DOCUMENT_ARCHIVE_DISABLED') return null;
+      throw e;
+    }
+  );
+  if (!doc) return skippedCase(name, 'libarchive is disabled in this build');
+  try {
+    const toc = await getReaderToc(doc);
+    const blocks = await getReaderBlocks(doc, 0, doc.blockCount, {
+      includeText: true,
+    });
+    const headings = toc.map((entry) => entry.title);
+    const text = blocks.map((block) => block.text).join('\n');
+    return {
+      name,
+      ok:
+        doc.format === 'fb2' &&
+        doc.sections.length === 2 &&
+        headings.includes('After the contest') &&
+        blocks.length === doc.blockCount &&
+        text.includes('the traveler took off his cloak'),
+      sections: doc.sections.length,
+      blockCount: doc.blockCount,
+      headings,
+    };
+  } finally {
+    await releaseReaderDocument(doc).catch(() => undefined);
+  }
+}
+
+async function segmentCheck(name: string): Promise<CaseResult> {
+  const buffer = await createEmptyLiveTextBuffer({
+    segmentation: { mode: 'manual' },
+  });
+  try {
+    await setPartial(buffer, 'Hello');
+    await appendPartial(buffer, ' world.');
+    const committed = await commitSegment(buffer);
+    const count = await getSegmentCount(buffer);
+    const [segment] = await getSegments(buffer, 0, 1);
+    return {
+      name,
+      ok:
+        count === 1 &&
+        segment?.domain === 'text' &&
+        segment.segmentId === committed.segmentId &&
+        segment.reason === 'manual_commit' &&
+        segment.startOffset === 0 &&
+        segment.endOffset === 12 &&
+        segment.text === 'Hello world.',
+      count,
+      segment,
+    };
+  } finally {
+    await releasePipelineTextBuffer(buffer).catch(() => undefined);
+  }
+}
+
+async function utilsCheck(name: string): Promise<CaseResult> {
+  const source = bundledModelFileSource('/models\\silero_vad');
+  const root = `${baseDir()}/utils-models`;
+  if (await exists(root)) await unlink(root);
+  try {
+    await mkdir(`${root}/group/silero_vad`);
+    const flat = await listModelsAtPath(root);
+    const recursive = await listModelsAtPath(root, true);
+    const vad = recursive.find((row) => row.folder === 'group/silero_vad');
+    return {
+      name,
+      ok:
+        source.kind === 'app' &&
+        source.base ===
+          (Platform.OS === 'android' ? 'apkAsset' : 'appBundle') &&
+        source.path === 'models/silero_vad' &&
+        flat.length === 1 &&
+        flat[0]?.folder === 'group' &&
+        recursive.length === 2 &&
+        vad?.hint === 'vad',
+      source,
+      flat,
+      recursive,
+    };
+  } finally {
+    await unlink(root).catch(() => undefined);
+  }
+}
+
+async function videoPreviewCheck(name: string): Promise<CaseResult> {
+  const asset = TEST_VIDEO_FILES.PREVIEW_H264_AAC;
+  if (!(await hasBundledCheckFile(asset))) {
+    return skippedCase(name, `bundled video missing (${asset})`);
+  }
+  const video = await createOfflineVideoBufferFromFile(
+    fileSourceFromBundledPath(asset)
+  );
+  try {
+    const startAtUs = 1_500_000;
+    const player = await createVideoPreviewPlayer(video, {
+      startAtUs,
+      audio: { source: 'none' },
+    });
+    try {
+      const status = await player.getStatus();
+      return {
+        name,
+        ok:
+          status.bufferId === video.bufferId &&
+          status.bufferKind === 'offlineVideoBuffer' &&
+          player.initialStatus.positionUs === startAtUs &&
+          status.positionUs === startAtUs &&
+          status.durationUs !== null &&
+          Math.abs(status.durationUs - 8_000_000) <= 100_000 &&
+          status.videoSize?.width === 640 &&
+          status.videoSize.height === 360 &&
+          status.videoAttached === false &&
+          status.audio.status === 'off',
+        status,
+      };
+    } finally {
+      await player.destroy().catch(() => undefined);
+    }
+  } finally {
+    await releasePipelineVideoBuffer(video).catch(() => undefined);
+  }
+}
+
+async function visualizationCheck(name: string): Promise<CaseResult> {
+  const asset = TEST_CODEC_FILES.wav;
+  if (!(await hasBundledCheckFile(asset))) {
+    return skippedCase(name, `bundled WAV missing (${asset})`);
+  }
+  const profile = await computeAudioVisualizationProfile(
+    { kind: 'file', source: fileSourceFromBundledPath(asset) },
+    { barCount: 16, includeTimeline: true, frameDurationUs: 100_000 }
+  );
+  const { barCount, levels, frames, frameCount } = profile;
+  const normalized = (level: number) =>
+    Number.isFinite(level) && level >= 0 && level <= 1;
+  return {
+    name,
+    ok:
+      barCount === 16 &&
+      levels.length === 16 &&
+      levels.every(normalized) &&
+      levels.some((level) => level > 0) &&
+      frameCount > 1 &&
+      frames?.length === frameCount * barCount &&
+      frames.every(normalized),
+    barCount,
+    levels: Array.from(levels),
+    frameCount,
+    frameValues: frames?.length,
+  };
+}
+
+const subpathChecks: ReadonlyArray<
+  readonly [string, (name: string) => CaseResult | Promise<CaseResult>]
+> = [
+  ['audiomix_render_two_buffers', audioMixCheck],
+  ['audiopeaks_read_two_buckets', audioPeaksCheck],
+  ['codec_png_round_trip', codecRoundTripCheck],
+  ['document_extract_fb2', documentCheck],
+  ['download_local_sha256_and_hf_url', downloadHelpersCheck],
+  ['download_jobs_drain_on_failure', downloadJobsCheck],
+  ['extraction_bundled_tar_bz2', extractionCheck],
+  ['memory_parse_pressure_stats', memoryPressureCheck],
+  [
+    'memory_native_pressure_delivery',
+    (name) => skippedCase(name, 'requires an OS memory-pressure signal'),
+  ],
+  ['model_languages_known_lookups', modelLanguagesCheck],
+  ['pdf_digital_text_layer', pdfCheck],
+  ['reader_load_fb2', readerCheck],
+  ['segment_commit_live_text', segmentCheck],
+  ['utils_list_models_at_path', utilsCheck],
+  ['videopreview_headless_status', videoPreviewCheck],
+  [
+    'videopreview_capture_frame',
+    (name) => skippedCase(name, 'capture requires a mounted VideoPreviewView'),
+  ],
+  ['visualization_audio_spectrum', visualizationCheck],
+];
+
 export async function runReleaseChecks(): Promise<void> {
   const dir = baseDir();
   const clip = fileSourceFromBundledPath(TEST_VIDEO_FILES.PREVIEW_H264_AAC);
@@ -10560,12 +11171,20 @@ export async function runReleaseChecks(): Promise<void> {
     await save();
     console.log(`[RELEASE-CHECKS] ${name} done`);
   };
+  const runSubpathChecks = async () => {
+    for (const [name, check] of subpathChecks) {
+      await step(name, async () => {
+        cases.push(await check(name));
+      });
+    }
+  };
   // Optional request fields: `only: 'providers'` runs just the execution provider checks,
   // `only: 'detect_smoke'` (with `params`) just the native detect of each category's model,
   // `only: 'stt_defaults'` just the streaming STT / KWS default and chunkSize rows,
   // `only: 'live_start'` just the start contract of the cursor starters and the live-output rows,
   // `only: 'pocket_eos'` (with `params`) just the Pocket end-of-speech measurement,
   // `only: 'archive'` just the archive extractor rows (tar files the check writes itself),
+  // `only: 'subpaths'` just the public SDK subpath rows,
   // `only: 'pcm'` runs just the PCM player steps, `pcmPauseRepeat: n`
   // repeats the pause check n times (a flake hunt).
   let only = '';
@@ -10582,6 +11201,20 @@ export async function runReleaseChecks(): Promise<void> {
     // an empty or unreadable request runs everything once
   }
   try {
+    if (only === 'subpaths') {
+      await runSubpathChecks();
+      await save();
+      await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
+        () => undefined
+      );
+      for (const c of cases) {
+        console.log(
+          `[RELEASE-CHECKS] ${verdictOf(c)} ${c.name} ${JSON.stringify(c)}`
+        );
+      }
+      console.log(`[RELEASE-CHECKS] finished ${totalsOf(cases)}`);
+      return;
+    }
     if (only === 'providers') {
       // Just the execution provider rules (no audio is played, no video decoded).
       await step('providers', async () => {
@@ -11113,6 +11746,7 @@ export async function runReleaseChecks(): Promise<void> {
     await step('native_cancel', async () => {
       cases.push(...(await nativeCancelChecks(clip)));
     });
+    await runSubpathChecks();
   } catch (e) {
     error = String(e);
   }
