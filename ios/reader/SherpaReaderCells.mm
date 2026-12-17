@@ -290,6 +290,7 @@ static void Pin(UIView *view, UIView *host, UIEdgeInsets insets) {
     _textView.editable = NO;
     _textView.selectable = NO;
     _textView.scrollEnabled = NO;
+    _textView.scrollsToTop = NO;
     _textView.userInteractionEnabled = NO;
     _textView.backgroundColor = UIColor.clearColor;
     _textView.textContainerInset = UIEdgeInsetsZero;

@@ -591,7 +591,7 @@ Rules (shared C++ tracker, identical on iOS and Android):
 
 <p align="center"><img src="./images/example/reader_selection_cut.png" alt="A sentence selected, with Note, Mark and Listen before the system items" width="300" /></p>
 
-With `selectable`, a long press selects text with the platform's handles and menu (copy, look up, share, … stay available). The app adds its own actions with `selectionMenuItems` and gets the choice in `onSelectionAction`.
+With `selectable`, a long press selects text with the platform's handles and menu (copy, look up, share, … stay available). On iOS, the selection and edit menu stay visible after you lift your finger. The app adds its own actions with `selectionMenuItems` and gets the choice in `onSelectionAction`.
 
 ```tsx
 <ReaderView
@@ -603,7 +603,7 @@ With `selectable`, a long press selects text with the platform's handles and men
 />
 ```
 
-- **One block:** a selection stays inside one paragraph or heading. A new selection elsewhere ends the previous one; a tap ends it without firing `onTap`.
+- **One block:** a selection stays inside one paragraph or heading. A new selection elsewhere ends the previous one. An ordinary tap outside the selection dismisses it without firing `onTap`.
 - **Snapping** (`selectionSnap`) is applied while the selection changes: `'sentence'` widens it to the sentences it touches ([sentence rules](#getreadersentencesdoc-blockids)), `'block'` to the whole block, `'none'` keeps the platform's word selection.
 - **Menu:** app items come first, then the system items. `systemImage` is an SF Symbol name (iOS only). iOS 16+ (`UITextView` edit menu); on iOS 15 only the system items are shown. Android uses the selection `ActionMode`.
 - Highlights can change while text is selected (read-aloud keeps running); the selection stays.
@@ -851,6 +851,7 @@ SEPARATOR_HASH = hashlib.sha256(b"\x1fseparator").hexdigest()[:16]
 ## Limits
 
 - Scroll mode only; no zoom.
+- Tapping the iOS status bar leaves the reader at its current position.
 - Text selection stays inside one block (no selection across paragraphs) and does not autoscroll the list; app menu items need iOS 16+. Page images (`pageDisplay: 'image'`) have no selection.
 - Sentence rules know only a built-in English / German abbreviation list; a real end after a title (`on Main St. Then`) or an initial (`plan B. Then`) is merged.
 - Margin markers on the same line stack downward; a marker view wider than the margin overlaps the text. TalkBack does not interleave marker views with the rows.
