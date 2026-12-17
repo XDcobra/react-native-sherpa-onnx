@@ -79,7 +79,7 @@ OnlineGuardResult GuardZipformer2TransducerOnlineCompatibility(
  * metadata carries `decode_chunk_len` (icefall families) or
  * `cache_last_channel_dim1` (NeMo), or when it takes cache inputs.
  *
- * passed=false carries "STT_MODEL_NOT_OFFLINE: ..." in `error`. Unreadable
+ * passed=false carries the streaming signature in `error`. Unreadable
  * files pass (the recognizer reports those without exiting). Without ORT at
  * compile time the guard passes.
  */

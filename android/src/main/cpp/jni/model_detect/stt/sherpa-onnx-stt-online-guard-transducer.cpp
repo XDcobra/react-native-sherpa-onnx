@@ -24,6 +24,7 @@
 #include "sherpa-onnx-ort-guard-utils.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #define SHERPA_ONNX_STT_GUARD_HAS_ORT SHERPA_ONNX_ORT_GUARD_UTILS_HAS_ORT
@@ -633,9 +634,7 @@ OnlineGuardResult GuardTransducerOfflineCompatibility(
 
     if (!reason.empty()) {
         out.passed = false;
-        out.error =
-            "STT_MODEL_NOT_OFFLINE: this is a streaming transducer (" + reason +
-            "); it cannot run in the offline recognizer. Use createStreamingStt.";
+        out.error = std::move(reason);
     }
     return out;
 }

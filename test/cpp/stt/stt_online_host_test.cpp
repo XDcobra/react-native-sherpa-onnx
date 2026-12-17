@@ -316,7 +316,9 @@ TEST(SttOnlineHost, InitCustomTransducerWithIncompleteEncoderMetadataIsCodedErro
   const auto r = InitFakeTransducer(stt, paths, "", "");
   std::filesystem::remove_all(dir);
   EXPECT_FALSE(r.success);
-  EXPECT_NE(r.error.find("not compatible"), std::string::npos) << r.error;
+  EXPECT_EQ(r.errorCode, "STT_INVALID_ARGUMENT") << r.error;
+  EXPECT_EQ(r.error.find("model is incompatible with streaming; createStreamingStt needs a streaming model"), 0u)
+      << r.error;
   EXPECT_FALSE(stt.isInitialized());
 }
 

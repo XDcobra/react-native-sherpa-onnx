@@ -114,14 +114,7 @@ describe('createKws', () => {
     expect(native.initializeKws).not.toHaveBeenCalled();
   });
 
-  it('rejects an offline pack and a missing paths result with KWS_INIT_FAILED', async () => {
-    detect.mockResolvedValueOnce({ success: true, isStreaming: false });
-    await expect(
-      createKws({ modelSource: { kind: 'fs', path: '/archives/kws' } })
-    ).rejects.toMatchObject({
-      code: 'KWS_INIT_FAILED',
-      userInfo: { attempts: [] },
-    });
+  it('rejects a missing paths result with KWS_INIT_FAILED', async () => {
     detect.mockResolvedValueOnce({ success: true, isStreaming: true });
     await expect(
       createKws({ modelSource: { kind: 'fs', path: '/archives/kws' } })
@@ -362,7 +355,11 @@ describe('createKws', () => {
       createKws({
         modelSource: { kind: 'fs', path: '/models/kws' },
       })
-    ).rejects.toThrow('streaming (online) KWS pack');
+    ).rejects.toMatchObject({
+      code: 'KWS_INVALID_ARGUMENT',
+      message:
+        'KWS_INVALID_ARGUMENT: model is incompatible with streaming; createKws needs a streaming model',
+    });
     expect(native.initializeKws).not.toHaveBeenCalled();
   });
 

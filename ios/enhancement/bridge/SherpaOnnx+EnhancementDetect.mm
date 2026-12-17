@@ -60,7 +60,7 @@ void InitializeEnhancementEngine(sherpaonnx::SoEngineRegistry<Engine> &registry,
                                  const sherpaonnx::OptionMap &pathMap, RCTPromiseResolveBlock resolve,
                                  RCTPromiseRejectBlock reject, bool streaming) {
   sherpaonnx::EnhancementEngineConfig config;
-  sherpaonnx::SoInitError error = sherpaonnx::ResolveEnhancementInit(optionMap, pathMap, &config);
+  sherpaonnx::SoInitError error = sherpaonnx::ResolveEnhancementInit(optionMap, pathMap, &config, streaming);
   sherpaonnx::EnhancementInitializeResult load;
   NSDictionary *payload = nil;
   if (!error.failed()) {

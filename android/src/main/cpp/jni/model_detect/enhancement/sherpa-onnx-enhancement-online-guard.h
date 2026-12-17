@@ -10,6 +10,8 @@ namespace sherpaonnx::enhancement::online_guard {
 struct OnlineGuardResult {
     bool passed = true;
     std::string error;
+    /** The graph was loaded and its streaming requirements were checked. */
+    bool inspected = false;
 };
 
 bool IsStreamingCandidate(EnhancementModelKind kind);

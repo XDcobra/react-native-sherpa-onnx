@@ -8,6 +8,7 @@
 #include "sherpa-onnx-online-stt-engine-wrapper.h"
 #include "../common/SoReleaseNoThrow.h"
 #include "sherpa-onnx-online-stt-init.h"
+#include "init/SoModelDirectionMismatch.h"
 #include "ort/ProviderError.h"
 #include "ort/ProviderLadder.h"
 #include "sherpa-onnx-online-stt-result-json.h"
@@ -124,8 +125,8 @@ static bool GuardOnlineTransducerPaths(
   const auto guard =
       sherpaonnx::stt::online_guard::GuardTransducerOnlineCompatibility(p, "");
   if (!guard.passed) {
-    error = "streaming transducer is not compatible with the online recognizer: " +
-            guard.error;
+    error = SoModelDirectionMismatchMessage("createStreamingStt", true) +
+            " (" + guard.error + ")";
     return false;
   }
   encoderChunkFrames = guard.encoderChunkFrames;
@@ -231,6 +232,7 @@ static OnlineSttInitResult createOnlineRecognizerFromPaths(
     encoderChunkFrames = QnnStreamingChunkFrames(qnn.encoder);
   } else if ((modelType == "transducer" || modelType == "nemo_transducer") &&
              !GuardOnlineTransducerPaths(paths, result.error, encoderChunkFrames)) {
+    result.errorCode = kSttCodes.invalidArgument;
     LOGE("%s", result.error.c_str());
     return result;
   }

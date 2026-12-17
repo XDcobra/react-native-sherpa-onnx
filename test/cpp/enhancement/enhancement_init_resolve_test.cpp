@@ -6,6 +6,7 @@
 #include "OptionMap.h"
 #include "sherpa-onnx-enhancement-init-defaults.h"
 #include "sherpa-onnx-enhancement-init.h"
+#include "sherpa-onnx-ort-guard-utils.h"
 
 #include <gtest/gtest.h>
 
@@ -186,6 +187,25 @@ TEST(EnhancementInitResolve, AutoInitDetectsAndPassesTheQuantization) {
   e = ResolveEnhancementInit(Opts({{"modelDir", S(dir.str().c_str())}, {"quantization", S("int8")}}), {}, &c);
   ASSERT_FALSE(e.failed()) << e.message;
   EXPECT_FALSE(c.paths.chunkModel.empty());
+}
+
+TEST(EnhancementInitResolve, StreamingInitRejectsAModelThatFailsTheOnlineGuard) {
+  if (!SHERPA_ONNX_ORT_GUARD_UTILS_HAS_ORT) GTEST_SKIP() << "Requires ONNX Runtime headers";
+  ModelDir dir("gtcrn", {"gtcrn.onnx"});
+  EnhancementEngineConfig c;
+  const auto options = Opts({{"modelDir", S(dir.str().c_str())}});
+  const auto unreadable = ResolveEnhancementInit(options, {}, &c, /*streaming=*/true);
+  EXPECT_STREQ(kEnhancementCodes.codeFor(unreadable.kind), "ENHANCEMENT_INIT_FAILED");
+
+  const auto fixture = fs::path(__FILE__).parent_path() / "../../fixtures/alignment/relu_smoke.onnx";
+  fs::copy_file(fixture, dir.root / "gtcrn.onnx", fs::copy_options::overwrite_existing);
+  const auto streaming = ResolveEnhancementInit(options, {}, &c, /*streaming=*/true);
+  EXPECT_STREQ(kEnhancementCodes.codeFor(streaming.kind), "ENHANCEMENT_INVALID_ARGUMENT");
+  EXPECT_EQ(streaming.message.find(
+                "model is incompatible with streaming; createStreamingEnhancement needs a streaming model"),
+            0u) << streaming.message;
+  const auto offline = ResolveEnhancementInit(options, {}, &c);
+  EXPECT_STREQ(kEnhancementCodes.codeFor(offline.kind), "ENHANCEMENT_INIT_FAILED");
 }
 
 TEST(EnhancementInitResolve, AutoInitRules) {

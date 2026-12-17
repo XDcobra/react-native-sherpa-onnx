@@ -114,6 +114,23 @@ class InitRejectionPromiseTest {
   }
 
   @Test
+  fun modelDirectionErrorsKeepTheirCodeAndMessage() {
+    val inner = RecordingPromise()
+    val promise = wrap(inner)
+    for ((code, factory) in listOf(
+      "STT_INVALID_ARGUMENT" to "createStreamingStt",
+      "ENHANCEMENT_INVALID_ARGUMENT" to "createStreamingEnhancement",
+      "PUNCTUATION_INVALID_ARGUMENT" to "createStreamingPunctuation",
+    )) {
+      val message = "model is incompatible with streaming; $factory needs a streaming model"
+      promise.reject(code, message)
+      assertEquals(code, inner.rejections.last().code)
+      assertEquals(message, inner.rejections.last().message)
+      assertNull(inner.rejections.last().userInfo)
+    }
+  }
+
+  @Test
   fun onlyInitAndOutOfMemoryCodesNeedAttempts() {
     assertTrue(InitRejectionPromise.needsAttempts("STT_INIT_FAILED"))
     assertTrue(InitRejectionPromise.needsAttempts("STT_OUT_OF_MEMORY"))

@@ -271,6 +271,24 @@ describe('createStreamingDiarization', () => {
     ]);
   });
 
+  it('rejects a detected offline model before native initialization', async () => {
+    (SherpaOnnx.detectDiarizationModel as jest.Mock).mockResolvedValueOnce({
+      success: true,
+      isStreaming: false,
+      modelType: 'pyannote',
+    });
+    await expect(
+      createStreamingDiarization({
+        modelSource: { kind: 'fs', path: '/models/pyannote' },
+      })
+    ).rejects.toMatchObject({
+      code: 'DIARIZATION_INVALID_ARGUMENT',
+      message:
+        'DIARIZATION_INVALID_ARGUMENT: model is incompatible with streaming; createStreamingDiarization needs a streaming model',
+    });
+    expect(SherpaOnnx.initializeStreamingDiarization).not.toHaveBeenCalled();
+  });
+
   it('detects model and forwards quantization in auto mode', async () => {
     (SherpaOnnx.detectDiarizationModel as jest.Mock).mockResolvedValue({
       ok: true,

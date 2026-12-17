@@ -5,6 +5,7 @@ import {
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { SttErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
+import { modelDirectionMismatch } from '../detect/modelDirectionMismatch';
 import { resolveFileSource } from '../detect/resolveModelInput';
 import { buildStreamingSttInitBridgeOptions } from './sttNativeBridge';
 import type {
@@ -75,7 +76,7 @@ function normalizeToOnlineType(
 
 /**
  * Create an online (streaming) STT engine. Call `destroy()` when finished.
- * @throws {Error} `STT_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
+ * @throws {Error} `STT_INVALID_ARGUMENT` — model detection or the native transducer check reported a model incompatible with streaming, or custom paths are invalid.
  * @throws {Error} Native init failed (`Streaming STT initialization failed` / `STT_INIT_FAILED`).
  */
 export async function createStreamingStt(
@@ -105,6 +106,13 @@ export async function createStreamingStt(
         'STT_INIT_FAILED',
         `Streaming STT auto-detection failed for ${resolvedPath}. ${errMsg}`,
         { attempts: [] }
+      );
+    }
+    if (detectResult.isStreaming === false) {
+      throw modelDirectionMismatch(
+        SttErrorCode.INVALID_ARGUMENT,
+        'createStreamingStt',
+        'streaming'
       );
     }
     effectiveModelType = normalizeToOnlineType(detectResult.modelType);

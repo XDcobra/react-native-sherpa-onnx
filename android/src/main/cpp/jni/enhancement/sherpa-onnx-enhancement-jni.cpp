@@ -74,7 +74,10 @@ jobject InitializeEngine(JNIEnv* env, sherpaonnx::SoEngineRegistry<Engine>& regi
   using Result = sherpaonnx::EnhancementInitializeResult;
   return sherpaonnx::JniInitializeEngine<Config, Result>(
       env, registry, kEnhancementCodes, "enhancement", ENH_JNI_TAG, instanceId, options, modelPaths, quiesce,
-      sherpaonnx::ResolveEnhancementInit,
+      [](const sherpaonnx::OptionMap& opts, const sherpaonnx::OptionMap& paths, Config* config) {
+        return sherpaonnx::ResolveEnhancementInit(
+            opts, paths, config, std::is_same_v<Engine, sherpaonnx::OnlineEnhancementWrapper>);
+      },
       [](Engine& engine, const Config& config) { return engine.initialize(config); },
       [](const Result& r) { return sherpaonnx::EnhancementLoadError(r); },
       [](const Config&, const Result& r) {

@@ -49,6 +49,7 @@ OnlineGuardResult GuardGtcrnOnlineCompatibility(const std::string& modelPath) {
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "enhancement_detect_gtcrn_guard");
         Ort::SessionOptions opts;
         Ort::Session session = CreateOrtSession(env, modelPath, opts);
+        out.inspected = true;
 
         Ort::ModelMetadata metaData = session.GetModelMetadata();
         Ort::AllocatorWithDefaultOptions allocator;
@@ -179,6 +180,7 @@ OnlineGuardResult GuardDpdfNetOnlineCompatibility(const std::string& modelPath) 
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "enhancement_detect_dpdfnet_guard");
         Ort::SessionOptions opts;
         Ort::Session session = CreateOrtSession(env, modelPath, opts);
+        out.inspected = true;
 
         Ort::ModelMetadata metaData = session.GetModelMetadata();
         Ort::AllocatorWithDefaultOptions allocator;

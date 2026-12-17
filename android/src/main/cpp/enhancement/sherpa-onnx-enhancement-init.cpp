@@ -1,6 +1,7 @@
 #include "sherpa-onnx-enhancement-init.h"
 
 #include "init/SoInitErrors.h"
+#include "init/SoModelDirectionMismatch.h"
 #include "init/SoInitRequest.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-enhancement.h"
@@ -12,7 +13,7 @@
 namespace sherpaonnx {
 
 SoInitError ResolveEnhancementInit(const OptionMap& options, const OptionMap& modelPaths,
-                                   EnhancementEngineConfig* out) {
+                                   EnhancementEngineConfig* out, bool streaming) {
   SoInitRequest envelope;
   if (SoInitError e = ParseSoInitRequest(options, modelPaths, &envelope); e.failed()) return e;
   EnhancementEngineConfig config;
@@ -44,6 +45,11 @@ SoInitError ResolveEnhancementInit(const OptionMap& options, const OptionMap& mo
     const EnhancementDetectResult detect =
         DetectEnhancementModel(envelope.modelDir, std::nullopt, autoType ? "auto" : EnhancementModelKindToString(kind),
                                envelope.quantization.value_or(""));
+    if (streaming && (detect.failedStreamingGuard || (detect.ok && !detect.isStreaming))) {
+      std::string message = SoModelDirectionMismatchMessage("createStreamingEnhancement", true);
+      if (!detect.error.empty()) message += " (" + detect.error + ")";
+      return SoInitError::Invalid("modelDir", std::move(message));
+    }
     if (!detect.ok || detect.selectedKind == EnhancementModelKind::kUnknown) {
       return so_init::DetectFailed(*envelope.modelDir, detect.error, "enhancement model");
     }

@@ -13,6 +13,7 @@
 #include "sherpa-onnx-stt-modeling-unit.h"
 #include "sherpa-onnx-stt-init.h"
 #include "sherpa-onnx-stt-offline-config.h"
+#include "init/SoModelDirectionMismatch.h"
 #include "sherpa-onnx-stt-codes.h"
 #include "sherpa-onnx-model-detect.h"
 #include "sherpa-onnx-validate-stt.h"
@@ -92,10 +93,8 @@ bool GuardOfflineTransducer(SttModelKind kind, const SttModelPaths& paths, std::
     // streaming model (a chunk size), the same fact detection reads.
     if (!paths.qnn.Empty()) {
         if (model_detect::ReadQnnInfoTxtNextTo(paths.qnn.encoder).streaming) {
-            error =
-                "STT_MODEL_NOT_OFFLINE: this is a streaming transducer (the info.txt of its QNN "
-                "context binaries states a chunk size); it cannot run in the offline recognizer. "
-                "Use createStreamingStt.";
+            error = SoModelDirectionMismatchMessage("createStt", false) +
+                    " (the QNN info.txt states a chunk size)";
             return false;
         }
         return true;
@@ -103,7 +102,7 @@ bool GuardOfflineTransducer(SttModelKind kind, const SttModelPaths& paths, std::
     const auto guard =
         sherpaonnx::stt::online_guard::GuardTransducerOfflineCompatibility(paths, "");
     if (!guard.passed) {
-        error = guard.error;
+        error = SoModelDirectionMismatchMessage("createStt", false) + " (" + guard.error + ")";
         return false;
     }
     return true;
@@ -224,6 +223,7 @@ SttInitializeResult SttWrapper::createFromPaths(SttModelKind kind, const SttMode
     }
 
     if (!GuardOfflineTransducer(kind, paths, result.error)) {
+        result.errorCode = kSttCodes.invalidArgument;
         LOGE("%s", result.error.c_str());
         return result;
     }

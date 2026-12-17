@@ -350,9 +350,9 @@ Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateRe
 
 | Code | Typical reason |
 | --- | --- |
-| `PUNCTUATION_INVALID_ARGUMENT` | A blank `instanceId`, a non-live buffer, an init option that is not usable (wrong type, not whole, not finite, a `modelType` other than `cnn_bilstm`, unknown `initMode`, required custom paths missing) |
+| `PUNCTUATION_INVALID_ARGUMENT` | A blank `instanceId`, a non-live buffer, an init option that is not usable (wrong type, not whole, not finite, a `modelType` other than `cnn_bilstm`, unknown `initMode`, required custom paths missing). A detected CT-Transformer pack passed to `createStreamingPunctuation` also uses this code. |
 | `PUNCTUATION_DESTROYED` | A method was called after `destroy()`. |
-| `PUNCTUATION_INIT_FAILED` | The online model could not be found, detected (not a streaming CNN-BiLSTM layout) or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
+| `PUNCTUATION_INIT_FAILED` | The online model could not be found, detected or loaded. `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |
 | `PUNCTUATION_PROVIDER_FAILED` | No provider of the request could create the engine (`error.userInfo.phase: 'init'`: every attempt failed and the last one was not `cpu`; `attempts` lists them), or a run failed on a provider other than cpu (`phase: 'run'`). `error.userInfo.provider` names it; create the engine again with a list that ends in `'cpu'` (see [execution-providers.md](execution-providers.md#errors-module_provider_failed)) |
 | `PROVIDER_INVALID_REQUEST` | The `provider` option is an empty string, an empty list or has an entry that is not a single-line string; rejected before any native call (see [execution-providers.md](execution-providers.md#providerrequest)) |
 | `PUNCTUATION_FAILED` | Runtime inference/pipeline failure in native punctuation processing |

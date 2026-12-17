@@ -234,6 +234,7 @@ sherpaonnx::EnhancementDetectResult DetectEnhancementModelFromFiles(
             const auto guard = RunOnlineCompatibilityGuard(selected, result.paths.model);
             if (!guard.passed) {
                 result.isStreaming = false;
+                result.failedStreamingGuard = guard.inspected;
                 result.error = "Enhancement: online compatibility guard failed for " +
                                std::string(sherpaonnx::EnhancementModelKindToString(selected)) +
                                " model '" + result.paths.model + "': " +
