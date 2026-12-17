@@ -449,7 +449,7 @@ void OfflineLivePipelineWorker::attachCommitListener() {
   }
 
   if (textInput_) {
-    textCommitListenerToken_ = textInput_->addCommitListener([this](const TextSegment &) {
+    textCommitListenerToken_ = textInput_->addCommitListener([this](const TextSegment &, int) {
       waitCv_.notify_all();
     });
   }

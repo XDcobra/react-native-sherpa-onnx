@@ -97,6 +97,7 @@ struct SegLiveEntry {
   struct Commit {
     SegRecord record;
     int index;
+    int totalSegments;
     bool forceEmitAppended;
   };
   sherpaonnx::LiveCommitQueue<Commit> commitQueue;

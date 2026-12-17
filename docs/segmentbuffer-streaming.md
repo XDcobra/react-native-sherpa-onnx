@@ -52,7 +52,9 @@ When a worker or `appendLiveSegment` **commits** a segment and emits an event, *
 - `segmentBufferId`, `segmentIndex`, `totalSegments`, `kind`, `segmentId`
 - `sourceAudioBufferId`, `startSample`, `endSample`, `sampleRate`, `durationUs`, optional `confidence`
 
-`segmentIndex` strictly increases per live segment buffer. Events arrive in commit order even when several writers share a buffer. Throttled notifications can leave gaps in the delivered indices. Event timing and source fields reflect the stored segment.
+`segmentIndex` strictly increases per live segment buffer. Events arrive in commit order even when several writers share a buffer. `totalSegments` is the number of segments retained immediately after that commit. Throttled notifications can leave gaps in the delivered indices. Event timing and source fields reflect the stored segment.
+
+A listener must not block waiting for another event from the same buffer. A slow listener delays delivery and queues later events.
 
 Pull `SegmentMeta` (including `payload`) with **`readLiveSegment(event)`** or `getLiveSegmentBufferSegments(segmentBufferId, segmentIndex, 1)`.
 

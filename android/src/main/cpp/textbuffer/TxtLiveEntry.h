@@ -76,7 +76,7 @@ struct TextSegment {
 
 struct TxtLiveEntry;
 void txt_emit_pipeline_live_text_segment(TxtLiveEntry &entry, const TextSegment &segment,
-                                         int utf16Length);
+                                         int utf16Length, int totalSegments);
 
 /**
  * Lock order (outermost first). Take locks only in this order and never hold a later one while
@@ -142,6 +142,7 @@ struct TxtLiveEntry {
 	struct Commit {
 		TextSegment segment;
 		int utf16Length;
+		int totalSegments;
 	};
 	sherpaonnx::LiveCommitQueue<Commit> commitQueue;
 	int64_t evictedCount = 0;
@@ -236,7 +237,7 @@ struct TxtLiveEntry {
 
 	struct NativeCommitListener {
 		int token;
-		std::function<void(const TextSegment &)> callback;
+		std::function<void(const TextSegment &, int totalSegments)> callback;
 	};
 	std::vector<NativeAppendListener> appendListeners;
 	std::vector<NativeCommitListener> commitListeners;
@@ -270,7 +271,7 @@ struct TxtLiveEntry {
 		for (auto &cb : callbacks) cb();
 	}
 
-	int addCommitListener(std::function<void(const TextSegment &)> listener) {
+	int addCommitListener(std::function<void(const TextSegment &, int totalSegments)> listener) {
 		int token = nextCommitListenerToken.fetch_add(1);
 		std::lock_guard<std::mutex> lock(commitListenerMutex);
 		commitListeners.push_back({token, std::move(listener)});
@@ -285,15 +286,15 @@ struct TxtLiveEntry {
 			commitListeners.end());
 	}
 
-	void notifyCommitListeners(const TextSegment &segment) {
-		std::vector<std::function<void(const TextSegment &)>> callbacks;
+	void notifyCommitListeners(const TextSegment &segment, int totalSegments) {
+		std::vector<std::function<void(const TextSegment &, int)>> callbacks;
 		{
 			std::lock_guard<std::mutex> lock(commitListenerMutex);
 			callbacks.reserve(commitListeners.size());
 			for (auto &l : commitListeners) callbacks.push_back(l.callback);
 		}
 		for (auto &cb : callbacks) {
-			commitQueue.invokeObserver([&] { cb(segment); });
+			commitQueue.invokeObserver([&] { cb(segment, totalSegments); });
 		}
 	}
 
@@ -775,9 +776,10 @@ struct TxtLiveEntry {
 		decltype(commitQueue)::Ticket notification;
 		const auto notify = [this](const Commit &commit) {
 			commitQueue.invokeObserver([&] {
-				txt_emit_pipeline_live_text_segment(*this, commit.segment, commit.utf16Length);
+				txt_emit_pipeline_live_text_segment(*this, commit.segment, commit.utf16Length,
+				                                    commit.totalSegments);
 			});
-			notifyCommitListeners(commit.segment);
+			notifyCommitListeners(commit.segment, commit.totalSegments);
 		};
 		std::string spoolSnap;
 		bool doSpool = false;
@@ -801,9 +803,11 @@ struct TxtLiveEntry {
 				// Prepare one copy for notify before publishing to the window.
 				// Perf keep: docs/internal/textbuffer/performance/textbuffer-perf-plan.md (C12).
 				const int charLen = txt_utf16_length(text);
-				commitQueue.reserve(notification, {seg, charLen});
+				const int appendedSize = static_cast<int>(segments.size() + 1);
+				const bool evicts = appendedSize > maxSegments;
+				commitQueue.reserve(notification, {seg, charLen, appendedSize - evicts});
 				segments.push_back(std::move(seg));
-				if ((int)segments.size() > maxSegments) {
+				if (evicts) {
 					segments.pop_front();
 					evictedCount++;
 					std::lock_guard<std::mutex> cLock(cursorMutex);

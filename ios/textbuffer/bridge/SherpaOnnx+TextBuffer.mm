@@ -216,15 +216,10 @@ static void txt_emit_live_text_segment_event(
 
 static void txtBindSegmentEvents(SherpaOnnx *module, const std::shared_ptr<TxtLiveEntry> &entry) {
     __weak SherpaOnnx *weakSelf = module;
-    std::weak_ptr<TxtLiveEntry> weakEntry = entry;
     NSString *liveBufferId = NSStringFromUtf8(entry->bufferId);
-    entry->addCommitListener([weakSelf, weakEntry, liveBufferId](const TextSegment &segment) {
+    entry->addCommitListener([weakSelf, liveBufferId](const TextSegment &segment, int totalSegments) {
         SherpaOnnx *strongSelf = weakSelf;
         if (strongSelf == nil) return;
-        int totalSegments = segment.segmentIndex + 1;
-        if (auto strongEntry = weakEntry.lock()) {
-            totalSegments = strongEntry->segmentCount();
-        }
         txt_emit_live_text_segment_event(strongSelf, liveBufferId, segment, totalSegments);
     });
 }

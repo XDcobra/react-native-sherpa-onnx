@@ -142,11 +142,11 @@ void emitPartialToKotlin(const std::string &bufferId, const char *source, int ut
   });
 }
 
-void emitSegmentToKotlin(TxtLiveEntry &entry, const TextSegment &segment, int utf16Length) {
+void emitSegmentToKotlin(TxtLiveEntry &entry, const TextSegment &segment, int utf16Length,
+                         int totalSegments) {
   emitTextEvent(g_segment_emit, [&] {
     return sherpaonnx::events::BuildLiveTextSegmentAppendedValue(
-        entry.bufferId, segment.source, segment.segmentIndex, utf16Length,
-        entry.segmentCount());
+        entry.bufferId, segment.source, segment.segmentIndex, utf16Length, totalSegments);
   });
 }
 

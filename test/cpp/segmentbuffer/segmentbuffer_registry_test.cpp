@@ -106,7 +106,7 @@ TEST_F(SegmentRegistryFixture, CreateEmptyOffline_Release) {
 
 TEST_F(SegmentRegistryFixture, ConcurrentCommitsAndReentrantAppendShareEventOrder) {
   std::string id, error;
-  ASSERT_TRUE(seg_create_live("", 1, "off", "", true, 0, true, 0, &id, &error)) << error;
+  ASSERT_TRUE(seg_create_live("", 3, "off", "", true, 0, true, 0, &id, &error)) << error;
   auto entry = seg_get_live_entry(id);
   ASSERT_NE(entry, nullptr);
   const auto append = [&](int sample, int expectedIndex) {
@@ -124,19 +124,21 @@ TEST_F(SegmentRegistryFixture, ConcurrentCommitsAndReentrantAppendShareEventOrde
   auto resume = resumeFirst.get_future();
   std::mutex receivedMutex;
   std::vector<int> events;
+  std::vector<int> totals;
   std::vector<int> callbacks;
   std::vector<int> samples;
-  entry->setAppendedEmitter([&](const std::string &, const SegRecord &, int index, int) {
+  entry->setAppendedEmitter([&](const std::string &, const SegRecord &, int index, int total) {
     if (index == 0) {
       firstAtEmitter.set_value();
       resume.wait();
     }
     std::lock_guard<std::mutex> lock(receivedMutex);
     events.push_back(index);
+    totals.push_back(total);
   });
 
   entry->addCommitListener([&](const std::string &, int index, const SegRecord &) {
-    if (index == 0) append(30, 2);
+    if (index == 0) append(40, 3);
   });
   entry->addCommitListener([&](const std::string &segmentId, int index, const SegRecord &record) {
     EXPECT_EQ(record.id, segmentId);
@@ -148,6 +150,7 @@ TEST_F(SegmentRegistryFixture, ConcurrentCommitsAndReentrantAppendShareEventOrde
   std::thread writer([&] { append(10, 0); });
   firstWaiting.wait();
   append(20, 1);
+  append(30, 2);
   {
     std::lock_guard<std::mutex> lock(receivedMutex);
     EXPECT_TRUE(events.empty());
@@ -156,9 +159,10 @@ TEST_F(SegmentRegistryFixture, ConcurrentCommitsAndReentrantAppendShareEventOrde
   resumeFirst.set_value();
   writer.join();
 
-  EXPECT_EQ(events, (std::vector<int>{0, 1, 2}));
+  EXPECT_EQ(events, (std::vector<int>{0, 1, 2, 3}));
+  EXPECT_EQ(totals, (std::vector<int>{1, 2, 3, 3}));
   EXPECT_EQ(callbacks, events);
-  EXPECT_EQ(samples, (std::vector<int>{10, 20, 30}));
+  EXPECT_EQ(samples, (std::vector<int>{10, 20, 30, 40}));
 }
 
 TEST_F(SegmentRegistryFixture, GeneratedIds_MatchTsDashedUuidPattern) {

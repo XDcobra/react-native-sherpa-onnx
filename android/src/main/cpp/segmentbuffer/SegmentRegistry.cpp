@@ -48,7 +48,6 @@ void notifyAppended(SegLiveEntry &entry, const SegLiveEntry::Commit &commit) {
   const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
                           std::chrono::system_clock::now().time_since_epoch())
                           .count();
-  int total;
   std::shared_ptr<const SegLiveEntry::AppendedEmitter> emitter;
   {
     std::lock_guard<std::mutex> guard(entry.lock);
@@ -57,14 +56,13 @@ void notifyAppended(SegLiveEntry &entry, const SegLiveEntry::Commit &commit) {
       return;
     }
     entry.lastSegmentEmitWallMs = now;
-    total = static_cast<int>(entry.segments.size());
     emitter = entry.segmentAppendedEmitter;
   }
   if (emitter) {
-    (*emitter)(entry.bufferId, commit.record, commit.index, total);
+    (*emitter)(entry.bufferId, commit.record, commit.index, commit.totalSegments);
   }
   if (auto emit = g_seg_appended_emit.load()) {
-    emit(entry.bufferId, commit.record, commit.index, total);
+    emit(entry.bufferId, commit.record, commit.index, commit.totalSegments);
   }
 }
 
@@ -282,14 +280,17 @@ bool seg_live_append_segment(const std::string &liveBufferId, const std::string 
       if (entry->segments.size() == entry->segments.capacity()) {
         entry->segments.reserve(std::max<size_t>(1, entry->segments.size() * 2));
       }
-      const auto &commit = entry->commitQueue.reserve(notification, {std::move(seg), idx, forceEmitAppended});
+      const int appendedSize = static_cast<int>(entry->segments.size() + 1);
+      const bool evicts = appendedSize > entry->maxSegments;
+      const auto &commit = entry->commitQueue.reserve(
+          notification, {std::move(seg), idx, appendedSize - evicts, forceEmitAppended});
       record = &commit.record;
       window.unlock();
       entry->appendSegmentToSpoolLocked(pending);
       window.lock();
       entry->publishSpoolInfoLocked();
       entry->segments.push_back(std::move(pending));
-      if (static_cast<int>(entry->segments.size()) > entry->maxSegments) {
+      if (evicts) {
         entry->segments.erase(entry->segments.begin());
         entry->evictedCount++;
       }

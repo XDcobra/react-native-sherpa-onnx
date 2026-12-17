@@ -160,7 +160,8 @@ using TxtPartialEmitFn = void (*)(const std::string &bufferId, const char *sourc
                                   int utf16Length, int64_t revision);
 void txt_set_partial_emit_fn(TxtPartialEmitFn fn);
 
-using TxtSegmentEmitFn = void (*)(TxtLiveEntry &entry, const TextSegment &segment, int utf16Length);
+using TxtSegmentEmitFn = void (*)(TxtLiveEntry &entry, const TextSegment &segment, int utf16Length,
+                                  int totalSegments);
 void txt_set_segment_emit_fn(TxtSegmentEmitFn fn);
 /** Claim a revision on a serial delivery queue. Reject stale events and released buffers. */
 bool txt_claim_partial_delivery(const std::string &bufferId, int64_t revision);

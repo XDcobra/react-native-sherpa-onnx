@@ -207,8 +207,8 @@ void txt_forget_partial_throttle(const std::string &bufferId) {
 }
 
 void txt_emit_pipeline_live_text_segment(TxtLiveEntry &entry, const TextSegment &segment,
-                                         int utf16Length) {
-  if (auto emit = g_txt_segment_emit.load()) emit(entry, segment, utf16Length);
+                                         int utf16Length, int totalSegments) {
+  if (auto emit = g_txt_segment_emit.load()) emit(entry, segment, utf16Length, totalSegments);
 }
 
 void txt_set_segment_emit_fn(TxtSegmentEmitFn fn) {

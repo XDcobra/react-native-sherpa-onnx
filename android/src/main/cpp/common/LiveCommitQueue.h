@@ -2,6 +2,7 @@
 
 #include "SoReleaseNoThrow.h"
 
+#include <atomic>
 #include <deque>
 #include <mutex>
 #include <optional>
@@ -27,6 +28,11 @@ class LiveCommitQueue {
   class Ticket {
     friend class LiveCommitQueue;
     Item *item_ = nullptr;
+
+   public:
+    Ticket() = default;
+    Ticket(const Ticket &) = delete;
+    Ticket &operator=(const Ticket &) = delete;
   };
 
   Payload &reserve(Ticket &ticket, Payload payload) {
@@ -46,8 +52,14 @@ class LiveCommitQueue {
     std::unique_lock<std::mutex> lock(mutex);
     ticket.item_->state = deliver ? State::Ready : State::Cancelled;
     ticket.item_ = nullptr;
-    if (draining_) return;
-    draining_ = true;
+    if (draining_.load(std::memory_order_relaxed)) return;
+    draining_.store(true, std::memory_order_relaxed);
+    // The guard normally runs under the data lock. The flag is atomic so
+    // unwinding can also reset it if reacquiring the lock throws.
+    const struct ResetDraining {
+      std::atomic<bool> &flag;
+      ~ResetDraining() { flag.store(false, std::memory_order_relaxed); }
+    } reset{draining_};
     while (first_ || !pending_.empty()) {
       Item &item = first_ ? *first_ : pending_.front();
       if (item.state == State::Pending) break;
@@ -59,7 +71,6 @@ class LiveCommitQueue {
       if (ready) invokeObserver([&] { notify(payload); });
       lock.lock();
     }
-    draining_ = false;
   }
 
   template <class Callback>
@@ -78,7 +89,7 @@ class LiveCommitQueue {
  private:
   std::optional<Item> first_;
   std::deque<Item> pending_;
-  bool draining_ = false;
+  std::atomic<bool> draining_{false};
 };
 
 }  // namespace sherpaonnx
