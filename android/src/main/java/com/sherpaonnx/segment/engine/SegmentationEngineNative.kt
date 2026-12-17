@@ -22,14 +22,5 @@ internal object SegmentationEngineNative {
 
   @JvmStatic external fun nativePeekAnnotation(segmentId: String): String
 
-  @JvmStatic
-  external fun nativeRecordAnnotation(
-    segmentId: String,
-    reason: String,
-    source: String,
-    createdAtMs: Long,
-    segmentIndex: Int,
-  )
-
   @JvmStatic external fun nativeReleaseAll()
 }

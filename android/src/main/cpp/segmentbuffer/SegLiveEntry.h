@@ -3,6 +3,7 @@
  * Shared live SegmentBuffer entry (SEG2 spool). Lifted from iOS SegmentBuffer.mm.
  */
 #include "SegTypes.h"
+#include "../common/LiveCommitQueue.h"
 #include "../common/SoReleaseNoThrow.h"
 #include "SegJson.h"
 
@@ -80,12 +81,25 @@ struct SegLiveEntry {
   bool emitSegmentAppended = false;
   int64_t segmentEventMinIntervalMs = 0;
   int64_t lastSegmentEmitWallMs = 0;
-  std::function<void(
+  using AppendedEmitter = std::function<void(
     const std::string &liveBufferId,
     const SegRecord &rec,
     int segmentIndex,
-    int totalSegments)>
-    segmentAppendedEmitter;
+    int totalSegments)>;
+  std::shared_ptr<const AppendedEmitter> segmentAppendedEmitter; // under lock
+
+  void setAppendedEmitter(AppendedEmitter emit) {
+    auto emitter = std::make_shared<const AppendedEmitter>(std::move(emit));
+    std::lock_guard<std::mutex> guard(lock);
+    segmentAppendedEmitter = std::move(emitter);
+  }
+
+  struct Commit {
+    SegRecord record;
+    int index;
+    bool forceEmitAppended;
+  };
+  sherpaonnx::LiveCommitQueue<Commit> commitQueue;
 
   // Always acquire spoolLock before lock when both are needed. Only writers
   // and full spool snapshots take spoolLock. Readers of the window take lock.
@@ -144,7 +158,7 @@ struct SegLiveEntry {
       }
     }
     for (auto &callback : callbacks) {
-      callback(segmentId, segmentIndex, record);
+      commitQueue.invokeObserver([&] { callback(segmentId, segmentIndex, record); });
     }
   }
 

@@ -31,12 +31,12 @@ object LiveTextPartialDelivery {
   private val mainHandler = Handler(Looper.getMainLooper())
   private val emitCount = AtomicLong(0)
 
-  /** Installs the native partial emit callback (the module's init, like the iOS constructor). */
+  /** Installs the native text event callbacks during module initialization. */
   internal fun install(reactContext: ReactApplicationContext) {
     // One step with uninstall: the owner and the native switch never disagree.
     synchronized(lifecycleLock) {
       batch.context = reactContext
-      TextBufferNative.nativeSetPartialEmitter(true)
+      TextBufferNative.nativeSetEventEmitters(true)
     }
   }
 
@@ -45,7 +45,7 @@ object LiveTextPartialDelivery {
     synchronized(lifecycleLock) {
       if (batch.context !== reactContext) return
       batch.context = null
-      TextBufferNative.nativeSetPartialEmitter(false)
+      TextBufferNative.nativeSetEventEmitters(false)
     }
   }
 
@@ -71,6 +71,16 @@ object LiveTextPartialDelivery {
           mainHandler.post { batch.deliver(bufferId, emit = ::emitNow) }
         }
       }
+    }
+  }
+
+  /** The native commit drainer calls this in index order for each buffer. */
+  @JvmStatic
+  fun emitSegmentFromNative(payload: java.util.HashMap<String, Any?>) {
+    val ctx = batch.context ?: return
+    // Always enqueue so a commit on the main thread cannot pass an earlier post.
+    mainHandler.post {
+      if (batch.context === ctx) LiveEvents.emitTextSegmentAppended(ctx, payload)
     }
   }
 

@@ -1,6 +1,7 @@
 #include <jni.h>
 #include "CodedSplit.h"
 #include "jni/jni_coded.h"
+#include "jni/jni_scoped_env.h"
 #include "jni/jni_so_value.h"
 #include "jni/jni_utf8.h"
 
@@ -9,6 +10,8 @@
 #include "SegmentLinkMapRegistry.h"
 #include "SegmentRegistry.h"
 
+#include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,6 +28,47 @@ void throwSegmentError(JNIEnv *env, const std::string &error, const char *fallba
                  so_coded_error_of(error, {"SEGMENT_"}, "SEGMENT_INTERNAL_ERROR", fallbackMessage));
 }
 
+// Published once via seg_set_appended_emit_fn after JNI resolves the bridge.
+std::mutex g_bridge_mutex;
+JavaVM *g_vm = nullptr;
+jclass g_bridge_class = nullptr;
+jmethodID g_emit_from_native = nullptr;
+
+void emitAppended(const std::string &bufferId, const SegRecord &rec, int segmentIndex,
+                  int totalSegments) {
+  sherpaonnx::ScopedJniEnv scoped(g_vm);
+  JNIEnv *env = scoped.env();
+  if (!env) return;
+  const so::Value payload = sherpaonnx::events::BuildLiveSegmentAppendedValue(
+      bufferId, rec, segmentIndex, totalSegments, sherpaonnx::events::PeekLiveSegmentAnnotation(rec.id),
+      sherpaonnx::events::LiveEventNowMs());
+  jobject jpayload = sherpaonnx::SoValueToJObject(env, payload);
+  if (!jpayload) return;
+  env->CallStaticVoidMethod(g_bridge_class, g_emit_from_native, jpayload);
+  if (env->ExceptionCheck()) {
+    env->ExceptionDescribe();
+    env->ExceptionClear();
+  }
+  env->DeleteLocalRef(jpayload);
+}
+
+void installAppendedEmitter(JNIEnv *env) {
+  std::lock_guard<std::mutex> lock(g_bridge_mutex);
+  if (g_bridge_class) return;
+  jclass local = env->FindClass("com/sherpaonnx/segment/pipeline/SegmentBufferEventBridge");
+  if (!local) {
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return;
+  }
+  g_emit_from_native = env->GetStaticMethodID(local, "emitFromNative", "(Ljava/util/HashMap;)V");
+  if (g_emit_from_native && env->GetJavaVM(&g_vm) == JNI_OK) {
+    g_bridge_class = static_cast<jclass>(env->NewGlobalRef(local));
+  }
+  env->DeleteLocalRef(local);
+  if (env->ExceptionCheck()) env->ExceptionClear();
+  if (g_bridge_class) seg_set_appended_emit_fn(&emitAppended);
+}
+
 }  // namespace
 
 namespace {
@@ -38,34 +82,11 @@ void throwLinkMapError(JNIEnv *env, const std::string &code, const std::string &
 
 extern "C" {
 
-// The JS payload of pipelineLiveSegmentAppended for a segment a Kotlin buffer handle committed
-// (a java.util.HashMap, or null when it cannot be built): the same shared builder the
-// segmentation engine's native emitter uses.
-JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeBuildAppendedPayload(
-    JNIEnv *env, jclass, jstring segmentBufferId, jstring segmentId, jstring kind,
-    jint segmentIndex, jint totalSegments, jstring sourceAudioBufferId, jint startSample,
-    jint endSample, jint sampleRate, jlong durationUs, jboolean hasConfidence, jdouble confidence) {
-  SegRecord rec;
-  rec.id = sherpaonnx::JStringToUtf8(env, segmentId);
-  rec.kind = sherpaonnx::JStringToUtf8(env, kind);
-  rec.sourceAudioBufferId = sherpaonnx::JStringToUtf8(env, sourceAudioBufferId);
-  rec.startSample = startSample;
-  rec.endSample = endSample;
-  rec.sampleRate = sampleRate;
-  rec.durationUs = durationUs;
-  rec.hasConfidence = hasConfidence == JNI_TRUE;
-  rec.confidence = confidence;
-  const so::Value payload = sherpaonnx::events::BuildLiveSegmentAppendedValue(
-      sherpaonnx::JStringToUtf8(env, segmentBufferId), rec, segmentIndex, totalSegments,
-      sherpaonnx::events::PeekLiveSegmentAnnotation(rec.id), sherpaonnx::events::LiveEventNowMs());
-  return sherpaonnx::SoValueToJObject(env, payload);
-}
-
 JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeInit(JNIEnv *env, jclass,
                                                                     jstring cacheDir) {
   seg_configure_cache_dir(sherpaonnx::JStringToUtf8(env, cacheDir));
+  installAppendedEmitter(env);
 }
 
 JNIEXPORT jstring JNICALL
@@ -97,14 +118,22 @@ JNIEXPORT void JNICALL
 Java_com_sherpaonnx_segment_pipeline_SegmentBufferNative_nativeAppendSegment(
     JNIEnv *env, jclass, jstring liveId, jstring kind, jstring sourceAudioBufferId, jint startSample,
     jint endSample, jint sampleRate, jlong durationUs, jboolean hasConfidence, jdouble confidence,
-    jstring payloadJson, jobjectArray outIds) {
+    jstring payloadJson, jstring annotationReason, jstring annotationSource, jlong annotationCreatedAtMs,
+    jboolean forceEmitAppended, jobjectArray outIds) {
+  std::optional<SegAppendAnnotation> annotation;
+  if (annotationReason && annotationSource) {
+    annotation.emplace(SegAppendAnnotation{
+        sherpaonnx::JStringToUtf8(env, annotationReason),
+        sherpaonnx::JStringToUtf8(env, annotationSource), static_cast<int64_t>(annotationCreatedAtMs)});
+  }
   std::string segId;
   int segIndex = -1;
   std::string err;
   bool ok = seg_live_append_segment(
       sherpaonnx::JStringToUtf8(env, liveId), sherpaonnx::JStringToUtf8(env, kind), sherpaonnx::JStringToUtf8(env, sourceAudioBufferId),
       startSample, endSample, sampleRate, static_cast<int64_t>(durationUs), hasConfidence == JNI_TRUE, confidence,
-      sherpaonnx::JStringToUtf8(env, payloadJson), &segId, &segIndex, &err);
+      sherpaonnx::JStringToUtf8(env, payloadJson), &segId, &segIndex, &err,
+      annotation ? &*annotation : nullptr, forceEmitAppended == JNI_TRUE);
   if (!ok) {
     throwSegmentError(env, err, "appendSegment failed");
     return;

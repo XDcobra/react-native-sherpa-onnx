@@ -673,6 +673,11 @@ function dispatchLiveSegmentNotify(
 
   const last = lastSegmentIndexByBuffer.get(event.segmentBufferId);
   if (typeof last === 'number' && event.segmentIndex <= last) {
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      console.warn(
+        `[segmentbuffer] Dropped segment index ${event.segmentIndex} for ${event.segmentBufferId} after ${last}`
+      );
+    }
     return;
   }
   lastSegmentIndexByBuffer.set(event.segmentBufferId, event.segmentIndex);

@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 #include <unistd.h>
@@ -227,7 +228,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
                                            const std::shared_ptr<SegLiveEntry> &entry) {
   if (!module || !entry) return;
   __weak SherpaOnnx *weakModule = module;
-  entry->segmentAppendedEmitter = [weakModule](
+  entry->setAppendedEmitter([weakModule](
     const std::string &segmentBufferId,
     const SegRecord &rec,
     int segIdx,
@@ -242,7 +243,7 @@ static void seg_bind_live_appended_emitter(SherpaOnnx *module,
     dispatch_async(dispatch_get_main_queue(), ^{
       [m sendEventWithName:@"pipelineLiveSegmentAppended" body:body];
     });
-  };
+  });
 }
 
 }  // namespace
@@ -493,16 +494,7 @@ static void segRejectError(RCTPromiseRejectBlock reject, const std::string &erro
   std::string segmentId;
   int segmentIndex = -1;
   std::string err;
-  if (!seg_live_append_segment(
-          liveBufferId.UTF8String, kindStr,
-          sourceAudioBufferId.length > 0 ? sourceAudioBufferId.UTF8String : "", (int)startSample,
-          (int)endSample, (int)sampleRate, duration, confidence != nil,
-          confidence != nil ? confidence.doubleValue : 0.0, payloadJson, &segmentId, &segmentIndex,
-          &err)) {
-    segRejectError(reject, err, "appendLiveSegment failed");
-    return;
-  }
-
+  std::optional<SegAppendAnnotation> annotation;
   if ([payload isKindOfClass:[NSDictionary class]]) {
     NSString *annReason =
         [payload[@"__annotationReason"] isKindOfClass:[NSString class]] ? payload[@"__annotationReason"]
@@ -515,9 +507,19 @@ static void segRejectError(RCTPromiseRejectBlock reject, const std::string &erro
           [payload[@"__annotationCreatedAtMs"] isKindOfClass:[NSNumber class]]
               ? ((NSNumber *)payload[@"__annotationCreatedAtMs"]).longLongValue
               : (int64_t)([[NSDate date] timeIntervalSince1970] * 1000.0);
-      seg_engine_record_annotation(segmentId, annReason.UTF8String ?: "", annSource.UTF8String ?: "",
-                                   annCreatedAtMs, segmentIndex);
+      annotation.emplace(SegAppendAnnotation{annReason.UTF8String ?: "",
+                                             annSource.UTF8String ?: "", annCreatedAtMs});
     }
+  }
+
+  if (!seg_live_append_segment(
+          liveBufferId.UTF8String, kindStr,
+          sourceAudioBufferId.length > 0 ? sourceAudioBufferId.UTF8String : "", (int)startSample,
+          (int)endSample, (int)sampleRate, duration, confidence != nil,
+          confidence != nil ? confidence.doubleValue : 0.0, payloadJson, &segmentId, &segmentIndex,
+          &err, annotation ? &*annotation : nullptr)) {
+    segRejectError(reject, err, "appendLiveSegment failed");
+    return;
   }
 
   resolve(@{

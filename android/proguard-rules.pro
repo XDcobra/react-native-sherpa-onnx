@@ -101,9 +101,10 @@
 -keep class com.sherpaonnx.segment.pipeline.SegmentBufferEventBridge {
     public static void emitFromNative(...);
 }
-# pipelineLiveTextPartial: the shared C++ calls this with CallStaticVoidMethod.
+# Live text events: the shared C++ calls these with CallStaticVoidMethod.
 -keep class com.sherpaonnx.textbuffer.LiveTextPartialDelivery {
     public static void emitFromNative(...);
+    public static void emitSegmentFromNative(...);
 }
 # The offline punctuation buffer uses the same Unicode casing as string input.
 -keep class com.sherpaonnx.punctuation.core.PunctuationTextInputNormalization {

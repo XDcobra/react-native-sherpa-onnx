@@ -104,6 +104,63 @@ TEST_F(SegmentRegistryFixture, CreateEmptyOffline_Release) {
   EXPECT_EQ(seg_get_offline_entry(id), nullptr);
 }
 
+TEST_F(SegmentRegistryFixture, ConcurrentCommitsAndReentrantAppendShareEventOrder) {
+  std::string id, error;
+  ASSERT_TRUE(seg_create_live("", 1, "off", "", true, 0, true, 0, &id, &error)) << error;
+  auto entry = seg_get_live_entry(id);
+  ASSERT_NE(entry, nullptr);
+  const auto append = [&](int sample, int expectedIndex) {
+    int index = -1;
+    std::string appendError;
+    EXPECT_TRUE(seg_live_append_segment(id, "alignment", "", sample, sample + 1, 16000, 0,
+                                        false, 0.0, "", nullptr, &index, &appendError))
+        << appendError;
+    EXPECT_EQ(index, expectedIndex);
+  };
+
+  std::promise<void> firstAtEmitter;
+  std::promise<void> resumeFirst;
+  auto firstWaiting = firstAtEmitter.get_future();
+  auto resume = resumeFirst.get_future();
+  std::mutex receivedMutex;
+  std::vector<int> events;
+  std::vector<int> callbacks;
+  std::vector<int> samples;
+  entry->setAppendedEmitter([&](const std::string &, const SegRecord &, int index, int) {
+    if (index == 0) {
+      firstAtEmitter.set_value();
+      resume.wait();
+    }
+    std::lock_guard<std::mutex> lock(receivedMutex);
+    events.push_back(index);
+  });
+
+  entry->addCommitListener([&](const std::string &, int index, const SegRecord &) {
+    if (index == 0) append(30, 2);
+  });
+  entry->addCommitListener([&](const std::string &segmentId, int index, const SegRecord &record) {
+    EXPECT_EQ(record.id, segmentId);
+    std::lock_guard<std::mutex> lock(receivedMutex);
+    callbacks.push_back(index);
+    samples.push_back(record.startSample);
+  });
+
+  std::thread writer([&] { append(10, 0); });
+  firstWaiting.wait();
+  append(20, 1);
+  {
+    std::lock_guard<std::mutex> lock(receivedMutex);
+    EXPECT_TRUE(events.empty());
+    EXPECT_TRUE(callbacks.empty());
+  }
+  resumeFirst.set_value();
+  writer.join();
+
+  EXPECT_EQ(events, (std::vector<int>{0, 1, 2}));
+  EXPECT_EQ(callbacks, events);
+  EXPECT_EQ(samples, (std::vector<int>{10, 20, 30}));
+}
+
 TEST_F(SegmentRegistryFixture, GeneratedIds_MatchTsDashedUuidPattern) {
   static const char *kPattern =
       "^(seg_off|seg_live)_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
@@ -574,15 +631,14 @@ TEST_F(SegmentRegistryFixture, AppendWithEmptyKindStoresAndEmitsSpeech) {
   auto entry = seg_get_live_entry(id);
   ASSERT_NE(entry, nullptr);
   g_emitted_kinds.clear();
-  entry->segmentAppendedEmitter = [](const std::string &, const SegRecord &rec, int, int) {
+  entry->setAppendedEmitter([](const std::string &, const SegRecord &rec, int, int) {
     g_emitted_kinds.push_back(rec.kind);
-  };
+  });
   seg_set_appended_emit_fn(&CollectKind);
   std::string segId;
   int segIndex = -1;
   const bool ok = seg_live_append_segment(id, "", "a", 0, 100, 16000, 6, false, 0.0,
-                                          "{\"source\":\"manual\"}", &segId, &segIndex, &err,
-                                          true);
+                                          "{\"source\":\"manual\"}", &segId, &segIndex, &err);
   seg_set_appended_emit_fn(nullptr);
   ASSERT_TRUE(ok) << err;
   ASSERT_EQ(g_emitted_kinds.size(), 2u);

@@ -17,6 +17,7 @@ namespace {
 
 std::string g_txt_cache_dir;
 std::atomic<TxtPartialEmitFn> g_txt_partial_emit{nullptr};
+std::atomic<TxtSegmentEmitFn> g_txt_segment_emit{nullptr};
 
 // A leading-only throttle loses the end of a burst when no further write arrives.
 // Keep one trailing snapshot per throttled buffer. One lazy timer serves both platforms,
@@ -203,6 +204,15 @@ bool txt_claim_partial_delivery(const std::string &bufferId, int64_t revision) {
 
 void txt_forget_partial_throttle(const std::string &bufferId) {
   partialThrottle().forget(bufferId);
+}
+
+void txt_emit_pipeline_live_text_segment(TxtLiveEntry &entry, const TextSegment &segment,
+                                         int utf16Length) {
+  if (auto emit = g_txt_segment_emit.load()) emit(entry, segment, utf16Length);
+}
+
+void txt_set_segment_emit_fn(TxtSegmentEmitFn fn) {
+  g_txt_segment_emit.store(fn);
 }
 
 void txt_set_partial_emit_fn(TxtPartialEmitFn fn) {

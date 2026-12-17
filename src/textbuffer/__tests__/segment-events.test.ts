@@ -63,6 +63,7 @@ import {
   readLiveTextPartial,
   readLiveTextSegment,
   subscribeLiveTextBufferEvents,
+  releasePipelineTextBuffer,
 } from '../index';
 
 describe('textbuffer segment event wiring', () => {
@@ -108,23 +109,74 @@ describe('textbuffer segment event wiring', () => {
     mockNative.releasePipelineTextBuffer.mockResolvedValue(null);
   });
 
-  it('dispatches onSegment notify after text segment commit', async () => {
+  it('delivers worker and manual segments in native commit order', async () => {
     const onSegment = jest.fn();
     const ref = await createEmptyLiveTextBuffer({ onSegment });
+    mockNative.appendLiveTextSegment.mockResolvedValueOnce({ segmentIndex: 1 });
 
-    await appendLiveTextSegment(ref.bufferId, 'hello');
+    await expect(appendLiveTextSegment(ref.bufferId, 'hello')).resolves.toEqual(
+      {
+        segmentIndex: 1,
+      }
+    );
+    expect(onSegment).not.toHaveBeenCalled();
 
-    expect(onSegment).toHaveBeenCalledTimes(1);
-    expect(onSegment.mock.calls[0][0]).toMatchObject({
+    emitEvent('pipelineLiveTextSegmentAppended', {
       liveBufferId,
       totalSegments: 1,
       segmentIndex: 0,
+      utf16Length: 7,
+      source: 'stt_stream',
+    });
+    emitEvent('pipelineLiveTextSegmentAppended', {
+      liveBufferId,
+      totalSegments: 2,
+      segmentIndex: 1,
       utf16Length: 5,
       source: 'append',
     });
 
-    ref.unsubscribeEvents();
+    expect(onSegment.mock.calls.map(([event]) => event.segmentIndex)).toEqual([
+      0, 1,
+    ]);
+    await releasePipelineTextBuffer(ref.bufferId);
   });
+
+  it.each([true, false])(
+    'drops stale events with __DEV__ = %s',
+    async (dev) => {
+      const ref = await createEmptyLiveTextBuffer();
+      const onSegment = jest.fn();
+      const unsubscribe = subscribeLiveTextBufferEvents(ref.bufferId, {
+        onSegment,
+      });
+      const flag = jest.replaceProperty(
+        globalThis as typeof globalThis & { __DEV__: boolean },
+        '__DEV__',
+        dev
+      );
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const emit = (segmentIndex: number) =>
+          emitEvent('pipelineLiveTextSegmentAppended', {
+            liveBufferId,
+            segmentIndex,
+          });
+        emit(2);
+        emit(1);
+        emit(3);
+        expect(
+          onSegment.mock.calls.map(([event]) => event.segmentIndex)
+        ).toEqual([2, 3]);
+        expect(warn).toHaveBeenCalledTimes(dev ? 1 : 0);
+      } finally {
+        warn.mockRestore();
+        flag.restore();
+        unsubscribe();
+        await releasePipelineTextBuffer(ref.bufferId);
+      }
+    }
+  );
 
   it('auto-commits remaining partial on finalize when segmentation is active', async () => {
     const ref = await createEmptyLiveTextBuffer();

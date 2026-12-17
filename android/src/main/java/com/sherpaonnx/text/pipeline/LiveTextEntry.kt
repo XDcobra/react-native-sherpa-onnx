@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 /**
  * Thin handle over shared C++ TxtLiveEntry (window / segment log / cursors in C).
- * Kotlin keeps listener tokens + JS event fan-out only (Audio LiveEntry pattern).
+ * Kotlin keeps wake signals for pipeline workers that read through native cursors.
  */
 class LiveTextEntry(
   val bufferId: String,
@@ -47,8 +47,8 @@ class LiveTextEntry(
 
   private val appendListeners = CopyOnWriteArrayList<Pair<Int, () -> Unit>>()
   private val nextListenerToken = AtomicInteger(0)
-  private val commitListeners = CopyOnWriteArrayList<Pair<Int, (TextSegment) -> Unit>>()
-  private val nextCommitListenerToken = AtomicInteger(0)
+  private val commitWakeListeners = CopyOnWriteArrayList<Pair<Int, () -> Unit>>()
+  private val nextCommitWakeListenerToken = AtomicInteger(0)
 
   fun toWritableMap(): WritableMap {
     val map = Arguments.createMap()
@@ -99,18 +99,8 @@ class LiveTextEntry(
           bufferId, text, tokens, timestampsUs, source, metaJson, startTimeUs ?: -1L,
         )
       }
-    val segment =
-      TextSegment(
-        text = text,
-        tokens = tokens,
-        timestampsUs = timestampsUs,
-        startTimeUs = startTimeUs,
-        source = source,
-        segmentIndex = idx,
-        meta = meta,
-      )
     notifyAppendListeners()
-    notifyCommitListeners(segment)
+    for ((_, wake) in commitWakeListeners) wake()
     return idx
   }
 
@@ -171,20 +161,14 @@ class LiveTextEntry(
     }
   }
 
-  fun addCommitListener(listener: (TextSegment) -> Unit): Int {
-    val token = nextCommitListenerToken.getAndIncrement()
-    commitListeners.add(Pair(token, listener))
+  fun addCommitWakeListener(listener: () -> Unit): Int {
+    val token = nextCommitWakeListenerToken.getAndIncrement()
+    commitWakeListeners.add(Pair(token, listener))
     return token
   }
 
-  fun removeCommitListener(token: Int) {
-    commitListeners.removeAll { it.first == token }
-  }
-
-  private fun notifyCommitListeners(segment: TextSegment) {
-    for ((_, listener) in commitListeners) {
-      listener(segment)
-    }
+  fun removeCommitWakeListener(token: Int) {
+    commitWakeListeners.removeAll { it.first == token }
   }
 
   fun release() {
@@ -198,7 +182,7 @@ class LiveTextEntry(
     TextBufferNative.nativeRelease(bufferId)
     // Engine release: C release → seg_engine_on_buffer_released (SegEngine)
     appendListeners.clear()
-    commitListeners.clear()
+    commitWakeListeners.clear()
   }
 
   companion object {
