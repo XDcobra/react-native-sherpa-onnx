@@ -1,3 +1,4 @@
+#include "common/SoNativeEnvLock.h"
 #include "sherpa-onnx-punctuation-online-guard.h"
 
 #include "sherpa-onnx-model-detect-helper.h"
@@ -81,6 +82,7 @@ OnlineGuardResult GuardCnnBilstmOnlineCompatibility(const std::string& modelPath
     }
 
     try {
+        std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "punctuation_detect_cnn_bilstm_guard");
         Ort::SessionOptions opts;
         Ort::Session session = CreateOrtSession(env, modelPath, opts);

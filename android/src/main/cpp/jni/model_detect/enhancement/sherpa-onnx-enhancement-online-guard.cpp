@@ -1,3 +1,4 @@
+#include "common/SoNativeEnvLock.h"
 #include "sherpa-onnx-enhancement-online-guard.h"
 
 #include "sherpa-onnx-model-detect-helper.h"
@@ -44,6 +45,7 @@ OnlineGuardResult GuardGtcrnOnlineCompatibility(const std::string& modelPath) {
     }
 
     try {
+        std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "enhancement_detect_gtcrn_guard");
         Ort::SessionOptions opts;
         Ort::Session session = CreateOrtSession(env, modelPath, opts);
@@ -173,6 +175,7 @@ OnlineGuardResult GuardDpdfNetOnlineCompatibility(const std::string& modelPath) 
     }
 
     try {
+        std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "enhancement_detect_dpdfnet_guard");
         Ort::SessionOptions opts;
         Ort::Session session = CreateOrtSession(env, modelPath, opts);

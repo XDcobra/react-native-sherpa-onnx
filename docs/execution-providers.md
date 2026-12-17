@@ -391,7 +391,7 @@ const prep = await prepareQnnRuntime({ libDir });
 if (!prep.ok) throw new Error(prep.message ?? prep.reason);
 ```
 
-Call this once before inspecting a QNN pack, calling `probeQnnRuntime` or `getQnnSupport`, or creating a QNN recognizer. Preparation changes the process environment, so finish it before starting engines on other threads.
+The SDK coordinates preparation with engine creation and device probes across threads. You can start other engines concurrently without an app-level lock. Await successful preparation before inspecting a QNN pack, calling `probeQnnRuntime` or `getQnnSupport`, or creating a recognizer that needs the selected QNN paths.
 
 - **`libDir`** selects `libQnnHtp.so` and `libQnnSystem.so` by absolute path. Pack inspection, probes and both speech recognizers use those files. Omit it to load by name from the app's native libraries. Once a directory is selected, omitting it reuses that directory.
 - **`skelDir`** tells FastRPC where to find `libQnnHtpV<nn>Skel.so`. It defaults to `libDir`. The SDK puts the Skel directory first in `ADSP_LIBRARY_PATH` and retains the app's native library directory and system entries. If you rely on the native library directory for the Skel, it must be extracted as a file (`useLegacyPackaging = true`).

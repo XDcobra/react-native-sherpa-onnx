@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -122,6 +123,27 @@ class ProviderLadderTest : public ::testing::Test {
     ClearOrtAvailableProvidersForTesting();
   }
 };
+
+TEST_F(ProviderLadderTest, EngineBuildSharesEnvironmentAndExcludesPreparation) {
+  for (auto kind : {EngineKind::kSherpa, EngineKind::kOwnSession}) {
+    auto result = RunProviderLadder(
+        "cpu", "test",
+        [](const ProviderStep&, std::string*) {
+          std::thread contender([] {
+            std::unique_lock writer(NativeEnvMutex(), std::try_to_lock);
+            EXPECT_FALSE(writer.owns_lock());
+            if (!writer.owns_lock()) {
+              std::shared_lock reader(NativeEnvMutex(), std::try_to_lock);
+              EXPECT_TRUE(reader.owns_lock());
+            }
+          });
+          contender.join();
+          return true;
+        },
+        kind);
+    EXPECT_TRUE(result.ok);
+  }
+}
 
 // What the ladder built, and what each provider's build does.
 struct Recorder {

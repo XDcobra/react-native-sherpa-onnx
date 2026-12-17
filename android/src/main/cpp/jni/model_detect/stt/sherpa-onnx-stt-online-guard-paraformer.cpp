@@ -13,6 +13,7 @@
  *   decoder_num_blocks, decoder_kernel_size, neg_mean (float vec),
  *   inv_stddev (float vec).
  */
+#include "common/SoNativeEnvLock.h"
 #include "sherpa-onnx-stt-online-guard.h"
 
 #include "sherpa-onnx-model-detect-helper.h"
@@ -62,6 +63,7 @@ OnlineGuardResult GuardParaformerOnlineCompatibility(
     }
 
     try {
+        std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "stt_paraformer_guard");
         Ort::SessionOptions opts;
         Ort::Session session = CreateOrtSession(env, paths.encoder, opts);

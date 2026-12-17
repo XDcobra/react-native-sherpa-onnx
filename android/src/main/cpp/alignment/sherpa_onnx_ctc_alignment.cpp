@@ -7,6 +7,7 @@
 #endif
 #endif
 
+#include "../common/SoNativeEnvLock.h"
 #include "../common/SoJson.h"
 #include "sherpa_onnx_ctc_alignment.hpp"
 #include "../audiobuffer/PaResample.h"
@@ -568,6 +569,7 @@ static OrtEnvHolder& ProcessOrtEnv() {
   static OrtEnvHolder holder;
   std::lock_guard<std::mutex> lock(mutex);
   if (holder.env == nullptr) {
+    std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
     const OrtApi* api = ResolveOrtApiForAlignment();
     OrtEnv* env = nullptr;
     CheckOrtStatus(api,
