@@ -20,31 +20,15 @@ function isJest(g: any): boolean {
   );
 }
 
-/** A module stand-in whose every method throws the New Architecture error. */
-export function createOldArchitectureModule<T extends object>(): T {
-  return new Proxy({} as T, {
-    get(_target, prop) {
-      if (prop === 'then') return undefined;
-      return () => {
-        throw new Error(NEW_ARCHITECTURE_REQUIRED_MESSAGE);
-      };
-    },
-  });
-}
-
 /**
- * Never throws (importing the SDK must work in web, SSR and tooling too). On a real
- * old-architecture app, that is: not New Architecture, not Jest, and the native module
- * did resolve (`resolved`), returns a stand-in whose every method throws the clear
- * error on first use. Otherwise returns `module` unchanged.
+ * True on a real old-architecture app: not New Architecture, not Jest, and the native module
+ * did resolve (`resolved`). The caller then swaps the module for a stand-in whose every method
+ * throws {@link NEW_ARCHITECTURE_REQUIRED_MESSAGE} on first use. Never throws itself: importing
+ * the SDK must work in web, SSR and tooling too.
  */
-export function applyArchitectureCheck<T extends object>(
-  module: T,
+export function needsOldArchitectureStandIn(
   resolved: boolean,
   g: any = globalThis
-): T {
-  if (resolved && !isJest(g) && !isNewArchitecture(g)) {
-    return createOldArchitectureModule<T>();
-  }
-  return module;
+): boolean {
+  return resolved && !isJest(g) && !isNewArchitecture(g);
 }

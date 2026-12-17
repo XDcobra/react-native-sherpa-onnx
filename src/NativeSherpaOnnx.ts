@@ -1,7 +1,10 @@
 import { TurboModuleRegistry, type TurboModule } from 'react-native';
 import type { AccelerationSupport } from './provider';
 import type { ExtractArchiveResult } from './extraction/types';
-import { applyArchitectureCheck } from './assertNewArchitecture';
+import {
+  NEW_ARCHITECTURE_REQUIRED_MESSAGE,
+  needsOldArchitectureStandIn,
+} from './assertNewArchitecture';
 
 /**
  * TurboModule init bridge option shapes (flat ReadableMap / NSDictionary).
@@ -4168,25 +4171,29 @@ export interface Spec extends TurboModule {
   removeListeners(count: number): void;
 }
 
-let SherpaOnnxModule: Spec;
-try {
-  SherpaOnnxModule = applyArchitectureCheck(
-    TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx'),
-    true
-  );
-} catch {
-  SherpaOnnxModule = new Proxy({} as Spec, {
+/** A stand-in module whose every method throws `message` on first use. */
+function throwingModule(message: (prop: string) => string): Spec {
+  return new Proxy({} as Spec, {
     get(_target, prop) {
       if (prop === 'then') return undefined;
       return () => {
-        throw new Error(
-          `[SherpaOnnx] Native module method '${String(
-            prop
-          )}' called, but native module 'SherpaOnnx' is not available in this environment.`
-        );
+        throw new Error(message(String(prop)));
       };
     },
   });
+}
+
+let SherpaOnnxModule: Spec;
+try {
+  SherpaOnnxModule = TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
+  if (needsOldArchitectureStandIn(true)) {
+    SherpaOnnxModule = throwingModule(() => NEW_ARCHITECTURE_REQUIRED_MESSAGE);
+  }
+} catch {
+  SherpaOnnxModule = throwingModule(
+    (prop) =>
+      `[SherpaOnnx] Native module method '${prop}' called, but native module 'SherpaOnnx' is not available in this environment.`
+  );
 }
 
 export default SherpaOnnxModule;

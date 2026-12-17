@@ -1,12 +1,9 @@
 import {
-  applyArchitectureCheck,
   isNewArchitecture,
-  NEW_ARCHITECTURE_REQUIRED_MESSAGE,
+  needsOldArchitectureStandIn,
 } from '../assertNewArchitecture';
 
 describe('architecture check', () => {
-  const mod = { ping: () => 'pong' };
-
   it('detects the architecture', () => {
     expect(isNewArchitecture({})).toBe(false);
     expect(isNewArchitecture({ RN$Bridgeless: false })).toBe(false);
@@ -14,29 +11,22 @@ describe('architecture check', () => {
     expect(isNewArchitecture({ RN$Bridgeless: true })).toBe(true);
   });
 
-  it('old architecture with a resolved module: every method throws the clear error', () => {
-    const m: any = applyArchitectureCheck(mod, true, {});
-    expect(m).not.toBe(mod);
-    expect(() => m.ping()).toThrow(NEW_ARCHITECTURE_REQUIRED_MESSAGE);
-    expect(m.then).toBeUndefined();
-  });
-
-  it('new architecture returns the module directly', () => {
-    expect(applyArchitectureCheck(mod, true, { RN$Bridgeless: true })).toBe(
-      mod
+  it('needs the old-architecture stand-in only for a resolved module on the old architecture', () => {
+    expect(needsOldArchitectureStandIn(true, {})).toBe(true);
+    expect(needsOldArchitectureStandIn(true, { RN$Bridgeless: true })).toBe(
+      false
     );
     expect(
-      applyArchitectureCheck(mod, true, { __turboModuleProxy: () => null })
-    ).toBe(mod);
+      needsOldArchitectureStandIn(true, { __turboModuleProxy: () => null })
+    ).toBe(false);
   });
 
-  it('never throws when the module did not resolve (web, SSR, tooling)', () => {
-    expect(() => applyArchitectureCheck(mod, false, {})).not.toThrow();
-    expect(applyArchitectureCheck(mod, false, {})).toBe(mod);
+  it('never asks for it when the module did not resolve (web, SSR, tooling)', () => {
+    expect(needsOldArchitectureStandIn(false, {})).toBe(false);
   });
 
   it('is skipped under Jest for the real globals', () => {
-    expect(applyArchitectureCheck(mod, true)).toBe(mod);
+    expect(needsOldArchitectureStandIn(true)).toBe(false);
   });
 });
 
