@@ -132,6 +132,23 @@ function createOfflineSegmentBufferFromLive(
 const offline = await createOfflineSegmentBufferFromLive(liveSegments, 'fullIfSpooled');
 ```
 
+#### `fillOfflineSegmentBufferFromLive(target, live, mode?)`
+
+```ts
+function fillOfflineSegmentBufferFromLive(
+  target: OfflineSegmentBufferIdSource,
+  live: LiveSegmentBufferIdSource,
+  mode?: OfflineSegmentBufferFromLiveMode
+): Promise<void>;
+```
+
+```ts
+await finalizeLiveSegmentBuffer(live);
+await fillOfflineSegmentBufferFromLive(target, live);
+```
+
+Copies a live snapshot into an existing empty offline buffer while preserving its ID. A previously filled target is left intact, including a target filled from an empty snapshot. The default `'fullIfSpooled'` requires a readable spool. Use `'windowSnapshot'` for the current retained window. Await the fill before a downstream reader uses the target. Use one writer per target.
+
 #### `getOfflineSegmentBufferSegments(buffer, start?, maxCount?)`
 
 ```ts

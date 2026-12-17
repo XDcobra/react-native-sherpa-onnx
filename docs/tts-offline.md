@@ -254,6 +254,27 @@ const tts = await createTts({
 });
 ```
 
+## TTS language support
+
+### `getTtsLanguageSupport(modelType, detection?)`
+
+```ts
+function getTtsLanguageSupport(
+  modelType: string | undefined,
+  detection?: { lexiconLanguages?: readonly TtsLexiconLanguage[] }
+): TtsLanguageSupport;
+```
+
+```ts
+const support = getTtsLanguageSupport(detected.modelType, detected);
+const showSynthesisLanguage = support.mechanisms.includes('synthesisLang');
+```
+
+Use the detected model and its lexicon entries to decide which language controls to show. `'lexiconReinit'` means a choice from `support.lexiconLanguages` can be passed as `lexiconLanguageId` to `createTts`. `'synthesisLang'` means the family honors `synthesize({ lang })`. Both may apply, and the synthesis option uses the lexicon already loaded at init. For catalog hints by model key, see [Model languages](model-languages.md#tts-alignment-and-ocr-hint-helpers).
+
+- `TtsLanguageSupport` holds the available mechanisms and the detected `lexiconLanguages`.
+- `TtsLanguageMechanism` is `'lexiconReinit' | 'synthesisLang'`.
+
 ## API reference
 
 ### `detectTtsModel(source, options?)`

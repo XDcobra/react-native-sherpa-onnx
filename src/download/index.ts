@@ -83,6 +83,24 @@ export { getProtectedKeys } from './protectedModelKeys';
 export { purgeAll, type PurgeAllResult } from './bulkPurge';
 
 export { checkDiskSpace } from './validation';
+export {
+  validateChecksum as verifyFileSha256,
+  type FileSha256VerificationResult,
+} from './validation';
+export {
+  createForegroundDownloadTask,
+  type ForegroundDownloadTask,
+} from './foregroundDownload';
+export { runDownloadJobs } from './downloadConcurrency';
+export { isLanguageIdWhisperModelId as isWhisperLanguageIdModelName } from './languageIdWhisper';
+export { deriveDisplayName as formatModelDisplayName } from './sources/github-common';
+export {
+  buildHuggingFaceFolderAssets,
+  buildHuggingFaceSourceModels,
+  getHuggingFaceFileUrl,
+  type BuildHuggingFaceSourceModelsOptions,
+  type HuggingFaceFile,
+} from './sources/hf-author-common';
 
 export {
   resolveHuggingFaceRepoDigests,

@@ -33,7 +33,7 @@ export function normalizeOfflineFromLiveMode(
  * Fill an empty offline segment buffer from a live buffer (no-op if already populated).
  * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — malformed id or invalid `mode`.
  * @throws {Error} `SEGMENT_BUFFER_NOT_FOUND` — target or live buffer was released.
- * @throws {Error} `SEGMENT_INVALID_STATE` — target is not empty or live is not snapshottable.
+ * @throws {Error} `SEGMENT_INVALID_STATE` — live buffer state prevents a snapshot.
  * @throws {Error} `SEGMENT_INTERNAL_ERROR` — native populate failed.
  */
 export async function populateOfflineSegmentBufferIfEmpty(

@@ -146,6 +146,8 @@ Static tables — suitable for dropdown / chip pickers. Does not validate on-dis
 
 ### TTS, alignment, and OCR hint helpers
 
+Pass the Supertonic pack ID to `iso6391HintsForTtsModelType('supertonic', modelKey)`. The Supertonic 3 list includes `'na'` for automatic language selection. A legacy or unrecognized key returns the legacy Supertonic hints.
+
 ```typescript
 function iso6391HintsForTtsModelType(modelType?: string, modelKey?: string): readonly string[];
 function iso6391HintsForAlignmentModelType(modelType?: string, modelKey?: string): readonly string[];

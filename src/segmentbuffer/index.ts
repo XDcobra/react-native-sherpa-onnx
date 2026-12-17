@@ -1111,3 +1111,4 @@ export type {
 export type { StreamEventSpec } from '../pipeline/streamEvents';
 
 export type { PipelineSegmentErrorCode } from './types';
+export { populateOfflineSegmentBufferIfEmpty as fillOfflineSegmentBufferFromLive } from './populateOfflineSegmentBuffer';

@@ -6,7 +6,10 @@ import {
 } from '../../detect';
 import { categoryUsesCatalogDetect } from '../catalogDetectCategories';
 import type { CatalogDetectHint } from '../catalogHints';
+import { assertSafeAssetRelativePath } from '../paths';
 import { ModelCategory, type Quantization, type SizeTier } from '../types';
+import { sdkError } from '../../sdkError';
+import { DownloadTaskErrorCode } from './errors';
 import type { SourceAssetEntry, SourceModel } from './types';
 import { deriveDisplayName } from './github-common';
 import { isEspeakDataPath } from './espeak-rules';
@@ -45,9 +48,8 @@ function applyCatalogHint(
   };
 }
 
-export type BuildHfAuthorSourceModelsOptions = {
-  hfOrg: string;
-  revision: string;
+export type BuildHuggingFaceSourceModelsOptions = {
+  owner: string;
   /**
    * Resolve download assets for one repo. GitHub releases embed URLs in the
    * release payload; HF folder repos need a siblings lookup — callers may
@@ -68,12 +70,21 @@ export type BuildHfAuthorSourceModelsOptions = {
  * Build HF author source models using unified {@link detectModelsBatch} category
  * resolution (single native detect pass per repo).
  */
-export async function buildSourceModelsFromHfAuthorRepoNames(
+export async function buildHuggingFaceSourceModels(
   category: ModelCategory,
   repoNames: Iterable<string>,
-  options: BuildHfAuthorSourceModelsOptions
+  options: BuildHuggingFaceSourceModelsOptions
 ): Promise<SourceModel[]> {
   const repoNameList = [...repoNames];
+  if (
+    options.detectResults &&
+    options.detectResults.length !== repoNameList.length
+  ) {
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      'detectResults must contain one result per repository.'
+    );
+  }
   const detectResults =
     options.detectResults ??
     (categoryUsesCatalogDetect(category) && repoNameList.length > 0
@@ -97,7 +108,7 @@ export async function buildSourceModelsFromHfAuthorRepoNames(
       continue;
     }
 
-    const fullRepo = `${options.hfOrg}/${repoName}`;
+    const fullRepo = `${options.owner}/${repoName}`;
     const assets = await options.resolveAssets(fullRepo, repoName);
     if (assets.length === 0) {
       continue;
@@ -134,16 +145,41 @@ export async function buildSourceModelsFromHfAuthorRepoNames(
   return models;
 }
 
-export function hfRepoResolveUrl(
+export function getHuggingFaceFileUrl(
   fullRepo: string,
   revision: string,
   relativePath: string
 ): string {
-  const encoded = relativePath
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
-  return `https://huggingface.co/${fullRepo}/resolve/${revision}/${encoded}`;
+  const repoParts = fullRepo.split('/');
+  if (
+    repoParts.length !== 2 ||
+    repoParts.some(
+      (part) => !/^[\w.-]+$/.test(part) || part === '.' || part === '..'
+    ) ||
+    revision.trim().length === 0 ||
+    revision === '.' ||
+    revision === '..'
+  ) {
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      'Expected a Hugging Face repository (owner/name) and a revision.'
+    );
+  }
+  assertSafeAssetRelativePath(relativePath);
+  const pathParts = relativePath.split('/');
+  if (
+    relativePath.includes('\\') ||
+    pathParts.some((part) => part === '' || part === '.')
+  ) {
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      'Expected a repository-relative file path with nonempty components.'
+    );
+  }
+  const encoded = pathParts.map((part) => encodeURIComponent(part)).join('/');
+  return `https://huggingface.co/${fullRepo}/resolve/${encodeURIComponent(
+    revision
+  )}/${encoded}`;
 }
 
 /** Paths included when building HF folder download asset lists. */
@@ -165,7 +201,7 @@ export function isIncludedHfModelPath(relativePath: string): boolean {
   return true;
 }
 
-export type HfSiblingLike = {
+export type HuggingFaceFile = {
   rfilename?: string;
   size?: number;
   lfs?: {
@@ -175,33 +211,33 @@ export type HfSiblingLike = {
   };
 };
 
-export function buildFolderAssetsFromHfSiblings(
+export function buildHuggingFaceFolderAssets(
   fullRepo: string,
   revision: string,
-  siblings: HfSiblingLike[]
+  files: readonly HuggingFaceFile[]
 ): SourceAssetEntry[] {
   const assets: SourceAssetEntry[] = [];
 
-  for (const sibling of siblings) {
-    const relativePath = sibling.rfilename?.trim();
+  for (const file of files) {
+    const relativePath = file.rfilename;
     if (!relativePath || !isIncludedHfModelPath(relativePath)) {
       continue;
     }
 
     assets.push({
       relativePath,
-      url: hfRepoResolveUrl(fullRepo, revision, relativePath),
+      url: getHuggingFaceFileUrl(fullRepo, revision, relativePath),
       bytes:
-        typeof sibling.lfs?.size === 'number'
-          ? sibling.lfs.size
-          : typeof sibling.size === 'number'
-          ? sibling.size
+        typeof file.lfs?.size === 'number'
+          ? file.lfs.size
+          : typeof file.size === 'number'
+          ? file.size
           : undefined,
       sha256:
-        typeof sibling.lfs?.sha256 === 'string'
-          ? sibling.lfs.sha256.toLowerCase()
-          : typeof sibling.lfs?.oid === 'string'
-          ? sibling.lfs.oid.toLowerCase()
+        typeof file.lfs?.sha256 === 'string'
+          ? file.lfs.sha256.toLowerCase()
+          : typeof file.lfs?.oid === 'string'
+          ? file.lfs.oid.toLowerCase()
           : undefined,
     });
   }

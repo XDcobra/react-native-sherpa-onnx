@@ -776,3 +776,8 @@ export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 
 export type { TtsErrorCode } from './customConfig';
+export {
+  getTtsLanguageSupport,
+  type TtsLanguageMechanism,
+  type TtsLanguageSupport,
+} from './languagePolicy';

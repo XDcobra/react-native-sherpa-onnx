@@ -1,4 +1,5 @@
 import { ModelCategory } from '../types';
+import { buildHuggingFaceSourceModels } from '../sources/hf-author-common';
 import {
   filterHfRepoNamesForCategory,
   isHfRepoNameSupportedForCategory,
@@ -38,6 +39,53 @@ describe('isHfRepoNameSupportedForCategory', () => {
     ]);
     expect(filterHfRepoNamesForCategory(ModelCategory.Vad, names)).toEqual([
       'silero-vad-onnx',
+    ]);
+  });
+});
+
+describe('buildHuggingFaceSourceModels', () => {
+  it('uses ordered detection results to select and enrich repositories', async () => {
+    const resolveAssets = jest.fn(async (repo: string) => [
+      {
+        relativePath: 'model.onnx',
+        url: `https://example.org/${repo}`,
+        bytes: 42,
+      },
+    ]);
+
+    const models = await buildHuggingFaceSourceModels(
+      ModelCategory.Stt,
+      ['whisper-small', 'unknown'],
+      {
+        owner: 'owner',
+        resolveAssets,
+        detectResults: [
+          {
+            matched: true,
+            category: ModelCategory.Stt,
+            modelType: 'whisper',
+            languages: ['en'],
+            quantization: 'unknown',
+            sizeTier: 'small',
+            isStreaming: false,
+          },
+          { matched: false },
+        ],
+      }
+    );
+
+    expect(resolveAssets).toHaveBeenCalledTimes(1);
+    expect(resolveAssets).toHaveBeenCalledWith(
+      'owner/whisper-small',
+      'whisper-small'
+    );
+    expect(models).toMatchObject([
+      {
+        id: 'whisper-small',
+        bytes: 42,
+        modelType: 'whisper',
+        languages: ['en'],
+      },
     ]);
   });
 });

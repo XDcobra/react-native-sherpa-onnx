@@ -268,7 +268,7 @@ function normalizeRelativePath(relativePath: string): string {
   return relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
 }
 
-function assertSafeAssetRelativePath(relativePath: string): void {
+export function assertSafeAssetRelativePath(relativePath: string): void {
   const unsafe =
     typeof relativePath !== 'string' ||
     relativePath.length === 0 ||
