@@ -6,10 +6,8 @@ import {
   type ResolvedDetectInput,
 } from './resolveModelInput';
 import type { FileSource } from '../fileio/types';
-import {
-  publicLanguageHintsFromNative,
-  readPublicLanguageRows,
-} from '../model-languages';
+import { publicLanguageHintsFromNative } from '../model-languages';
+import { readPublicLanguageRows } from '../model-languages/resolvePublicLanguageHints';
 import {
   ModelCategory,
   type Quantization,

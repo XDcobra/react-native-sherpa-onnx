@@ -34,25 +34,10 @@ describe('alignment public exports', () => {
 
   it('exports only the runtime alignment APIs', () => {
     expect(Object.keys(alignment).sort()).toEqual([
-      'ALIGNMENT_MODEL_TYPES',
-      'AlignmentErrorCode',
-      'OrchestrationErrorCode',
-      'applyVocabRomanizerToProfile',
-      'assertAlignmentCustomConfig',
       'createAlignment',
       'detectAlignmentModel',
-      'getRomanizer',
-      'hasAlignableAlignmentLetters',
-      'identityRomanizer',
-      'inferRomanizerFromVocabTokens',
       'isOrchestrationCancelledError',
-      'latinDiacriticRomanizer',
-      'prepareAlignmentTranscript',
-      'resolveAlignmentCustomConfigPaths',
       'resolveAlignmentOnnxPath',
-      'resolveAlignmentPackProfile',
-      'tokensFromVocabJson',
-      'uromanRomanizer',
     ]);
   });
 });

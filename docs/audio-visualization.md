@@ -378,7 +378,14 @@ import type {
 } from 'react-native-sherpa-onnx/visualization';
 ```
 
+### Additional exported types
+
+- `LoadAudioVisualizationProfileSource` — A file source or file wrapper accepted by `loadAudioVisualizationProfile`.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
+
 ## Error codes
+
+- Import `VisualizationErrorCode` as a type from `react-native-sherpa-onnx/visualization` for the corresponding code strings.
 
 | Code | Meaning |
 | --- | --- |

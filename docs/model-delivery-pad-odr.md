@@ -580,6 +580,10 @@ Also ensure ship archives exist under `sherpa_models/models/` **before** Xcodeâ€
 
 ---
 
+## Types
+
+- `OdrDirectoryProbe` â€” One directory inspected by `listOdrDeliverySnapshot`, with its path, existence and entries.
+
 ## See also
 
 - [model-setup.md](./model-setup.md) â€” `bundledModelFileSource`, `listModelsAtPath`, FileSource
@@ -588,6 +592,10 @@ Also ensure ship archives exist under `sherpa_models/models/` **before** Xcodeâ€
 - [download-manager.md](./download-manager.md) â€” runtime downloads (not PAD/ODR)
 
 ## Error codes
+
+- Import `OdrErrorCode` as a type from `react-native-sherpa-onnx/utils` for the corresponding code strings.
+- Import `PadErrorCode` as a type from `react-native-sherpa-onnx/utils` for the corresponding code strings.
+- The same subpath exports `AssetsErrorCode` for [asset listing and path resolution](model-setup.md#error-codes).
 
 | Code | Meaning |
 | --- | --- |

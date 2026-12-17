@@ -37,7 +37,6 @@ export type {
   BundledArchive,
   ExtractArchiveOptions,
   ExtractArchiveResult,
-  ExtractNotificationArgs,
   ExtractResult,
   ExtractProgressEvent,
 } from './types';
@@ -317,3 +316,5 @@ async function extractFromAsset(
     removeAbortListener?.();
   }
 }
+
+export type { ExtractionErrorCode } from './types';

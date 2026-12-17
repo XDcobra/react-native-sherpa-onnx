@@ -1,5 +1,4 @@
 import { VideoPreviewError, VideoPreviewErrorCode } from './types';
-import type { VideoPreviewErrorCodeValue } from './types';
 import { VideoBufferErrorCode } from '../videobuffer/types';
 import type { VideoPreviewPlayerOptions } from './types';
 import { normalizeVideoTexts } from '../videobuffer/texts';
@@ -138,9 +137,9 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<string>([
  * A native error code as the preview reports it: a preview or video buffer code
  * stays as it is, anything else is `VIDEO_PREVIEW_INVALID_STATE`.
  */
-export function toPreviewErrorCode(code: unknown): VideoPreviewErrorCodeValue {
+export function toPreviewErrorCode(code: unknown): VideoPreviewErrorCode {
   return typeof code === 'string' && KNOWN_CODES.has(code)
-    ? (code as VideoPreviewErrorCodeValue)
+    ? (code as VideoPreviewErrorCode)
     : VideoPreviewErrorCode.VIDEO_PREVIEW_INVALID_STATE;
 }
 

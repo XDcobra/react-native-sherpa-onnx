@@ -18,7 +18,7 @@ import type { Spec } from '../NativeSherpaOnnx';
 import { mapDocumentStructure } from '../document/structure';
 import type { FileSource } from '../fileio/types';
 import type { OfflineImageBufferHandle } from '../imagebuffer/types';
-import { resolveOfflineTextBufferId } from '../textbuffer';
+import { resolveOfflineTextBufferId } from '../textbuffer/ids';
 import {
   PdfErrorCode,
   type ExtractPdfTextLayerOptions,
@@ -332,10 +332,9 @@ export type {
   FileSource,
   OfflineImageBufferRef,
   OfflineTextBufferIdSource,
-  PdfErrorCodeValue,
   RasterizePdfPagesOptions,
   RasterizePdfPagesResult,
   RasterizePdfStrategy,
 } from './types';
 
-export { PdfErrorCode } from './types';
+export type { PdfErrorCode } from './types';

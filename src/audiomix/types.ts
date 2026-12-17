@@ -244,3 +244,6 @@ export const AudioMixErrorCode = {
   OUTPUT_FAILED: 'AUDIO_MIX_OUTPUT_FAILED',
   SOURCE_FAILED: 'AUDIO_MIX_SOURCE_FAILED',
 } as const;
+
+export type AudioMixErrorCode =
+  (typeof AudioMixErrorCode)[keyof typeof AudioMixErrorCode];

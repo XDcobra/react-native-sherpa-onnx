@@ -337,7 +337,6 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [separatio
 | `SEPARATION_STEM_LABELS` | `['vocals', 'accompaniment']` — index labels for the two-stem MVP |
 | `SeparationEngine` | `separate` (offline / live), `getSampleRate`, `getNumStems`, `destroy` |
 | `SeparationEngineInfo` | `{ instanceId, modelType, sampleRate, numStems }` |
-| `SeparationErrorCode` | Error code object |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
@@ -351,9 +350,18 @@ Live-only types (`SeparationLivePipelineOptions`, `SeparationPipelineHandle`): [
 
 See [audiobuffer-offline.md](audiobuffer-offline.md).
 
+### Additional exported types
+
+- `SeparationAutoInitializeOptions`, `SeparationCustomInitializeOptions` — Auto-detect and explicit-file separation initialization options.
+- `SpleeterCustomConfig`, `UvrCustomConfig` — Explicit file layouts for Spleeter and UVR.
+- `SpleeterCustomPathKey`, `UvrCustomPathKey` — File field names for Spleeter and UVR custom configurations.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
+
 ---
 
 ## Error codes
+
+- Import `SeparationErrorCode` as a type from `react-native-sherpa-onnx/separation` for the corresponding code strings.
 
 | Error code | Explanation |
 | --- | --- |

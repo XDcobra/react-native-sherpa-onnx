@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
-  assertSpeakerEmbeddingCustomConfig,
   createSpeakerIdentification,
   detectSpeakerEmbeddingModel,
   type SpeakerEmbeddingCustomConfig,
@@ -208,10 +207,6 @@ export function useSpeakerIdModelInit(
     try {
       await releaseCurrentEngine();
       const customConfig = { ...customInitForm.fileSources };
-      assertSpeakerEmbeddingCustomConfig(
-        customConfig as unknown as Record<string, unknown>
-      );
-
       const kind = customInitForm.modelType;
       const engine = await createSpeakerIdentification({
         initMode: 'custom',

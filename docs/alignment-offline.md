@@ -573,7 +573,18 @@ Caveats:
 
 See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](textbuffer-offline.md) · [segmentbuffer-offline.md](segmentbuffer-offline.md).
 
+### Additional exported types
+
+- `AlignmentCustomConfig`, `AlignmentCustomPathKey` — Explicit alignment model file layout and its file field names.
+- `AlignmentResolvedModelPaths` — Paths and pack profile returned by `resolveAlignmentOnnxPath`.
+- `AlignmentModelProfile`, `AlignmentPackProfileId`, `RomanizerId` — The resolved pack profile, the profile identifier, and the transcript normalization identifier in that profile.
+- `AlignmentAccurateModelConfig` — Auto or custom model configuration for accurate alignment.
+- `AlignmentAccurateSegmentationConfig`, `AlignmentVadSegmentationConfig` — Segmentation configuration for accurate and VAD alignment.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
+
 ## Error codes
+
+- Import `AlignmentErrorCode` as a type from `react-native-sherpa-onnx/alignment` for the corresponding code strings.
 
 Offline alignment requires mono PCM. A multi-channel buffer rejects with `AUDIO_INVALID_ARGUMENT`. If the file backing an offline audio buffer changes before a slice is read, both segmented strategies propagate `AUDIO_BUFFER_SOURCE_MODIFIED`.
 
@@ -756,4 +767,3 @@ The monorepo example exposes **Alignment** (`example/src/screens/generate-timest
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

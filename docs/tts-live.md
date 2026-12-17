@@ -221,6 +221,8 @@ Batch, streaming and live synthesis of one instance share one native engine regi
 
 ## Error codes
 
+- Import `TtsErrorCode` as a type from `react-native-sherpa-onnx/tts` for the corresponding code strings.
+
 | Error code | Typical reason |
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or `mode` is `'off'`. |

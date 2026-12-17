@@ -572,5 +572,4 @@ export const OcrErrorCode = {
   DESTROY_FAILED: 'OCR_DESTROY_FAILED',
 } as const;
 
-export type OcrErrorCodeValue =
-  (typeof OcrErrorCode)[keyof typeof OcrErrorCode];
+export type OcrErrorCode = (typeof OcrErrorCode)[keyof typeof OcrErrorCode];

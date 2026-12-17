@@ -1,11 +1,11 @@
 import { runLinker } from '../linker';
 
-jest.mock('../../../audiobuffer', () => ({
+jest.mock('../../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((id: string) => id),
 }));
 
 jest.mock('../../../textbuffer', () => ({
-  resolveOfflineTextBufferId: jest.fn((id: string) => id),
   getPipelineTextBufferInfo: jest.fn((id: string) => {
     if (id === 'txt_ref') {
       return Promise.resolve({
@@ -28,8 +28,12 @@ jest.mock('../../../textbuffer', () => ({
   getOfflineTextBufferTimestampsSlice: jest.fn(),
 }));
 
+jest.mock('../../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../../textbuffer/ids'),
+  resolveOfflineTextBufferId: jest.fn((id: string) => id),
+}));
+
 jest.mock('../../../segmentbuffer', () => ({
-  resolveOfflineSegmentBufferId: jest.fn((id: string) => id),
   getPipelineSegmentBufferInfo: jest.fn(() =>
     Promise.resolve({
       bufferId: 'seg_anchor',
@@ -39,6 +43,11 @@ jest.mock('../../../segmentbuffer', () => ({
     })
   ),
   getOfflineSegmentBufferSegments: jest.fn(),
+}));
+
+jest.mock('../../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../../segmentbuffer/ids'),
+  resolveOfflineSegmentBufferId: jest.fn((id: string) => id),
 }));
 
 jest.mock('../../../segment', () => ({

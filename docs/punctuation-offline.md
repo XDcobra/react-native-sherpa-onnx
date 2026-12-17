@@ -456,9 +456,16 @@ Streaming types (`StreamingPunctuationEngine`, `StreamingPunctuationInitializeOp
 
 See [textbuffer-offline.md](textbuffer-offline.md).
 
+### Additional exported types
+
+- `PunctuationCustomPathKey` — File field names for explicit offline punctuation initialization.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
+
 ---
 
 ## Error codes
+
+- Import `PunctuationErrorCode` as a type from `react-native-sherpa-onnx/punctuation` for the corresponding code strings.
 
 | Error code | Explanation |
 | --- | --- |

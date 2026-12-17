@@ -410,6 +410,9 @@ Fetch workflow: [model-delivery-pad-odr.md](model-delivery-pad-odr.md).
 
 ## Error codes
 
+- Import `AssetsErrorCode` as a type from `react-native-sherpa-onnx/utils` for the corresponding code strings.
+- The same subpath exports `PadErrorCode` and `OdrErrorCode` for [asset delivery](model-delivery-pad-odr.md#error-codes).
+
 | Code | Meaning |
 | --- | --- |
 | `ASSETS_LIST_FAILED` | Listing the bundled asset models failed. |

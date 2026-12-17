@@ -5,7 +5,7 @@ import type {
   SpeechVadModelConfig,
   SpeechVadSegmentationPolicy,
 } from './engine-types';
-import { sdkInitError } from '../provider';
+import { sdkInitError } from '../providerBridge';
 
 export async function resolveSpeechVadModelForPolicy(
   config: SpeechVadModelConfig

@@ -15,6 +15,11 @@ import {
 } from 'react-native';
 import type { Spec } from '../NativeSherpaOnnx';
 import {
+  resolveOfflineAudioBufferId,
+  resolveLiveAudioBufferId,
+  resolvePipelineAudioBufferId,
+} from './ids';
+import {
   advanceAudioCommitStart,
   annotateSpeechSegment,
   consumeSpeechSegmentAnnotation,
@@ -79,9 +84,6 @@ import {
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
-
-const AUDIO_BUFFER_ID_PATTERN =
-  /^(off|live)_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 function mapDecodeProgress(
   raw: unknown,
@@ -163,72 +165,6 @@ function parseLiveFramesAppendedEvent(
   }
 
   return null;
-}
-
-function createInvalidAudioBufferIdError(
-  sourceName: string,
-  rawValue: string
-): Error {
-  return sdkError(
-    PipelineAudioErrorCode.INVALID_ARGUMENT,
-    `${sourceName} must be a pipeline audio buffer id in the form off_<uuid> or live_<uuid>; received "${rawValue}".`
-  );
-}
-
-function assertValidAudioBufferId(value: string, sourceName: string): string {
-  const id = value.trim();
-  if (!AUDIO_BUFFER_ID_PATTERN.test(id)) {
-    throw createInvalidAudioBufferIdError(sourceName, value);
-  }
-  return id;
-}
-
-function resolveOfflineAudioBufferId(
-  source: OfflineAudioBufferIdSource
-): string {
-  if (typeof source === 'object' && source !== null && 'info' in source) {
-    return assertValidAudioBufferId(
-      String((source as OfflineAudioBufferRef).bufferId),
-      'offline audio buffer source'
-    );
-  }
-  return assertValidAudioBufferId(
-    String(source),
-    'offline audio buffer source'
-  );
-}
-
-function resolveLiveAudioBufferId(source: LiveAudioBufferIdSource): string {
-  if (typeof source === 'object' && source !== null && 'info' in source) {
-    return assertValidAudioBufferId(
-      String((source as LiveAudioBufferRef).bufferId),
-      'live audio buffer source'
-    );
-  }
-  return assertValidAudioBufferId(String(source), 'live audio buffer source');
-}
-
-function resolvePipelineAudioBufferId(
-  source: PipelineAudioBufferIdSource
-): string {
-  if (typeof source === 'object' && source !== null) {
-    if ('info' in source) {
-      return assertValidAudioBufferId(
-        String((source as OfflineAudioBufferRef | LiveAudioBufferRef).bufferId),
-        'pipeline audio buffer source'
-      );
-    }
-    if ('kind' in source && 'bufferId' in source) {
-      return assertValidAudioBufferId(
-        String((source as PipelineAudioBufferInfo).bufferId),
-        'pipeline audio buffer source'
-      );
-    }
-  }
-  return assertValidAudioBufferId(
-    String(source),
-    'pipeline audio buffer source'
-  );
 }
 
 function getFloat32ArrayBuffer(samples: Float32Array): ArrayBuffer {
@@ -1707,8 +1643,6 @@ export type {
   LiveBufferHandleFinished,
   LiveBufferHandle,
   PipelineBufferHandle,
-  PipelineBufferKind,
-  OfflineBufferState,
   LiveBufferState,
   CreateEmptyLiveAudioBufferOptions,
   OfflineFromLiveMode,
@@ -1736,7 +1670,6 @@ export type {
   LiveAudioMicInterruptionEndedEvent,
   AudioSegmentationMode,
   AudioSegmentationConfig,
-  PipelineAudioErrorCodeValue,
   AudioDecodeOptions,
   OfflineFromSamplesOptions,
   DecodeProgressEvent,
@@ -1744,10 +1677,8 @@ export type {
   FileIngestResult,
   FileIngestStatus,
   FileIngestOptions,
-  DecodeErrorCodeValue,
 } from './types';
 
-export { PipelineAudioErrorCode, DecodeErrorCode } from './types';
 export { createOfflineAudioBufferFromRanges } from './ranges';
 export type { StreamEventSpec } from '../pipeline/streamEvents';
 export { isJsiAvailable } from './jsi';
@@ -1760,9 +1691,4 @@ export type {
   StreamingPipelineHandle,
 } from './streamingPipelineTypes';
 
-/**
- * Resolve an audio buffer source to a native buffer ID string.
- * Accepts buffer references, info objects, handles, or raw strings.
- * @throws {Error} `AUDIO_INVALID_ARGUMENT` — id is not `off_<uuid>` or `live_<uuid>`.
- */
-export { resolvePipelineAudioBufferId };
+export type { PipelineAudioErrorCode, DecodeErrorCode } from './types';

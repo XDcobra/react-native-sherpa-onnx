@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
-  assertLanguageIdCustomConfig,
   createLanguageId,
   detectLanguageIdModel,
   type LanguageIdCustomConfig,
@@ -200,9 +199,6 @@ export function useLanguageIdModelInit(
         throw new Error('Custom init requires both encoder and decoder paths.');
       }
       const customConfig = { encoder, decoder } as LanguageIdCustomConfig;
-      assertLanguageIdCustomConfig(
-        customConfig as unknown as Record<string, unknown>
-      );
       const eng = await createLanguageId({
         customConfig,
         numThreads: NUM_THREADS,

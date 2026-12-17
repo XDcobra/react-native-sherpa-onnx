@@ -23,7 +23,6 @@ import {
 import {
   extractDocumentImages,
   extractDocumentText,
-  DocumentErrorCode,
 } from 'react-native-sherpa-onnx/document';
 import {
   createEmptyOfflineTextBuffer,
@@ -41,7 +40,6 @@ import type { OcrProgress } from 'react-native-sherpa-onnx/ocr';
 import {
   extractPdfTextLayer,
   isPdfiumEnabled,
-  PdfErrorCode,
 } from 'react-native-sherpa-onnx/pdf';
 import { createPcmPlayer, type PcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
@@ -496,7 +494,7 @@ export default function DocumentsScreen() {
           const enabled = await isPdfiumEnabled();
           if (!enabled) {
             throw new Error(
-              `${PdfErrorCode.PDFIUM_DISABLED}: rebuild with sherpaOnnxEnablePdfium=true / SHERPA_ONNX_ENABLE_PDFIUM=1`
+              `PDF_PDFIUM_DISABLED: rebuild with sherpaOnnxEnablePdfium=true / SHERPA_ONNX_ENABLE_PDFIUM=1`
             );
           }
           const textOut = await createEmptyOfflineTextBuffer();
@@ -551,8 +549,7 @@ export default function DocumentsScreen() {
           const msg = err instanceof Error ? err.message : String(err);
           const code = nativeErrorCode(err);
           const noMarkup =
-            code === DocumentErrorCode.NO_TEXT ||
-            msg.includes(DocumentErrorCode.NO_TEXT);
+            code === 'DOCUMENT_NO_TEXT' || msg.includes('DOCUMENT_NO_TEXT');
           if (!noMarkup) {
             throw err;
           }
@@ -560,7 +557,7 @@ export default function DocumentsScreen() {
           setResultText('');
           setSpans([]);
           setExtractStatus('imagesOnly');
-          setExtractMessage(DocumentErrorCode.NO_TEXT);
+          setExtractMessage('DOCUMENT_NO_TEXT');
           setImageStepUnlocked(true);
           applyReadingOrder('', [], '', [], true);
           docDebug({
@@ -576,11 +573,10 @@ export default function DocumentsScreen() {
         const msg = err instanceof Error ? err.message : String(err);
         const code = nativeErrorCode(err);
         const noTextLayer =
-          code === PdfErrorCode.NO_TEXT_LAYER ||
-          msg.includes(PdfErrorCode.NO_TEXT_LAYER);
+          code === 'PDF_NO_TEXT_LAYER' || msg.includes('PDF_NO_TEXT_LAYER');
         if (noTextLayer) {
           setExtractStatus('noTextLayer');
-          setExtractMessage(PdfErrorCode.NO_TEXT_LAYER);
+          setExtractMessage('PDF_NO_TEXT_LAYER');
           docDebug({
             phase: 'extract',
             kind: 'pdf',
@@ -588,11 +584,10 @@ export default function DocumentsScreen() {
           });
           return;
         }
-        const drm =
-          code === DocumentErrorCode.DRM || msg.includes(DocumentErrorCode.DRM);
+        const drm = code === 'DOCUMENT_DRM' || msg.includes('DOCUMENT_DRM');
         if (drm) {
           setExtractStatus('drm');
-          setExtractMessage(DocumentErrorCode.DRM);
+          setExtractMessage('DOCUMENT_DRM');
           docDebug({
             phase: 'extract',
             kind: 'document',

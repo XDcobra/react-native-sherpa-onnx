@@ -254,6 +254,27 @@ const tts = await createTts({
 });
 ```
 
+## TTS language support
+
+### `getTtsLanguageSupport(modelType, detection?)`
+
+```ts
+function getTtsLanguageSupport(
+  modelType: string | undefined,
+  detection?: { lexiconLanguages?: readonly TtsLexiconLanguage[] }
+): TtsLanguageSupport;
+```
+
+```ts
+const support = getTtsLanguageSupport(detected.modelType, detected);
+const showSynthesisLanguage = support.mechanisms.includes('synthesisLang');
+```
+
+Use the detected model and its lexicon entries to decide which language controls to show. `'lexiconReinit'` means a choice from `support.lexiconLanguages` can be passed as `lexiconLanguageId` to `createTts`. `'synthesisLang'` means the family honors `synthesize({ lang })`. Both may apply, and the synthesis option uses the lexicon already loaded at init. For catalog hints by model key, see [Model languages](model-languages.md#tts-alignment-and-ocr-hint-helpers).
+
+- `TtsLanguageSupport` holds the available mechanisms and the detected `lexiconLanguages`.
+- `TtsLanguageMechanism` is `'lexiconReinit' | 'synthesisLang'`.
+
 ## API reference
 
 ### `detectTtsModel(source, options?)`
@@ -645,7 +666,24 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.
 | `OfflineTextBufferHandle` | Branded string `txt_off_*` |
 | `PipelineAudioBufferInfo` | Union of offline + live info |
 
+### Additional exported types
+
+- `TtsInitializeOptionsShared` — Common `createTts` initialization options.
+- `TtsAutoInitializeOptions`, `TtsCustomInitializeOptions` — Auto-detect and explicit-file initialization options.
+- `TtsConcreteModelType` — TTS family selected after resolving `auto`.
+- `TtsInitializeOptionsAuto`, `TtsInitializeOptionsVits`, `TtsInitializeOptionsMatcha`, `TtsInitializeOptionsKokoro`, `TtsInitializeOptionsKitten`, `TtsInitializeOptionsPocket`, `TtsInitializeOptionsZipvoice`, `TtsInitializeOptionsSupertonic` — Per-family variants of `TtsInitializeOptions`, including the auto-detect variant.
+- `TtsPocketModelOptions`, `TtsSupertonicModelOptions` — Model options specific to Pocket and Supertonic.
+- `TtsUpdateOptionsEmpty` — Empty runtime update options for models without configurable runtime fields.
+- `TtsTimeline`, `TtsTimelineSegment` — Text-to-audio timeline returned by synthesis and the shape of each timeline segment.
+- `TtsCustomConfig`, `TtsCustomConfigByModelType`, `TtsCustomPathKey` — Explicit model file layout, its per-family mapping, and available file field names.
+- `TtsKokoroCustomConfig`, `TtsVitsCustomConfig` — Custom model file layouts for Kokoro and VITS.
+- `ModelDetectResultBase` — Common metadata fields shared by model detection results.
+- `TtsLexiconLanguage` — Language entry reported from a detected TTS pack's lexicons.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
+
 ## Error codes
+
+- Import `TtsErrorCode` as a type from `react-native-sherpa-onnx/tts` for the corresponding code strings.
 
 | Code | Thrown by | Cause |
 | --- | --- | --- |
@@ -821,4 +859,3 @@ The monorepo example exposes **Text-to-Speech (offline)** (`example/src/screens/
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

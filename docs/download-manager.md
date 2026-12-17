@@ -357,7 +357,7 @@ Fetches remote source metadata and updates cache.
 ```ts
 function listModels(
   category: ModelCategory,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<ModelMeta[]>;
 ```
 
@@ -371,7 +371,7 @@ The detect fields of each entry (`modelType`, `languages`, `quantization`, `size
 function getModelById(
   category: ModelCategory,
   modelId: string,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<ModelMeta | null>;
 ```
 
@@ -382,7 +382,7 @@ Returns one model from cache or `null`.
 ```ts
 function getModelsCacheStatus(
   category: ModelCategory,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<CacheStatus>;
 ```
 
@@ -393,7 +393,7 @@ Returns cache timestamp metadata for one category/source. A cache that is not lo
 ```ts
 function clearModelsCache(
   category: ModelCategory,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<void>;
 ```
 
@@ -556,6 +556,82 @@ Built-in source ids:
 - `github_xdcobra`
 - `huggingface`
 
+## Building a model library from Hugging Face
+
+Use these helpers with [custom providers](#sources) when the app owns repository discovery, asset selection, or cached metadata. For a list of known repositories with SDK-managed metadata lookup, use `configureHuggingFaceSource`.
+
+### `buildHuggingFaceSourceModels(category, repoNames, options)`
+
+```ts
+function buildHuggingFaceSourceModels(
+  category: ModelCategory,
+  repoNames: Iterable<string>,
+  options: BuildHuggingFaceSourceModelsOptions
+): Promise<SourceModel[]>;
+```
+
+```ts
+const models = await buildHuggingFaceSourceModels(ModelCategory.Stt, repoNames,
+  { owner: 'org', detectResults, resolveAssets: (repo) => cachedAssets(repo) });
+```
+
+Builds folder-layout `SourceModel` entries from unqualified repository names. Uses name-only detection to select the requested category and add metadata, skips unsupported hardware hits and empty asset lists, and preserves repository order. Pass the results of `detectModelsBatch` in the same order to share a detection pass across category slices. `resolveAssets` receives the qualified repository ID and the repository name.
+
+### `buildHuggingFaceFolderAssets(fullRepo, revision, files)`
+
+```ts
+function buildHuggingFaceFolderAssets(
+  fullRepo: string,
+  revision: string,
+  files: readonly HuggingFaceFile[]
+): SourceAssetEntry[];
+```
+
+```ts
+const assets = buildHuggingFaceFolderAssets('org/model', 'main', metadata.siblings);
+```
+
+Converts Hub file metadata to folder assets using repository-relative paths, byte sizes and LFS digests when present. Filter `files` first to implement an app-specific selection. Directory entries, Git metadata under `.git/`, and `espeak-ng-data/` are excluded. Invalid file paths throw `DOWNLOAD_INVALID_ARGUMENT`.
+
+### `getHuggingFaceFileUrl(fullRepo, revision, relativePath)`
+
+```ts
+function getHuggingFaceFileUrl(fullRepo: string, revision: string, relativePath: string): string;
+```
+
+```ts
+const url = getHuggingFaceFileUrl('org/model', 'main', 'onnx/model int8.onnx');
+```
+
+Builds a download URL for a file in an `owner/repo` repository. The revision and path components are encoded. Use a commit revision to pin the URL to a specific version.
+
+### `formatModelDisplayName(modelId)`
+
+```ts
+function formatModelDisplayName(modelId: string): string;
+```
+
+```ts
+const title = formatModelDisplayName('sherpa-onnx-whisper-small');
+```
+
+Formats a model ID for display using the same naming convention as SDK source entries. Prefer a display name supplied by the source when one is available.
+
+### `isWhisperLanguageIdModelName(modelId)`
+
+```ts
+function isWhisperLanguageIdModelName(modelId: string): boolean;
+```
+
+```ts
+const languageIdCandidates = ids.filter(isWhisperLanguageIdModelName);
+```
+
+Applies the download catalog’s multilingual Whisper name rule to an app-owned catalog or folder list. For a local pack, use `detectLanguageIdModel` to validate its files.
+
+- `BuildHuggingFaceSourceModelsOptions` takes an `owner`, a `resolveAssets` callback, and optional ordered `detectResults`.
+- `HuggingFaceFile` describes a Hub file entry with `rfilename`, optional `size`, and optional LFS metadata.
+
 ## Integrity (download / extractModel)
 
 Automatic checks before/around unpack. A digest the source reports for the asset itself (GitHub release asset `digest`, HF LFS) is used first; the release `checksum.txt` only fills assets without one, because it goes stale when an asset is re-uploaded.
@@ -664,6 +740,64 @@ function deleteIncompleteDownload(
 
 Removes partial download artifacts, state and the failure record of a failed download.
 
+## Downloading to an app-owned path
+
+Use these functions when the app owns the destination and staging lifecycle. `downloadModel` handles the SDK catalog cache and its post-processing.
+
+### `createForegroundDownloadTask(options)`
+
+```ts
+function createForegroundDownloadTask(options: {
+  id: string;
+  url: string;
+  destination: string;
+  headers?: Record<string, string>;
+}): ForegroundDownloadTask;
+```
+
+```ts
+const task = createForegroundDownloadTask({ id: taskId, url, destination });
+task.progress(onProgress).done(onComplete).error(onFailure).start();
+```
+
+Starts a native foreground transfer after handlers have been attached and `start()` is called. Use a unique ID for each active task and provide a writable absolute path with an existing parent directory. Stop the task if you abandon it. The app owns retries, checksum checks, and cleanup of partial files.
+
+### `runDownloadJobs(indices, limit, worker)`
+
+```ts
+function runDownloadJobs(
+  indices: readonly number[],
+  limit: number,
+  worker: (index: number) => Promise<void>
+): Promise<void>;
+```
+
+```ts
+await runDownloadJobs(files.map((_, index) => index), 3, downloadFileAt);
+```
+
+Runs up to `limit` app-owned jobs at once. On the first worker rejection, it stops taking new jobs, waits for active jobs to settle, then rejects with the original error. Use a positive integer limit. A worker can resolve after downloading and verifying its file.
+
+### `verifyFileSha256(filePath, expectedChecksum, onProgress?)`
+
+```ts
+function verifyFileSha256(
+  filePath: string,
+  expectedChecksum: string,
+  onProgress?: (bytesProcessed: number, totalBytes: number, percent: number) => void
+): Promise<FileSha256VerificationResult>;
+```
+
+```ts
+const check = await verifyFileSha256(destination, expectedSha256);
+if (!check.success) throw new Error(check.message);
+```
+
+Compares the SHA-256 of a local file with the expected hexadecimal digest, ignoring letter case. A mismatch or a read failure is returned as `success: false` with a download error code and message. The optional progress callback reports completion of hashing.
+
+- `ForegroundDownloadTask` is the transfer handle with `start`, `stop`, `pause`, `resume`, and chainable event handlers.
+- `FileSha256VerificationResult` contains `success`, with optional `error` and `message`.
+
 ## Extraction
 
 ### `extractModel(category, modelId, options?)`
@@ -733,7 +867,7 @@ Removes extraction state and partial output.
 function isModelDownloaded(
   category: ModelCategory,
   id: string,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<boolean>;
 ```
 
@@ -745,7 +879,7 @@ Checks whether a model is fully ready.
 function getModelPath(
   category: ModelCategory,
   id: string,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<string | null>;
 ```
 
@@ -756,7 +890,7 @@ Returns resolved local path for model initialization, or `null` when the model i
 ```ts
 function listDownloadedModels(
   category: ModelCategory,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<ModelMeta[]>;
 ```
 
@@ -767,7 +901,7 @@ Lists downloaded models. The detect fields (`modelType`, `isStreaming`, ...) are
 ```ts
 function listDownloadedModelsWithMetadata(
   category: ModelCategory,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<ModelWithMetadata[]>;
 ```
 
@@ -791,7 +925,7 @@ Deletes a fully downloaded model and local artifacts. A model id is one folder n
 function updateModelLastUsed(
   category: ModelCategory,
   id: string,
-  options?: { source?: string | 'default' }
+  options?: SourceSelectorOptions
 ): Promise<void>;
 ```
 
@@ -866,10 +1000,10 @@ Sets parallel download limit for multi-asset folder layouts.
 ### `checkDiskSpace(requiredBytes)`
 
 ```ts
-function checkDiskSpace(requiredBytes: number): Promise<ValidationResult>;
+function checkDiskSpace(requiredBytes: number): Promise<DiskSpaceCheckResult>;
 ```
 
-Checks free space on the app documents volume, where the SDK stores downloads, with a 20% buffer. On iOS, the filesystem provider reports `NSFileSystemFreeSize`, which can exclude reclaimable space. A failed or invalid query logs a warning and allows the download to proceed. A valid reading below the threshold or a native out-of-space write failure returns `DOWNLOAD_DISK_SPACE_INSUFFICIENT`.
+Checks free space on the app documents volume, where the SDK stores downloads, with a 20% buffer. On iOS, the filesystem provider reports `NSFileSystemFreeSize`, which can exclude reclaimable space. A failed or invalid query logs a warning and allows the download to proceed. A valid reading below the threshold returns `success: false` with `error: 'DOWNLOAD_DISK_SPACE_INSUFFICIENT'` and a message. The downloader can also report the same code if a native write runs out of space.
 
 ### `getStorageBasePath()`
 
@@ -886,7 +1020,6 @@ import {
   ModelCategory,
   BUILTIN_SOURCE_IDS,
   SUPPORTED_ARCHIVE_FORMATS,
-  DOWNLOAD_ERROR_CODES,
   PauseError,
   DownloadError,
   isPauseError,
@@ -993,7 +1126,21 @@ type ChecksumMismatchInfo = {
 };
 ```
 
+### Additional exported types
+
+- `DiskSpaceCheckResult` — Result of the disk-space preflight, with `success` and optional `error` and `message`.
+- `SourceSelectorOptions` — Selects a named source or the default for registry and local-model operations.
+- `ChecksumMismatchReason` — Reason field in a `ChecksumMismatchInfo` record.
+- `DownloadFailedStep`, `DownloadResumeFrom` — Stage that failed and where a download can resume.
+- `RefreshModelsOptions`, `DownloadManagerConfig` — Options for `refreshModels` and `configureDownloadManager`, respectively.
+- `DownloadErrorMetadata` — Optional error details for `DownloadError`.
+- `HuggingFaceRepoSpec` — Repository description accepted by the Hugging Face source configuration.
+- `DownloadLexiconOptions`, `DownloadLexiconResult` — Options and result for downloading a lexicon.
+- `LexiconCatalogOptions`, `RefreshLexiconsOptions` — Options for listing and refreshing the lexicon catalog.
+
 ## Error codes
+
+- Import `DownloadErrorCode` as a type from `react-native-sherpa-onnx/download` for the corresponding code strings. The union includes source and download-task errors. The `isDownloadErrorCode` guard checks both sets.
 
 | Code                                   | Meaning                                          |
 | -------------------------------------- | ------------------------------------------------ |

@@ -327,7 +327,6 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [audio-tag
 | `SegmentedAudioTaggingResult` | `{ segments, totalSegments, processingTimeMs }` |
 | `AudioTaggingEngine` | `tag` (oneshot / segmented / live), `destroy` |
 | `DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY` | Runtime constant — energy silence, `minSegmentMs: 1500` |
-| `AudioTaggingErrorCode` | Offline/live error code object |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
@@ -344,7 +343,15 @@ Live-only types (`AudioTaggingLivePipelineOptions`, `AudioTaggingLiveSegmentEven
 
 See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.md](segmentbuffer-offline.md).
 
+### Additional exported types
+
+- `AudioTaggingAutoInitializeOptions`, `AudioTaggingCustomInitializeOptions`, `AudioTaggingInitializeOptionsShared` — Auto-detect, explicit-file, and common options for `createAudioTagging`.
+- `AudioTaggingCustomPathKey` — File field names for explicit audio-tagging initialization.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
+
 ## Error codes
+
+- Import `AudioTaggingErrorCode` as a type from `react-native-sherpa-onnx/audio-tagging` for the corresponding code strings.
 
 | Error code | Explanation |
 | --- | --- |

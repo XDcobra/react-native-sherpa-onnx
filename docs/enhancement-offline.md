@@ -370,9 +370,18 @@ Streaming types (`StreamingEnhancementEngine`, `EnhancementInitializeOptions`, `
 
 See [audiobuffer-offline.md](audiobuffer-offline.md).
 
+### Additional exported types
+
+- `EnhancementAutoInitializeOptionsAuto`, `EnhancementAutoInitializeOptionsGtcrn`, `EnhancementAutoInitializeOptionsDpdfnet`, `EnhancementAutoInitializeOptionsVoxlock` — Auto-detect initialization variants for an inferred family, GTCRN, DPDFNet, and VoxLock.
+- `EnhancementCustomConfigByModelType`, `EnhancementCustomPathKey` — Per-family explicit enhancement file layouts and their file field names.
+- `GtcrnDpdfnetCustomConfig`, `VoxLockCustomConfig` — Explicit file layouts for GTCRN/DPDFNet and VoxLock, respectively.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
+
 ---
 
 ## Error codes
+
+- Import `EnhancementErrorCode` as a type from `react-native-sherpa-onnx/enhancement` for the corresponding code strings.
 
 | Error code | Explanation |
 | --- | --- |

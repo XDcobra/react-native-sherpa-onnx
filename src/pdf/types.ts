@@ -18,8 +18,7 @@ export const PdfErrorCode = {
   INTERNAL_ERROR: 'PDF_INTERNAL_ERROR',
 } as const;
 
-export type PdfErrorCodeValue =
-  (typeof PdfErrorCode)[keyof typeof PdfErrorCode];
+export type PdfErrorCode = (typeof PdfErrorCode)[keyof typeof PdfErrorCode];
 
 export type ExtractPdfTextLayerOptions = {
   /** 1-based page indices. Omit or `'all'` for every page. */

@@ -478,13 +478,19 @@ import type {
   FileDestination,
   ResolvedFileRef,
 } from 'react-native-sherpa-onnx/imagebuffer';
-
-import { ImageErrorCode } from 'react-native-sherpa-onnx/imagebuffer';
 ```
+
+### Additional exported types
+
+- `ExportOfflineImageBufferFrameOptions`, `ImageExportFormat`, `ImageFrameResizeMode` — Frame export options, output format, and resize mode.
+- `OfflineImageBufferFrameViewProps` — Props for displaying an offline image buffer frame.
+- `MapTextSpatialSpansToFrameOrigin` — Origin filter for mapping OCR or text-layer spans to frame coordinates.
 
 ---
 
 ## Error codes
+
+- Import `ImageErrorCode` as a type from `react-native-sherpa-onnx/imagebuffer` for the corresponding code strings.
 
 | Code | Meaning |
 | --- | --- |

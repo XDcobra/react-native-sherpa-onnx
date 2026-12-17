@@ -1,7 +1,7 @@
 import { detectDiarizationModel } from '../diarization';
 import type { FileSource } from '../fileio/types';
 import type { SpeechPyannoteSegmentationPolicy } from './engine-types';
-import { sdkInitError } from '../provider';
+import { sdkInitError } from '../providerBridge';
 
 export async function resolveSpeechPyannoteModelForPolicy(
   modelPath: FileSource

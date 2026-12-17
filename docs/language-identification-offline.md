@@ -329,7 +329,6 @@ Live overload uses `onSegment` / `onLanguageChanged` only (no offline `onProgres
 | `LanguageIdLabelResult` | `{ labeledCount, dominantLanguage, distribution, switches }` |
 | `LanguageIdEngine` | `identify` (oneshot / segmented / live), `labelOfflineSegments`, `destroy` |
 | `DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY` | Runtime constant — energy silence, `minSegmentMs: 1500` |
-| `LanguageIdErrorCode` | Offline/live error code object |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
@@ -346,7 +345,15 @@ Live-only types (`LanguageIdLivePipelineOptions`, `LanguageIdPipelineHandle`, `S
 
 See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.md](segmentbuffer-offline.md).
 
+### Additional exported types
+
+- `LanguageIdCustomPathKey` — File field names for an explicit language-ID model configuration.
+- `ModelDetectResultBase` — Common metadata fields shared by model detection results.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
+
 ## Error codes
+
+- Import `LanguageIdErrorCode` as a type from `react-native-sherpa-onnx/language-identification` for the corresponding code strings.
 
 | Error code | Explanation |
 | --- | --- |

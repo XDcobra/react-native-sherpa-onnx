@@ -121,7 +121,15 @@ Call `getNativeDiagnosticSnapshot()` after a non-fatal or on next launch and att
 
 Details are sanitized: no full filesystem paths, only basenames or `key=value` flags.
 
+## Types
+
+- `NativeDiagnosticEntry`, `NativeDiagnosticSnapshot` — A ring-buffer entry and the snapshot returned by `getNativeDiagnosticSnapshot`.
+- `DebugOomInjectionPhase` — Select init, run, or both for debug OOM injection.
+- `DebugQnnSimulationRuntime` — Simulated runtime state accepted by the debug QNN control.
+
 ## Error codes
+
+- Import `DiagnosticsErrorCode` as a type from `react-native-sherpa-onnx/diagnostics` for the corresponding code strings.
 
 | Code | Meaning |
 | --- | --- |

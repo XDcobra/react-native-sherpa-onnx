@@ -418,10 +418,13 @@ Reading the SoC loads `libQnnSystem.so` into the process (kept loaded); detect o
 
 ## API reference
 
-### `detectModel(input)`
+### `detectModel(input, options?)`
 
 ```typescript
-function detectModel(input: DetectModelInput): Promise<DetectModelResult>;
+function detectModel(
+  input: DetectModelInput,
+  options?: DetectModelOptions
+): Promise<DetectModelResult>;
 ```
 
 ```typescript
@@ -607,6 +610,28 @@ The download module uses unified batch detection internally. App catalog code sh
 
 ---
 
+## Types
+
+- `FileSourceResolveMode` — The `detect`, `dir`, `file`, or `files` mode of `resolveFileSource`.
+- `ResolvedDetectInput` — The model directory and optional asset name returned by `resolveFileSource` in detect mode.
+- `DetectModelNameInput` — Name-only input to model detection.
+- `DetectModelOptions` — Optional quantization preference for a single detection request.
+- `DetectModelsBatchOptions` — Options for a batch model detection request.
+- `CustomModelPathCategory`, `CustomModelPathValidationResult` — Supported custom-path schema categories and the returned validation result.
+- `SttDetectPathKey`, `SttDetectPaths` — Field names and path map returned for STT.
+- `TtsDetectPathKey`, `TtsDetectPaths` — Field names and path map returned for TTS.
+- `VadDetectPathKey`, `VadDetectPaths` — Field names and path map returned for VAD.
+- `EnhancementDetectPathKey`, `EnhancementDetectPaths` — Field names and path map returned for speech enhancement.
+- `SeparationDetectPathKey`, `SeparationDetectPaths` — Field names and path map returned for source separation.
+- `SpeakerEmbeddingDetectPathKey`, `SpeakerEmbeddingDetectPaths` — Field names and path map returned for speaker embeddings.
+- `DiarizationDetectPathKey`, `DiarizationDetectPaths` — Field names and path map returned for speaker diarization.
+- `PunctuationDetectPathKey`, `PunctuationDetectPaths` — Field names and path map returned for punctuation.
+- `AlignmentDetectPathKey`, `AlignmentDetectPaths` — Field names and path map returned for alignment.
+- `OcrDetectPathKey`, `OcrDetectPaths` — Field names and path map returned for OCR.
+- `LanguageIdDetectPathKey`, `LanguageIdDetectPaths` — Field names and path map returned for language identification.
+- `KwsDetectPathKey`, `KwsDetectPaths` — Field names and path map returned for keyword spotting.
+- `AudioTaggingDetectPathKey`, `AudioTaggingDetectPaths` — Field names and path map returned for audio tagging.
+
 ## See also
 
 - [Model setup](model-setup.md) — `FileSource`, bundled/PAD/downloaded paths
@@ -617,6 +642,9 @@ The download module uses unified batch detection internally. App catalog code sh
 - [File I/O](fileio.md) — `FileSource` type reference
 
 ## Error codes
+
+- Import `AssetsErrorCode` as a type from `react-native-sherpa-onnx/utils` for the corresponding code strings.
+- Import `DetectErrorCode` as a type from `react-native-sherpa-onnx/detect` for the corresponding code strings.
 
 | Code | Meaning |
 | --- | --- |

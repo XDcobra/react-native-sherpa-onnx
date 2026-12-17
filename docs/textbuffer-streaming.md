@@ -429,18 +429,27 @@ import type {
   CreateEmptyLiveTextBufferOptions, // options for createEmptyLiveTextBuffer
   OfflineTextBufferFromLiveMode, // conversion mode from live to offline
   PipelineTextBufferInfo, // offline/live metadata union
-  PipelineTextErrorCodeValue, // string union of textbuffer error codes
+  PipelineTextErrorCode, // string union of textbuffer error codes
 } from 'react-native-sherpa-onnx/textbuffer';
 
 import {
-  PipelineTextErrorCode, // runtime constants for code-based error handling
   subscribeLiveTextBufferEvents, // attach additional listeners after buffer creation
   TEXT_DEFAULT_SLICE_COUNT, // default safe slice count for reads
   TEXT_MAX_SLICE_COUNT, // maximum safe slice count for reads
 } from 'react-native-sherpa-onnx/textbuffer';
 ```
 
+### Additional exported types
+
+- `LiveTextBufferHandleRecording`, `LiveTextBufferHandle` — Handle of a recording buffer and the union of recording and finished handles.
+- `LiveTextBufferState`, `LiveTextBufferPartialSource` — Live buffer state and origin of a partial text segment.
+- `TextBufferSpoolingMode`, `TextBufferSpoolingOptions`, `LiveTextBufferSpoolInfo` — Spooling mode, configuration, and reported spool status.
+- `TextSegmentationMode`, `TextSegmentationConfig` — Mode and configuration for text segmentation.
+- `StreamEventSpec` — Enables an event stream and sets its minimum notification interval in milliseconds.
+
 ## Error codes
+
+- Import `PipelineTextErrorCode` as a type from `react-native-sherpa-onnx/textbuffer` for the corresponding code strings.
 
 The following codes are the relevant runtime outcomes for live/streaming text-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineTextBufferFromLive`, `release`).
 
@@ -508,4 +517,3 @@ await releasePipelineTextBuffer(offline);
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

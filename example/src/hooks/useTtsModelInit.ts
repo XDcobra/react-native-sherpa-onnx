@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { DocumentDirectoryPath } from '@dr.pogodin/react-native-fs';
 import {
-  assertTtsCustomConfig,
   createTts,
   detectTtsModel,
   type TtsCustomConfig,
@@ -396,7 +395,6 @@ export function useTtsModelInit(options: UseTtsModelInitOptions = {}) {
         }
       }
 
-      assertTtsCustomConfig(customConfigRecord);
       const customConfig = customConfigRecord as unknown as TtsCustomConfig;
 
       let engine: TtsEngine;

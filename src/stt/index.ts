@@ -6,20 +6,18 @@ import {
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { SttErrorCode } from './types';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import {
-  getPipelineAudioBufferInfo,
-  resolvePipelineAudioBufferId,
-} from '../audiobuffer';
+import { getPipelineAudioBufferInfo } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import {
   getOfflineTextBufferTextSlice,
   getPipelineTextBufferInfo,
-  liveTextNotifyToTextSegment,
   readLiveTextSegment,
   releasePipelineTextBuffer,
-  resolvePipelineTextBufferId,
   subscribeLiveTextBufferEvents,
 } from '../textbuffer';
+import { liveTextNotifyToTextSegment } from '../textbuffer/liveTextSegment';
+import { resolvePipelineTextBufferId } from '../textbuffer/ids';
 import type {
   OfflineAudioBufferRef,
   OfflineBufferHandle,
@@ -75,7 +73,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 import { samplesToUs } from '../pipeline/time';
 import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
@@ -712,12 +710,11 @@ export type {
   SttCohereTranscribeModelOptions,
   SttTranscribeOptions,
   SttTranscribeResult,
+  SttLivePipelineOptions,
   SttSegmentResult,
   SttSegmentationConfig,
   SttRuntimeConfig,
   SttEngine,
-  SttInitResult,
-  SttErrorCodeValue,
 } from './types';
 export type {
   SttCustomConfig,
@@ -731,10 +728,6 @@ export type {
   SttTransducerCustomConfig,
   SttWhisperCustomConfig,
 } from './customConfig';
-export {
-  assertSttCustomConfig,
-  resolveSttCustomConfigPaths,
-} from './customConfig';
 export type {
   StreamingSttCustomConfig,
   StreamingSttCustomConfigByModelType,
@@ -744,20 +737,14 @@ export type {
   StreamingParaformerCustomConfig,
   StreamingSingleModelCustomConfig,
 } from './streamingCustomConfig';
-export {
-  assertStreamingSttCustomConfig,
-  resolveStreamingSttCustomConfigPaths,
-} from './streamingCustomConfig';
 export type { SttDetectModelResult } from '../types/modelDetect';
 export {
   STT_MODEL_TYPES,
   STT_HOTWORDS_MODEL_TYPES,
   sttSupportsHotwords,
-  SttErrorCode,
 } from './types';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
+
+export type { SttErrorCode } from './types';

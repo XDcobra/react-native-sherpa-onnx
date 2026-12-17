@@ -14,17 +14,18 @@ jest.mock('react-native', () => ({
   NativeModules: { SherpaOnnx: {} },
 }));
 
-jest.mock('../../textbuffer', () => ({
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolveOfflineTextBufferId: (id: unknown) =>
     typeof id === 'string' ? id : (id as { bufferId: string }).bufferId,
 }));
 
 import {
-  DocumentErrorCode,
   detectDocumentFormat,
   extractDocumentImages,
   extractDocumentText,
 } from '../index';
+import { DocumentErrorCode } from '../types';
 
 const TEXT_OUT = 'txt_off_00000000-0000-0000-0000-000000000001';
 

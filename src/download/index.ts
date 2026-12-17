@@ -25,6 +25,7 @@ export {
   type Quantization,
   type QuantizationPreference,
   type SizeTier,
+  type SourceSelectorOptions,
 } from './types';
 
 export {
@@ -69,14 +70,6 @@ export {
 } from './downloadTask';
 
 export {
-  createForegroundDownloadTask,
-  cancelForegroundDownload,
-  type ForegroundDownloadTask,
-} from './foregroundDownload';
-
-export { runAssetIndicesWithConcurrency } from './downloadConcurrency';
-
-export {
   extractModel,
   pauseExtraction,
   resumeExtraction,
@@ -86,49 +79,30 @@ export {
 
 export { ensureModel } from './ensureModel';
 
-export {
-  buildCatalogHintsMap,
-  categoryUsesCatalogDetect,
-  type CatalogDetectCategory,
-  type CatalogDetectHint,
-} from './catalogHints';
-
-export {
-  getAssetExtension,
-  isAssetSupportedForCategory,
-  stripAssetExtension,
-} from './sources/github-asset-rules';
-
-export {
-  filterLanguageIdWhisperModels,
-  isLanguageIdWhisperModelId,
-} from './languageIdWhisper';
-
-export {
-  buildSourceModelsFromGithubReleaseAssets,
-  deriveDisplayName,
-  type GitHubReleaseAsset,
-} from './sources/github-common';
-
-export {
-  filterHfRepoNamesForCategory,
-  isHfRepoNameSupportedForCategory,
-} from './sources/hf-author-filter';
-
-export {
-  buildFolderAssetsFromHfSiblings,
-  buildSourceModelsFromHfAuthorRepoNames,
-  hfRepoResolveUrl,
-  isIncludedHfModelPath,
-  type BuildHfAuthorSourceModelsOptions,
-  type HfSiblingLike,
-} from './sources/hf-author-common';
-
 export { getProtectedKeys } from './protectedModelKeys';
 
 export { purgeAll, type PurgeAllResult } from './bulkPurge';
 
-export { checkDiskSpace, validateChecksum } from './validation';
+export {
+  checkDiskSpace,
+  type DiskSpaceCheckResult,
+  validateChecksum as verifyFileSha256,
+  type FileSha256VerificationResult,
+} from './validation';
+export {
+  createForegroundDownloadTask,
+  type ForegroundDownloadTask,
+} from './foregroundDownload';
+export { runDownloadJobs } from './downloadConcurrency';
+export { isLanguageIdWhisperModelId as isWhisperLanguageIdModelName } from './languageIdWhisper';
+export { deriveDisplayName as formatModelDisplayName } from './sources/github-common';
+export {
+  buildHuggingFaceFolderAssets,
+  buildHuggingFaceSourceModels,
+  getHuggingFaceFileUrl,
+  type BuildHuggingFaceSourceModelsOptions,
+  type HuggingFaceFile,
+} from './sources/hf-author-common';
 
 export {
   resolveHuggingFaceRepoDigests,
@@ -137,7 +111,6 @@ export {
 
 export {
   BUILTIN_SOURCE_IDS,
-  DOWNLOAD_ERROR_CODES,
   DownloadError,
   buildSourceFetchContext,
   configureSource,
@@ -147,10 +120,8 @@ export {
   getHuggingFaceSourceConfig,
   getSource,
   getSourceConfig,
-  huggingfaceProvider,
   listBuiltinSources,
   listSources,
-  type DownloadErrorCode,
   type DownloadErrorMetadata,
   type BuiltinSourceId,
   SUPPORTED_ARCHIVE_FORMATS,
@@ -176,11 +147,24 @@ export {
   setDefaultSourceForCategory,
   sourceFetch,
   DEFAULT_REQUEST_TIMEOUT_MS,
-  assertSupportedLayout,
-  assertValidLayoutAssets,
   tryGetSource,
   unregisterSource,
 } from './sources';
 
-export * from './lexicons';
-export { DownloadTaskErrorCode } from './sources/errors';
+export {
+  listLexicons,
+  refreshLexicons,
+  getLexiconsCacheStatus,
+  downloadLexicon,
+  listDownloadedLexicons,
+  getLexiconPath,
+  deleteLexicon,
+  type DownloadLexiconOptions,
+  type DownloadLexiconResult,
+  type DownloadedLexicon,
+  type LexiconCatalogOptions,
+  type LexiconMeta,
+  type RefreshLexiconsOptions,
+} from './lexicons';
+
+export type { DownloadErrorCode } from './sources/errors';

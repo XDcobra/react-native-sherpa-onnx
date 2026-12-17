@@ -3,7 +3,7 @@ import { callDataConsumer } from '../pipeline/consumerCallback';
 import SherpaOnnx, {
   type AudioTaggingProcessNativeResult,
 } from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import { segmentOfflineBuffer } from '../segment';
@@ -13,10 +13,10 @@ import {
   createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
-  populateOfflineSegmentBufferIfEmpty,
   releasePipelineSegmentBuffer,
-  resolveOfflineSegmentBufferId,
 } from '../segmentbuffer';
+import { populateOfflineSegmentBufferIfEmpty } from '../segmentbuffer/populateOfflineSegmentBuffer';
+import { resolveOfflineSegmentBufferId } from '../segmentbuffer/ids';
 import type { SegmentMeta } from '../segmentbuffer/types';
 import { sdkError } from '../sdkError';
 import {

@@ -43,7 +43,7 @@ export const VideoBufferErrorCode = {
   INTERNAL_ERROR: 'VIDEO_INTERNAL_ERROR',
 } as const;
 
-export type VideoBufferErrorCodeValue =
+export type VideoBufferErrorCode =
   (typeof VideoBufferErrorCode)[keyof typeof VideoBufferErrorCode];
 
 export type PipelineVideoBufferKind = 'offlineVideoBuffer' | 'liveVideoBuffer';

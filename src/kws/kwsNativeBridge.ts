@@ -4,7 +4,7 @@ import {
   KWS_INIT_SHAPE,
 } from '../nativeBridge/initShapes';
 import type { KwsInitBridgeOptions } from '../NativeSherpaOnnx';
-import { sdkInitError } from '../provider';
+import { sdkInitError } from '../providerBridge';
 import type { KwsInitializeOptions } from './types';
 
 export type KwsDetectedPaths = {

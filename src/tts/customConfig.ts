@@ -67,6 +67,8 @@ export const TtsErrorCode = {
   QUERY_FAILED: 'TTS_QUERY_FAILED',
 } as const;
 
+export type TtsErrorCode = (typeof TtsErrorCode)[keyof typeof TtsErrorCode];
+
 export type TtsCustomPathKey =
   | 'ttsModel'
   | 'tokens'

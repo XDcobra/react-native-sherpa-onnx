@@ -6,15 +6,15 @@ import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import { readFile } from '@dr.pogodin/react-native-fs';
 import { removeFileTree } from '../download/removeFileTree';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import type { StreamingPipelineHandle } from '../audiobuffer/streamingPipelineTypes';
 import { resolveFileSource } from '../detect/resolveModelInput';
 import { resolveOptionalFileSourcePath } from '../nativeBridge/fileSourceBridgeHelpers';
 import {
   readLiveTextSegment,
-  resolvePipelineTextBufferId,
   subscribeLiveTextBufferEvents,
 } from '../textbuffer';
+import { resolvePipelineTextBufferId } from '../textbuffer/ids';
 import type {
   LiveTextBufferSegmentEvent,
   LiveTextSegment,
@@ -35,7 +35,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 
 /**
  * Read the optional init `keywordsPath` (already resolved to a file path) for the createStream

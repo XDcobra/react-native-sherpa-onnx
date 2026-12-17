@@ -48,7 +48,8 @@ jest.mock('../../detect/resolveModelInput', () =>
 );
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { createLanguageId, LanguageIdErrorCode } from '../index';
+import { createLanguageId } from '../index';
+import { LanguageIdErrorCode } from '../types';
 
 describe('createLanguageId', () => {
   beforeEach(() => {

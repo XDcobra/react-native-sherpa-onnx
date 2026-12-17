@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
-  assertAudioTaggingCustomConfig,
   createAudioTagging,
   detectAudioTaggingModel,
   type AudioTaggingCustomConfig,
@@ -202,9 +201,6 @@ export function useAudioTaggingModelInit(
         throw new Error('Custom init requires model ONNX and labels CSV.');
       }
       const customConfig = { model, labels } as AudioTaggingCustomConfig;
-      assertAudioTaggingCustomConfig(
-        customConfig as unknown as Record<string, unknown>
-      );
       const eng = await createAudioTagging({
         initMode: 'custom',
         modelType: customInitForm.modelType,

@@ -226,7 +226,7 @@ A file is **pinned** while an offline VideoBuffer still has it open. Ingest pins
 ## Types and constants
 
 ```ts
-import { copyFile, readText, saveText, shareFile, configureFileIO, FileIOErrorCode } from 'react-native-sherpa-onnx/fileio'; // runtime APIs + error code constants
+import { copyFile, readText, saveText, shareFile, configureFileIO } from 'react-native-sherpa-onnx/fileio';
 
 import type {
   FileSource, // unified input source descriptor
@@ -239,7 +239,7 @@ import type {
   SaveTextOptions, // saveText options (encoding, overwrite)
   ShareFileOptions, // share sheet options
   FileIOProgressEvent, // copy progress payload
-  FileIOErrorCodeValue, // string union of FILEIO_* codes
+  FileIOErrorCode, // string union of FILEIO_* codes
   NoFdCacheOptions, // fileio_nofd LRU / age
   ConfigureFileIOOptions, // configureFileIO payload
 } from 'react-native-sherpa-onnx/fileio';
@@ -274,7 +274,14 @@ interface FileIOProgressEvent {
 }
 ```
 
+### Additional exported types
+
+- `FileSourceAutoTryTarget` — One entry in the auto resolver's source search order.
+- `ShareAnchor` — A rectangle used to anchor the iPad share popover.
+
 ## Error codes
+
+- Import `FileIOErrorCode` as a type from `react-native-sherpa-onnx/fileio` for the corresponding code strings.
 
 Error codes thrown by file I/O operations:
 
@@ -359,4 +366,3 @@ The monorepo example exposes **File I/O** (`example/src/components/ExampleAudioS
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

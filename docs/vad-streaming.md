@@ -542,9 +542,16 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
 
 See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-streaming.md](segmentbuffer-streaming.md).
 
+### Additional exported types
+
+- `ModelDetectResultBase` — Common metadata fields shared by model detection results.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
+
 ---
 
 ## Error codes
+
+- Import `VadErrorCode` as a type from `react-native-sherpa-onnx/vad` for the corresponding code strings.
 
 | Code | Typical reason |
 | --- | --- |

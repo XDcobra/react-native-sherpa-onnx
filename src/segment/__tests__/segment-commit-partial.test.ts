@@ -37,11 +37,19 @@ jest.mock('../../textbuffer', () => ({
   getLiveTextBufferSegmentCount: jest.fn(),
   getLiveTextBufferSegments: jest.fn(),
   getPipelineTextBufferInfo: jest.fn(),
+}));
+
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolvePipelineTextBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
 jest.mock('../../audiobuffer', () => ({
   getPipelineAudioBufferInfo: jest.fn(),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 

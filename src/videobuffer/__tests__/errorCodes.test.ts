@@ -11,7 +11,7 @@ jest.mock('react-native', () => ({
   TurboModuleRegistry: { getEnforcing: () => ({}) },
 }));
 
-import { VideoBufferErrorCode } from '../index';
+import { VideoBufferErrorCode } from '../types';
 
 describe('VideoBufferErrorCode', () => {
   const values = Object.values(VideoBufferErrorCode) as string[];

@@ -37,19 +37,9 @@ export type {
   ShareAnchor,
   ShareResult,
   FileIOProgressEvent,
-  FileIOErrorCodeValue,
   NoFdCacheOptions,
   ConfigureFileIOOptions,
 } from './types';
-
-export { FileIOErrorCode } from './types';
-export { isFileSource } from './isFileSource';
-export {
-  assertFileDestinationSupportedOnPlatform,
-  assertFileLocationsSupportedOnPlatform,
-  assertFileSourceSupportedOnPlatform,
-  createFileIOError,
-} from './platformValidation';
 
 function parseResolvedFileRef(result: {
   outputKind: string;
@@ -315,3 +305,5 @@ export async function configureFileIO(
   }
   await SherpaOnnx.configureFileIO((options ?? {}) as Object);
 }
+
+export type { FileIOErrorCode } from './types';

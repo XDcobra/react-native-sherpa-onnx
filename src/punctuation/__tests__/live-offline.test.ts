@@ -29,17 +29,25 @@ const mockLiveTextNotifyToTextSegment = jest.fn(
   })
 );
 jest.mock('../../textbuffer', () => ({
-  resolveOfflineTextBufferId: jest.fn((value: unknown) => String(value)),
-  resolvePipelineTextBufferId: jest.fn((value: unknown) => String(value)),
   subscribeLiveTextBufferEvents: (...args: unknown[]) =>
     mockSubscribeLiveTextBufferEvents(...args),
   readLiveTextSegment: (...args: unknown[]) => mockReadLiveTextSegment(...args),
-  liveTextNotifyToTextSegment: (event: unknown, segment: { text: string }) =>
-    mockLiveTextNotifyToTextSegment(event, segment),
   createEmptyOfflineTextBuffer: jest.fn(),
   getOfflineTextBufferTextSlice: jest.fn(),
   getPipelineTextBufferInfo: jest.fn(),
   releasePipelineTextBuffer: jest.fn(),
+}));
+
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
+  resolveOfflineTextBufferId: jest.fn((value: unknown) => String(value)),
+  resolvePipelineTextBufferId: jest.fn((value: unknown) => String(value)),
+}));
+
+jest.mock('../../textbuffer/liveTextSegment', () => ({
+  ...jest.requireActual('../../textbuffer/liveTextSegment'),
+  liveTextNotifyToTextSegment: (event: unknown, segment: { text: string }) =>
+    mockLiveTextNotifyToTextSegment(event, segment),
 }));
 
 const mockAttachSegmentationEngine = jest.fn();

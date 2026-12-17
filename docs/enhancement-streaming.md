@@ -305,6 +305,8 @@ Offline types (`EnhancementEngine`, `EnhancementInitializeOptions`, `EnhanceOpti
 
 ## Error codes
 
+- Import `EnhancementErrorCode` as a type from `react-native-sherpa-onnx/enhancement` for the corresponding code strings.
+
 | Error code | Explanation |
 | --- | --- |
 | `ENHANCEMENT_DETECT_FAILED` | Model detection failed or returned no usable result. |

@@ -1,7 +1,5 @@
-import {
-  getOfflineSegmentBufferSegments,
-  resolveOfflineSegmentBufferId,
-} from '../segmentbuffer';
+import { getOfflineSegmentBufferSegments } from '../segmentbuffer';
+import { resolveOfflineSegmentBufferId } from '../segmentbuffer/ids';
 import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type {
   DiarizationEngine,

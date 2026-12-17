@@ -50,8 +50,8 @@ import {
   resumeMicToLiveAudioBuffer,
   pauseMicToLiveAudioBuffer,
   getMicCaptureState,
-  PipelineAudioErrorCode,
 } from '../index';
+import { PipelineAudioErrorCode } from '../types';
 import {
   listAvailableInputDevices,
   subscribeAudioInputDevicesChanged,

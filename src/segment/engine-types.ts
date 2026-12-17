@@ -106,7 +106,7 @@ export const SegmentationErrorCode = {
     'SEGMENTATION_POLICY_PUNCTUATION_INSTANCE_NOT_FOUND',
 } as const;
 
-export type SegmentationErrorCodeValue =
+export type SegmentationErrorCode =
   (typeof SegmentationErrorCode)[keyof typeof SegmentationErrorCode];
 
 export interface SegmentationEngineRef {

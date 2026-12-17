@@ -132,6 +132,23 @@ function createOfflineSegmentBufferFromLive(
 const offline = await createOfflineSegmentBufferFromLive(liveSegments, 'fullIfSpooled');
 ```
 
+#### `fillOfflineSegmentBufferFromLive(target, live, mode?)`
+
+```ts
+function fillOfflineSegmentBufferFromLive(
+  target: OfflineSegmentBufferIdSource,
+  live: LiveSegmentBufferIdSource,
+  mode?: OfflineSegmentBufferFromLiveMode
+): Promise<void>;
+```
+
+```ts
+await finalizeLiveSegmentBuffer(live);
+await fillOfflineSegmentBufferFromLive(target, live);
+```
+
+Copies a live snapshot into an existing empty offline buffer while preserving its ID. A previously filled target is left intact, including a target filled from an empty snapshot. The default `'fullIfSpooled'` requires a readable spool. Use `'windowSnapshot'` for the current retained window. Await the fill before a downstream reader uses the target. Use one writer per target.
+
 #### `getOfflineSegmentBufferSegments(buffer, start?, maxCount?)`
 
 ```ts
@@ -186,15 +203,23 @@ import type {
   SpeechSegmentPayload, // strict payload contract for speech segments
   AlignmentSegmentPayload, // strict payload contract for alignment segments
   PipelineSegmentBufferInfo, // offline/live metadata union
-  PipelineSegmentErrorCodeValue, // string union of segmentbuffer error codes
-} from 'react-native-sherpa-onnx/segmentbuffer';
-
-import {
-  PipelineSegmentErrorCode, // runtime constants for code-based error handling
+  PipelineSegmentErrorCode, // string union of segmentbuffer error codes
 } from 'react-native-sherpa-onnx/segmentbuffer';
 ```
 
+### Additional exported types
+
+- `AlignmentSegmentMeta`, `SpeechSegmentMeta`, `DiarizationSegmentMeta` — Committed segment metadata variants distinguished by `kind`.
+- `DiarizationSegmentPayload`, `DiarizationSegmentInput` — Payload for a diarization segment and the input for appending one.
+- `SpeechSegmentPayloadSource` — Discriminates speech payloads by the producer of the segment.
+- `SpeakerIdentificationSpeechSegmentPayload`, `PyannoteSpeechSegmentPayload`, `VadSpeechSegmentPayload` — Speech payloads emitted by speaker identification, Pyannote segmentation, and VAD.
+- `SegmentKind` — The speech, alignment, or diarization discriminator.
+- `OfflineSegmentBufferState`, `OfflineSegmentBufferHandle` — State and typed handle of an offline segment buffer.
+
 ## Error codes
+
+- Import `PipelineSegmentErrorCode` as a type from `react-native-sherpa-onnx/segmentbuffer` for the corresponding code strings.
+- Import `SegmentLinkErrorCode` as a type from `react-native-sherpa-onnx/segment` for the corresponding code strings.
 
 The following codes are the relevant runtime outcomes for offline reads and live-to-offline conversion in this page.
 
@@ -255,4 +280,3 @@ alignmentOnly.forEach((seg) => console.log(seg.payload?.text, seg.payload?.timin
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

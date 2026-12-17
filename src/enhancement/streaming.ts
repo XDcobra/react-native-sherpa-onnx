@@ -5,7 +5,7 @@ import {
 } from '../engine/engineLifecycle';
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { attachSegmentationEngine, detachSegmentationEngine } from '../segment';
 import { validateSegmentationConfig } from '../segment/validation';
@@ -27,7 +27,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 
 const nextStreamingEnhancementInstanceId = createInstanceIdFactory(
   'streaming_enhancement'

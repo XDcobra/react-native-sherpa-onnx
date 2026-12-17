@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
-  assertSttCustomConfig,
   createStt,
   detectSttModel,
   type SttCustomConfig,
@@ -226,8 +225,6 @@ export function useGenerateTimestampSttModelInit(
       const customConfig = {
         ...customInitForm.fileSources,
       } as SttCustomConfig;
-      assertSttCustomConfig(customConfig as unknown as Record<string, unknown>);
-
       const engine = await createStt({
         initMode: 'custom',
         modelType: customInitForm.modelType,

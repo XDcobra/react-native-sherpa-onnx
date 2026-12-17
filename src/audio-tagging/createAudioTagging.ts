@@ -32,7 +32,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 
 const nextAudioTaggingInstanceId = createInstanceIdFactory('audio_tagging');
 

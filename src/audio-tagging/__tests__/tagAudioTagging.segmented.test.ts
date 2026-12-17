@@ -36,10 +36,14 @@ jest.mock('../../segmentbuffer', () => {
     createEmptyLiveSegmentBuffer: jest.fn(),
     appendLiveSegment: jest.fn(),
     finalizeLiveSegmentBuffer: jest.fn(),
-    populateOfflineSegmentBufferIfEmpty: jest.fn(),
     releasePipelineSegmentBuffer: jest.fn(),
   };
 });
+
+jest.mock('../../segmentbuffer/populateOfflineSegmentBuffer', () => ({
+  ...jest.requireActual('../../segmentbuffer/populateOfflineSegmentBuffer'),
+  populateOfflineSegmentBufferIfEmpty: jest.fn(),
+}));
 
 jest.mock('../../detect/resolveModelInput', () =>
   require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
@@ -63,16 +67,16 @@ import {
   createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
-  populateOfflineSegmentBufferIfEmpty,
   releasePipelineSegmentBuffer,
 } from '../../segmentbuffer';
+import { populateOfflineSegmentBufferIfEmpty } from '../../segmentbuffer/populateOfflineSegmentBuffer';
 import type { SegmentMeta } from '../../segmentbuffer/types';
 import {
   createAudioTagging,
   DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY,
-  AudioTaggingErrorCode,
   type SegmentedAudioTaggingResult,
 } from '../index';
+import { AudioTaggingErrorCode } from '../types';
 
 describe('createAudioTagging - segmented mode', () => {
   const audioId = 'off_11111111-1111-1111-1111-111111111111';

@@ -191,7 +191,14 @@ import type {
 } from 'react-native-sherpa-onnx/audio';
 ```
 
+### Additional exported types
+
+- `PipelineAudioProfile` — The coordinator's inactive, playback, or duplex profile.
+
 ## Error codes
+
+- Import `AudioSessionErrorCode` as a type from `react-native-sherpa-onnx/audio` for the corresponding code strings.
+- The same subpath exports `AudioSaveErrorCode`, `EncodeErrorCode`, and `ProbeErrorCode` for [audio conversion and probing](audio-conversion.md#error-codes).
 
 | Code | Meaning |
 | --- | --- |

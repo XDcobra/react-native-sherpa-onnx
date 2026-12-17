@@ -7,4 +7,5 @@ export type {
   PcmPlayerPositionEvent,
   PcmPlayerStatus,
 } from './types';
-export { PcmPlayerErrorCode } from './types';
+
+export type { PcmPlayerErrorCode } from './types';

@@ -234,7 +234,16 @@ Releases an offline or live buffer. Call when you are done with the id.
 
 ---
 
+## Types
+
+- `ImageRetention` — Retention policy for live image buffers.
+- `LiveImageBufferEventType` — Discriminator for live image buffer events.
+- `LiveImageBufferHandleRecording`, `LiveImageBufferHandleFinished`, `LiveImageBufferHandle` — Recording and finished handles and their union.
+- `LiveImageBufferState` — State reported by a live image buffer.
+
 ## Errors
+
+- Import `ImageErrorCode` as a type from `react-native-sherpa-onnx/imagebuffer` for the corresponding code strings.
 
 | Code | When |
 | --- | --- |

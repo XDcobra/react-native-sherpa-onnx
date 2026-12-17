@@ -59,12 +59,12 @@ import {
   createEmptyLiveTextBuffer,
   finalizeLiveTextBuffer,
   getLiveTextBufferSegments,
-  liveTextNotifyToTextSegment,
   readLiveTextPartial,
   readLiveTextSegment,
   subscribeLiveTextBufferEvents,
   releasePipelineTextBuffer,
 } from '../index';
+import { liveTextNotifyToTextSegment } from '../liveTextSegment';
 
 describe('textbuffer segment event wiring', () => {
   const liveBufferId = 'txt_live_11111111-1111-1111-1111-111111111111';

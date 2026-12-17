@@ -76,6 +76,9 @@ export const DiarizationErrorCode = {
   MODEL_LOAD_FAILED: 'DIARIZATION_MODEL_LOAD_FAILED',
 } as const;
 
+export type DiarizationErrorCode =
+  (typeof DiarizationErrorCode)[keyof typeof DiarizationErrorCode];
+
 import type { QuantizationPreference } from '../download/types';
 import type {
   ExecutionProvider,

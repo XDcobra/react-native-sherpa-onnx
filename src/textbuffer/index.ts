@@ -16,20 +16,19 @@ import {
 } from 'react-native';
 import type { Spec } from '../NativeSherpaOnnx';
 import {
+  resolveOfflineTextBufferId,
+  resolveLiveTextBufferId,
+  resolvePipelineTextBufferId,
+} from './ids';
+import {
   getLiveTextSegmentation,
   normalizeSegmentationMode,
   registerAttachedSegmentationEngine,
   registerLiveTextSegmentation,
   releaseSegmentationStateForBuffer,
 } from '../segment/runtime-state';
-import { PipelineTextErrorCode, TEXT_MAX_SLICE_COUNT } from './types';
+import { TEXT_MAX_SLICE_COUNT } from './types';
 import { sanitizeJsonMeta } from './jsonMeta';
-import type { TextSegment } from '../segment/segment';
-import {
-  toSegmentReason,
-  toSegmentSource,
-  inferSegmentReasonFromSource,
-} from '../segment/utils';
 import type {
   OfflineTextBufferInfo,
   OfflineTextBufferRef,
@@ -56,14 +55,10 @@ import type {
   TextSpatialSpanLevel,
   TextSpatialSpanOrigin,
 } from './types';
-import { sdkError } from '../sdkError';
 import { DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
-
-const TEXT_BUFFER_ID_PATTERN =
-  /^(txt_off|txt_live)_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 function normalizeSpoolingMode(
   value: unknown,
@@ -92,64 +87,6 @@ function mapLiveTextSpoolInfo(raw: {
       ? { path: raw.spoolPath }
       : {}),
   };
-}
-
-function createInvalidTextBufferIdError(
-  sourceName: string,
-  rawValue: string
-): Error {
-  return sdkError(
-    PipelineTextErrorCode.INVALID_ARGUMENT,
-    `${sourceName} must be a pipeline text buffer id in the form txt_off_<uuid> or txt_live_<uuid>; received "${rawValue}".`
-  );
-}
-
-function assertValidTextBufferId(value: string, sourceName: string): string {
-  const id = value.trim();
-  if (!TEXT_BUFFER_ID_PATTERN.test(id)) {
-    throw createInvalidTextBufferIdError(sourceName, value);
-  }
-  return id;
-}
-
-function resolveOfflineTextBufferId(source: OfflineTextBufferIdSource): string {
-  if (typeof source === 'object' && source !== null && 'info' in source) {
-    return assertValidTextBufferId(
-      String((source as OfflineTextBufferRef).bufferId),
-      'offline text buffer source'
-    );
-  }
-  return assertValidTextBufferId(String(source), 'offline text buffer source');
-}
-
-function resolveLiveTextBufferId(source: LiveTextBufferIdSource): string {
-  if (typeof source === 'object' && source !== null && 'info' in source) {
-    return assertValidTextBufferId(
-      String((source as LiveTextBufferRef).bufferId),
-      'live text buffer source'
-    );
-  }
-  return assertValidTextBufferId(String(source), 'live text buffer source');
-}
-
-function resolvePipelineTextBufferId(
-  source: PipelineTextBufferIdSource
-): string {
-  if (typeof source === 'object' && source !== null) {
-    if ('info' in source) {
-      return assertValidTextBufferId(
-        String((source as OfflineTextBufferRef | LiveTextBufferRef).bufferId),
-        'pipeline text buffer source'
-      );
-    }
-    if ('kind' in source && 'bufferId' in source) {
-      return assertValidTextBufferId(
-        String((source as PipelineTextBufferInfo).bufferId),
-        'pipeline text buffer source'
-      );
-    }
-  }
-  return assertValidTextBufferId(String(source), 'pipeline text buffer source');
 }
 
 type NativeSubscription = { remove: () => void };
@@ -1094,65 +1031,6 @@ export async function readLiveTextSegment(
 }
 
 /**
- * Map a notify event + pulled LiveTextSegment into a domain TextSegment
- * for feature facades that keep a rich onSegment product callback.
- */
-export function liveTextNotifyToTextSegment(
-  event: LiveTextBufferSegmentEvent,
-  segment: LiveTextSegment,
-  previousEndOffset = 0
-): TextSegment {
-  const rawMeta = segment.meta;
-  const source = toSegmentSource(
-    typeof rawMeta?.__segmentSource === 'string'
-      ? rawMeta.__segmentSource
-      : undefined,
-    segment.source === 'append' ? 'manual' : 'segmentation_engine'
-  );
-  const reason = toSegmentReason(
-    typeof rawMeta?.__segmentReason === 'string'
-      ? rawMeta.__segmentReason
-      : undefined,
-    inferSegmentReasonFromSource(segment.source)
-  );
-  const createdAtMsRaw = rawMeta?.__segmentCreatedAtMs;
-  const segmentIdRaw = rawMeta?.__segmentId;
-  const langRaw = rawMeta?.__segmentLang;
-  const utf16Length =
-    event.utf16Length > 0 ? event.utf16Length : segment.text.length;
-
-  return {
-    segmentId:
-      typeof segmentIdRaw === 'string' && segmentIdRaw.length > 0
-        ? segmentIdRaw
-        : `txtseg_${event.liveBufferId}_${event.segmentIndex}`,
-    domain: 'text',
-    startOffset: previousEndOffset,
-    endOffset: previousEndOffset + utf16Length,
-    reason,
-    source,
-    createdAtMs:
-      typeof createdAtMsRaw === 'number' && Number.isFinite(createdAtMsRaw)
-        ? Math.trunc(createdAtMsRaw)
-        : Date.now(),
-    segmentIndex: event.segmentIndex,
-    text: segment.text,
-    utf16Length,
-    ...(Array.isArray(segment.tokens) ? { tokens: segment.tokens } : {}),
-    ...(Array.isArray(segment.timestampsUs)
-      ? { timestampsUs: segment.timestampsUs }
-      : {}),
-    ...(typeof segment.startTimeUs === 'number'
-      ? { startTimeUs: segment.startTimeUs }
-      : {}),
-    ...(typeof langRaw === 'string' && langRaw.length > 0
-      ? { lang: langRaw }
-      : {}),
-    ...(rawMeta ? { meta: rawMeta } : {}),
-  };
-}
-
-/**
  * Read committed live text segments by index window.
  * tokens/timestamps are omitted by default unless explicitly requested.
  * @throws {Error} `TEXT_INVALID_ARGUMENT` — malformed live id.
@@ -1235,7 +1113,6 @@ export type {
   PipelineTextBufferHandle,
   OfflineTextBufferState,
   LiveTextBufferState,
-  PipelineTextBufferKind,
   TextBufferSpoolingMode,
   TextBufferSpoolingOptions,
   LiveTextBufferSpoolInfo,
@@ -1248,7 +1125,6 @@ export type {
   TextSegmentationMode,
   TextSegmentationConfig,
   OfflineTextBufferFromLiveMode,
-  PipelineTextErrorCodeValue,
   TextSpatialSpan,
   TextSpatialSpanLevel,
   TextSpatialSpanOrigin,
@@ -1256,29 +1132,8 @@ export type {
 
 export type { StreamEventSpec } from '../pipeline/streamEvents';
 
-export {
-  PipelineTextErrorCode,
-  TEXT_DEFAULT_SLICE_COUNT,
-  TEXT_MAX_SLICE_COUNT,
-} from './types';
+export { TEXT_DEFAULT_SLICE_COUNT, TEXT_MAX_SLICE_COUNT } from './types';
 
-export type {
-  JsonScalar,
-  JsonValue,
-  SanitizeJsonMetaOptions,
-} from './jsonMeta';
+export type { JsonScalar, JsonValue } from './jsonMeta';
 
-export {
-  sanitizeJsonMeta,
-  JSON_META_MAX_DEPTH,
-  JSON_META_MAX_ARRAY_LENGTH,
-  JSON_META_MAX_OBJECT_KEYS,
-  RESERVED_SEGMENT_META_KEYS,
-} from './jsonMeta';
-
-/**
- * Resolve a text buffer source to a native buffer ID string.
- * Accepts buffer references, info objects, handles, or raw strings.
- * @throws {Error} `TEXT_INVALID_ARGUMENT` — id is not `txt_off_<uuid>` or `txt_live_<uuid>`.
- */
-export { resolvePipelineTextBufferId, resolveOfflineTextBufferId };
+export type { PipelineTextErrorCode } from './types';

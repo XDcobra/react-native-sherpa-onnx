@@ -6,7 +6,8 @@ jest.mock('../../NativeSherpaOnnx', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { readText, FileIOErrorCode } from '../index';
+import { readText } from '../index';
+import { FileIOErrorCode } from '../types';
 
 const mockNative = SherpaOnnx as unknown as { readText: jest.Mock };
 

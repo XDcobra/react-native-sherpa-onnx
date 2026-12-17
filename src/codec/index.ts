@@ -140,4 +140,5 @@ export type {
   CodecUnavailableReason,
   ConfigureCodecsOptions,
 } from './types';
-export { CodecErrorCode } from './types';
+
+export type { CodecErrorCode } from './types';

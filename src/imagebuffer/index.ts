@@ -17,7 +17,15 @@ import {
   TurboModuleRegistry,
 } from 'react-native';
 import type { Spec } from '../NativeSherpaOnnx';
-import { assertFileDestinationSupportedOnPlatform } from '../fileio';
+import {
+  OFFLINE_ID,
+  LIVE_ID,
+  assertImageBufferId,
+  resolveImageBufferId,
+  resolveLiveImageBufferId,
+  resolvePipelineImageBufferId,
+} from './ids';
+import { assertFileDestinationSupportedOnPlatform } from '../fileio/platformValidation';
 import type {
   FileDestination,
   FileSource,
@@ -52,7 +60,6 @@ import type {
   OfflineImageFrameInfo,
   PipelineImageBufferIdSource,
   PipelineImageBufferInfo,
-  PipelineImageBufferKind,
 } from './types';
 import {
   OfflineImageBufferFrameView,
@@ -68,93 +75,8 @@ import { nativeErrorMessage } from '../nativeBridge/nativeErrors';
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
 
-const OFFLINE_ID =
-  /^img_off_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-const LIVE_ID =
-  /^img_live_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-const IMAGE_BUFFER_ID_PATTERN = new RegExp(
-  `${OFFLINE_ID.source}|${LIVE_ID.source}`
-);
-
 function asHandle(id: string): OfflineImageBufferHandle {
   return id as OfflineImageBufferHandle;
-}
-
-function resolveImageBufferId(source: OfflineImageBufferIdSource): string {
-  if (typeof source === 'string') return source;
-  if (source && typeof source === 'object') {
-    if (
-      'bufferId' in source &&
-      typeof (source as { bufferId: unknown }).bufferId === 'string'
-    ) {
-      const id = (source as { bufferId: string }).bufferId;
-      return id;
-    }
-  }
-  throw sdkError(
-    ImageErrorCode.INVALID_ARGUMENT,
-    `invalid ImageBuffer id source`
-  );
-}
-
-/**
- * Resolve ref/handle/string to a native offline image buffer id.
- * @throws {Error} `IMAGE_INVALID_ARGUMENT` — missing or malformed `img_off_*` / `img_live_*` id.
- */
-export function resolveOfflineImageBufferId(
-  source: OfflineImageBufferIdSource
-): string {
-  const id = resolveImageBufferId(source);
-  if (!OFFLINE_ID.test(id) && !LIVE_ID.test(id)) {
-    throw sdkError(
-      ImageErrorCode.INVALID_ARGUMENT,
-      `malformed image buffer id: ${id}`
-    );
-  }
-  return id;
-}
-
-/**
- * Resolve a live image buffer source to a native id.
- * @throws {Error} `IMAGE_INVALID_ARGUMENT` — missing or malformed `img_live_*` id.
- */
-export function resolveLiveImageBufferId(
-  source: LiveImageBufferIdSource
-): string {
-  const id = resolveImageBufferId(source as OfflineImageBufferIdSource);
-  if (!LIVE_ID.test(id)) {
-    throw sdkError(
-      ImageErrorCode.INVALID_ARGUMENT,
-      `malformed live image buffer id: ${id}`
-    );
-  }
-  return id;
-}
-
-/**
- * Resolve an offline or live image buffer source to a native id.
- * @throws {Error} `IMAGE_INVALID_ARGUMENT` — missing or malformed `img_off_*` / `img_live_*` id.
- */
-export function resolvePipelineImageBufferId(
-  source: PipelineImageBufferIdSource
-): string {
-  const id = resolveImageBufferId(source as OfflineImageBufferIdSource);
-  if (!OFFLINE_ID.test(id) && !LIVE_ID.test(id)) {
-    throw sdkError(
-      ImageErrorCode.INVALID_ARGUMENT,
-      `malformed image buffer id: ${id}`
-    );
-  }
-  return id;
-}
-
-function assertImageBufferId(id: string): void {
-  if (!IMAGE_BUFFER_ID_PATTERN.test(id)) {
-    throw sdkError(
-      ImageErrorCode.INVALID_ARGUMENT,
-      `malformed image buffer id: ${id}`
-    );
-  }
 }
 
 function mapOfflineInfo(raw: {
@@ -914,11 +836,10 @@ export type {
   OfflineImageFrameInfo,
   PipelineImageBufferIdSource,
   PipelineImageBufferInfo,
-  PipelineImageBufferKind,
   ResolvedFileRef,
 };
 
-export { ImageErrorCode, OfflineImageBufferFrameView };
+export { OfflineImageBufferFrameView };
 export {
   OfflineImageBufferAnnotatedView,
   type OfflineImageBufferAnnotatedViewProps,
@@ -931,3 +852,5 @@ export {
   type MapTextSpatialSpansToFrameOrigin,
   type MappedTextSpatialSpan,
 } from './mapToFrame';
+
+export type { ImageErrorCode } from './types';

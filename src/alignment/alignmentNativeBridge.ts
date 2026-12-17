@@ -4,7 +4,7 @@ import {
 } from '../nativeBridge/initShapes';
 import { sdkError } from '../sdkError';
 import { resolveFileSource } from '../detect/resolveModelInput';
-import { encodeProviderRequest } from '../provider';
+import { encodeProviderRequest } from '../providerBridge';
 import type { AlignmentInitBridgeOptions } from '../NativeSherpaOnnx';
 import {
   AlignmentErrorCode,

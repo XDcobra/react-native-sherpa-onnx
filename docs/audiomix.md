@@ -287,6 +287,8 @@ The mixer sends no JS events. Read the live output's position and readouts with 
 
 ## Error codes
 
+- Import `AudioMixErrorCode` as a type from `react-native-sherpa-onnx/audiomix` for the corresponding code strings.
+
 | Code | When |
 | --- | --- |
 | `AUDIO_MIX_INVALID_PLAN` | Malformed plan: unknown or duplicate ids, bad ranges, gains or pan out of range, crossfade clips that do not meet, a changed rate or channel count in `updatePlan`, a `speed` outside 0.25–4; also a volume outside 0–1. |

@@ -53,6 +53,8 @@ export const KwsErrorCode = {
   INSTANCE_BUSY: 'KWS_INSTANCE_BUSY',
 } as const;
 
+export type KwsErrorCode = (typeof KwsErrorCode)[keyof typeof KwsErrorCode];
+
 export type KwsCustomPathKey =
   | 'encoder'
   | 'decoder'

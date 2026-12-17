@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * Checks that the npm package contains every file an app build reads from
- * `third_party/` after install:
+ * Checks that the npm package contains the prebuilt and script inputs needed for
+ * app builds, plus the packaged QNN probe model:
  * - the prebuilt release tags that `scripts/setup-ios-framework.sh` and
  *   `android/prebuilt-versions.gradle` resolve downloads from (a missing tag
  *   silently drops that prebuilt, e.g. iOS then builds without FFmpeg);
  * - the ONNX Runtime headers the iOS pod compiles against
- *   (`third_party/onnxruntime/include`; Android takes them from the AAR).
+ *   (`third_party/onnxruntime/include`; Android takes them from the AAR);
+ * - the iOS setup and PDFium hook scripts, and the Android QNN probe asset.
  *
  * Usage:
  *   node scripts/check-package-files.mjs          # runs `npm pack --dry-run`
@@ -24,6 +25,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 
 const REQUIRED = [
+  'scripts/ios-embed-pdfium.sh',
+  'scripts/setup-ios-framework.sh',
+  'android/src/main/assets/testModels/qnn_multi_ctx_embed.onnx',
   'third_party/sherpa-onnx-prebuilt/IOS_RELEASE_TAG',
   'third_party/sherpa-onnx-prebuilt/ANDROID_RELEASE_TAG',
   'third_party/ffmpeg_prebuilt/IOS_RELEASE_TAG',

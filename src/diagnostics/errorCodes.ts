@@ -8,3 +8,6 @@ export const DiagnosticsErrorCode = {
     'DIAGNOSTICS_QNN_SIMULATION_INVALID_ARGUMENT',
   SNAPSHOT_FAILED: 'DIAGNOSTICS_SNAPSHOT_FAILED',
 } as const;
+
+export type DiagnosticsErrorCode =
+  (typeof DiagnosticsErrorCode)[keyof typeof DiagnosticsErrorCode];

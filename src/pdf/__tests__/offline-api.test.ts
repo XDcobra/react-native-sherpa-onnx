@@ -14,7 +14,8 @@ jest.mock('react-native', () => ({
   NativeModules: { SherpaOnnx: {} },
 }));
 
-jest.mock('../../textbuffer', () => ({
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolveOfflineTextBufferId: (id: unknown) =>
     typeof id === 'string' ? id : (id as { bufferId: string }).bufferId,
 }));
@@ -22,9 +23,9 @@ jest.mock('../../textbuffer', () => ({
 import {
   extractPdfTextLayer,
   isPdfiumEnabled,
-  PdfErrorCode,
   rasterizePdfPages,
 } from '../index';
+import { PdfErrorCode } from '../types';
 
 describe('pdf offline api', () => {
   beforeEach(() => {

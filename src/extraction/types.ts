@@ -13,6 +13,14 @@
  * `extractArchive()` handles both transparently.
  */
 
+import type { DOWNLOAD_ERROR_CODES } from '../download/sources/errors';
+
+export type ExtractionErrorCode =
+  | typeof DOWNLOAD_ERROR_CODES.CANCELLED
+  | typeof DOWNLOAD_ERROR_CODES.EXTRACT_FAILED
+  | typeof DOWNLOAD_ERROR_CODES.EXTRACT_UNSUPPORTED_FORMAT
+  | typeof DOWNLOAD_ERROR_CODES.INTEGRITY_TRUNCATED;
+
 /** Describes one compressed model archive. */
 export type BundledArchive = {
   /** Identifier derived from the archive filename (filename minus the extension). */

@@ -13,17 +13,27 @@ export type ValidationError =
   | 'DOWNLOAD_FILES_MISSING'
   | 'DOWNLOAD_DISK_SPACE_INSUFFICIENT';
 
-export class ValidationResult {
+export class ValidationResult<C extends ValidationError = ValidationError> {
   success: boolean;
-  error?: ValidationError;
+  error?: C;
   message?: string;
 
-  constructor(success: boolean, error?: ValidationError, message?: string) {
+  constructor(success: boolean, error?: C, message?: string) {
     this.success = success;
     this.error = error;
     this.message = message;
   }
 }
+
+export type FileSha256VerificationResult = Pick<
+  ValidationResult<'DOWNLOAD_CHECKSUM_MISMATCH' | 'DOWNLOAD_CHECKSUM_FAILED'>,
+  'success' | 'error' | 'message'
+>;
+
+export type DiskSpaceCheckResult = Pick<
+  ValidationResult<'DOWNLOAD_DISK_SPACE_INSUFFICIENT'>,
+  'success' | 'error' | 'message'
+>;
 
 /**
  * Delete a directory and all contents (never following a symbolic link). No-op if the path is
@@ -112,7 +122,7 @@ export async function validateChecksum(
     totalBytes: number,
     percent: number
   ) => void
-): Promise<ValidationResult> {
+): Promise<FileSha256VerificationResult> {
   try {
     const actualChecksum = await calculateFileChecksum(filePath, onProgress);
 
@@ -313,7 +323,7 @@ export async function getAvailableDiskSpace(): Promise<number | undefined> {
 
 export async function checkDiskSpace(
   requiredBytes: number
-): Promise<ValidationResult> {
+): Promise<DiskSpaceCheckResult> {
   const available = await getAvailableDiskSpace();
   if (available === undefined) return new ValidationResult(true);
 

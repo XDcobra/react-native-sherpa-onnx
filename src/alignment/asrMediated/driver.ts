@@ -2,10 +2,8 @@ import { sdkError, type SdkError } from '../../sdkError';
 import { mapNativeError } from '../../nativeBridge/nativeErrors';
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import { providerUserInfoOf, withoutCodePrefix } from '../providerFailure';
-import {
-  getPipelineAudioBufferInfo,
-  resolvePipelineAudioBufferId,
-} from '../../audiobuffer';
+import { getPipelineAudioBufferInfo } from '../../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../../audiobuffer/ids';
 import type {
   OfflineAudioBufferInfo,
   OfflineAudioBufferIdSource,
@@ -16,10 +14,10 @@ import {
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
   getPipelineSegmentBufferInfo,
-  populateOfflineSegmentBufferIfEmpty,
   releasePipelineSegmentBuffer,
-  resolveOfflineSegmentBufferId,
 } from '../../segmentbuffer';
+import { populateOfflineSegmentBufferIfEmpty } from '../../segmentbuffer/populateOfflineSegmentBuffer';
+import { resolveOfflineSegmentBufferId } from '../../segmentbuffer/ids';
 import type {
   OfflineSegmentBufferInfo,
   OfflineSegmentBufferIdSource,
@@ -28,8 +26,8 @@ import type {
 import {
   getOfflineTextBufferTextSlice,
   getPipelineTextBufferInfo,
-  resolveOfflineTextBufferId,
 } from '../../textbuffer';
+import { resolveOfflineTextBufferId } from '../../textbuffer/ids';
 import type {
   OfflineTextBufferIdSource,
   OfflineTextBufferInfo,

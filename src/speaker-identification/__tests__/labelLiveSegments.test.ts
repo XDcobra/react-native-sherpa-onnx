@@ -30,7 +30,8 @@ jest.mock('../../detect/resolveModelInput', () =>
   )
 );
 
-jest.mock('../../audiobuffer', () => ({
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => {
     if (typeof value === 'string') return value;
     if (
@@ -46,6 +47,12 @@ jest.mock('../../audiobuffer', () => ({
 
 jest.mock('../../segmentbuffer', () => ({
   finalizeLiveSegmentBuffer: jest.fn(async () => undefined),
+  subscribeLiveSegmentBufferEvents: jest.fn(),
+  readLiveSegment: jest.fn(),
+}));
+
+jest.mock('../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../segmentbuffer/ids'),
   resolveLiveSegmentBufferId: jest.fn((value: unknown) => {
     if (typeof value === 'string') return value;
     if (
@@ -57,8 +64,6 @@ jest.mock('../../segmentbuffer', () => ({
     }
     return String(value);
   }),
-  subscribeLiveSegmentBufferEvents: jest.fn(),
-  readLiveSegment: jest.fn(),
 }));
 
 jest.mock('../../segment', () => ({

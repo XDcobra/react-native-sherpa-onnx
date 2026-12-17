@@ -1,4 +1,4 @@
-import type { TtsModelType } from './types';
+import { isTtsModelType, type TtsModelType } from './types';
 import type { TtsLexiconLanguage } from '../types/modelDetect';
 
 /**
@@ -100,9 +100,12 @@ export function resolveLexiconPath(
 
 const SUPERTONIC_SYNTHESIS_LANG_CODES = ['en', 'ko', 'es', 'pt', 'fr'] as const;
 
-export type TtsLanguagePolicy = {
+export type TtsLanguageSupport = {
   mechanisms: TtsLanguageMechanism[];
   lexiconLanguages: ReadonlyArray<TtsLexiconLanguage>;
+};
+
+export type TtsLanguagePolicy = TtsLanguageSupport & {
   synthesisLangCodes?: ReadonlyArray<
     (typeof SUPERTONIC_SYNTHESIS_LANG_CODES)[number]
   >;
@@ -110,16 +113,29 @@ export type TtsLanguagePolicy = {
   synthesisLangIgnored: boolean;
 };
 
+/** Decide which language controls to offer for a detected TTS model. */
+export function getTtsLanguageSupport(
+  modelType: string | undefined,
+  detection?: { lexiconLanguages?: ReadonlyArray<TtsLexiconLanguage> }
+): TtsLanguageSupport {
+  const lexiconLanguages = detection?.lexiconLanguages ?? [];
+  return {
+    mechanisms:
+      modelType && isTtsModelType(modelType)
+        ? resolveTtsLanguageMechanisms(modelType, {
+            hasLexiconLanguages: lexiconLanguages.length > 0,
+          })
+        : [],
+    lexiconLanguages,
+  };
+}
+
 export function resolveTtsLanguagePolicy(
   modelType: TtsModelType | undefined,
   detection?: { lexiconLanguages?: ReadonlyArray<TtsLexiconLanguage> }
 ): TtsLanguagePolicy {
-  const lexiconLanguages = detection?.lexiconLanguages ?? [];
   return {
-    mechanisms: resolveTtsLanguageMechanisms(modelType, {
-      hasLexiconLanguages: lexiconLanguages.length > 0,
-    }),
-    lexiconLanguages,
+    ...getTtsLanguageSupport(modelType, detection),
     synthesisLangCodes:
       modelType === 'supertonic' ? SUPERTONIC_SYNTHESIS_LANG_CODES : undefined,
     runtimeLangDoesNotReplaceLexiconFile: modelType === 'kokoro',

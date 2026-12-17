@@ -88,6 +88,9 @@ export const AudioTaggingErrorCode = {
   FAILED: 'AUDIO_TAGGING_FAILED',
 } as const;
 
+export type AudioTaggingErrorCode =
+  (typeof AudioTaggingErrorCode)[keyof typeof AudioTaggingErrorCode];
+
 export type AudioTaggingInitializeOptionsShared = {
   /** Default top-K applied when `tag()` omits `topK` (whole number, below 1 = the default). Default: 5 */
   topK?: number;

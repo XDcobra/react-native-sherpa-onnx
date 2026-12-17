@@ -321,5 +321,5 @@ export const PipelineSegmentErrorCode = {
   NOT_AVAILABLE: 'SEGMENT_NOT_AVAILABLE',
 } as const;
 
-export type PipelineSegmentErrorCodeValue =
+export type PipelineSegmentErrorCode =
   (typeof PipelineSegmentErrorCode)[keyof typeof PipelineSegmentErrorCode];

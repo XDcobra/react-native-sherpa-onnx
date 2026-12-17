@@ -70,11 +70,8 @@ jest.mock('react-native', () => {
   };
 });
 
-import {
-  createVideoPreviewPlayer,
-  VideoPreviewError,
-  VideoPreviewErrorCode,
-} from '../index';
+import { createVideoPreviewPlayer, VideoPreviewError } from '../index';
+import { VideoPreviewErrorCode } from '../types';
 import { __resetVideoPreviewEventsForTests, mapNative } from '../events';
 
 const rn = jest.requireMock('react-native') as {

@@ -2,13 +2,7 @@ export { detectKwsModel } from './detectKwsModel';
 export type { KwsDetectOptions } from './detectKwsModel';
 export type { KwsDetectModelResult } from '../types/modelDetect';
 export { createKws } from './createKws';
-export { KWS_MODEL_TYPES } from './types';
 export type { KwsDetectedPaths } from './kwsNativeBridge';
-export {
-  assertKwsCustomConfig,
-  resolveKwsCustomConfigPaths,
-  KwsErrorCode,
-} from './customConfig';
 export type { KwsCustomConfig, KwsCustomPathKey } from './customConfig';
 export type {
   KeywordDetection,
@@ -21,3 +15,5 @@ export type {
   KwsConcreteModelType,
   KwsModelType,
 } from './types';
+
+export type { KwsErrorCode } from './customConfig';

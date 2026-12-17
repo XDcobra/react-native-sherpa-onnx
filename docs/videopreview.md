@@ -558,7 +558,9 @@ Live ring events (frames appended, eviction, finish) are on the video buffer: [v
 
 ## Error codes
 
-Rejections are `VideoPreviewError` (`code`: a `VideoPreviewErrorCode`, or a `VideoBufferErrorCode` that reached the preview from the buffer; `message`). A missing or unsupported **audio** track does not reject `create` / `play` unless `audio: { source: 'track', required: true }`; it emits `audioUnavailable` and the picture continues.
+- Import `VideoPreviewErrorCode` as a type from `react-native-sherpa-onnx/videopreview` for the corresponding code strings. It includes forwarded video-buffer codes.
+
+Rejections are `VideoPreviewError` (`code`: a `VideoPreviewErrorCode`, which includes forwarded buffer errors; `message`). A missing or unsupported **audio** track does not reject `create` / `play` unless `audio: { source: 'track', required: true }`; it emits `audioUnavailable` and the picture continues.
 
 | Code | Meaning |
 | --- | --- |
@@ -603,13 +605,12 @@ import type {
   VideoPreviewEvent, // union of every event payload
   VideoPreviewEventType, // VideoPreviewEvent['type']
   VideoPreviewEventOf, // payload of one event type
-  VideoPreviewErrorCodeValue, // VideoPreviewErrorCode | VideoBufferErrorCodeValue: `VideoPreviewError.code` and the `error` event's `code`
+  VideoPreviewErrorCode, // `VideoPreviewError.code` and the `error` event's `code`
   VideoPreviewAudioUnavailableEvent, // audioUnavailable / onAudioUnavailable payload
   VideoPreviewViewProps, // player, resizeMode, androidViewType (+ ViewProps)
 } from 'react-native-sherpa-onnx/videopreview';
 
 import {
-  VideoPreviewErrorCode, // runtime constants for error-code checks
   VideoPreviewError, // error class (code, message, cause)
 } from 'react-native-sherpa-onnx/videopreview';
 ```

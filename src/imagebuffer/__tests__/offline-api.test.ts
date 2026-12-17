@@ -60,10 +60,10 @@ import {
   exportOfflineImageBufferFrame,
   getOfflineImageBufferFrameInfo,
   getOfflineImageBufferInfo,
-  ImageErrorCode,
   probeImageFileContainer,
   releasePipelineImageBuffer,
 } from '../index';
+import { ImageErrorCode } from '../types';
 
 describe('offline ImageBuffer public API', () => {
   const bufferId = 'img_off_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';

@@ -59,6 +59,8 @@ export const VadErrorCode = {
   PIPELINE_NOT_FOUND: 'VAD_PIPELINE_NOT_FOUND',
 } as const;
 
+export type VadErrorCode = (typeof VadErrorCode)[keyof typeof VadErrorCode];
+
 export type VadCustomPathKey = 'model';
 
 export interface VadCustomConfig {

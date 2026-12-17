@@ -5,6 +5,10 @@
 
 This index maps every user-facing guide to its canonical file. Internal and migration docs live in separate sub-folders and are **not** listed here.
 
+Import features from the package subpaths shown in the guides. The root entry provides `testSherpaInit` and the shared [pipeline errors](feature-pipelines.md#pipeline-errors). Use the public model validators, language getters, and buffer APIs in these guides when working with custom configurations, catalog data, or buffer references.
+
+The SDK tooling requires Node `^20.19.4 || ^22.12.0 || >=23.4.0`. The npm package ships the iOS framework setup and PDFium autolinking scripts. Model-export and maintainer scripts live in the source checkout.
+
 ---
 
 ## Planning

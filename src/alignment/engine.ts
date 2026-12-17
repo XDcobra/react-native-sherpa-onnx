@@ -17,12 +17,8 @@ import type {
   AlignTextToAudioWriteResult,
   AlignmentAccurateModelConfig,
 } from './types';
-import {
-  executionProviderOf,
-  providerAttemptsOf,
-  type ExecutionProvider,
-  type ProviderAttempt,
-} from '../provider';
+import { type ExecutionProvider, type ProviderAttempt } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../providerBridge';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import type { OfflineSegmentBufferIdSource } from '../segmentbuffer/types';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';

@@ -264,7 +264,14 @@ One span per block (`p`, `h1`–`h6`, `li`, `blockquote`, `pre`, `td`). Same `se
 
 Blocks joined with `\n\n`; `<br>` → `\n`; ruby keeps `rb`, drops `rt`/`rp`; `script` / `style` / `head` / `template` dropped. `alt` / `title` / `aria` do **not** count as text (scan chapters stay image-only).
 
+## Types
+
+- `DocumentFileFormat`, `DocumentImageFormat`, `DocumentTextFormat` — Container format reported by detection and the formats accepted by image and text extraction.
+- `DocumentSectionKind`, `DocumentStructureSection` — Structural section discriminator and section record.
+
 ## Errors
+
+- Import `DocumentErrorCode` as a type from `react-native-sherpa-onnx/document` for the corresponding code strings.
 
 | Code | When |
 |------|------|
@@ -279,6 +286,8 @@ Blocks joined with `\n\n`; `<br>` → `\n`; ruby keeps `rb`, drops `rt`/`rp`; `s
 | `DOCUMENT_CANCELLED` | AbortSignal |
 | `DOCUMENT_PARSE_FAILED` | Broken OPF / XHTML / FB2 / MOBI |
 | `DOCUMENT_DETECT_FAILED` | `detectDocumentFormat`: native detection failed. |
+
+Check `error.code === 'DOCUMENT_UNSUPPORTED_FORMAT'` when offering a different document picker.
 
 ## See also
 

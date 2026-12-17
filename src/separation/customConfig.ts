@@ -60,6 +60,9 @@ export const SeparationErrorCode = {
   STEM_COUNT_MISMATCH: 'SEPARATION_STEM_COUNT_MISMATCH',
 } as const;
 
+export type SeparationErrorCode =
+  (typeof SeparationErrorCode)[keyof typeof SeparationErrorCode];
+
 export type SpleeterCustomPathKey = 'vocals' | 'accompaniment';
 
 export type UvrCustomPathKey = 'model';

@@ -12,10 +12,10 @@ import {
   createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
-  populateOfflineSegmentBufferIfEmpty,
   releasePipelineSegmentBuffer,
-  resolveOfflineSegmentBufferId,
 } from '../segmentbuffer';
+import { populateOfflineSegmentBufferIfEmpty } from '../segmentbuffer/populateOfflineSegmentBuffer';
+import { resolveOfflineSegmentBufferId } from '../segmentbuffer/ids';
 import type {
   LiveSegmentBufferIdSource,
   OfflineSegmentBufferIdSource,
@@ -76,10 +76,7 @@ export type {
 } from './types';
 
 export type { SpeakerIdentificationPipelineHandle } from './streamingTypes';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 
 // DX parity with other feature packages: detect / model types / error codes
@@ -87,9 +84,6 @@ export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 export {
   detectSpeakerEmbeddingModel,
   SPEAKER_EMBEDDING_MODEL_TYPES,
-  SpeakerEmbeddingErrorCode,
-  assertSpeakerEmbeddingCustomConfig,
-  resolveSpeakerEmbeddingCustomConfigPaths,
 } from '../speaker-embedding';
 export type {
   SpeakerEmbeddingCustomConfig,
@@ -144,9 +138,7 @@ function numberArraysToEmbeddings(
  * Engine cache keys also embed provider/numThreads — those must not block
  * reloading the same gallery after a threads/provider change.
  */
-export function enrollmentModelIdentityFromKey(
-  modelKey: string | undefined
-): string {
+function enrollmentModelIdentityFromKey(modelKey: string | undefined): string {
   if (typeof modelKey !== 'string') {
     return '';
   }
@@ -861,4 +853,5 @@ export async function createSpeakerIdentification(
     },
   };
 }
-export { SpeakerIdentificationErrorCode } from './types';
+
+export type { SpeakerIdentificationErrorCode } from './types';

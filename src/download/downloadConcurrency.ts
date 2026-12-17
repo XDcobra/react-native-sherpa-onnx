@@ -1,8 +1,12 @@
+import { sdkError } from '../sdkError';
+import { DownloadTaskErrorCode } from './sources/errors';
+
 /** Run download jobs for asset indices with a bounded worker pool. */
 export async function runAssetIndicesWithConcurrency(
-  indices: number[],
+  indices: readonly number[],
   limit: number,
-  worker: (index: number) => Promise<void>
+  worker: (index: number) => Promise<void>,
+  keepScheduling?: () => boolean
 ): Promise<void> {
   if (indices.length === 0) {
     return;
@@ -13,7 +17,7 @@ export async function runAssetIndicesWithConcurrency(
 
   await Promise.all(
     Array.from({ length: poolSize }, async () => {
-      while (true) {
+      while (!keepScheduling || keepScheduling()) {
         const position = cursor;
         cursor += 1;
         if (position >= indices.length) {
@@ -27,4 +31,33 @@ export async function runAssetIndicesWithConcurrency(
       }
     })
   );
+}
+
+/** Run app-owned downloads with bounded parallelism and drain in-flight work on failure. */
+export async function runDownloadJobs(
+  indices: readonly number[],
+  limit: number,
+  worker: (index: number) => Promise<void>
+): Promise<void> {
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    throw sdkError(
+      DownloadTaskErrorCode.INVALID_ARGUMENT,
+      'Download concurrency must be a positive safe integer.'
+    );
+  }
+
+  let failure: { error: unknown } | undefined;
+  await runAssetIndicesWithConcurrency(
+    indices,
+    limit,
+    async (index) => {
+      try {
+        await worker(index);
+      } catch (error) {
+        failure ??= { error };
+      }
+    },
+    () => failure === undefined
+  );
+  if (failure) throw failure.error;
 }

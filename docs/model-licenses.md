@@ -74,3 +74,7 @@ The row `lexicon-en-us.txt` (the English lexicon of the `tts-models` release) is
 const allowed = (l: ModelLicense) =>
   l.commercialUse === 'yes' && !l.obligations.includes('copyleft');
 ```
+
+## Types
+
+- `CommercialUse` — The commercial-use classification recorded in a `ModelLicense` row.

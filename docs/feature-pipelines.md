@@ -420,3 +420,9 @@ The monorepo example exposes **Offline Pipeline Showcase** and **Live Pipeline S
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
 
+## Pipeline errors
+
+- Import `OrchestrationErrorCode` as a type from `react-native-sherpa-onnx` for the corresponding code strings.
+- Import `PipelineErrorCode` as a type from `react-native-sherpa-onnx` for the corresponding code strings.
+
+Live overloads of offline operations reject with `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` when automatic segmentation is missing or invalid. Compare the error's `code` to this string to prompt for segmentation settings.

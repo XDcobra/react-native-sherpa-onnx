@@ -194,6 +194,8 @@ Decoders can differ in the priming samples they drop, so peaks of an MP3 or AAC 
 
 ## Error codes
 
+- Import `AudioPeaksErrorCode` as a type from `react-native-sherpa-onnx/audiopeaks` for the corresponding code strings.
+
 | Code | Meaning |
 | --- | --- |
 | `AUDIO_PEAKS_INVALID_ARGUMENT` | Neither or both of `bucketUs` / `buckets`, a bucket shorter than a frame, a bad range or channel count, a bad colour, or a value above `Number.MAX_SAFE_INTEGER`. |

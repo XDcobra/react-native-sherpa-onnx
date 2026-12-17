@@ -450,7 +450,6 @@ Live overload uses `onSegment` only (no offline `onProgress`) — see [Live over
 | `SttTranscribeResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs, linkMap? }` |
 | `SttLivePipelineOptions` | Live-overload options: mandatory `segmentation.policy`, optional `onSegment` |
 | `SttEngine` | `transcribe` (offline / live overload), `setConfig`, `destroy` |
-| `SttErrorCode` | Error code object |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
@@ -465,9 +464,21 @@ Streaming-only types (`StreamingSttEngine`, `SttPipelineHandle`, `SttPipelineOpt
 
 See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](textbuffer-offline.md).
 
+### Additional exported types
+
+- `SttAutoInitializeOptions`, `SttCustomInitializeOptions` — Auto-detect and explicit-file variants of `createStt` options.
+- `SttSegmentationConfig` — Controls segmentation for offline transcription.
+- `SttCustomConfig`, `SttCustomConfigByModelType`, `SttCustomPathKey` — Custom model file layout, its per-family mapping, and the available file field names.
+- `SttTransducerCustomConfig`, `SttWhisperCustomConfig` — Custom path layouts for ONNX transducer and Whisper models.
+- `SttQnnCustomPathKey` — QNN context-binary field names.
+- `SttQnnSingleModelCustomConfig`, `SttQnnParaformerCustomConfig`, `SttQnnTransducerCustomConfig`, `SttQnnEncoderDecoderCustomConfig` — QNN custom layouts for single-model, Paraformer, transducer, and encoder/decoder packs, respectively.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
+
 ---
 
 ## Error codes
+
+- Import `SttErrorCode` as a type from `react-native-sherpa-onnx/stt` for the corresponding code strings.
 
 | Code | Typical reason |
 | --- | --- |

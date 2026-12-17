@@ -493,9 +493,16 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
 
 See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-streaming.md](segmentbuffer-streaming.md).
 
+### Additional exported types
+
+- `DiarizationCustomPathKey` — File field names for an explicit diarization model configuration.
+- `StreamingDiarizationFeedOptions` — Options for submitting samples to the streaming diarization engine.
+
 ---
 
 ## Error codes
+
+- Import `DiarizationErrorCode` as a type from `react-native-sherpa-onnx/diarization` for the corresponding code strings.
 
 | Error code | Explanation |
 | --- | --- |

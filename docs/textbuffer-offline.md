@@ -301,17 +301,24 @@ import type {
   TextSpatialSpan, // OCR / text-layer spatial provenance
   PipelineTextBufferInfo, // offline/live info union for shared info APIs
   PipelineTextBufferIdSource, // ref/info/handle/id accepted by shared APIs
-  PipelineTextErrorCodeValue, // string union of textbuffer error codes
+  PipelineTextErrorCode, // string union of textbuffer error codes
 } from 'react-native-sherpa-onnx/textbuffer';
 
 import {
-  PipelineTextErrorCode, // runtime constants for code-based error handling
   TEXT_DEFAULT_SLICE_COUNT, // default slice size helper
   TEXT_MAX_SLICE_COUNT, // maximum safe slice size helper
 } from 'react-native-sherpa-onnx/textbuffer';
 ```
 
+### Additional exported types
+
+- `PipelineTextBufferHandle` — Handle for either an offline or a live text buffer.
+- `OfflineTextBufferState` — State reported by offline text buffer metadata.
+- `JsonScalar` — String, number, boolean, or null within JSON segment metadata.
+
 ## Error codes
+
+- Import `PipelineTextErrorCode` as a type from `react-native-sherpa-onnx/textbuffer` for the corresponding code strings.
 
 The following codes are the relevant runtime outcomes for offline text-buffer reads and live-to-offline conversion in this document.
 
@@ -375,4 +382,3 @@ await releasePipelineTextBuffer(snapshot);
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

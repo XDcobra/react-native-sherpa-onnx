@@ -3,15 +3,10 @@ export type { AudioTaggingDetectOptions } from './detectAudioTaggingModel';
 export type { AudioTaggingDetectModelResult } from '../types/modelDetect';
 
 export { createAudioTagging } from './createAudioTagging';
-export {
-  assertAudioTaggingCustomConfig,
-  resolveAudioTaggingCustomConfigPaths,
-} from './customConfig';
 export type {
   AudioTaggingCustomConfig,
   AudioTaggingCustomPathKey,
 } from './customConfig';
-export type { AudioTaggingInitBridgeOptions } from './audioTaggingNativeBridge';
 export type {
   AudioTaggingPipelineHandle,
   StreamingPipelineCompletion,
@@ -20,7 +15,6 @@ export type {
 export {
   AUDIO_TAGGING_MODEL_TYPES,
   AUDIO_TAGGING_LIVE_MIN_SPAN_MS,
-  AudioTaggingErrorCode,
   DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY,
 } from './types';
 export type {
@@ -39,9 +33,8 @@ export type {
   AudioTaggingTagOptions,
   SegmentedAudioTaggingResult,
 } from './types';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
+
+export type { AudioTaggingErrorCode } from './types';

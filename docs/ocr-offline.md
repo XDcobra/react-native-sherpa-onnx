@@ -496,7 +496,7 @@ const page = await ocr.recognize(image, textOut, {
 | `OcrPaddleocrVlTask` | `'ocr' \| 'table' \| 'formula' \| 'chart' \| 'seal' \| 'spotting'` |
 | `OcrInstructionOf<F>` / `OcrTaskOf<F>` | Family-discriminated recognize instruction. Omit → `OCR_DEFAULT_INSTRUCTIONS[modelType]` |
 | `OcrDbDetectorOptions` | Shared `detBoxThresh?` / `detBoxScoreThresh?` / `detUnclipRatio?` for ppocr and doctr (the `doctr` bag) |
-| `OcrPpocrOptions` / `OcrVlmOptions` / `OcrPaddleocrVlOptions` | Family init bags (`paddleocrVl.maxPixels` is a cap; task is recognize-time only) |
+| `OcrPpocrOptions` / `OcrVlmOptions` / `OcrPaddleocrVlOptions` | Family init options. For PaddleOCR-VL, omit `maxPixels` or use `0` for the task default (1,003,520 pixels, or 1,605,632 for spotting). The resize floor is 112,896 pixels. |
 | `OcrRecognizeOptionsOf<F>` | `frames?`, `granularity?`, `crop?`, `onProgress?`, `progressMinIntervalMs?` (default 200), `signal?`, plus `instruction?` and `raw?` (`'accepted'` \| `'full'`) on instruction families |
 | `OcrRecognizeResult` | Discriminated on `modelType`. VLM families share `raw`/`content`/`elements`/`instruction`/`complete`/`stopReason`. `raw` is the decoded model stream even when our parsers fail (`content`/`elements` then empty). No public `markdown` / `doctags`. `complete` is `true` only on a natural stop (not `maxNewTokens`). The native payload is shaped once in shared C++ and converted generically on both platforms, so the keys are identical; it carries no spans (they stay in the text buffer) |
 | `OcrContent` | `{ format: 'markdown' \| 'plain' \| 'latex' \| 'code', value }` (`code` also has `language`) |
@@ -507,7 +507,6 @@ const page = await ocr.recognize(image, textOut, {
 | `OCR_PROGRESS_PHASES` | Known phase names; extra strings are allowed |
 | `OcrDetectModelResult` | `detectOcrModel` return |
 | `OcrEngine` | `recognize` / `destroy` / `instanceId` |
-| `OcrErrorCode` | Error code constants |
 
 ### Related buffer types
 
@@ -519,9 +518,25 @@ const page = await ocr.recognize(image, textOut, {
 
 See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md](textbuffer-offline.md).
 
+### Additional exported types
+
+- `OcrPixelRect`, `OcrQuad` — A rectangular crop and a four-corner output region in image coordinates.
+- `OcrInstructionModelType` — OCR families that accept recognize-time instructions.
+- `OcrDocVlmInstruction`, `OcrNemotronParseInstruction`, `OcrPaddleocrVlInstruction` — Instructions accepted by each of the three VLM families.
+- `OcrDocVlmElement`, `OcrElementKind` — A DocVLM output element and the discriminator for an OCR element.
+- `OcrVlmRawMode`, `OcrStopReasonOf` — Raw stream mode and the set of stop reasons for a given VLM family.
+- `OcrCapabilitiesOf`, `OcrEngineOf`, `OcrRecognizeResultOf` — The capabilities, engine shape, and recognition result for a given OCR family.
+- `OcrEngineForInit` — Infers the engine type returned from a set of initialization options.
+- `OcrProgressPhase` — Phase of an OCR progress event.
+- `OcrInitializeOptionsAuto`, `OcrInitializeOptionsPpocr`, `OcrInitializeOptionsDoctr`, `OcrInitializeOptionsDocVlm`, `OcrInitializeOptionsNemotronParse`, `OcrInitializeOptionsPaddleocrVl` — Auto-detect and per-family initialization variants.
+- `OcrCustomInitializeOptions`, `OcrCustomConfig`, `OcrCustomConfigByModelType`, `OcrCustomPathKey` — Explicit-file init options, file layout, per-family mapping, and available file field names.
+- `OcrPpocrCustomConfig`, `OcrDoctrCustomConfig`, `OcrDocVlmCustomConfig` — Explicit file layouts for PP-OCR, DocTR, and DocVLM.
+
 ---
 
 ## Error codes
+
+- Import `OcrErrorCode` as a type from `react-native-sherpa-onnx/ocr` for the corresponding code strings.
 
 | Error code | Explanation |
 | --- | --- |
@@ -720,7 +735,6 @@ import { createEmptyOfflineTextBuffer } from 'react-native-sherpa-onnx/textbuffe
 import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import {
   extractPdfTextLayer,
-  PdfErrorCode,
   rasterizePdfPages,
 } from 'react-native-sherpa-onnx/pdf';
 
@@ -733,7 +747,7 @@ try {
   // Digital PDF: text + spans already in probeOut — skip OCR.
 } catch (err) {
   const msg = err instanceof Error ? err.message : String(err);
-  if (!msg.includes(PdfErrorCode.NO_TEXT_LAYER)) throw err;
+  if (!msg.includes('PDF_NO_TEXT_LAYER')) throw err;
 
   // 2) No glyph layer → page bitmaps into OfflineImageBuffer.
   const pages = await rasterizePdfPages(pdf, {

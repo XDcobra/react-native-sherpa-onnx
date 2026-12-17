@@ -15,13 +15,15 @@ import {
   createEmptyOfflineTextBuffer,
   getOfflineTextBufferTextSlice,
   getPipelineTextBufferInfo,
-  liveTextNotifyToTextSegment,
   readLiveTextSegment,
   releasePipelineTextBuffer,
-  resolveOfflineTextBufferId,
-  resolvePipelineTextBufferId,
   subscribeLiveTextBufferEvents,
 } from '../textbuffer';
+import { liveTextNotifyToTextSegment } from '../textbuffer/liveTextSegment';
+import {
+  resolveOfflineTextBufferId,
+  resolvePipelineTextBufferId,
+} from '../textbuffer/ids';
 import type {
   OfflineTextBufferIdSource,
   OfflineTextBufferRef,
@@ -45,7 +47,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 import { isLiveTextSource } from '../livePipeline/sources';
 
 const nextOfflinePunctInstanceId = createInstanceIdFactory('punc_off');

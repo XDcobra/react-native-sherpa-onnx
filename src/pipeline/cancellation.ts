@@ -12,6 +12,9 @@ export const OrchestrationErrorCode = {
   TRANSFER_FAILED: 'ORCHESTRATION_TRANSFER_FAILED',
 } as const;
 
+export type OrchestrationErrorCode =
+  (typeof OrchestrationErrorCode)[keyof typeof OrchestrationErrorCode];
+
 /**
  * Error thrown when a run is stopped through `signal`:
  * `name` is `'AbortError'`, `code` is `'ORCHESTRATION_CANCELLED'`.

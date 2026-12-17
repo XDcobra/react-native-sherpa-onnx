@@ -59,12 +59,20 @@ jest.mock('../../detect/resolveModelInput', () =>
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),
+}));
+
+jest.mock('../../model-languages/resolvePublicLanguageHints', () => ({
+  ...jest.requireActual('../../model-languages/resolvePublicLanguageHints'),
   readPublicLanguageRows: jest.fn(() => []),
 }));
 
 jest.mock('../../audiobuffer', () => ({
   getPipelineAudioBufferInfo: jest.fn(),
   releasePipelineAudioBuffer: jest.fn(),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 

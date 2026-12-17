@@ -161,6 +161,8 @@ import type {
 
 ## Error codes
 
+Import `SttErrorCode` as a type from `react-native-sherpa-onnx/stt` for STT error codes.
+
 The native STT layer validates hotword configuration during initialization and runtime updates. The two `STT_HOTWORDS_*` names are message prefixes inside `STT_INVALID_ARGUMENT` (create) or `STT_CONFIG_FAILED` (`setConfig()`), not codes of their own; the two below are likewise prefixes of an `STT_INVALID_ARGUMENT` message.
 
 | Message prefix | Meaning |

@@ -12,8 +12,8 @@ jest.mock('react-native', () => {
 });
 
 import {
-  populateOfflineSegmentBufferIfEmpty,
   createOfflineSegmentBufferFromLive,
+  fillOfflineSegmentBufferFromLive,
 } from '../index';
 
 const reactNativeModule = jest.requireMock('react-native') as {
@@ -25,13 +25,13 @@ const reactNativeModule = jest.requireMock('react-native') as {
 const OFFLINE_SEG_ID = 'seg_off_123e4567-e89b-12d3-a456-426614174000';
 const LIVE_SEG_ID = 'seg_live_123e4567-e89b-12d3-a456-426614174000';
 
-describe('segmentbuffer/populateOfflineSegmentBufferIfEmpty', () => {
+describe('segmentbuffer/fillOfflineSegmentBufferFromLive', () => {
   beforeEach(() => {
     reactNativeModule.__segmentbufferMockNative.populateOfflineSegmentBufferIfEmpty.mockClear();
   });
 
   test('forwards typed ids and mode to native', async () => {
-    await populateOfflineSegmentBufferIfEmpty(
+    await fillOfflineSegmentBufferFromLive(
       OFFLINE_SEG_ID,
       LIVE_SEG_ID,
       'windowSnapshot'
@@ -44,7 +44,7 @@ describe('segmentbuffer/populateOfflineSegmentBufferIfEmpty', () => {
   });
 
   test('defaults mode to fullIfSpooled', async () => {
-    await populateOfflineSegmentBufferIfEmpty(OFFLINE_SEG_ID, LIVE_SEG_ID);
+    await fillOfflineSegmentBufferFromLive(OFFLINE_SEG_ID, LIVE_SEG_ID);
 
     expect(
       reactNativeModule.__segmentbufferMockNative
@@ -54,7 +54,7 @@ describe('segmentbuffer/populateOfflineSegmentBufferIfEmpty', () => {
 
   test('rejects invalid target buffer id before native call', async () => {
     await expect(
-      populateOfflineSegmentBufferIfEmpty('seg_live_invalid', LIVE_SEG_ID)
+      fillOfflineSegmentBufferFromLive('seg_live_invalid', LIVE_SEG_ID)
     ).rejects.toThrow('SEGMENT_INVALID_ARGUMENT');
 
     expect(

@@ -15,10 +15,10 @@ import {
   createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
-  populateOfflineSegmentBufferIfEmpty,
   releasePipelineSegmentBuffer,
-  resolveOfflineSegmentBufferId,
 } from '../segmentbuffer';
+import { populateOfflineSegmentBufferIfEmpty } from '../segmentbuffer/populateOfflineSegmentBuffer';
+import { resolveOfflineSegmentBufferId } from '../segmentbuffer/ids';
 import type {
   OfflineSegmentBufferIdSource,
   SegmentMeta,

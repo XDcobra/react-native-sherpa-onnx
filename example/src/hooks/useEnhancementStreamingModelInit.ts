@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
-  assertEnhancementCustomConfig,
   createStreamingEnhancement,
   detectEnhancementModel,
   type EnhancementConcreteModelType,
@@ -271,10 +270,6 @@ export function useEnhancementStreamingModelInit(
       const customConfig = {
         ...customInitForm.fileSources,
       };
-      assertEnhancementCustomConfig(
-        customConfig as unknown as Record<string, unknown>
-      );
-
       const engine = await createStreamingEnhancement(
         buildEnhancementCustomInitializeOptions(
           customInitForm.modelType,

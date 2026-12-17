@@ -23,6 +23,7 @@ import {
   type CachePayload,
   type CacheStatus,
   type ModelMeta,
+  type SourceSelectorOptions,
 } from './types';
 
 /** LanguageId is a Whisper-filtered view over the STT (asr-models) catalog. */
@@ -43,16 +44,12 @@ function maybeFilterLanguageIdCatalog(
   }));
 }
 
-type SourceSelector = {
-  source?: string | 'default';
-};
-
 export type RefreshModelsOptions = {
   forceRefresh?: boolean;
   cacheTtlMinutes?: number;
   signal?: AbortSignal;
   requestPolicy?: RequestPolicy;
-} & SourceSelector;
+} & SourceSelectorOptions;
 
 type CachePayloadWithSource = CachePayload & {
   sourceId?: string;
@@ -241,7 +238,7 @@ async function getChecksumsForSource(
 
 export async function listModels(
   category: ModelCategory,
-  options?: SourceSelector
+  options?: SourceSelectorOptions
 ): Promise<ModelMeta[]> {
   ensureBuiltinSourcesRegistered();
   const storageCategory = catalogCategoryFor(category);
@@ -349,7 +346,7 @@ export async function refreshModels(
 
 export async function getModelsCacheStatus(
   category: ModelCategory,
-  options?: SourceSelector
+  options?: SourceSelectorOptions
 ): Promise<CacheStatus> {
   const storageCategory = catalogCategoryFor(category);
   const sourceId = resolveSourceId(storageCategory, options?.source);
@@ -404,7 +401,7 @@ async function readLastUpdatedFromFile(
 export async function getModelById(
   category: ModelCategory,
   id: string,
-  options?: SourceSelector
+  options?: SourceSelectorOptions
 ): Promise<ModelMeta | null> {
   const models = await listModels(category, options);
   const found = models.find((model) => model.id === id);

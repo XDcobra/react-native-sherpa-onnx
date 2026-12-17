@@ -508,7 +508,7 @@ export const PipelineAudioErrorCode = {
   SPOOL_CREATE_FAILED: 'AUDIO_SPOOL_CREATE_FAILED',
 } as const;
 
-export type PipelineAudioErrorCodeValue =
+export type PipelineAudioErrorCode =
   (typeof PipelineAudioErrorCode)[keyof typeof PipelineAudioErrorCode];
 
 // ========== Audio Decode Types ==========
@@ -702,5 +702,5 @@ export const DecodeErrorCode = {
   UNSUPPORTED: 'DECODE_UNSUPPORTED',
 } as const;
 
-export type DecodeErrorCodeValue =
+export type DecodeErrorCode =
   (typeof DecodeErrorCode)[keyof typeof DecodeErrorCode];

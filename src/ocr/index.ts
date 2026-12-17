@@ -18,8 +18,8 @@ import type {
 import { resolveFileSource } from '../detect/resolveModelInput';
 import { mapDetectResult } from '../detect/mapDetectResult';
 import type { FileSource } from '../fileio/types';
-import { resolveOfflineImageBufferId } from '../imagebuffer';
-import { resolveOfflineTextBufferId } from '../textbuffer';
+import { resolveOfflineImageBufferId } from '../imagebuffer/ids';
+import { resolveOfflineTextBufferId } from '../textbuffer/ids';
 import {
   ModelCategory,
   type QuantizationPreference,
@@ -53,7 +53,7 @@ import {
   OcrErrorCode,
 } from './types';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../providerBridge';
 import { withNativeOperation } from '../pipeline/operationProgress';
 import { OCR_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
@@ -524,7 +524,6 @@ export type {
   OcrCapabilitiesOf,
   OcrEngineOf,
   OcrProgress,
-  OcrProgressNativeEvent,
   OcrProgressPhase,
   OcrDbDetectorOptions,
   OcrPpocrOptions,
@@ -549,7 +548,6 @@ export type {
   OcrRecognizeResultOf,
   OcrEngine,
   OcrEngineForInit,
-  OcrErrorCodeValue,
 } from './types';
 
 export type {
@@ -561,29 +559,13 @@ export type {
   OcrCustomConfigByModelType,
 } from './customConfig';
 
-export {
-  assertOcrCustomConfig,
-  resolveOcrCustomConfigPaths,
-} from './customConfig';
-
 export type { OcrDetectModelResult } from '../types/modelDetect';
 export type { TextSpatialSpanLevel } from '../textbuffer/types';
 
 export {
-  OcrErrorCode,
   OCR_CAPABILITIES,
   OCR_DEFAULT_INSTRUCTIONS,
-  OCR_MODEL_TYPES,
-  OCR_PROGRESS_MIN_INTERVAL_MS,
   OCR_PROGRESS_PHASES,
-  PADDLEOCR_VL_MIN_PIXELS,
-  PADDLEOCR_VL_MOBILE_MAX_PIXELS,
-  PADDLEOCR_VL_OFFICIAL_MAX_PIXELS,
-  PADDLEOCR_VL_SPOTTING_MAX_PIXELS,
-  isOcrModelType,
 } from './types';
 
-export {
-  decodeOcrRecognizeSpec,
-  encodeOcrRecognizeSpec,
-} from './ocrRecognizeSpec';
+export type { OcrErrorCode } from './types';

@@ -1,5 +1,5 @@
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import type {
   LiveAudioBufferIdSource,
   PipelineAudioBufferIdSource,
@@ -14,9 +14,9 @@ import {
 import {
   finalizeLiveSegmentBuffer,
   readLiveSegment,
-  resolveLiveSegmentBufferId,
   subscribeLiveSegmentBufferEvents,
 } from '../segmentbuffer';
+import { resolveLiveSegmentBufferId } from '../segmentbuffer/ids';
 import type {
   LiveSegmentBufferIdSource,
   LiveSegmentBufferSegmentAppendedEvent,

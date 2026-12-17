@@ -20,7 +20,6 @@ jest.mock('../../../utils', () => ({
 }));
 
 jest.mock('../../../audiobuffer', () => ({
-  resolvePipelineAudioBufferId: jest.fn((id: string) => id),
   getPipelineAudioBufferInfo: jest.fn().mockResolvedValue({
     bufferId: 'off_audio',
     kind: 'offlinePcmBuffer',
@@ -33,8 +32,12 @@ jest.mock('../../../audiobuffer', () => ({
   getOfflineAudioBufferSamplesSlice: jest.fn(() => new Float32Array(1600)),
 }));
 
+jest.mock('../../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../../audiobuffer/ids'),
+  resolvePipelineAudioBufferId: jest.fn((id: string) => id),
+}));
+
 jest.mock('../../../textbuffer', () => ({
-  resolveOfflineTextBufferId: jest.fn((id: string) => id),
   getPipelineTextBufferInfo: jest.fn().mockResolvedValue({
     bufferId: 'txt_ref',
     kind: 'offlineTextBuffer',
@@ -46,8 +49,12 @@ jest.mock('../../../textbuffer', () => ({
     .mockResolvedValue('alpha beta gamma'),
 }));
 
+jest.mock('../../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../../textbuffer/ids'),
+  resolveOfflineTextBufferId: jest.fn((id: string) => id),
+}));
+
 jest.mock('../../../segmentbuffer', () => ({
-  resolveOfflineSegmentBufferId: jest.fn((id: string) => id),
   getPipelineSegmentBufferInfo: jest.fn((id: string) => {
     if (id === 'seg_out') {
       return Promise.resolve({
@@ -102,8 +109,17 @@ jest.mock('../../../segmentbuffer', () => ({
     segmentIndex: 0,
   }),
   finalizeLiveSegmentBuffer: jest.fn().mockResolvedValue(undefined),
-  populateOfflineSegmentBufferIfEmpty: jest.fn().mockResolvedValue(undefined),
   releasePipelineSegmentBuffer: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock('../../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../../segmentbuffer/ids'),
+  resolveOfflineSegmentBufferId: jest.fn((id: string) => id),
+}));
+
+jest.mock('../../../segmentbuffer/populateOfflineSegmentBuffer', () => ({
+  ...jest.requireActual('../../../segmentbuffer/populateOfflineSegmentBuffer'),
+  populateOfflineSegmentBufferIfEmpty: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('../../../segment', () => ({
   createSegmentLinkMap: jest

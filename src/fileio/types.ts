@@ -231,5 +231,5 @@ export const FileIOErrorCode = {
   PATH_TRAVERSAL_BLOCKED: 'FILEIO_PATH_TRAVERSAL_BLOCKED',
 } as const;
 
-export type FileIOErrorCodeValue =
+export type FileIOErrorCode =
   (typeof FileIOErrorCode)[keyof typeof FileIOErrorCode];

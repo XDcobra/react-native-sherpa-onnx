@@ -217,6 +217,8 @@ Engine, detect, and offline result types: [language-identification-offline.md](l
 
 ## Error codes
 
+- Import `LanguageIdErrorCode` as a type from `react-native-sherpa-onnx/language-identification` for the corresponding code strings.
+
 | Code / token | Typical reason |
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. Also when `attachedSegmentationEngineId` or `segmentLiveBufferId` is missing. |

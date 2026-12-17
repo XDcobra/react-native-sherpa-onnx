@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
-  assertPunctuationCustomConfig,
   createPunctuation,
   type PunctuationEngine,
 } from 'react-native-sherpa-onnx/punctuation';
@@ -194,9 +193,6 @@ export function usePunctuationModelInit(
     try {
       await releaseCurrentEngine();
       const customConfig = { ...customInitForm.fileSources };
-      assertPunctuationCustomConfig(
-        customConfig as unknown as Record<string, unknown>
-      );
       const nt = Math.max(1, parseInt(numThreads, 10) || 1);
       const eng = await createPunctuation({
         initMode: 'custom',

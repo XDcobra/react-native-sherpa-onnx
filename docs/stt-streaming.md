@@ -395,7 +395,15 @@ const textOut = await createEmptyLiveTextBuffer({
 
 Offline engine, detect, model-options, and result types: [stt-offline.md](stt-offline.md#types).
 
+### Additional exported types
+
+- `StreamingSttAutoInitializeOptions`, `StreamingSttCustomInitializeOptions` — Auto-detect and explicit-file variants of `createStreamingStt` options.
+- `StreamingSttCustomConfig`, `StreamingSttCustomConfigByModelType`, `StreamingSttCustomPathKey` — Streaming model file layout, its per-family mapping, and the available file field names.
+- `StreamingTransducerCustomConfig`, `StreamingQnnTransducerCustomConfig`, `StreamingParaformerCustomConfig`, `StreamingSingleModelCustomConfig` — Streaming ONNX transducer, QNN transducer, Paraformer, and single-model path layouts, respectively.
+
 ## Error codes
+
+- Import `SttErrorCode` as a type from `react-native-sherpa-onnx/stt` for the corresponding code strings.
 
 | Code | Typical reason |
 | --- | --- |

@@ -397,7 +397,6 @@ const pipeline = await engine.spot(audioIn, textOut, {
 | `KwsEngine` | `spot`, `destroy`, readonly `instanceId` |
 | `KwsCustomConfig` | `{ encoder, decoder, joiner, tokens, keywords }` — all `FileSource` |
 | `KwsCustomPathKey` | `'encoder' \| 'decoder' \| 'joiner' \| 'tokens' \| 'keywords'` |
-| `KwsErrorCode` | The `KWS_*` code constants (`INVALID_ARGUMENT`, `INSTANCE_NOT_FOUND`, `INSTANCE_BUSY`, ...) |
 | `KwsDetectedPaths` | Paths resolved by native detection (encoder, decoder, joiner, tokens, keywords) |
 
 ### Related buffer types
@@ -413,6 +412,8 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 ---
 
 ## Error codes
+
+- Import `KwsErrorCode` as a type from `react-native-sherpa-onnx/kws` for the corresponding code strings.
 
 | Code | Typical reason |
 | --- | --- |

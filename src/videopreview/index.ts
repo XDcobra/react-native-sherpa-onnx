@@ -9,13 +9,12 @@ export {
   useVideoPreviewProgress,
   useVideoPreviewStatus,
 } from './hooks';
-export { VideoPreviewError, VideoPreviewErrorCode } from './types';
+export { VideoPreviewError } from './types';
 export type {
   VideoPreviewAudioOption,
   VideoPreviewAudioStatus,
   VideoPreviewAudioUnavailableEvent,
   VideoPreviewComposition,
-  VideoPreviewErrorCodeValue,
   VideoPreviewEvent,
   VideoPreviewEventOf,
   VideoPreviewEventType,
@@ -33,3 +32,5 @@ export type {
   VideoPreviewSyncStats,
   VideoPreviewViewProps,
 } from './types';
+
+export type { VideoPreviewErrorCode } from './types';

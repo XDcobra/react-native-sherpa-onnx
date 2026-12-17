@@ -1,8 +1,6 @@
 import type { ModelCategory } from '../download/types';
-import {
-  publicLanguageHintsFromNative,
-  readPublicLanguageRows,
-} from '../model-languages';
+import { publicLanguageHintsFromNative } from '../model-languages';
+import { readPublicLanguageRows } from '../model-languages/resolvePublicLanguageHints';
 import {
   normalizeQuantization,
   type ModelDetectResultBase,

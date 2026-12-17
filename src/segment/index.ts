@@ -6,12 +6,10 @@ import {
   getLiveTextBufferSegmentCount,
   getLiveTextBufferSegments,
   getPipelineTextBufferInfo,
-  resolvePipelineTextBufferId,
 } from '../textbuffer';
-import {
-  getPipelineAudioBufferInfo,
-  resolvePipelineAudioBufferId,
-} from '../audiobuffer';
+import { resolvePipelineTextBufferId } from '../textbuffer/ids';
+import { getPipelineAudioBufferInfo } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import {
   appendLiveSegment,
   createEmptyLiveSegmentBuffer,
@@ -70,7 +68,7 @@ import {
 } from './resolveSpeechPyannoteModelForPolicy';
 import { toSegmentReason, toSegmentSource } from './utils';
 import { sdkError } from '../sdkError';
-import { encodeProviderRequest } from '../provider';
+import { encodeProviderRequest } from '../providerBridge';
 import { samplesToUs } from '../pipeline/time';
 import {
   DEFAULT_SPEECH_SEGMENTATION_POLICY,
@@ -212,7 +210,7 @@ export interface CommitSegmentOptions {
   meta?: Record<string, unknown>;
 }
 
-type SegmentBufferSource =
+export type SegmentBufferSource =
   | SegmentBufferRef
   | PipelineTextBufferIdSource
   | PipelineAudioBufferIdSource
@@ -1352,9 +1350,6 @@ export async function releaseSegmentLinkMap(
   await getNative().releaseSegmentLinkMap(linkMapId);
 }
 
-export { SegmentationErrorCode } from './engine-types';
-export type { SegmentationErrorCodeValue } from './engine-types';
-
 export type {
   SegmentationConfig,
   SegmentationEngineInfo,
@@ -1369,16 +1364,7 @@ export type {
   SpeechVadSegmentationPolicy,
 } from './engine-types';
 
-export {
-  isSpeechVadSegmentationPolicy,
-  resolveSpeechVadModelForPolicy,
-  speechVadPolicyToModelConfig,
-} from './resolveSpeechVadModelForPolicy';
 export type { VadConcreteModelType } from './resolveSpeechVadModelForPolicy';
-export {
-  isSpeechPyannoteSegmentationPolicy,
-  resolveSpeechPyannoteModelForPolicy,
-} from './resolveSpeechPyannoteModelForPolicy';
 
 export type { SegmentationMode } from './runtime-state';
 
@@ -1411,4 +1397,6 @@ export {
   segmentToJson,
 } from './segment-serialization';
 export { validateSegment, validateSegmentLink } from './segment-validation';
-export { SegmentLinkErrorCode } from './segment-link';
+
+export type { SegmentationErrorCode } from './engine-types';
+export type { SegmentLinkErrorCode } from './segment-link';

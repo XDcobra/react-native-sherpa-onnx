@@ -48,7 +48,8 @@ inline void AppendUniqueDetectionSource(std::vector<DetectionSource>& out, Detec
     if (std::find(out.begin(), out.end(), source) == out.end()) out.push_back(source);
 }
 
-/** Stable literals for JNI / NSDictionary / TypeScript (must match `DETECTION_SOURCES` in src/types/modelDetect.ts). */
+/** Stable literals for JNI / NSDictionary / TypeScript (see `DETECTION_SOURCES` in src/types/modelDetect.ts).
+ *  Detected model path fields are listed per category in src/detect/detectPathKeys.ts. */
 inline const char* DetectionSourceToLiteral(DetectionSource s) {
     switch (s) {
         case DetectionSource::kFileListing: return "fileListing";

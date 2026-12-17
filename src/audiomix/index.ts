@@ -237,4 +237,5 @@ export type {
   MixMuteRange,
   MixPlan,
 } from './types';
-export { AudioMixErrorCode } from './types';
+
+export type { AudioMixErrorCode } from './types';

@@ -11,10 +11,8 @@ import {
 } from '../engine/engineLifecycle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
-import {
-  getPipelineSegmentBufferInfo,
-  resolveOfflineSegmentBufferId,
-} from '../segmentbuffer';
+import { getPipelineSegmentBufferInfo } from '../segmentbuffer';
+import { resolveOfflineSegmentBufferId } from '../segmentbuffer/ids';
 import type { OfflineSegmentBufferInfo } from '../segmentbuffer/types';
 import type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
 import type {
@@ -31,7 +29,7 @@ import { DiarizationErrorCode } from './types';
 import { buildDiarizationInitBridgeOptions } from './diarizationNativeBridge';
 import { sdkError } from '../sdkError';
 import { diarizationSpansToUs } from './spans';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../providerBridge';
 import { assertCallbackOption } from '../utils/assertCallbackOption';
 import {
   withNativeOperation,
@@ -60,21 +58,11 @@ export type {
   NamedDiarizationSpan,
 } from './types';
 
-export {
-  DETECTION_SOURCES,
-  DIARIZATION_MODEL_TYPES,
-  DiarizationErrorCode,
-  isDetectionSource,
-} from './types';
+export { DIARIZATION_MODEL_TYPES } from './types';
 
 export type {
   DiarizationCustomConfig,
   DiarizationCustomPathKey,
-} from './customConfig';
-
-export {
-  assertDiarizationCustomConfig,
-  resolveDiarizationCustomConfigPaths,
 } from './customConfig';
 
 export { mapDiarizationToNames } from './mapDiarizationToNames';
@@ -406,7 +394,6 @@ export async function createDiarization(
 }
 
 export { createStreamingDiarization } from './streaming';
-export { STREAMING_DIARIZATION_MODEL_TYPES } from './streamingTypes';
 export type {
   StreamingDiarizationConcreteModelType,
   StreamingDiarizationModelType,
@@ -419,3 +406,5 @@ export type {
   DiarizationPipelineHandle,
   StreamingDiarizationEngine,
 } from './streamingTypes';
+
+export type { DiarizationErrorCode } from './types';

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
-  assertEnhancementCustomConfig,
   createEnhancement,
   detectEnhancementModel,
   type EnhancementConcreteModelType,
@@ -230,10 +229,6 @@ export function useEnhancementModelInit(
       const customConfig = {
         ...customInitForm.fileSources,
       };
-      assertEnhancementCustomConfig(
-        customConfig as unknown as Record<string, unknown>
-      );
-
       const engine = await createEnhancement(
         buildEnhancementCustomInitializeOptions(
           customInitForm.modelType,

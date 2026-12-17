@@ -41,6 +41,10 @@ jest.mock('../../audiobuffer', () => ({
     channelCount: 1,
   })),
   releasePipelineAudioBuffer: jest.fn(async () => undefined),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
@@ -53,14 +57,23 @@ jest.mock('../../segmentbuffer', () => ({
   createEmptyLiveSegmentBuffer: jest.fn(),
   appendLiveSegment: jest.fn(),
   finalizeLiveSegmentBuffer: jest.fn(),
-  populateOfflineSegmentBufferIfEmpty: jest.fn(),
   releasePipelineSegmentBuffer: jest.fn(),
+}));
+
+jest.mock('../../segmentbuffer/populateOfflineSegmentBuffer', () => ({
+  ...jest.requireActual('../../segmentbuffer/populateOfflineSegmentBuffer'),
+  populateOfflineSegmentBufferIfEmpty: jest.fn(),
+}));
+
+jest.mock('../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../segmentbuffer/ids'),
   resolveOfflineSegmentBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import * as audiobuffer from '../../audiobuffer';
 import * as segmentbuffer from '../../segmentbuffer';
+import { populateOfflineSegmentBufferIfEmpty } from '../../segmentbuffer/populateOfflineSegmentBuffer';
 import { createSpeakerIdentification } from '../index';
 
 describe('createSpeakerIdentification', () => {
@@ -89,7 +102,6 @@ describe('createSpeakerIdentification', () => {
     createEmptyLiveSegmentBuffer: jest.Mock;
     appendLiveSegment: jest.Mock;
     finalizeLiveSegmentBuffer: jest.Mock;
-    populateOfflineSegmentBufferIfEmpty: jest.Mock;
     releasePipelineSegmentBuffer: jest.Mock;
     resolveOfflineSegmentBufferId: jest.Mock;
   };
@@ -153,7 +165,9 @@ describe('createSpeakerIdentification', () => {
       segmentIndex: 0,
     });
     segs.finalizeLiveSegmentBuffer.mockResolvedValue(undefined);
-    segs.populateOfflineSegmentBufferIfEmpty.mockResolvedValue(undefined);
+    (populateOfflineSegmentBufferIfEmpty as jest.Mock).mockResolvedValue(
+      undefined
+    );
     segs.releasePipelineSegmentBuffer.mockResolvedValue(undefined);
   });
 
@@ -715,10 +729,9 @@ describe('createSpeakerIdentification', () => {
       })
     );
     expect(segs.finalizeLiveSegmentBuffer).toHaveBeenCalledWith(STAGING_LIVE);
-    expect(segs.populateOfflineSegmentBufferIfEmpty).toHaveBeenCalledWith(
-      SEGS_OUT,
-      STAGING_LIVE
-    );
+    expect(
+      populateOfflineSegmentBufferIfEmpty as jest.Mock
+    ).toHaveBeenCalledWith(SEGS_OUT, STAGING_LIVE);
     expect(segs.releasePipelineSegmentBuffer).toHaveBeenCalledWith(
       STAGING_LIVE
     );
@@ -1609,7 +1622,9 @@ describe('createSpeakerIdentification', () => {
       expect(onProgress).toHaveBeenCalledTimes(1);
       expect(onLabeled).toHaveBeenCalledTimes(1);
       expect(segs.finalizeLiveSegmentBuffer).not.toHaveBeenCalled();
-      expect(segs.populateOfflineSegmentBufferIfEmpty).not.toHaveBeenCalled();
+      expect(
+        populateOfflineSegmentBufferIfEmpty as jest.Mock
+      ).not.toHaveBeenCalled();
       expect(segs.releasePipelineSegmentBuffer).toHaveBeenCalledWith(
         STAGING_LIVE
       );

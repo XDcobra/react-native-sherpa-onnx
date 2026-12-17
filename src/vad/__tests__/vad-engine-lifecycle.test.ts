@@ -38,7 +38,8 @@ jest.mock('../vadNativeBridge', () => ({
   buildVadInitBridgeOptions: jest.fn().mockResolvedValue({}),
 }));
 
-jest.mock('../../audiobuffer', () => ({
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: (source: unknown) => String(source),
 }));
 
@@ -46,7 +47,8 @@ jest.mock('../../audiobuffer/offlineRunId', () => ({
   resolveOfflineRunAudioBufferId: (source: unknown) => String(source),
 }));
 
-jest.mock('../../segmentbuffer', () => ({
+jest.mock('../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../segmentbuffer/ids'),
   resolvePipelineSegmentBufferId: (source: unknown) => String(source),
 }));
 

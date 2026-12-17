@@ -21,25 +21,10 @@ describe('alignment public surface snapshot', () => {
 
     expect(keys).toMatchInlineSnapshot(`
       [
-        "ALIGNMENT_MODEL_TYPES",
-        "AlignmentErrorCode",
-        "OrchestrationErrorCode",
-        "applyVocabRomanizerToProfile",
-        "assertAlignmentCustomConfig",
         "createAlignment",
         "detectAlignmentModel",
-        "getRomanizer",
-        "hasAlignableAlignmentLetters",
-        "identityRomanizer",
-        "inferRomanizerFromVocabTokens",
         "isOrchestrationCancelledError",
-        "latinDiacriticRomanizer",
-        "prepareAlignmentTranscript",
-        "resolveAlignmentCustomConfigPaths",
         "resolveAlignmentOnnxPath",
-        "resolveAlignmentPackProfile",
-        "tokensFromVocabJson",
-        "uromanRomanizer",
       ]
     `);
   });

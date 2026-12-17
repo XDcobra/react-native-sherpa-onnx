@@ -344,9 +344,15 @@ const textOut = await createEmptyLiveTextBuffer({
 
 Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateResult`): [punctuation-offline.md](punctuation-offline.md#types).
 
+### Additional exported types
+
+- `StreamingPunctuationCustomPathKey` — File field names for explicit streaming punctuation initialization.
+
 ---
 
 ## Error codes
+
+- Import `PunctuationErrorCode` as a type from `react-native-sherpa-onnx/punctuation` for the corresponding code strings.
 
 | Code | Typical reason |
 | --- | --- |

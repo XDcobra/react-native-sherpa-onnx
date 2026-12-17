@@ -41,12 +41,20 @@ jest.mock('../../textbuffer', () => ({
   getPipelineTextBufferInfo: jest.fn(),
   getOfflineTextBufferTextSlice: jest.fn(),
   releasePipelineTextBuffer: jest.fn(),
+}));
+
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolvePipelineTextBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
 jest.mock('../../audiobuffer', () => ({
-  resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
   getPipelineAudioBufferInfo: jest.fn(),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
+  resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
 jest.mock('../../audiobuffer/offlineRunId', () => ({

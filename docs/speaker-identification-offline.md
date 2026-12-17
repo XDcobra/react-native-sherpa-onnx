@@ -316,7 +316,7 @@ const run = sid.labelOfflineSegments(audio, vadSegs, labeledOut, {
 
 ### Cancel (one embedding)
 
-`sid.identify(audio, { signal })` and the standalone `createSpeakerEmbeddingEngine(...).extractFromOfflineAudio(audio, range, { signal })` stop inside one embedding. On abort the call rejects with `name: 'AbortError'` and `code: 'SPEAKER_EMBEDDING_CANCELLED'` (`SpeakerEmbeddingErrorCode.CANCELLED`). A signal that is already aborted rejects at once; no result follows the rejection.
+`sid.identify(audio, { signal })` and the standalone `createSpeakerEmbeddingEngine(...).extractFromOfflineAudio(audio, range, { signal })` stop inside one embedding. On abort the call rejects with `name: 'AbortError'` and `code: 'SPEAKER_EMBEDDING_CANCELLED'`. A signal that is already aborted rejects at once; no result follows the rejection.
 
 A cancel takes effect while the call waits for the model (which diarization and other calls on the same model share), while the audio is prepared, and right after the model run. The model run itself cannot be interrupted: a cancel during it rejects when the run ends, and its embedding is dropped. A longer span runs longer, so cut long audio into spans (`labelOfflineSegments`, or `extractFromOfflineAudio` with a `range`) to keep the wait after a cancel short.
 
@@ -470,7 +470,6 @@ Live overload uses `onLabeled` only (no offline `onProgress`) — see [speaker-i
 | `ImportEnrollmentsResult` | `{ imported: number; skipped: number }` |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
-| `SpeakerEmbeddingErrorCode` | Error code object from the native speaker-embedding layer |
 
 Live-only types (`SpeakerIdentificationLiveLabelOptions`, `SpeakerIdentificationLiveLabeledSegmentEvent`, `SpeakerIdentificationPipelineHandle`): [speaker-identification-live.md](speaker-identification-live.md#types).
 
@@ -483,7 +482,16 @@ Live-only types (`SpeakerIdentificationLiveLabelOptions`, `SpeakerIdentification
 
 See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.md](segmentbuffer-offline.md).
 
+### Additional exported types
+
+- `SpeakerIdentificationIdentifyOptions` — Options for an offline speaker identification operation.
+- `SpeakerEmbeddingCustomConfig`, `SpeakerEmbeddingCustomPathKey` — Explicit embedding-model file layout and the available file field names. Both types are also exported from `react-native-sherpa-onnx/speaker-embedding`.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
+
 ## Error codes
+
+- Import `SpeakerEmbeddingErrorCode` as a type from `react-native-sherpa-onnx/speaker-embedding` for the corresponding code strings.
+- Import `SpeakerIdentificationErrorCode` as a type from `react-native-sherpa-onnx/speaker-identification` for the corresponding code strings. It includes errors from the underlying embedding engine.
 
 | Error code | Explanation |
 | --- | --- |

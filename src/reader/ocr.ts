@@ -14,8 +14,8 @@ import {
   createEmptyOfflineTextBuffer,
   getPipelineTextBufferInfo,
   releasePipelineTextBuffer,
-  resolveOfflineTextBufferId,
 } from '../textbuffer';
+import { resolveOfflineTextBufferId } from '../textbuffer/ids';
 import type { OfflineTextBufferIdSource } from '../textbuffer/types';
 import { callNative, parseReaderDocument } from './api';
 import type { ReaderDocument, ReaderLocator } from './types';

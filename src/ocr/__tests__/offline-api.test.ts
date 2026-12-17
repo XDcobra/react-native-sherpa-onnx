@@ -38,25 +38,23 @@ jest.mock('../../detect/resolveModelInput', () =>
   )
 );
 
-jest.mock('../../imagebuffer', () => ({
+jest.mock('../../imagebuffer/ids', () => ({
+  ...jest.requireActual('../../imagebuffer/ids'),
   resolveOfflineImageBufferId: jest.fn(
     () => 'img_off_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
   ),
 }));
 
-jest.mock('../../textbuffer', () => ({
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolveOfflineTextBufferId: jest.fn(
     () => 'txt_off_bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
   ),
 }));
 
 import { TurboModuleRegistry } from 'react-native';
-import {
-  createOcr,
-  detectOcrModel,
-  isOcrModelType,
-  OCR_MODEL_TYPES,
-} from '../index';
+import { createOcr, detectOcrModel } from '../index';
+import { isOcrModelType, OCR_MODEL_TYPES } from '../types';
 import type { OcrInitializeOptions } from '../types';
 
 const mockNative = (

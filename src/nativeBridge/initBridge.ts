@@ -1,6 +1,7 @@
 import type { FileSource } from '../fileio/types';
 import { resolveFileSource } from '../detect/resolveModelInput';
-import { encodeProviderRequest, type ProviderRequest } from '../provider';
+import { type ProviderRequest } from '../provider';
+import { encodeProviderRequest } from '../providerBridge';
 import { assertInitBridgeShape, type InitShape } from './initShapes';
 
 /** The scalar options every engine init carries. */

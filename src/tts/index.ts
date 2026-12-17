@@ -40,14 +40,12 @@ import {
   getPipelineAudioBufferInfo,
   liveAudioNotifyToSpeechSegment,
   releasePipelineAudioBuffer,
-  resolvePipelineAudioBufferId,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
-import {
-  getPipelineTextBufferInfo,
-  resolvePipelineTextBufferId,
-} from '../textbuffer';
+import { getPipelineTextBufferInfo } from '../textbuffer';
+import { resolvePipelineTextBufferId } from '../textbuffer/ids';
 import { addSegmentLink, createSegmentLinkMap } from '../segment';
 import { validateSegmentationConfig } from '../segment/validation';
 import type {
@@ -81,7 +79,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 import { isLiveAudioSource, isLiveTextSource } from '../livePipeline/sources';
 import { DEFAULT_SHORT_TEXT_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 import { TTS_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
@@ -755,9 +753,6 @@ export type {
 } from './types';
 export { TTS_MODEL_TYPES, isTtsModelType } from './types';
 export {
-  assertTtsCustomConfig,
-  resolveTtsCustomConfigPaths,
-  TtsErrorCode,
   type TtsCustomConfig,
   type TtsCustomConfigByModelType,
   type TtsCustomPathKey,
@@ -766,25 +761,10 @@ export {
   type TtsVitsCustomConfig,
 } from './customConfig';
 export {
-  resolveLexiconPath,
-  resolveTtsLanguagePolicy,
-  runtimeLangDoesNotReplaceLexiconFile,
-  resolveTtsLanguageMechanisms,
-  supportsLexiconLanguageId,
-  supportsSynthesisLang,
-  synthesisLangIgnoredByUpstream,
-  type TtsLanguageMechanism,
-  type TtsLanguagePolicy,
-} from './languagePolicy';
-export {
   supportsNumSteps,
   requiresVoiceCloneForNumSteps,
-  assertNumStepsOptions,
-  type TtsNumStepsOptions,
 } from './numStepsPolicy';
 export {
-  DETECTION_SOURCES,
-  isDetectionSource,
   type DetectionSource,
   type DetectedModelEntry,
   type ModelDetectResultBase,
@@ -792,8 +772,12 @@ export {
   type TtsLexiconLanguage,
   type AlignmentDetectModelResult,
 } from '../types/modelDetect';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
+
+export type { TtsErrorCode } from './customConfig';
+export {
+  getTtsLanguageSupport,
+  type TtsLanguageMechanism,
+  type TtsLanguageSupport,
+} from './languagePolicy';

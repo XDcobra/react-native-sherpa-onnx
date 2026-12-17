@@ -245,6 +245,8 @@ Engine, detect, enrollment, and offline result types: [speaker-identification-of
 
 ## Error codes
 
+- Import `SpeakerIdentificationErrorCode` as a type from `react-native-sherpa-onnx/speaker-identification` for the corresponding code strings. It includes errors from the underlying embedding engine.
+
 | Code / token | Typical reason |
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. Also when `attachedSegmentationEngineId` or `segmentLiveBufferId` is missing. |

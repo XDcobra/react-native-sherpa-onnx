@@ -9,42 +9,18 @@ import { ModelCategory } from '../download/types';
 import { ALIGNMENT_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
 export { createAlignment } from './engine';
-export { ALIGNMENT_MODEL_TYPES } from './types';
 export type { AlignmentEngine, AlignmentEngineOptions } from './engine';
-export {
-  assertAlignmentCustomConfig,
-  resolveAlignmentCustomConfigPaths,
-  AlignmentErrorCode,
-} from './customConfig';
 export type {
   AlignmentCustomConfig,
   AlignmentCustomPathKey,
 } from './customConfig';
 export { resolveAlignmentOnnxPath } from './resolveAlignmentOnnxPath';
 export type { AlignmentResolvedModelPaths } from './resolveAlignmentOnnxPath';
-export {
-  resolveAlignmentPackProfile,
-  applyVocabRomanizerToProfile,
-  prepareAlignmentTranscript,
-  hasAlignableAlignmentLetters,
-} from './modelProfiles';
 export type {
   AlignmentModelProfile,
   AlignmentPackProfileId,
 } from './modelProfiles';
-export {
-  getRomanizer,
-  identityRomanizer,
-  latinDiacriticRomanizer,
-  uromanRomanizer,
-  inferRomanizerFromVocabTokens,
-  tokensFromVocabJson,
-} from './romanization';
-export type {
-  Romanizer,
-  RomanizerId,
-  VocabRomanizerInference,
-} from './romanization';
+export type { RomanizerId } from './romanization';
 
 export type {
   AlignTextToAudioFn,
@@ -73,10 +49,7 @@ export type {
   OrchestrationProgress,
 } from './types';
 export type { AlignmentDetectModelResult } from '../types/modelDetect';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 
 /**
@@ -107,3 +80,5 @@ export async function detectAlignmentModel(
     { isStreaming: false }
   );
 }
+
+export type { AlignmentErrorCode } from './types';

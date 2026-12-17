@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
-  assertStreamingSttCustomConfig,
-  assertSttCustomConfig,
   createStt,
   createStreamingStt,
   detectSttModel,
@@ -269,10 +267,6 @@ export function useSttStreamingModelInit(
       const customConfig = {
         ...customInitForm.fileSources,
       } as StreamingSttCustomConfig;
-      assertStreamingSttCustomConfig(
-        customConfig as unknown as Record<string, unknown>
-      );
-
       const engine = await createStreamingStt({
         initMode: 'custom',
         modelType: customInitForm.modelType,
@@ -374,8 +368,6 @@ export function useSttStreamingModelInit(
       const customConfig = {
         ...offlineCustomInitForm.fileSources,
       } as SttCustomConfig;
-      assertSttCustomConfig(customConfig as unknown as Record<string, unknown>);
-
       const engine = await createStt({
         initMode: 'custom',
         modelType: offlineCustomInitForm.modelType,

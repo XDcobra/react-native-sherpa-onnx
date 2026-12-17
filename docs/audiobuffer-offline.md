@@ -614,18 +614,29 @@ import type {
   AudioRangeMapping, // { sourceStartUs, sourceEndUs, outputStartUs, outputEndUs }
   AudioDecodeOptions, // decode options for createOfflineAudioBufferFromFile
   DecodeProgressEvent, // progress payload during decode
-  PipelineAudioErrorCodeValue, // string union of audio error codes
+  PipelineAudioErrorCode, // string union of audio error codes
 } from 'react-native-sherpa-onnx/audiobuffer';
 
 import {
-  PipelineAudioErrorCode, // runtime constants for error-code checks
   isJsiAvailable, // check whether JSI path is available
 } from 'react-native-sherpa-onnx/audiobuffer';
 ```
 
+### Additional exported types
+
+- `PipelineBufferHandle` — Handle of an offline or live audio buffer.
+- `OfflineTransferFromLiveMode` — Transfer mode that uses full audio when the live buffer is spooled.
+- `OfflineFromSamplesOptions` — Options for creating an offline audio buffer from samples.
+
 ---
 
 ## Error codes
+
+- Import `AudioSaveErrorCode` as a type from `react-native-sherpa-onnx/audio` for the corresponding code strings.
+- Import `DecodeErrorCode` as a type from `react-native-sherpa-onnx/audiobuffer` for the corresponding code strings.
+- Import `EncodeErrorCode` as a type from `react-native-sherpa-onnx/audio` for the corresponding code strings.
+- Import `PipelineAudioErrorCode` as a type from `react-native-sherpa-onnx/audiobuffer` for the corresponding code strings.
+- Import `ProbeErrorCode` as a type from `react-native-sherpa-onnx/audio` for the corresponding code strings.
 
 Asynchronous functions reject with an `Error` that has a `code` string property. Synchronous functions (the JSI sample transport such as `getOfflineAudioBufferSamplesSlice`, `copyOfflineAudioBufferSamplesInto`, `appendSamplesToLiveAudioBuffer`) throw an `Error` with the same `code` property and a message of the form `CODE: message`, so `error.code` works the same on both paths.
 
@@ -718,4 +729,3 @@ await releasePipelineAudioBuffer(snapshot);
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

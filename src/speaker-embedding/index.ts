@@ -15,26 +15,13 @@ export type {
   SpeakerEmbeddingConcreteModelType,
   SpeakerEmbeddingModelType,
   SpeakerEmbeddingDetectModelResult,
-  SpeakerEmbeddingEngine,
-  SpeakerEmbeddingExtractOptions,
-  SpeakerEmbeddingExtractRange,
   SpeakerEmbeddingInitializeOptions,
-  SpeakerEmbeddingManager,
 } from './types';
-export {
-  DETECTION_SOURCES,
-  isDetectionSource,
-  SPEAKER_EMBEDDING_MODEL_TYPES,
-} from './types';
+export { SPEAKER_EMBEDDING_MODEL_TYPES } from './types';
 
 export type {
   SpeakerEmbeddingCustomConfig,
   SpeakerEmbeddingCustomPathKey,
-} from './customConfig';
-export {
-  SpeakerEmbeddingErrorCode,
-  assertSpeakerEmbeddingCustomConfig,
-  resolveSpeakerEmbeddingCustomConfigPaths,
 } from './customConfig';
 
 /**
@@ -71,3 +58,5 @@ export async function detectSpeakerEmbeddingModel(
     SPEAKER_EMBEDDING_DETECT_PATH_KEYS
   );
 }
+
+export type { SpeakerEmbeddingErrorCode } from './customConfig';
