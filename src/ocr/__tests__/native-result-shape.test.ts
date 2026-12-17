@@ -1,4 +1,7 @@
-import { expectDetectShape } from '../../../test/jest/nativeResultShape';
+import {
+  expectDetectShape,
+  expectNativeShape,
+} from '../../../test/jest/nativeResultShape';
 
 it('keeps the ocr detect fields on a hit and a miss', () => {
   expectDetectShape(
@@ -23,4 +26,17 @@ it('keeps the ocr detect fields on a hit and a miss', () => {
       errorCode: 'OCR_DETECT_FAILED',
     }
   );
+});
+
+it('keeps the OCR initialization capabilities and provider metadata', () => {
+  expectNativeShape('ocr_init', {
+    instanceId: 'ocr-1',
+    modelType: 'ppocr',
+    tasks: [],
+    granularities: ['line'],
+    supportsCrop: true,
+    producesElements: false,
+    executionProvider: 'cpu',
+    providerAttempts: [{ provider: 'cpu', outcome: 'created', durationMs: 3 }],
+  });
 });

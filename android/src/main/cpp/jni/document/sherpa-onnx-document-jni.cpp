@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "document/DocStructureJsValue.h"
+#include "document/DocumentResultJsValue.h"
 
 #include "DocImagePopulate.h"
 #include "DocTextPopulate.h"
@@ -22,19 +22,6 @@ Value Status(bool ok, const std::string& code = {}, const std::string& message =
   out.Set("ok", Value::Bool(ok));
   if (!code.empty()) out.Set("errorCode", Value::String(code));
   if (!message.empty()) out.Set("errorMessage", Value::String(message));
-  return out;
-}
-
-Value SectionList(const std::vector<sherpa_onnx::document::DocSection>& sections) {
-  auto out = Value::MakeArray();
-  out.Reserve(sections.size());
-  for (const auto& s : sections) {
-    auto item = Value::MakeMap();
-    item.Set("sectionIndex", Value::Int(s.section_index));
-    if (!s.href.empty()) item.Set("href", Value::String(s.href));
-    item.Set("kind", Value::String(s.kind));
-    out.Push(std::move(item));
-  }
   return out;
 }
 
@@ -79,13 +66,8 @@ Java_com_sherpaonnx_document_DocumentNative_nativeExtractTextInto(
       return Status(false, "DOCUMENT_INVALID_ARGUMENT",
                     error.empty() ? "Failed to populate text buffer" : error);
     }
-    auto out = Status(true);
-    out.Set("format", Value::String(result.format));
-    out.Set("sectionCount", Value::Int(result.sections.size()));
-    out.Set("spatialSpanCount", Value::Int(result.spans.size()));
-    out.Set("sections", SectionList(result.sections));
-    out.Set("imageOnlySections", SectionList(result.image_only_sections));
-    if (result.structure) out.Set("structure", sherpaonnx::BuildStructureSummary(*result.structure));
+    auto out = sherpa_onnx::document::BuildDocumentTextJsValue(result);
+    out.Set("ok", Value::Bool(true));
     return out;
   });
 }
@@ -129,14 +111,12 @@ Java_com_sherpaonnx_document_DocumentNative_nativeExtractImages(
     }
     // The lazy buffer owns its duplicate of the archive fd until release.
     const auto created = sherpa_onnx::document::CreateImageBufferFromDocument(result, maxSide, hotFrames);
-    auto out = created.ok ? Status(true, result.error_code, result.error_message)
-                          : Status(false, created.errorCode.empty() ? "DOCUMENT_OPEN_FAILED" : created.errorCode,
-                                   created.errorMessage);
-    out.Set("format", Value::String(result.format));
-    if (created.ok) {
-      out.Set("bufferId", Value::String(created.bufferId));
-      out.Set("frameCount", Value::Int(created.info.frameCount));
+    if (!created.ok) {
+      return Status(false, created.errorCode.empty() ? "DOCUMENT_OPEN_FAILED" : created.errorCode,
+                    created.errorMessage);
     }
+    auto out = sherpa_onnx::document::BuildDocumentImagesJsValue(result.format, created.info);
+    out.Set("ok", Value::Bool(true));
     return out;
   });
 }

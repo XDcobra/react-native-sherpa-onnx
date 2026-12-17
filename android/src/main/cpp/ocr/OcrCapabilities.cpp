@@ -64,18 +64,6 @@ OcrValidateResult Fail(const char* code, const std::string& msg) {
 
 }  // namespace
 
-const char* GranularityName(OcrGranularity granularity) {
-  switch (granularity) {
-    case OcrGranularity::kWord:
-      return "word";
-    case OcrGranularity::kBlock:
-      return "block";
-    case OcrGranularity::kLine:
-    default:
-      return "line";
-  }
-}
-
 OcrFamilyCapabilities CapabilitiesForFamily(const std::string& family) {
   OcrFamilyCapabilities caps;
   caps.family = family;

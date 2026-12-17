@@ -419,7 +419,7 @@ Decodes the audio track into an [offline AudioBuffer](audiobuffer-offline.md) fo
 
 | Field | Meaning |
 | --- | --- |
-| `audio` | Offline AudioBuffer ref. Release with `releasePipelineAudioBuffer`. |
+| `audio` | Offline AudioBuffer ref. Its `info.storageKind` is `ram` or `mmap` on both platforms. Release with `releasePipelineAudioBuffer`. |
 | `mediaStartUs` | Video-timeline time of PCM sample 0 (µs), see below. Add it to times of the audio to place them on the video. |
 | `sourceCodec` / `sourceSampleRate` / `sourceChannels` | The container track before resampling. |
 
@@ -506,7 +506,7 @@ Rejects with `VIDEO_FRAME_OUT_OF_RANGE` (a time outside the clip / composition),
 | `colorOverride`, `lut` | — | The [colour looks](#colour-hdr-log-and-luts). |
 | `decodePolicy` | `preferHardware` | Decoder policy, as for `exportVideo`. |
 
-**Returns** (`RenderVideoThumbnailsResult`): `image` (the `OfflineImageBufferRef`), `width` / `height`, `frames[i]` (`{ timeUs, outPtsUs, sourceFrameIndex, sourcePtsUs }`: the output frame's time and the source frame it shows; `sourceFrameIndex` -1 for a blank), `renderer`, `decodePath` and `renderMs` (the batch's wall time).
+**Returns** (`RenderVideoThumbnailsResult`): `image` (the `OfflineImageBufferRef`), `width` / `height`, `frames[i]` (`{ timeUs, outPtsUs, sourceFrameIndex, sourcePtsUs }`: the output frame's time and the source frame it shows; `sourceFrameIndex` -1 for a blank), `renderer`, `decodePath` and `renderMs` (the batch's wall time in milliseconds, including fractional milliseconds when measured).
 
 #### `exportVideo(video, output, format, options?)`
 

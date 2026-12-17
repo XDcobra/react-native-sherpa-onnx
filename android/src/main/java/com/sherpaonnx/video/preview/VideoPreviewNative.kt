@@ -7,7 +7,7 @@ internal object VideoPreviewNative {
     System.loadLibrary("sherpaonnx")
   }
 
-  external fun nativeCreate(bufferId: String, optionsJson: String): HashMap<String, Any>?
+  external fun nativeCreatePlayer(bufferId: String, optionsJson: String): HashMap<String, Any>?
 
   external fun nativeCommand(playerId: String, command: String, arg: String): HashMap<String, Any>?
 

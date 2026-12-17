@@ -8,7 +8,8 @@
 
 #include "PaFileIdentity.h"
 #include "SoCancel.h"
-#include "ImageFrameEncoder.h"
+#include "ImageResultJsValue.h"
+#include "SoValueObjC.h"
 #include "ImageRegistry.h"
 #include "ImageRegistryInit.h"
 #include "SoObjC.h"
@@ -44,65 +45,7 @@ bool IsCancelled(const std::shared_ptr<sherpaonnx::cancel::ScopedCancel> &scope)
 }
 
 NSDictionary *InfoDict(const sherpa_onnx::image::ImageBufferInfo &info) {
-  NSMutableDictionary *dict = [@{
-    @"bufferId" : [NSString stringWithUTF8String:info.bufferId.c_str()],
-    @"kind" : [NSString
-        stringWithUTF8String:sherpa_onnx::image::BufferKindName(info.kind)],
-    @"state" : [NSString
-        stringWithUTF8String:sherpa_onnx::image::BufferStateName(info.state)],
-    @"frameCount" : @(info.frameCount),
-    @"totalBytes" : @(info.totalBytes),
-    @"storageKind" :
-        [NSString stringWithUTF8String:sherpa_onnx::image::StorageKindName(info.storageKind)],
-  } mutableCopy];
-  if (info.kind == sherpa_onnx::image::ImageBufferKind::Live) {
-    dict[@"totalFramesWritten"] = @(info.totalFramesWritten);
-    dict[@"ringEvictedFrames"] = @(info.ringEvictedFrames);
-    dict[@"hasActiveSpool"] = @(info.hasActiveSpool);
-  }
-  return dict;
-}
-
-NSDictionary *FrameInfoDict(const sherpa_onnx::image::ImageFrameInfo &info) {
-  NSMutableDictionary *dict = [@{
-    @"index" : @(info.index),
-    @"width" : @(info.width),
-    @"height" : @(info.height),
-    @"byteSize" : @(info.byteSize),
-    @"storageKind" :
-        [NSString stringWithUTF8String:sherpa_onnx::image::StorageKindName(info.storageKind)],
-  } mutableCopy];
-  if (info.expectedWidth > 0 && info.expectedHeight > 0) {
-    dict[@"expectedWidth"] = @(info.expectedWidth);
-    dict[@"expectedHeight"] = @(info.expectedHeight);
-  }
-  if (info.pageNumber > 0) {
-    dict[@"pageNumber"] = @(info.pageNumber);
-  }
-  if (info.dpi > 0) {
-    dict[@"dpi"] = @(info.dpi);
-  }
-  if (info.sectionIndex >= 0) {
-    dict[@"sectionIndex"] = @(info.sectionIndex);
-  }
-  if (!info.href.empty()) {
-    dict[@"href"] = [NSString stringWithUTF8String:info.href.c_str()] ?: @"";
-  }
-  if (!info.sourceVideoBufferId.empty()) {
-    dict[@"sourceVideoBufferId"] =
-        [NSString stringWithUTF8String:info.sourceVideoBufferId.c_str()] ?: @"";
-    dict[@"sourcePtsUs"] = @(info.sourcePtsUs);
-    dict[@"sourceFrameIndex"] = @(info.sourceFrameIndex);
-  }
-  if (!info.decoderProvider.empty()) {
-    dict[@"decoderProvider"] =
-        [NSString stringWithUTF8String:info.decoderProvider.c_str()] ?: @"";
-    dict[@"decoderTier"] =
-        [NSString stringWithUTF8String:info.decoderTier.c_str()] ?: @"";
-    dict[@"decoderOrigin"] =
-        [NSString stringWithUTF8String:info.decoderOrigin.c_str()] ?: @"";
-  }
-  return dict;
+  return SoValueToNSDictionary(sherpa_onnx::image::BuildImageBufferInfoJsValue(info));
 }
 
 void EmitProgress(SherpaOnnx *bridge, NSString *operationId, int done, int total,
@@ -269,14 +212,10 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
     return;
   }
   const char *name = sherpa_onnx::image::DecodeFormatName(probe.format);
-  NSMutableDictionary *dict = [NSMutableDictionary dictionary];
-  dict[@"inputFormatName"] = @(name);
-  dict[@"codecName"] = @(name);
-  dict[@"codedWidth"] = @(probe.codedWidth);
-  dict[@"codedHeight"] = @(probe.codedHeight);
   NSLog(@"[SherpaOnnx:image] probeContainer %s %dx%d", name, probe.codedWidth,
         probe.codedHeight);
-  resolve(dict);
+  resolve(SoValueToNSDictionary(sherpa_onnx::image::BuildImageProbeJsValue(
+      probe.format, probe.codedWidth, probe.codedHeight)));
 }
 
 - (void)createEmptyOfflineImageBuffer:(RCTPromiseResolveBlock)resolve
@@ -491,7 +430,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
     reject(@"IMAGE_BUFFER_NOT_FOUND", @"Frame not found", nil);
     return;
   }
-  resolve(FrameInfoDict(info));
+  resolve(SoValueToNSDictionary(sherpa_onnx::image::BuildImageFrameInfoJsValue(info)));
 }
 
 - (void)ensureOfflineImageBufferFrame:(NSString *)bufferId
@@ -513,7 +452,7 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
       reject(code, msg, nil);
       return;
     }
-    resolve(FrameInfoDict(ensured.info));
+    resolve(SoValueToNSDictionary(sherpa_onnx::image::BuildImageFrameInfoJsValue(ensured.info)));
     } @catch (NSException *exception) {
       reject(@"IMAGE_INTERNAL_ERROR", exception.reason ?: @"Native operation failed", nil);
     } @catch (...) {
@@ -607,21 +546,8 @@ static bool ProbeHeicHeader(NSData *data, int *width, int *height) {
 
     NSString *resultPath = wh.resultPath.length > 0 ? wh.resultPath : wh.filePath;
     [wh cleanup];
-    NSMutableDictionary *out = [@{
-      @"outputKind" : @"fs",
-      @"outputPath" : resultPath ?: wh.filePath,
-    } mutableCopy];
-    if (!result.codecProvider.empty()) {
-      out[@"codecProvider"] =
-          [NSString stringWithUTF8String:result.codecProvider.c_str()];
-    }
-    if (!result.codecTier.empty()) {
-      out[@"codecTier"] = [NSString stringWithUTF8String:result.codecTier.c_str()];
-    }
-    if (!result.codecOrigin.empty()) {
-      out[@"codecOrigin"] =
-          [NSString stringWithUTF8String:result.codecOrigin.c_str()];
-    }
+    NSDictionary *out = SoValueToNSDictionary(sherpa_onnx::image::BuildImageExportJsValue(
+        result, "fs", [(resultPath ?: wh.filePath) UTF8String] ?: ""));
     NSLog(@"[SherpaOnnx:image] exportFrame format=%@ provider=%@ tier=%@ origin=%@",
           formatStr, out[@"codecProvider"], out[@"codecTier"], out[@"codecOrigin"]);
     resolve(out);

@@ -4,11 +4,11 @@ import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.errors.NativeCodedException
 import com.sherpaonnx.errors.ProviderErrors
 import android.util.Log
-import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.sherpaonnx.bridge.JniWritables
+import com.sherpaonnx.bridge.initPayloadWithoutSuccess
 import com.sherpaonnx.bridge.typedOptionMap
 import com.sherpaonnx.livePipeline.rejectCoded
 import com.sherpaonnx.ocr.OcrNative
@@ -146,23 +146,9 @@ class SherpaOnnxOcrHelper(
       }
       val family = (result["modelType"] as? String).orEmpty()
       Log.i(TAG, "initialized instance=$instanceId type=$family")
-      val out = Arguments.createMap()
-      out.putString("instanceId", instanceId)
-      out.putString("modelType", family)
-      ProviderErrors.putExecutionProvider(out, result)
-      val tasks = Arguments.createArray()
-      (result["tasks"] as? List<*>)?.forEach { item ->
-        if (item is String) tasks.pushString(item)
-      }
-      out.putArray("tasks", tasks)
-      val granularities = Arguments.createArray()
-      (result["granularities"] as? List<*>)?.forEach { item ->
-        if (item is String) granularities.pushString(item)
-      }
-      out.putArray("granularities", granularities)
-      out.putBoolean("supportsCrop", (result["supportsCrop"] as? Boolean) ?: true)
-      out.putBoolean("producesElements", (result["producesElements"] as? Boolean) ?: false)
-      promise.resolve(out)
+      promise.resolve(
+        JniWritables.soValueMap(initPayloadWithoutSuccess(result), OcrErrorCodes.INIT_FAILED),
+      )
     } catch (e: NativeOutOfMemoryException) {
       promise.reject(OcrErrorCodes.OUT_OF_MEMORY, e.message ?: "Out of memory", e)
     } catch (e: OutOfMemoryError) {

@@ -11,7 +11,14 @@
 #include <vector>
 
 #include "common/DetectResultValue.h"
-#include "document/DocStructureJsValue.h"
+#include "document/DocumentResultJsValue.h"
+#include "ocr/OcrInitJsValue.h"
+#include "image/ImageResultJsValue.h"
+#include "pdf/PdfResultJsValue.h"
+#include "video/VideoResultJsValue.h"
+#include "video/preview/PreviewSeekJsValue.h"
+#include "segmentbuffer/SegEngineResultJsValue.h"
+#include "diarization/PyannoteResultJsValue.h"
 #include "alignment/AlignmentJsValue.h"
 #include "enhancement/EnhancementJsValue.h"
 #include "separation/SeparationJsValue.h"
@@ -374,10 +381,161 @@ inline Samples Structure() {
   return {{"document_structure", sherpaonnx::BuildStructureSummary(st)}};
 }
 
+inline Samples Ocr() {
+  using namespace sherpa_onnx::ocr;
+  OcrInitializeResult load;
+  load.providerAttempts.push_back({"cpu", "", "created", "", "", 3});
+  return {{"ocr_init", BuildOcrInitJsValue(
+                           "ocr-1", {"ppocr", {}, {OcrGranularity::kLine}, true, false}, load)}};
+}
+
+inline Samples Image() {
+  using namespace sherpa_onnx::image;
+  ImageBufferInfo info;
+  info.bufferId = "img";
+  info.frameCount = 1;
+  info.totalBytes = 4294967296LL;
+  ImageFrameInfo cold;
+  cold.index = 2;
+  cold.dpi = 150;
+  cold.pageNumber = 3;
+  cold.expectedWidth = 60;
+  cold.expectedHeight = 80;
+  ImageFrameInfo decoded;
+  decoded.index = 2;
+  decoded.width = 60;
+  decoded.height = 80;
+  decoded.byteSize = 14400;
+  decoded.sourceFrameIndex = 9;
+  decoded.sourcePtsUs = 4294967296LL;
+  decoded.sourceVideoBufferId = "vid";
+  decoded.decoderProvider = "decoder";
+  decoded.decoderTier = "software";
+  decoded.decoderOrigin = "builtin";
+  ExportResult encoded;
+  encoded.codecProvider = "encoder";
+  return {{"image_buffer_info", BuildImageBufferInfoJsValue(info)},
+          {"image_frame_cold", BuildImageFrameInfoJsValue(cold)},
+          {"image_frame_decoded", BuildImageFrameInfoJsValue(decoded)},
+          {"image_probe", BuildImageProbeJsValue(DecodeFormat::Png, 60, 80)},
+          {"image_export", BuildImageExportJsValue(encoded, "fs", "/image.png")}};
+}
+
+inline Samples Document() {
+  using namespace sherpa_onnx::document;
+  ExtractTextResult text;
+  text.format = "epub";
+  text.sections = {{0, "", "text"}, {1, "page2.xhtml", "image"}};
+  text.image_only_sections = {text.sections.back()};
+  text.spans.resize(1);
+  sherpa_onnx::image::ImageBufferInfo images;
+  images.bufferId = "img";
+  images.frameCount = 2;
+  return {{"document_text", BuildDocumentTextJsValue(text)},
+          {"document_images", BuildDocumentImagesJsValue(text.format, images)}};
+}
+
+inline Samples Pdf() {
+  using namespace sherpa_onnx::pdf;
+  PdfTextLayerResult text;
+  text.page_count = 3;
+  text.pages_with_text = 2;
+  text.text = "a\xF0\x9F\x98\x80";
+  text.spans.resize(1);
+  sherpa_onnx::image::ImageBufferInfo info;
+  info.bufferId = "pdf-pages";
+  info.frameCount = 2;
+  return {{"pdf_text", BuildPdfTextLayerJsValue(text)},
+          {"pdf_raster", BuildPdfRasterJsValue(info, 3)}};
+}
+
+inline Samples Segmentation() {
+  SegEngineInfoSnapshot info;
+  info.engineId = "eng";
+  info.attachedBufferId = "audio";
+  info.domain = "speech";
+  info.state = "active";
+  info.segmentBufferId = "seg";
+  info.policy.evaluator = "speech_pyannote_segmentation";
+  info.policy.windowShiftRatio = 0.125;
+  info.policy.modelPath = "/model.onnx";
+  return {{"seg_engine_info", BuildSegEngineInfoJsValue(info)},
+          {"seg_offline_empty_text", BuildSegOfflineJsValue(true, "text", "", 0, {})},
+          {"seg_offline_speech", BuildSegOfflineJsValue(false, "audio", "seg", 2, {})},
+          {"pyannote_spans", sherpaonnx::diarization::BuildPyannoteSpansJsValue({{0.25f, 0.5f}})}};
+}
+
+inline Samples Video() {
+  using namespace sherpa_onnx::video;
+  VideoBufferInfo info;
+  info.bufferId = "vid";
+  info.kind = VideoKind::Live;
+  info.state = VideoBufferState::Finished;
+  info.frameCount = 32;
+  info.liveEdgeUs = 4294967296LL;
+  info.totalFramesWritten = 40;
+  info.ringEvictedFrames = 8;
+  info.hasActiveSpool = true;
+  info.seekableRange = {100000, 4294967296LL};
+  info.audio.emplace();
+  info.audio->codecName = "aac";
+  info.audio->decodable = true;
+  info.audio->sampleRate = 48000;
+  info.audio->channels = 2;
+  info.audioRange = {250000, 1250000};
+  VideoFileProbe probe;
+  probe.inputFormatName = "mov";
+  probe.codecName = "h264";
+  probe.codedWidth = 1280;
+  probe.codedHeight = 720;
+  probe.displayWidth = 720;
+  probe.displayHeight = 1280;
+  probe.rotation = 90;
+  probe.durationUs = 4294967296LL;
+  probe.durationExact = true;
+  probe.audioCodecName = "aac";
+  AudioExtractResult audio;
+  audio.numSamples = 16000;
+  audio.sampleRate = 16000;
+  audio.mediaStartUs = 4294967296LL;
+  audio.sourceCodec = "aac";
+  audio.sourceSampleRate = 48000;
+  audio.sourceChannels = 2;
+  GpuThumbnails thumbs;
+  thumbs.imageBufferId = "img";
+  thumbs.width = 160;
+  thumbs.height = 90;
+  thumbs.outPtsUs = {4294967296LL};
+  thumbs.sourceFrames = {12};
+  thumbs.sourcePtsUs = {400000};
+  thumbs.renderer = "gpu";
+  thumbs.decodePath = "hardware";
+  thumbs.renderMs = 1.5;
+  return {{"video_info", BuildVideoBufferInfoJsValue(info)},
+          {"video_duration", BuildVideoDurationJsValue(probe)},
+          {"video_probe", BuildVideoProbeJsValue(probe, "{}")},
+          {"video_audio", BuildVideoAudioJsValue(audio, "audio", 1000000, "mmap")},
+          {"video_export", BuildVideoExportJsValue("fs", "/clip.mp4", "{}")},
+          {"video_thumbnails", BuildVideoThumbnailsJsValue(thumbs)},
+          {"video_size", BuildVideoSizeJsValue(160, 90)},
+          {"video_audio_tap", BuildVideoAudioTapJsValue(4294967296LL)},
+          {"video_image", BuildVideoImageJsValue({Status::Ok(), "img", 3})},
+          {"video_still", BuildVideoStillJsValue("img")}};
+}
+
+inline Samples Preview() {
+  using sherpa_onnx::video::Status;
+  using sherpa_onnx::video::preview::BuildPreviewSeekJsValue;
+  return {{"preview_seek_clamped", BuildPreviewSeekJsValue(
+                                       {Status::Ok(), "clamped", 4294967800LL, 4294967300LL})},
+          {"preview_seek_superseded", BuildPreviewSeekJsValue(
+                                          {Status::Ok(), "superseded", -1, 5})}};
+}
+
 inline Samples All() {
   Samples samples;
   for (auto make : {Slid, AudioTagging, Vad, Kws, Punctuation, SpeakerEmbedding, Diarization, Detect, Init,
-                    Stt, Tts, Alignment, Structure}) {
+                    Stt, Tts, Alignment, Structure, Ocr, Image, Document, Pdf, Segmentation, Video, Preview}) {
     for (auto& sample : make()) samples.push_back(std::move(sample));
   }
   return samples;

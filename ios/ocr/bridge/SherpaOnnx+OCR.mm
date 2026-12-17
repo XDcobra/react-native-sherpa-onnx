@@ -7,7 +7,7 @@
 #include <utility>
 
 #include "ImageRegistry.h"
-#include "OcrCapabilities.h"
+#include "OcrInitJsValue.h"
 #include "OcrDetect.h"
 #include "OcrEngine.h"
 #include "OcrRunTracker.h"
@@ -155,26 +155,8 @@ using OcrLease = sherpaonnx::SoEngineLease<sherpa_onnx::ocr::OcrEngine>;
       SherpaRejectInitFailure(reject, sherpaonnx::kOcrCodes.codeFor(error.kind), error.message, load.providerReport);
       return;
     }
-    NSString *family = [NSString stringWithUTF8String:config.modelType.c_str()] ?: @"";
-    auto caps = CapabilitiesForFamily(config.modelType);
-    NSMutableArray *tasks = [NSMutableArray array];
-    for (const auto &task : caps.tasks) {
-      [tasks addObject:[NSString stringWithUTF8String:task.c_str()]];
-    }
-    NSMutableArray *granularities = [NSMutableArray array];
-    for (const auto g : caps.granularities) {
-      [granularities addObject:[NSString stringWithUTF8String:GranularityName(g)]];
-    }
-    resolve(@{
-      @"instanceId" : instanceId ?: @"",
-      @"modelType" : family,
-      @"tasks" : tasks,
-      @"granularities" : granularities,
-      @"supportsCrop" : @(caps.supports_crop),
-      @"producesElements" : @(caps.produces_elements),
-      @"executionProvider" : SherpaExecutionProviderString(load.executionProvider),
-      @"providerAttempts" : SherpaProviderAttempts(load.providerReport),
-    });
+    resolve(SoValueToNSDictionary(sherpa_onnx::ocr::BuildOcrInitJsValue(
+        iid, CapabilitiesForFamily(config.modelType), load)));
   } @catch (NSException *ex) {
     SherpaRejectInitFailure(reject, sherpaonnx::kOcrCodes.codeFor(sherpaonnx::SoInitErrorKind::kLoad),
                             [ex.reason UTF8String] ?: "OCR load failed", "");

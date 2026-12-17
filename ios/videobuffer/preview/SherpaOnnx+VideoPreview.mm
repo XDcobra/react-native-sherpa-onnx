@@ -1,3 +1,5 @@
+#include "SoValueObjC.h"
+#include "preview/PreviewSeekJsValue.h"
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 
@@ -41,15 +43,6 @@ std::string OptionsJson(NSDictionary *options) {
   return std::string(static_cast<const char *>(data.bytes), data.length);
 }
 
-// µs, as the events, the status and Android.
-NSDictionary *SeekOutcomeDict(const PreviewSeekOutcome &o) {
-  return @{
-    @"status" : @(o.result),
-    @"requestedUs" : @(static_cast<double>(o.requestedUs)),
-    @"actualUs" : @(static_cast<double>(o.actualUs)),
-  };
-}
-
 // A seek command's promise settles when the seek ends (its frame is shown, a
 // newer seek replaced it, or the player went away), on the thread that ends it.
 SeekDone SeekSettler(RCTPromiseResolveBlock resolve, RCTPromiseRejectBlock reject) {
@@ -58,7 +51,7 @@ SeekDone SeekSettler(RCTPromiseResolveBlock resolve, RCTPromiseRejectBlock rejec
       reject(@(o.status.errorCode.c_str()), @(o.status.errorMessage.c_str()), nil);
       return;
     }
-    resolve(SeekOutcomeDict(o));
+    resolve(SoValueToNSDictionary(sherpa_onnx::video::preview::BuildPreviewSeekJsValue(o)));
   };
 }
 

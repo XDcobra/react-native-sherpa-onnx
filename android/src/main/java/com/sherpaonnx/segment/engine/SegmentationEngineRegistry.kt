@@ -3,58 +3,7 @@ package com.sherpaonnx.segment.engine
 import com.facebook.react.bridge.Promise
 import com.sherpaonnx.errors.ProviderErrors
 import java.util.concurrent.ConcurrentHashMap
-import org.json.JSONArray
 import org.json.JSONObject
-
-enum class EngineState {
-  ACTIVE,
-  DETACHED,
-  RELEASED,
-}
-
-enum class EngineDomain {
-  TEXT,
-  SPEECH,
-}
-
-data class SegmentationEnginePolicy(
-  val evaluator: String,
-  val maxLengthChars: Int = 2000,
-  val sentenceBoundary: Boolean = true,
-  /** When non-null and non-empty, replaces the built-in delimiter set entirely. */
-  val sentenceBoundaryChars: List<String>? = null,
-  val silenceThresholdMs: Int = 500,
-  val energyThresholdDb: Double = -40.0,
-  val minSegmentMs: Int = 1000,
-  val maxSegmentMs: Int = 120000,
-  val hangoverMs: Int = 300,
-  val checkpointIntervalMs: Int = 0,
-  val punctuationInstanceId: String? = null,
-  /** Absolute path to the VAD `.onnx` file (from JS `detectVadModel`). */
-  val modelPath: String? = null,
-  /** `silero_vad` or `ten_vad` (from JS `detectVadModel`). */
-  val modelType: String? = null,
-  val vadThreshold: Double? = null,
-  val vadMinSpeechMs: Int? = null,
-  val vadMinSilenceMs: Int? = null,
-  /** Pyannote window shift ratio (speech_pyannote_segmentation). */
-  val windowShiftRatio: Double = 0.1,
-  /** Pyannote min speech duration in seconds. */
-  val minDurationOn: Double = 0.3,
-  /** Pyannote max gap merge in seconds. */
-  val minDurationOff: Double = 0.5,
-)
-
-data class SegmentationEngineInfoSnapshot(
-  val engineId: String,
-  val attachedBufferId: String,
-  val domain: EngineDomain,
-  val policy: SegmentationEnginePolicy,
-  val state: EngineState,
-  val totalSegmentsCommitted: Int,
-  val lastSegmentId: String?,
-  val segmentBufferId: String?,
-)
 
 data class SegmentAnnotationSnapshot(
   val reason: String,
@@ -106,82 +55,23 @@ object SegmentationEngineRegistry {
     return root
   }
 
-  private fun emptyToNull(value: String): String? = value.ifEmpty { null }
-
-  private fun policyFromJson(policy: JSONObject): SegmentationEnginePolicy {
-    val chars =
-      if (policy.has("sentenceBoundaryChars")) {
-        val arr = policy.optJSONArray("sentenceBoundaryChars")
-        if (arr == null) {
-          null
-        } else {
-          val out = ArrayList<String>(arr.length())
-          for (i in 0 until arr.length()) {
-            val s = arr.optString(i)
-            if (s.isNotEmpty()) out.add(s)
-          }
-          out.ifEmpty { null }
-        }
-      } else {
-        null
-      }
-    val modelPath = emptyToNull(policy.optString("modelPath", ""))
-    return SegmentationEnginePolicy(
-      evaluator = policy.optString("evaluator", "text_synthetic_auto"),
-      maxLengthChars = policy.optInt("maxLengthChars", 2000),
-      sentenceBoundary = policy.optBoolean("sentenceBoundary", true),
-      sentenceBoundaryChars = chars,
-      silenceThresholdMs = policy.optInt("silenceThresholdMs", 500),
-      energyThresholdDb = policy.optDouble("energyThresholdDb", -40.0),
-      minSegmentMs = policy.optInt("minSegmentMs", 1000),
-      maxSegmentMs = policy.optInt("maxSegmentMs", 120000),
-      hangoverMs = policy.optInt("hangoverMs", 300),
-      checkpointIntervalMs = policy.optInt("checkpointIntervalMs", 0),
-      punctuationInstanceId = emptyToNull(policy.optString("punctuationInstanceId", "")),
-      modelPath = modelPath,
-      modelType = emptyToNull(policy.optString("modelType", "")),
-      vadThreshold = if (policy.has("vadThreshold")) policy.optDouble("vadThreshold") else null,
-      vadMinSpeechMs = if (policy.has("vadMinSpeechMs")) policy.optInt("vadMinSpeechMs") else null,
-      vadMinSilenceMs = if (policy.has("vadMinSilenceMs")) policy.optInt("vadMinSilenceMs") else null,
-      windowShiftRatio = policy.optDouble("windowShiftRatio", 0.1),
-      // Policy keys are ms (`minDurationOnMs` / `minDurationOffMs`); the runtime takes seconds.
-      minDurationOn = policy.optDouble("minDurationOnMs", 300.0) / 1000.0,
-      minDurationOff = policy.optDouble("minDurationOffMs", 500.0) / 1000.0,
-    )
-  }
-
-  private fun infoFromJson(info: JSONObject): SegmentationEngineInfoSnapshot {
-    val domain =
-      if (info.optString("domain") == "speech") EngineDomain.SPEECH else EngineDomain.TEXT
-    val state =
-      when (info.optString("state")) {
-        "released" -> EngineState.RELEASED
-        "detached" -> EngineState.DETACHED
-        else -> EngineState.ACTIVE
-      }
-    return SegmentationEngineInfoSnapshot(
-      engineId = info.optString("engineId"),
-      attachedBufferId = info.optString("attachedBufferId"),
-      domain = domain,
-      policy = policyFromJson(info.optJSONObject("policy") ?: JSONObject()),
-      state = state,
-      totalSegmentsCommitted = info.optInt("totalSegmentsCommitted", 0),
-      lastSegmentId = emptyToNull(info.optString("lastSegmentId", "")),
-      segmentBufferId = emptyToNull(info.optString("segmentBufferId", "")),
-    )
+  private fun requireResult(raw: Map<String, Any>?): Map<String, Any> {
+    if (raw?.get("ok") != true) {
+      throw SegmentationEngineException(
+        code = raw?.get("code") as? String ?: "SEGMENT_INTERNAL_ERROR",
+        message = raw?.get("message") as? String ?: "Segmentation engine native call failed",
+        report = raw?.get("report") as? String,
+      )
+    }
+    return raw - "ok"
   }
 
   fun attachEngine(
     bufferId: String,
     domainRaw: String,
     rawPolicy: Map<String, Any?>,
-  ): SegmentationEngineInfoSnapshot {
-    val root =
-      requireOk(
-        SegmentationEngineNative.nativeAttach(bufferId, domainRaw, policyJson(rawPolicy)),
-      )
-    return infoFromJson(root.getJSONObject("info"))
-  }
+  ): Map<String, Any> =
+    requireResult(SegmentationEngineNative.nativeAttach(bufferId, domainRaw, policyJson(rawPolicy)))
 
   fun detachEngine(engineId: String, flushFinal: Boolean) {
     requireOk(SegmentationEngineNative.nativeDetach(engineId, flushFinal))
@@ -191,10 +81,8 @@ object SegmentationEngineRegistry {
     requireOk(SegmentationEngineNative.nativeFlush(engineId))
   }
 
-  fun getEngineInfo(engineId: String): SegmentationEngineInfoSnapshot {
-    val root = requireOk(SegmentationEngineNative.nativeGetInfo(engineId))
-    return infoFromJson(root.getJSONObject("info"))
-  }
+  fun getEngineInfo(engineId: String): Map<String, Any> =
+    requireResult(SegmentationEngineNative.nativeGetInfo(engineId))
 
   fun releaseAll() {
     SegmentationEngineNative.nativeReleaseAll()
@@ -240,43 +128,10 @@ object SegmentationEngineRegistry {
     bufferId: String,
     domainRaw: String,
     rawPolicy: Map<String, Any?>,
-  ): Map<String, Any?> {
-    val root =
-      requireOk(
-        SegmentationEngineNative.nativeSegmentOffline(bufferId, domainRaw, policyJson(rawPolicy)),
-      )
-    val out = LinkedHashMap<String, Any?>()
-    out["bufferId"] = root.optString("bufferId", bufferId)
-    out["kind"] = root.optString("kind", "offlineSegmentBuffer")
-    out["state"] = root.optString("state", "immutable")
-    out["segmentCount"] = root.optInt("segmentCount", 0)
-    if (root.has("sourceAudioBufferId")) {
-      out["sourceAudioBufferId"] = root.optString("sourceAudioBufferId")
-    }
-    val segments = root.optJSONArray("segments")
-    if (segments != null) {
-      out["segments"] = textSegmentsFromJson(segments)
-    }
-    return out
-  }
-
-  private fun textSegmentsFromJson(segments: JSONArray): List<Map<String, Any?>> {
-    val records = ArrayList<Map<String, Any?>>(segments.length())
-    for (i in 0 until segments.length()) {
-      val segment = segments.optJSONObject(i) ?: continue
-      records.add(
-        mapOf(
-          "segmentId" to segment.optString("segmentId"),
-          "startOffset" to segment.optInt("startOffset"),
-          "endOffset" to segment.optInt("endOffset"),
-          "reason" to segment.optString("reason", "manual_commit"),
-          "source" to segment.optString("source", "manual"),
-          "text" to segment.optString("text"),
-        ),
-      )
-    }
-    return records
-  }
+  ): Map<String, Any> =
+    requireResult(
+      SegmentationEngineNative.nativeSegmentOffline(bufferId, domainRaw, policyJson(rawPolicy)),
+    )
 
   /**
    * Rejects `promise` for a failed native call. A failed init of the policy's VAD model is

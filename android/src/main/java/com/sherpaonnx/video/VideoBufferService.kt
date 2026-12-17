@@ -156,6 +156,8 @@ internal object VideoBufferService {
   fun exportVideo(
     bufferId: String,
     outPath: String,
+    resultKind: String,
+    resultPath: String,
     format: String,
     codec: String,
     bitrate: Int,
@@ -179,7 +181,7 @@ internal object VideoBufferService {
     compositionJson: String? = null,
   ): Map<String, Any>? =
     VideoBufferNative.nativeExportVideo(
-      bufferId, outPath, format, codec, bitrate, fromUs, toUs, maxSide,
+      bufferId, outPath, resultKind, resultPath, format, codec, bitrate, fromUs, toUs, maxSide,
       cancelFlagAddr, progress, decodePolicy, encodePolicy, audioSource,
       audioBufferId, segments, overlayPaths, overlayTimes, overlayRects,
       textTracks?.codecs, textTracks?.languages, textTracks?.titles,
@@ -191,8 +193,8 @@ internal object VideoBufferService {
       compositionJson,
     )
 
-  fun probeVideoFile(path: String): Map<String, Any>? =
-    VideoBufferNative.nativeProbeVideoFile(path)
+  fun probeVideoFile(path: String, durationOnly: Boolean): Map<String, Any>? =
+    VideoBufferNative.nativeProbeVideoFile(path, durationOnly)
 
   /**
    * Called from JNI on a media thread. Marshals onto the JS queue.

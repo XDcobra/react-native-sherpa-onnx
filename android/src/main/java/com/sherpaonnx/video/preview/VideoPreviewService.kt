@@ -4,13 +4,15 @@ import android.content.Context
 import android.media.AudioManager
 import android.util.Log
 import android.view.Surface
-import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.sherpaonnx.audio.session.PaAudioSessionCoordinator
+import com.sherpaonnx.bridge.JniWritables
+import com.sherpaonnx.errors.NativeCodedException
+import com.sherpaonnx.errors.NativeOutOfMemoryException
 import com.sherpaonnx.video.VideoBufferService
 import com.sherpaonnx.segment.pipeline.JsonToReactUtils
 import org.json.JSONObject
@@ -53,15 +55,16 @@ internal object VideoPreviewService : LifecycleEventListener {
 
   fun create(bufferId: String, options: ReadableMap?): WritableMap {
     val json = optionsToJson(options)
-    val raw = VideoPreviewNative.nativeCreate(bufferId, json) ?: emptyMap()
+    val raw = VideoPreviewNative.nativeCreatePlayer(bufferId, json)
+      ?: throw NativeCodedException("VIDEO_PREVIEW_INVALID_STATE", "No native preview result")
     val err = raw["errorCode"] as? String
     if (!err.isNullOrEmpty()) {
-      return errorMap(err, raw["message"] as? String ?: err)
+      return JniWritables.soValueMap(raw, "VIDEO_PREVIEW_INVALID_STATE")
     }
     val playerId = raw["playerId"] as? String ?: ""
-    if (raw["audioPlayable"] == "true") {
-      val sr = (raw["audioSampleRate"] as? String)?.toIntOrNull() ?: 48000
-      val ch = (raw["audioChannels"] as? String)?.toIntOrNull() ?: 2
+    if (raw["audioPlayable"] == true) {
+      val sr = (raw["audioSampleRate"] as? Number)?.toInt() ?: 48000
+      val ch = (raw["audioChannels"] as? Number)?.toInt() ?: 2
       val track = VideoPreviewAudioTrack(playerId, sr, ch)
       audioTracks[playerId] = track
       VideoPreviewNative.nativeBindAudioTrack(playerId, track)
@@ -88,14 +91,15 @@ internal object VideoPreviewService : LifecycleEventListener {
       VideoPreviewNative.nativeSetComposition(
         playerId, segments, overlayNumbers, overlayPaths, audio, framing, canvasColor,
         compositionJson,
-      ) ?: emptyMap()
+      )
+      ?: throw NativeCodedException("VIDEO_PREVIEW_INVALID_STATE", "No native preview result")
     val err = raw["errorCode"] as? String
     if (!err.isNullOrEmpty()) {
-      return errorMap(err, raw["message"] as? String ?: err)
+      return JniWritables.soValueMap(raw, "VIDEO_PREVIEW_INVALID_STATE")
     }
-    if (raw["audioPlayable"] == "true" && !audioTracks.containsKey(playerId)) {
-      val sr = (raw["audioSampleRate"] as? String)?.toIntOrNull() ?: 48000
-      val ch = (raw["audioChannels"] as? String)?.toIntOrNull() ?: 2
+    if (raw["audioPlayable"] == true && !audioTracks.containsKey(playerId)) {
+      val sr = (raw["audioSampleRate"] as? Number)?.toInt() ?: 48000
+      val ch = (raw["audioChannels"] as? Number)?.toInt() ?: 2
       val track = VideoPreviewAudioTrack(playerId, sr, ch)
       audioTracks[playerId] = track
       VideoPreviewNative.nativeBindAudioTrack(playerId, track)
@@ -104,7 +108,8 @@ internal object VideoPreviewService : LifecycleEventListener {
   }
 
   fun command(playerId: String, command: String, arg: String = ""): WritableMap {
-    val raw = VideoPreviewNative.nativeCommand(playerId, command, arg) ?: emptyMap()
+    val raw = VideoPreviewNative.nativeCommand(playerId, command, arg)
+      ?: throw NativeCodedException("VIDEO_PREVIEW_INVALID_STATE", "No native preview result")
     return snapshotFromRaw(raw)
   }
 
@@ -148,25 +153,27 @@ internal object VideoPreviewService : LifecycleEventListener {
 
   /** Called by the native player (any thread) when the seek of [requestId] ended. */
   @JvmStatic
-  fun onSeekSettled(
-    requestId: String,
-    status: String,
-    requestedUs: Long,
-    actualUs: Long,
-    errorCode: String,
-    message: String,
-  ) {
+  fun onSeekSettled(requestId: String, result: HashMap<String, Any>?) {
     val promise = pendingSeeks.remove(requestId) ?: return
-    if (errorCode.isNotEmpty()) {
-      promise.reject(errorCode, message.ifEmpty { errorCode })
+    if (result == null) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", "Missing native seek result")
       return
     }
-    val map = Arguments.createMap()
-    map.putString("status", status)
-    // µs, as the events and the status (and iOS).
-    map.putDouble("requestedUs", requestedUs.toDouble())
-    map.putDouble("actualUs", actualUs.toDouble())
-    promise.resolve(map)
+    val errorCode = result["errorCode"] as? String
+    if (!errorCode.isNullOrEmpty()) {
+      val message = result["message"] as? String
+      promise.reject(errorCode, message?.ifEmpty { errorCode } ?: errorCode)
+      return
+    }
+    try {
+      promise.resolve(JniWritables.soValueMap(result, "VIDEO_PREVIEW_INVALID_STATE"))
+    } catch (e: NativeCodedException) {
+      promise.reject(e.code, e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
+    }
   }
 
   fun setVolume(playerId: String, volume: Double) {
@@ -238,26 +245,18 @@ internal object VideoPreviewService : LifecycleEventListener {
 
   private fun snapshotFromRaw(raw: Map<String, Any>): WritableMap {
     val err = raw["errorCode"] as? String
-    if (!err.isNullOrEmpty()) return errorMap(err, raw["message"] as? String ?: err)
+    if (!err.isNullOrEmpty()) return JniWritables.soValueMap(raw, "VIDEO_PREVIEW_INVALID_STATE")
     val json = raw["snapshotJson"] as? String
-    if (!json.isNullOrEmpty()) return jsonToMap(json)
-    val map = Arguments.createMap()
-    map.putString("playerId", raw["playerId"] as? String ?: "")
-    map.putString("bufferId", raw["bufferId"] as? String ?: "")
-    return map
-  }
-
-  private fun errorMap(code: String, message: String): WritableMap {
-    val map = Arguments.createMap()
-    map.putString("errorCode", code)
-    map.putString("message", message)
-    return map
+    if (json.isNullOrEmpty()) {
+      throw NativeCodedException("VIDEO_PREVIEW_INVALID_STATE", "Missing native preview snapshot")
+    }
+    return jsonToMap(json)
   }
 
   fun jsonToMap(json: String): WritableMap =
     try {
       JsonToReactUtils.jsonObjectToWritableMap(JSONObject(json))
     } catch (e: Exception) {
-      errorMap("VIDEO_PREVIEW_INVALID_STATE", e.message ?: json)
+      throw NativeCodedException("VIDEO_PREVIEW_INVALID_STATE", e.message ?: json)
     }
 }

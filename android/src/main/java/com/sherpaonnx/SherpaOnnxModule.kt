@@ -4231,49 +4231,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
 
   // ==================== Offline ImageBuffer ====================
 
-  private fun imageInfoToWritableMap(info: Map<String, Any>): com.facebook.react.bridge.WritableMap {
-    val m = Arguments.createMap()
-    m.putString("bufferId", info["bufferId"] as? String ?: "")
-    m.putString("kind", info["kind"] as? String ?: "offlineImageBuffer")
-    m.putString("state", info["state"] as? String ?: "immutable")
-    when (val fc = info["frameCount"]) {
-      is Number -> m.putInt("frameCount", fc.toInt())
-      else -> m.putInt("frameCount", 0)
-    }
-    when (val tb = info["totalBytes"]) {
-      is Number -> m.putDouble("totalBytes", tb.toDouble())
-      else -> m.putDouble("totalBytes", 0.0)
-    }
-    m.putString("storageKind", info["storageKind"] as? String ?: "ram")
-    when (val tw = info["totalFramesWritten"]) {
-      is Number -> m.putDouble("totalFramesWritten", tw.toDouble())
-    }
-    when (val ev = info["ringEvictedFrames"]) {
-      is Number -> m.putDouble("ringEvictedFrames", ev.toDouble())
-    }
-    when (val spool = info["hasActiveSpool"]) {
-      is Boolean -> m.putBoolean("hasActiveSpool", spool)
-    }
-    return m
-  }
-
-  private fun videoInfoToWritableMap(info: Map<String, Any>?): com.facebook.react.bridge.WritableMap {
-    requireNotNull(info) { "native video call returned no info" }
-    val m = Arguments.createMap()
-    for ((k, v) in info) {
-      when (v) {
-        is String -> m.putString(k, v)
-        is Int -> m.putInt(k, v)
-        is Long -> m.putDouble(k, v.toDouble())
-        is Double -> m.putDouble(k, v)
-        is Float -> m.putDouble(k, v.toDouble())
-        is Boolean -> m.putBoolean(k, v)
-        else -> m.putString(k, v.toString())
-      }
-    }
-    return m
-  }
-
   private fun emitImageProgress(operationId: String?, done: Int, total: Int, phase: String) {
     if (operationId.isNullOrEmpty()) return
     try {
@@ -4525,10 +4482,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val retention = options?.getString("retention") ?: "session"
       val session = retention != "none"
       val info = com.sherpaonnx.image.ImageBufferService.createLive(ring, session)
-      promise.resolve(imageInfoToWritableMap(info))
+      promise.resolve(JniWritables.soValueMap(info, "IMAGE_INTERNAL_ERROR"))
     } catch (e: com.sherpaonnx.errors.NativeCodedException) {
       val code = if (e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_INTERNAL_ERROR"
       promise.reject(code, e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "createEmptyLiveImageBuffer failed", e)
     }
@@ -4547,10 +4508,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val info = com.sherpaonnx.image.ImageBufferService.getInfo(bufferId)
         ?: throw com.sherpaonnx.errors.NativeCodedException("IMAGE_BUFFER_NOT_FOUND", "$bufferId")
       emitLiveImageAppendEvents(bufferId, before, info)
-      promise.resolve(imageInfoToWritableMap(info))
+      promise.resolve(JniWritables.soValueMap(info, "IMAGE_INTERNAL_ERROR"))
     } catch (e: com.sherpaonnx.errors.NativeCodedException) {
       val code = if (e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_INTERNAL_ERROR"
       promise.reject(code, e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "appendLiveImageFrame failed", e)
     }
@@ -4587,12 +4552,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       val info = com.sherpaonnx.image.ImageBufferService.getInfo(bufferId)
         ?: throw com.sherpaonnx.errors.NativeCodedException("IMAGE_BUFFER_NOT_FOUND", "$bufferId")
       emitLiveImageAppendEvents(bufferId, before, info)
-      promise.resolve(imageInfoToWritableMap(info))
+      promise.resolve(JniWritables.soValueMap(info, "IMAGE_INTERNAL_ERROR"))
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       promise.reject(e.code, e.message, e)
     } catch (e: com.sherpaonnx.errors.NativeCodedException) {
       val code = if (e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_INTERNAL_ERROR"
       promise.reject(code, e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "ingestFileToLiveImageBuffer failed", e)
     }
@@ -4608,10 +4577,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.image.ImageBufferService.ensureInitialized(reactApplicationContext)
       val info = com.sherpaonnx.image.ImageBufferService.finishLive(bufferId)
       emitImageLiveEvent("finished", bufferId, info)
-      promise.resolve(imageInfoToWritableMap(info))
+      promise.resolve(JniWritables.soValueMap(info, "IMAGE_INTERNAL_ERROR"))
     } catch (e: com.sherpaonnx.errors.NativeCodedException) {
       val code = if (e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_INVALID_STATE"
       promise.reject(code, e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("IMAGE_INVALID_STATE", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("IMAGE_INVALID_STATE", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("IMAGE_INVALID_STATE", e.message ?: "finalizeLiveImageBuffer failed", e)
     }
@@ -4652,7 +4625,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     try {
       com.sherpaonnx.image.ImageBufferService.ensureInitialized(reactApplicationContext)
       val info = com.sherpaonnx.image.ImageBufferService.createEmpty()
-      promise.resolve(imageInfoToWritableMap(info))
+      promise.resolve(JniWritables.soValueMap(info, "IMAGE_INTERNAL_ERROR"))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
     }
@@ -4677,7 +4654,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
         demux = fileIOHelper.resolveDemuxableSource(source)
         @Suppress("UNCHECKED_CAST")
-        val raw = com.sherpaonnx.video.VideoBufferService.probeVideoFile(demux.path)
+        val raw = com.sherpaonnx.video.VideoBufferService.probeVideoFile(demux.path, durationOnly)
           as? HashMap<String, Any>
         if (raw == null) {
           promise.reject("VIDEO_INTERNAL_ERROR", "null video probe result")
@@ -4688,39 +4665,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject(err, raw["errorMessage"] as? String ?: err)
           return@execute
         }
-        val map = Arguments.createMap()
-        if (durationOnly) {
-          val durationUs = (raw["durationUs"] as? Number)?.toDouble() ?: -1.0
-          map.putDouble("durationUs", durationUs)
-          map.putBoolean("isExact", ((raw["isExact"] as? Number)?.toLong() ?: 0L) != 0L)
-        } else {
-          map.putString("inputFormatName", raw["inputFormatName"] as? String ?: "")
-          map.putString("codecName", raw["codecName"] as? String ?: "")
-          map.putInt("codedWidth", (raw["codedWidth"] as? Number)?.toInt() ?: 0)
-          map.putInt("codedHeight", (raw["codedHeight"] as? Number)?.toInt() ?: 0)
-          val audio = raw["audioCodecName"] as? String
-          if (!audio.isNullOrBlank()) {
-            map.putString("audioCodecName", audio)
-          }
-          map.putInt("displayWidth", (raw["displayWidth"] as? Number)?.toInt() ?: 0)
-          map.putInt("displayHeight", (raw["displayHeight"] as? Number)?.toInt() ?: 0)
-          map.putInt("rotation", (raw["rotation"] as? Number)?.toInt() ?: 0)
-          map.putMap(
-            "color",
-            Arguments.createMap().apply {
-              putInt("primaries", (raw["colorPrimaries"] as? Number)?.toInt() ?: 2)
-              putInt("transfer", (raw["colorTransfer"] as? Number)?.toInt() ?: 2)
-              putInt("matrix", (raw["colorMatrix"] as? Number)?.toInt() ?: 2)
-              putInt("range", (raw["colorRange"] as? Number)?.toInt() ?: 0)
-            },
-          )
-          // E25: curve, bit depth, Dolby Vision, HDR metadata (one JSON from C++).
-          (raw["colorJson"] as? String)?.let { map.putString("colorJson", it) }
-        }
-        promise.resolve(map)
+        promise.resolve(JniWritables.soValueMap(raw, "VIDEO_INTERNAL_ERROR"))
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
         android.util.Log.w("SherpaOnnx:video", "probeVideoFile fileio: ${e.message}")
         promise.reject(e.code, e.message, e)
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
       } finally {
@@ -4776,11 +4728,15 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         android.util.Log.w("SherpaOnnx:video", "createOfflineFromFile null info")
         promise.reject("VIDEO_INTERNAL_ERROR", "native video call returned no info")
       } else {
-        promise.resolve(videoInfoToWritableMap(info))
+        promise.resolve(JniWritables.soValueMap(info, "VIDEO_INTERNAL_ERROR"))
       }
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       android.util.Log.w("SherpaOnnx:video", "createOfflineFromFile fileio: ${e.message}")
       promise.reject(e.code, e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       android.util.Log.w("SherpaOnnx:video", "createOfflineFromFile fail: ${e.message}")
       promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
@@ -4816,8 +4772,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       if (!err.isNullOrEmpty()) {
         promise.reject(err, info?.get("errorMessage") as? String ?: err)
       } else {
-        promise.resolve(videoInfoToWritableMap(info))
+        promise.resolve(JniWritables.soValueMap(requireNotNull(info), "VIDEO_INTERNAL_ERROR"))
       }
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
@@ -4855,19 +4815,20 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         "SherpaOnnx:video",
         "ingestFile live=$liveBufferId kind=${source.getString("kind")} path=${demux.path} realtime=$realtime includeAudio=$includeAudio",
       )
-      promise.resolve(
-        videoInfoToWritableMap(
-          com.sherpaonnx.video.VideoBufferService.ingestFile(
-            liveBufferId,
-            demux.path,
-            realtime,
-            includeAudio,
-          ),
-        ),
+      val info = com.sherpaonnx.video.VideoBufferService.ingestFile(
+        liveBufferId,
+        demux.path,
+        realtime,
+        includeAudio,
       )
+      promise.resolve(JniWritables.soValueMap(requireNotNull(info), "VIDEO_INTERNAL_ERROR"))
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       android.util.Log.w("SherpaOnnx:video", "ingestFile fileio: ${e.message}")
       promise.reject(e.code, e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     } finally {
@@ -4881,7 +4842,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun finalizeLiveVideoBuffer(liveBufferId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
-      promise.resolve(videoInfoToWritableMap(com.sherpaonnx.video.VideoBufferService.finalizeLive(liveBufferId)))
+      promise.resolve(JniWritables.soValueMap(
+        requireNotNull(com.sherpaonnx.video.VideoBufferService.finalizeLive(liveBufferId)),
+        "VIDEO_INTERNAL_ERROR",
+      ))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
@@ -4890,7 +4858,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
   override fun getVideoBufferInfo(bufferId: String, promise: Promise) {
     try {
       com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
-      promise.resolve(videoInfoToWritableMap(com.sherpaonnx.video.VideoBufferService.getInfo(bufferId)))
+      promise.resolve(JniWritables.soValueMap(
+        requireNotNull(com.sherpaonnx.video.VideoBufferService.getInfo(bufferId)),
+        "VIDEO_INTERNAL_ERROR",
+      ))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
     }
@@ -4975,11 +4950,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         if (!err.isNullOrEmpty()) {
           promise.reject(err, raw["errorMessage"] as? String ?: err)
         } else {
-          val map = Arguments.createMap()
-          // Media time of the tap's PCM sample 0 (the oldest audio the buffer held), µs.
-          map.putDouble("mediaStartUs", ((raw?.get("mediaStartUs") as? Long) ?: 0L).toDouble())
-          promise.resolve(map)
+          promise.resolve(JniWritables.soValueMap(requireNotNull(raw), "VIDEO_INTERNAL_ERROR"))
         }
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         promise.reject("VIDEO_INTERNAL_ERROR", e.message, e)
       }
@@ -5058,10 +5034,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
             emitVideoAudioExtractProgress(operationId, percent, decodedUs)
           }
         }
-        @Suppress("UNCHECKED_CAST")
         val raw = com.sherpaonnx.video.VideoBufferService.extractAudioFromVideo(
           bufferId, startUs, endUs, targetRate, tmpF32.absolutePath, cancelFlagAddr, progressCallback
-        ) as? HashMap<String, Any>
+        )
         if (raw == null) {
           tmpF32.delete()
           promise.reject("VIDEO_INTERNAL_ERROR", "null extract result")
@@ -5073,40 +5048,19 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject(err, raw["errorMessage"] as? String ?: err)
           return@executeOrRelease
         }
-        val numSamples = (raw["numSamples"] as? Long)?.toInt() ?: 0
-        val sampleRate = (raw["sampleRate"] as? Long)?.toInt() ?: targetRate
-        if (numSamples <= 0) {
-          tmpF32.delete()
-          promise.reject("VIDEO_AUDIO_DECODE_FAILED", "no samples in range")
-          return@executeOrRelease
+        // The native offline registry owns the adopted PCM and any mapped file.
+        pendingTmp = null
+        var unpublishedAudioId = raw["bufferId"] as? String
+        try {
+          promise.resolve(JniWritables.soValueMap(raw, "VIDEO_INTERNAL_ERROR"))
+          unpublishedAudioId = null
+        } finally {
+          unpublishedAudioId?.let { com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.release(it) }
         }
-        val rawSize = numSamples.toLong() * 4
-        val threshold = com.sherpaonnx.audio.pipeline.MmapThresholdPolicy.thresholdBytes(
-          com.sherpaonnx.audio.pipeline.ThresholdPathType.FILE_ORIGIN
-        )
-        val entry = if (rawSize >= threshold) {
-          com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromMmapFile(
-            tmpF32.absolutePath, numSamples, sampleRate, 1
-          ).also { pendingTmp = null }
-        } else {
-          val samples = FloatArray(numSamples)
-          java.io.RandomAccessFile(tmpF32, "r").use { raf ->
-            val buf = java.nio.ByteBuffer.allocate(numSamples * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-            raf.channel.read(buf)
-            buf.flip()
-            buf.asFloatBuffer().get(samples)
-          }
-          tmpF32.delete()
-          com.sherpaonnx.audio.pipeline.PipelineAudioRegistry.createOfflineFromFloatArray(
-            samples, sampleRate, 1
-          )
-        }
-        val map = entry.toWritableMap()
-        map.putDouble("mediaStartUs", ((raw["mediaStartUs"] as? Long) ?: 0L).toDouble())
-        map.putString("sourceCodec", raw["sourceCodec"] as? String ?: "")
-        map.putInt("sourceSampleRate", (raw["sourceSampleRate"] as? Long)?.toInt() ?: 0)
-        map.putInt("sourceChannels", (raw["sourceChannels"] as? Long)?.toInt() ?: 0)
-        promise.resolve(map)
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         val msg = e.message ?: "extract failed"
         val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "VIDEO_", 0, 6)) e.code else "VIDEO_INTERNAL_ERROR"
@@ -5192,11 +5146,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         } else if (!err.isNullOrEmpty()) {
           promise.reject(err, raw["errorMessage"] as? String ?: err)
         } else {
-          promise.resolve(Arguments.createMap().apply {
-            putInt("width", (raw["width"] as? Number)?.toInt() ?: 0)
-            putInt("height", (raw["height"] as? Number)?.toInt() ?: 0)
-          })
+          promise.resolve(JniWritables.soValueMap(raw, "VIDEO_INTERNAL_ERROR"))
         }
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "size failed", e)
       }
@@ -5312,10 +5267,12 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         } else if (!err.isNullOrEmpty()) {
           promise.reject(err, raw["errorMessage"] as? String ?: err)
         } else {
-          promise.resolve(Arguments.createMap().apply {
-            putString("imageBufferId", raw["imageBufferId"] as? String)
-          })
+          promise.resolve(JniWritables.soValueMap(raw, "VIDEO_INTERNAL_ERROR"))
         }
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         val msg = e.message ?: "render failed"
         val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "VIDEO_", 0, 6)) e.code else "VIDEO_INTERNAL_ERROR"
@@ -5372,7 +5329,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     decodeExecutor.execute {
       try {
         com.sherpaonnx.video.VideoBufferService.ensureInitialized(reactApplicationContext)
-        val json = com.sherpaonnx.video.VideoBufferNative.nativeRenderVideoThumbnails(
+        val raw = com.sherpaonnx.video.VideoBufferNative.nativeRenderVideoThumbnails(
           bufferId,
           times,
           num("fromUs", 0.0).toLong(),
@@ -5384,13 +5341,18 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           canvasColorOf(options),
           compositionJson,
         )
-        val map = com.sherpaonnx.video.preview.VideoPreviewService.jsonToMap(json)
-        val err = if (map.hasKey("errorCode")) map.getString("errorCode") else null
-        if (!err.isNullOrEmpty()) {
-          promise.reject(err, if (map.hasKey("errorMessage")) map.getString("errorMessage") else err)
+        val err = raw?.get("errorCode") as? String
+        if (raw == null) {
+          promise.reject("VIDEO_INTERNAL_ERROR", "null thumbnail result")
+        } else if (!err.isNullOrEmpty()) {
+          promise.reject(err, raw["errorMessage"] as? String ?: err)
         } else {
-          promise.resolve(map)
+          promise.resolve(JniWritables.soValueMap(raw, "VIDEO_INTERNAL_ERROR"))
         }
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         val msg = e.message ?: "thumbnails failed"
         val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "VIDEO_", 0, 6)) e.code else "VIDEO_INTERNAL_ERROR"
@@ -5634,6 +5596,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         val raw = com.sherpaonnx.video.VideoBufferService.exportVideo(
           bufferId,
           dest.outputPath,
+          sanitizeOutputKind(dest),
+          sanitizeResolvedOutputPath(dest),
           fmt,
           codec,
           bitrate,
@@ -5684,18 +5648,17 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         if (copiesAfterEncode) {
           emitVideoExportProgress(operationId, 100, lastEncodedUs, "finishing")
         }
-        val outputKind = sanitizeOutputKind(dest)
-        val outputPath = sanitizeResolvedOutputPath(dest)
-        val result = Arguments.createMap().apply {
-          putString("outputKind", outputKind)
-          putString("outputPath", outputPath)
-          (raw["report"] as? String)?.let { putString("report", it) }
-        }
-        promise.resolve(result)
+        promise.resolve(JniWritables.soValueMap(raw, "VIDEO_INTERNAL_ERROR"))
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
         cleanupOutputFile(dest.outputPath, before)
         android.util.Log.w("SherpaOnnx:video", "exportVideo fileio op=$operationId: ${e.message}")
         promise.reject(e.code, e.message, e)
+      } catch (e: NativeOutOfMemoryException) {
+        cleanupOutputFile(dest.outputPath, before)
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        cleanupOutputFile(dest.outputPath, before)
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         cleanupOutputFile(dest.outputPath, before)
         val msg = e.message ?: "export failed"
@@ -5720,6 +5683,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         return
       }
       promise.resolve(map)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -5789,6 +5756,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(map)
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       promise.reject(e.code, e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     } finally {
@@ -5806,6 +5777,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } else {
         promise.resolve(map)
       }
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -5821,6 +5796,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       } else {
         promise.resolve(map)
       }
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -5840,6 +5819,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.video.preview.VideoPreviewService.seek(
         playerId, positionUs, mode, relative, requestId, promise,
       )
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -5851,6 +5834,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.video.preview.VideoPreviewService.seekCommand(
         playerId, "seekToLiveEdge", "", requestId, promise,
       )
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -5862,6 +5849,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       com.sherpaonnx.video.preview.VideoPreviewService.seekCommand(
         playerId, "stepFrame", if (direction < 0) "-1" else "1", requestId, promise,
       )
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -5901,6 +5892,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     try {
       com.sherpaonnx.video.preview.VideoPreviewService.ensure(reactApplicationContext)
       promise.resolve(com.sherpaonnx.video.preview.VideoPreviewService.snapshot(playerId))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_NOT_FOUND", e.message, e)
     }
@@ -5918,6 +5913,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
       promise.resolve(
         com.sherpaonnx.video.preview.VideoPreviewService.captureFrame(playerId, compareTo)
       )
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("VIDEO_PREVIEW_INVALID_STATE", e.message, e)
     }
@@ -6059,7 +6058,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject(err, raw["errorMessage"] as? String ?: err)
           return@executeOrRelease
         }
-        promise.resolve(videoInfoToWritableMap(raw))
+        promise.resolve(JniWritables.soValueMap(raw, "VIDEO_INTERNAL_ERROR"))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("VIDEO_INTERNAL_ERROR", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         val msg = e.message ?: "image from video failed"
         val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "VIDEO_", 0, 6)) e.code else "VIDEO_INTERNAL_ERROR"
@@ -6093,16 +6096,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject("IMAGE_FORMAT_UNSUPPORTED", "unknown image format")
           return
         }
-        val map = Arguments.createMap()
-        map.putString("inputFormatName", format)
-        map.putString("codecName", codec)
-        map.putInt("codedWidth", (raw["codedWidth"] as? Number)?.toInt() ?: 0)
-        map.putInt("codedHeight", (raw["codedHeight"] as? Number)?.toInt() ?: 0)
         android.util.Log.i(
           "SherpaOnnx:image",
-          "probeContainer $format ${map.getInt("codedWidth")}x${map.getInt("codedHeight")}",
+          "probeContainer $format ${raw["codedWidth"]}x${raw["codedHeight"]}",
         )
-        promise.resolve(map)
+        promise.resolve(JniWritables.soValueMap(raw, "IMAGE_INTERNAL_ERROR"))
       } finally {
         try {
           handle.close()
@@ -6112,6 +6110,10 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       android.util.Log.w("SherpaOnnx:image", "probeImageFile fileio: ${e.message}")
       promise.reject(e.code, e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("IMAGE_DECODE_FAILED", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("IMAGE_DECODE_FAILED", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       val msg = e.message ?: "probeImageFileContainer failed"
       val code =
@@ -6220,9 +6222,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           callerLease = cancelLease,
         ) { done, total, phase -> emitImageProgress(operationId, done, total, phase) }
       }
-      promise.resolve(imageInfoToWritableMap(info))
+      promise.resolve(JniWritables.soValueMap(info, "IMAGE_INTERNAL_ERROR"))
     } catch (e: com.sherpaonnx.fileio.FileIOException) {
       promise.reject(e.code, e.message, e)
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("IMAGE_DECODE_FAILED", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("IMAGE_DECODE_FAILED", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       val msg = e.message ?: "createFromFiles failed"
       val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_DECODE_FAILED"
@@ -6270,7 +6276,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         hotFrames = hotFrames,
         decodePolicy = decodePolicy,
       ) { done, total, phase -> emitImageProgress(operationId, done, total, phase) }
-      promise.resolve(imageInfoToWritableMap(info))
+      promise.resolve(JniWritables.soValueMap(info, "IMAGE_INTERNAL_ERROR"))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("IMAGE_DECODE_FAILED", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("IMAGE_DECODE_FAILED", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       val msg = e.message ?: "createFromBase64 failed"
       val code = if (e is com.sherpaonnx.errors.NativeCodedException && e.code.regionMatches(0, "IMAGE_", 0, 6)) e.code else "IMAGE_DECODE_FAILED"
@@ -6286,7 +6296,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject("IMAGE_BUFFER_NOT_FOUND", "Image buffer not found: $bufferId")
         return
       }
-      promise.resolve(imageInfoToWritableMap(info))
+      promise.resolve(JniWritables.soValueMap(info, "IMAGE_INTERNAL_ERROR"))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
     }
@@ -6300,30 +6314,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         promise.reject("IMAGE_BUFFER_NOT_FOUND", "Frame not found: $bufferId[$frameIndex]")
         return
       }
-      val m = Arguments.createMap()
-      m.putInt("index", (info["index"] as? Number)?.toInt() ?: frameIndex.toInt())
-      m.putInt("width", (info["width"] as? Number)?.toInt() ?: 0)
-      m.putInt("height", (info["height"] as? Number)?.toInt() ?: 0)
-      m.putDouble("byteSize", (info["byteSize"] as? Number)?.toDouble() ?: 0.0)
-      m.putString("storageKind", info["storageKind"] as? String ?: "ram")
-      (info["pageNumber"] as? Number)?.toInt()?.takeIf { it > 0 }?.let {
-        m.putInt("pageNumber", it)
-      }
-      (info["dpi"] as? Number)?.toInt()?.takeIf { it > 0 }?.let {
-        m.putInt("dpi", it)
-      }
-      (info["sectionIndex"] as? Number)?.toInt()?.takeIf { it >= 0 }?.let {
-        m.putInt("sectionIndex", it)
-      }
-      (info["href"] as? String)?.takeIf { it.isNotEmpty() }?.let {
-        m.putString("href", it)
-      }
-      (info["sourceVideoBufferId"] as? String)?.takeIf { it.isNotEmpty() }?.let { id ->
-        m.putString("sourceVideoBufferId", id)
-        (info["sourcePtsUs"] as? Number)?.toDouble()?.let { m.putDouble("sourcePtsUs", it) }
-        (info["sourceFrameIndex"] as? Number)?.toDouble()?.let { m.putDouble("sourceFrameIndex", it) }
-      }
-      promise.resolve(m)
+      promise.resolve(JniWritables.soValueMap(info, "IMAGE_INTERNAL_ERROR"))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (e: Exception) {
       promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
     }
@@ -6348,30 +6343,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           promise.reject(errCode, info["errorMessage"] as? String ?: "ensure frame failed")
           return@execute
         }
-        val m = Arguments.createMap()
-        m.putInt("index", (info["index"] as? Number)?.toInt() ?: frameIndex.toInt())
-        m.putInt("width", (info["width"] as? Number)?.toInt() ?: 0)
-        m.putInt("height", (info["height"] as? Number)?.toInt() ?: 0)
-        m.putDouble("byteSize", (info["byteSize"] as? Number)?.toDouble() ?: 0.0)
-        m.putString("storageKind", info["storageKind"] as? String ?: "ram")
-        (info["pageNumber"] as? Number)?.toInt()?.takeIf { it > 0 }?.let {
-          m.putInt("pageNumber", it)
-        }
-        (info["dpi"] as? Number)?.toInt()?.takeIf { it > 0 }?.let {
-          m.putInt("dpi", it)
-        }
-        (info["sectionIndex"] as? Number)?.toInt()?.takeIf { it >= 0 }?.let {
-          m.putInt("sectionIndex", it)
-        }
-        (info["href"] as? String)?.takeIf { it.isNotEmpty() }?.let {
-          m.putString("href", it)
-        }
-        (info["sourceVideoBufferId"] as? String)?.takeIf { it.isNotEmpty() }?.let { id ->
-          m.putString("sourceVideoBufferId", id)
-          (info["sourcePtsUs"] as? Number)?.toDouble()?.let { m.putDouble("sourcePtsUs", it) }
-          (info["sourceFrameIndex"] as? Number)?.toDouble()?.let { m.putDouble("sourceFrameIndex", it) }
-        }
-        promise.resolve(m)
+        promise.resolve(JniWritables.soValueMap(info, "IMAGE_INTERNAL_ERROR"))
+      } catch (e: NativeOutOfMemoryException) {
+        promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        promise.reject("IMAGE_INTERNAL_ERROR", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
       }
@@ -6439,6 +6415,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           bufferId,
           frameIndex.toInt(),
           dest.outputPath,
+          sanitizeOutputKind(dest),
+          sanitizeResolvedOutputPath(dest),
           format,
           quality,
           maxSide,
@@ -6453,17 +6431,16 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
           return@execute
         }
         copyTmpToStreamIfNeeded(dest)
-        val result = com.facebook.react.bridge.Arguments.createMap().apply {
-          putString("outputKind", sanitizeOutputKind(dest))
-          putString("outputPath", sanitizeResolvedOutputPath(dest))
-          (native["codecProvider"] as? String)?.let { putString("codecProvider", it) }
-          (native["codecTier"] as? String)?.let { putString("codecTier", it) }
-          (native["codecOrigin"] as? String)?.let { putString("codecOrigin", it) }
-        }
-        promise.resolve(result)
+        promise.resolve(JniWritables.soValueMap(native - "ok", "IMAGE_INTERNAL_ERROR"))
       } catch (e: com.sherpaonnx.fileio.FileIOException) {
         cleanupOutputFile(dest?.outputPath, before)
         promise.reject(e.code, e.message, e)
+      } catch (e: NativeOutOfMemoryException) {
+        cleanupOutputFile(dest?.outputPath, before)
+        promise.reject("IMAGE_ENCODE_FAILED", e.message ?: "Out of memory", e)
+      } catch (e: OutOfMemoryError) {
+        cleanupOutputFile(dest?.outputPath, before)
+        promise.reject("IMAGE_ENCODE_FAILED", e.message ?: "Out of memory", e)
       } catch (e: Exception) {
         cleanupOutputFile(dest?.outputPath, before)
         promise.reject("IMAGE_INTERNAL_ERROR", e.message, e)
@@ -6868,7 +6845,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         domainRaw = domain,
         rawPolicy = policyMap,
       )
-      promise.resolve(segmentationEngineInfoToWritableMap(info))
+      promise.resolve(JniWritables.soValueMap(info, "SEGMENT_INTERNAL_ERROR"))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("SEGMENT_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("SEGMENT_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (t: Throwable) {
       com.sherpaonnx.segment.engine.SegmentationEngineRegistry.reject(
         promise,
@@ -6903,7 +6884,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
     try {
       val info =
         com.sherpaonnx.segment.engine.SegmentationEngineRegistry.getEngineInfo(engineId)
-      promise.resolve(segmentationEngineInfoToWritableMap(info))
+      promise.resolve(JniWritables.soValueMap(info, "SEGMENT_INTERNAL_ERROR"))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("SEGMENT_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("SEGMENT_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (t: Throwable) {
       val (code, message) =
         com.sherpaonnx.segment.engine.SegmentationEngineRegistry.toError(
@@ -6928,30 +6913,11 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         rawPolicy = policyMap,
       )
 
-      val out = Arguments.createMap()
-      val resultBufferId = result["bufferId"] as? String ?: bufferId
-      out.putString("bufferId", resultBufferId)
-      out.putString("kind", result["kind"] as? String ?: "offlineSegmentBuffer")
-      out.putString("state", result["state"] as? String ?: "immutable")
-      (result["segmentCount"] as? Number)?.let { out.putInt("segmentCount", it.toInt()) }
-      (result["sourceAudioBufferId"] as? String)?.let { out.putString("sourceAudioBufferId", it) }
-      @Suppress("UNCHECKED_CAST")
-      val textSegments = result["segments"] as? List<Map<String, Any?>>
-      if (!textSegments.isNullOrEmpty()) {
-        val arr = Arguments.createArray()
-        textSegments.forEach { segment ->
-          val s = Arguments.createMap()
-          s.putString("segmentId", segment["segmentId"] as? String ?: "")
-          s.putInt("startOffset", (segment["startOffset"] as? Number)?.toInt() ?: 0)
-          s.putInt("endOffset", (segment["endOffset"] as? Number)?.toInt() ?: 0)
-          s.putString("reason", segment["reason"] as? String ?: "manual_commit")
-          s.putString("source", segment["source"] as? String ?: "manual")
-          s.putString("text", segment["text"] as? String ?: "")
-          arr.pushMap(s)
-        }
-        out.putArray("segments", arr)
-      }
-      promise.resolve(out)
+      promise.resolve(JniWritables.soValueMap(result, "SEGMENT_INTERNAL_ERROR"))
+    } catch (e: NativeOutOfMemoryException) {
+      promise.reject("SEGMENT_INTERNAL_ERROR", e.message ?: "Out of memory", e)
+    } catch (e: OutOfMemoryError) {
+      promise.reject("SEGMENT_INTERNAL_ERROR", e.message ?: "Out of memory", e)
     } catch (t: Throwable) {
       com.sherpaonnx.segment.engine.SegmentationEngineRegistry.reject(
         promise,
@@ -6959,63 +6925,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) :
         com.sherpaonnx.segment.pipeline.SegmentErrorCodes.INTERNAL_ERROR,
       )
     }
-  }
-
-  private fun segmentationEngineInfoToWritableMap(
-    info: com.sherpaonnx.segment.engine.SegmentationEngineInfoSnapshot,
-  ): com.facebook.react.bridge.WritableMap {
-    val out = Arguments.createMap()
-    out.putString("engineId", info.engineId)
-    out.putString("attachedBufferId", info.attachedBufferId)
-    out.putString(
-      "domain",
-      if (info.domain == com.sherpaonnx.segment.engine.EngineDomain.TEXT) {
-        "text"
-      } else {
-        "speech"
-      }
-    )
-    out.putString(
-      "state",
-      when (info.state) {
-        com.sherpaonnx.segment.engine.EngineState.ACTIVE -> "active"
-        com.sherpaonnx.segment.engine.EngineState.DETACHED,
-        com.sherpaonnx.segment.engine.EngineState.RELEASED -> "detached"
-      }
-    )
-    out.putInt("totalSegmentsCommitted", info.totalSegmentsCommitted)
-    info.lastSegmentId?.let { out.putString("lastSegmentId", it) }
-    info.segmentBufferId?.let { out.putString("segmentBufferId", it) }
-
-    val policy = Arguments.createMap()
-    policy.putString("evaluator", info.policy.evaluator)
-    policy.putInt("maxLengthChars", info.policy.maxLengthChars)
-    policy.putBoolean("sentenceBoundary", info.policy.sentenceBoundary)
-    info.policy.sentenceBoundaryChars?.takeIf { it.isNotEmpty() }?.let { chars ->
-      val arr = Arguments.createArray()
-      for (s in chars) {
-        arr.pushString(s)
-      }
-      policy.putArray("sentenceBoundaryChars", arr)
-    }
-    policy.putInt("silenceThresholdMs", info.policy.silenceThresholdMs)
-    policy.putDouble("energyThresholdDb", info.policy.energyThresholdDb)
-    policy.putInt("minSegmentMs", info.policy.minSegmentMs)
-    policy.putInt("maxSegmentMs", info.policy.maxSegmentMs)
-    policy.putInt("hangoverMs", info.policy.hangoverMs)
-    policy.putInt("checkpointIntervalMs", info.policy.checkpointIntervalMs)
-    info.policy.modelPath?.let { onnxPath ->
-      val modelPathMap = Arguments.createMap()
-      modelPathMap.putString("kind", "fs")
-      modelPathMap.putString("path", onnxPath)
-      policy.putMap("modelPath", modelPathMap)
-    }
-    info.policy.vadThreshold?.let { policy.putDouble("vadThreshold", it) }
-    info.policy.vadMinSpeechMs?.let { policy.putInt("vadMinSpeechMs", it) }
-    info.policy.vadMinSilenceMs?.let { policy.putInt("vadMinSilenceMs", it) }
-    out.putMap("policy", policy)
-
-    return out
   }
 
   /** Matches C SEG_TM_MAX_PAGE_COUNT / TS SEGMENT_TM_MAX_PAGE_COUNT. */

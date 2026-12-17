@@ -10,8 +10,7 @@
 #include "pdf/PdfFeatureGuard.h"
 #include "pdf/PdfLazySession.h"
 #include "pdf/PdfPageRasterizer.h"
-#include "document/DocStructureJsValue.h"
-#include "common/Utf8.h"
+#include "pdf/PdfResultJsValue.h"
 #include "pdf/PdfTextLayerExtractor.h"
 #include "pdf/PdfTextPopulate.h"
 #include "pdf/PdfTypes.h"
@@ -43,16 +42,8 @@ Value RasterResult(const sherpa_onnx::image::ImageRegistry::CreateResult& create
     return Failure(created.errorCode.empty() ? sherpa_onnx::pdf::kErrInternal : created.errorCode,
                    created.errorMessage);
   }
-  const auto& info = created.info;
-  auto out = Value::MakeMap();
+  auto out = sherpa_onnx::pdf::BuildPdfRasterJsValue(created.info, pages);
   out.Set("ok", Value::Bool(true));
-  out.Set("bufferId", Value::String(info.bufferId));
-  out.Set("kind", Value::String("offlineImageBuffer"));
-  out.Set("state", Value::String(sherpa_onnx::image::BufferStateName(info.state)));
-  out.Set("frameCount", Value::Int(info.frameCount));
-  out.Set("totalBytes", Value::Int(info.totalBytes));
-  out.Set("storageKind", Value::String(sherpa_onnx::image::StorageKindName(info.storageKind)));
-  out.Set("pageCount", Value::Int(pages));
   return out;
 }
 
@@ -101,13 +92,8 @@ Java_com_sherpaonnx_pdf_PdfNative_nativeExtractTextLayer(
       return Failure(sherpa_onnx::pdf::kErrInvalidArgument,
                      error.empty() ? "Failed to populate text buffer" : error);
     }
-    auto out = Value::MakeMap();
+    auto out = sherpa_onnx::pdf::BuildPdfTextLayerJsValue(result);
     out.Set("ok", Value::Bool(true));
-    out.Set("pageCount", Value::Int(result.page_count));
-    out.Set("pagesWithText", Value::Int(result.pages_with_text));
-    out.Set("utf16Length", Value::Int(sherpaonnx::Utf16Length(result.text)));
-    out.Set("spatialSpanCount", Value::Int(result.spans.size()));
-    if (result.structure) out.Set("structure", sherpaonnx::BuildStructureSummary(*result.structure));
     return out;
   });
 }

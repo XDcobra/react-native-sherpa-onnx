@@ -40,14 +40,14 @@ internal object ImageBufferNative {
 
   /**
    * Ensure frame RGB is resident (lazy-lru rasterize if cold).
-   * Returns map with `ok` and frame info fields, or `errorCode`/`errorMessage`.
+   * Returns frame info fields, or `errorCode`/`errorMessage`.
    */
   @JvmStatic
   external fun nativeEnsureFrame(bufferId: String, frameIndex: Int): HashMap<String, Any>?
 
   @JvmStatic external fun nativeRelease(bufferId: String): Boolean
 
-  /** Header-only sniff. Returns `ok`, `inputFormatName`, `codecName`, `codedWidth`, `codedHeight`. */
+  /** Header-only sniff. Returns `inputFormatName`, `codecName`, `codedWidth`, `codedHeight`. */
   @JvmStatic external fun nativeProbe(bytes: ByteArray): HashMap<String, Any>?
 
   /**
@@ -59,6 +59,8 @@ internal object ImageBufferNative {
     bufferId: String,
     frameIndex: Int,
     outPath: String,
+    resultKind: String,
+    resultPath: String,
     format: String,
     quality: Int,
     maxSide: Int,

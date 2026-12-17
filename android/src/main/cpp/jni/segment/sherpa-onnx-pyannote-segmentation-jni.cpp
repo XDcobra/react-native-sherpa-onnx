@@ -1,24 +1,17 @@
-#include "pyannote-segmentation-session.h"
-#include "jni/jni_native_guard.h"
+#include "PyannoteResultJsValue.h"
+#include "jni/jni_result.h"
 #include "jni/jni_utf8.h"
 
-#include <android/log.h>
 #include <jni.h>
 
-#include <cmath>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
-#include "jni/jni_common.h"
 
-using sherpaonnx::NewHashMap;
 using sherpaonnx::JStringToUtf8;
-
-#define PYANNOTE_SEG_JNI_TAG "SherpaOnnxPyannoteSegJNI"
-#define LOGE(...) \
-  __android_log_print(ANDROID_LOG_ERROR, PYANNOTE_SEG_JNI_TAG, __VA_ARGS__)
 
 namespace {
 
@@ -38,75 +31,11 @@ LookupSession(const std::string& id) {
   return it->second;
 }
 
-bool PutBool(JNIEnv* env, jobject map, jmethodID putId, const char* key,
-             jboolean value) {
-  jclass boolClass = env->FindClass("java/lang/Boolean");
-  if (!boolClass) {
-    return false;
-  }
-  jmethodID valueOf =
-      env->GetStaticMethodID(boolClass, "valueOf", "(Z)Ljava/lang/Boolean;");
-  if (!valueOf) {
-    env->DeleteLocalRef(boolClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(boolClass, valueOf, value);
-  env->DeleteLocalRef(boolClass);
-  if (!boxed) {
-    return false;
-  }
-  jstring jkey = env->NewStringUTF(key);
-  if (!jkey) {
-    env->DeleteLocalRef(boxed);
-    return false;
-  }
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
-}
-
-bool PutString(JNIEnv* env, jobject map, jmethodID putId, const char* key,
-               const std::string& value) {
-  jstring jkey = env->NewStringUTF(key);
-  jstring jval = sherpaonnx::NewJStringUtf8(env, value);
-  if (!jkey || !jval) {
-    if (jkey) env->DeleteLocalRef(jkey);
-    if (jval) env->DeleteLocalRef(jval);
-    return false;
-  }
-  env->CallObjectMethod(map, putId, jkey, jval);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(jval);
-  return true;
-}
-
-bool PutFloat(JNIEnv* env, jobject map, jmethodID putId, const char* key,
-              jfloat value) {
-  jclass floatClass = env->FindClass("java/lang/Float");
-  if (!floatClass) {
-    return false;
-  }
-  jmethodID valueOf =
-      env->GetStaticMethodID(floatClass, "valueOf", "(F)Ljava/lang/Float;");
-  if (!valueOf) {
-    env->DeleteLocalRef(floatClass);
-    return false;
-  }
-  jobject boxed = env->CallStaticObjectMethod(floatClass, valueOf, value);
-  env->DeleteLocalRef(floatClass);
-  if (!boxed) {
-    return false;
-  }
-  jstring jkey = env->NewStringUTF(key);
-  if (!jkey) {
-    env->DeleteLocalRef(boxed);
-    return false;
-  }
-  env->CallObjectMethod(map, putId, jkey, boxed);
-  env->DeleteLocalRef(jkey);
-  env->DeleteLocalRef(boxed);
-  return true;
+so::Value Status(bool ok, std::string error = {}) {
+  auto out = so::Value::MakeMap();
+  out.Set("ok", so::Value::Bool(ok));
+  if (!ok) out.Set("error", so::Value::String(std::move(error)));
+  return out;
 }
 
 }  // namespace
@@ -114,142 +43,82 @@ bool PutFloat(JNIEnv* env, jobject map, jmethodID putId, const char* key,
 extern "C" {
 
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_segment_core_PyannoteSegmentationRuntime_nativeCreate(
+Java_com_sherpaonnx_segment_core_PyannoteSegmentationRuntime_nativeCreatePyannoteRuntime(
     JNIEnv* env, jclass /*clazz*/, jstring jInstanceId, jstring jModelPath,
     jfloat windowShiftRatio, jfloat minDurationOn, jfloat minDurationOff,
     jint numThreads) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) {
+  std::string instanceId;
+  std::shared_ptr<sherpaonnx::diarization::PyannoteSegmentationSession> session;
+  jobject payload = sherpaonnx::JniResult(env, "Pyannote create", [&] {
+    instanceId = JStringToUtf8(env, jInstanceId);
+    const std::string modelPath = JStringToUtf8(env, jModelPath);
+    if (instanceId.empty() || modelPath.empty()) {
+      return Status(false, "instanceId and modelPath are required");
+    }
+
+    auto candidate =
+        std::make_shared<sherpaonnx::diarization::PyannoteSegmentationSession>();
+    sherpaonnx::diarization::PyannoteSegOptions options;
+    options.model_path = modelPath;
+    options.window_shift_ratio =
+        windowShiftRatio > 0.f ? windowShiftRatio : 0.1f;
+    options.min_duration_on = minDurationOn;
+    options.min_duration_off = minDurationOff;
+    options.num_threads = numThreads > 0 ? numThreads : 1;
+
+    auto st = candidate->Initialize(options);
+    if (!st.ok) {
+      return Status(false, st.message.empty() ? (st.code.empty() ? "error" : st.code) : st.message);
+    }
+
+    session = std::move(candidate);
+    return Status(true);
+  });
+  if (payload && session && !sherpaonnx::JniGuardNativeRun(env, "Publish Pyannote session", [&] {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_instances[instanceId] = std::move(session);
+      })) {
+    env->DeleteLocalRef(payload);
     return nullptr;
   }
-
-  const std::string instanceId = JStringToUtf8(env, jInstanceId);
-  const std::string modelPath = JStringToUtf8(env, jModelPath);
-  if (instanceId.empty() || modelPath.empty()) {
-    PutBool(env, map, mapPut, "ok", JNI_FALSE);
-    PutString(env, map, mapPut, "error", "instanceId and modelPath are required");
-    return map;
-  }
-
-  auto session =
-      std::make_shared<sherpaonnx::diarization::PyannoteSegmentationSession>();
-  sherpaonnx::diarization::PyannoteSegOptions options;
-  options.model_path = modelPath;
-  options.window_shift_ratio =
-      windowShiftRatio > 0.f ? windowShiftRatio : 0.1f;
-  options.min_duration_on = minDurationOn;
-  options.min_duration_off = minDurationOff;
-  options.num_threads = numThreads > 0 ? numThreads : 1;
-
-  auto st = session->Initialize(options);
-  if (!st.ok) {
-    PutBool(env, map, mapPut, "ok", JNI_FALSE);
-    PutString(env, map, mapPut, "error",
-              st.message.empty()
-                  ? (st.code.empty() ? std::string("error") : st.code)
-                  : st.message);
-    return map;
-  }
-
-  {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    g_instances[instanceId] = session;
-  }
-
-  PutBool(env, map, mapPut, "ok", JNI_TRUE);
-  return map;
+  return payload;
 }
 
 JNIEXPORT jobject JNICALL
-Java_com_sherpaonnx_segment_core_PyannoteSegmentationRuntime_nativeProcess(
+Java_com_sherpaonnx_segment_core_PyannoteSegmentationRuntime_nativeProcessPyannoteRuntime(
     JNIEnv* env, jclass /*clazz*/, jstring jInstanceId, jfloatArray jSamples,
     jint sampleRate) {
-  jmethodID mapPut = nullptr;
-  jobject map = NewHashMap(env, &mapPut);
-  if (!map) {
-    return nullptr;
-  }
-
-  const std::string instanceId = JStringToUtf8(env, jInstanceId);
-  auto session = LookupSession(instanceId);
-  if (!session) {
-    PutBool(env, map, mapPut, "ok", JNI_FALSE);
-    PutString(env, map, mapPut, "error", "session not found");
-    return map;
-  }
-
-  if (jSamples == nullptr) {
-    PutBool(env, map, mapPut, "ok", JNI_FALSE);
-    PutString(env, map, mapPut, "error", "samples required");
-    return map;
-  }
-
-  const jsize n = env->GetArrayLength(jSamples);
-  jfloat* samples = env->GetFloatArrayElements(jSamples, nullptr);
-  if (samples == nullptr) {
-    PutBool(env, map, mapPut, "ok", JNI_FALSE);
-    PutString(env, map, mapPut, "error", "failed to read samples");
-    return map;
-  }
-
-  std::vector<sherpaonnx::diarization::PyannoteSpeechSpan> spans;
-  auto st = session->ProcessMono(samples, static_cast<int32_t>(n), sampleRate,
-                                 &spans);
-  env->ReleaseFloatArrayElements(jSamples, samples, JNI_ABORT);
-
-  if (!st.ok) {
-    PutBool(env, map, mapPut, "ok", JNI_FALSE);
-    PutString(env, map, mapPut, "error",
-              st.message.empty()
-                  ? (st.code.empty() ? std::string("error") : st.code)
-                  : st.message);
-    return map;
-  }
-
-  jclass listClass = env->FindClass("java/util/ArrayList");
-  jmethodID listInit = listClass
-                           ? env->GetMethodID(listClass, "<init>", "()V")
-                           : nullptr;
-  jmethodID listAdd =
-      listClass
-          ? env->GetMethodID(listClass, "add", "(Ljava/lang/Object;)Z")
-          : nullptr;
-  if (!listClass || !listInit || !listAdd) {
-    if (listClass) env->DeleteLocalRef(listClass);
-    PutBool(env, map, mapPut, "ok", JNI_FALSE);
-    PutString(env, map, mapPut, "error", "failed to allocate span list");
-    return map;
-  }
-
-  jobject list = env->NewObject(listClass, listInit);
-  env->DeleteLocalRef(listClass);
-  if (!list) {
-    PutBool(env, map, mapPut, "ok", JNI_FALSE);
-    PutString(env, map, mapPut, "error", "failed to allocate span list");
-    return map;
-  }
-
-  for (const auto& span : spans) {
-    jmethodID spanPut = nullptr;
-    jobject spanMap = NewHashMap(env, &spanPut);
-    if (!spanMap) {
-      continue;
+  return sherpaonnx::JniResult(env, "Pyannote process", [&] {
+    const std::string instanceId = JStringToUtf8(env, jInstanceId);
+    auto session = LookupSession(instanceId);
+    if (!session) {
+      return Status(false, "session not found");
     }
-    PutFloat(env, spanMap, spanPut, "start", span.start);
-    PutFloat(env, spanMap, spanPut, "end", span.end);
-    env->CallBooleanMethod(list, listAdd, spanMap);
-    env->DeleteLocalRef(spanMap);
-  }
 
-  PutBool(env, map, mapPut, "ok", JNI_TRUE);
-  jstring spansKey = env->NewStringUTF("spans");
-  if (spansKey) {
-    env->CallObjectMethod(map, mapPut, spansKey, list);
-    env->DeleteLocalRef(spansKey);
-  }
-  env->DeleteLocalRef(list);
-  return map;
+    if (jSamples == nullptr) {
+      return Status(false, "samples required");
+    }
+
+    const jsize n = env->GetArrayLength(jSamples);
+    jfloat* samples = env->GetFloatArrayElements(jSamples, nullptr);
+    if (samples == nullptr) {
+      return Status(false, "failed to read samples");
+    }
+
+    auto releaseSamples = [env, jSamples](jfloat* values) {
+      env->ReleaseFloatArrayElements(jSamples, values, JNI_ABORT);
+    };
+    std::unique_ptr<jfloat, decltype(releaseSamples)> pcm(samples, releaseSamples);
+    std::vector<sherpaonnx::diarization::PyannoteSpeechSpan> spans;
+    auto st = session->ProcessMono(pcm.get(), static_cast<int32_t>(n), sampleRate, &spans);
+    pcm.reset();
+
+    if (!st.ok) {
+      return Status(false, st.message.empty() ? (st.code.empty() ? "error" : st.code) : st.message);
+    }
+
+    return sherpaonnx::diarization::BuildPyannoteSpansJsValue(spans);
+  });
 }
 
 JNIEXPORT void JNICALL

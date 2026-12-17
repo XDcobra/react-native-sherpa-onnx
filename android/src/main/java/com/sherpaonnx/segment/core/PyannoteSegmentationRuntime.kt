@@ -24,7 +24,7 @@ class PyannoteSegmentationRuntime private constructor(
 
   fun process(samples: FloatArray, sampleRate: Int): List<Span> {
     @Suppress("UNCHECKED_CAST")
-    val result = nativeProcess(instanceId, samples, sampleRate) as? Map<String, Any?>
+    val result = nativeProcessPyannoteRuntime(instanceId, samples, sampleRate) as? Map<String, Any?>
       ?: throw IllegalStateException("pyannote process returned null")
     val ok = result["ok"] as? Boolean ?: false
     if (!ok) {
@@ -51,7 +51,7 @@ class PyannoteSegmentationRuntime private constructor(
     fun create(options: Options): PyannoteSegmentationRuntime {
       val instanceId = "pyannote_seg_${UUID.randomUUID()}"
       @Suppress("UNCHECKED_CAST")
-      val result = nativeCreate(
+      val result = nativeCreatePyannoteRuntime(
         instanceId,
         options.modelPath,
         options.windowShiftRatio,
@@ -71,7 +71,7 @@ class PyannoteSegmentationRuntime private constructor(
     }
 
     @JvmStatic
-    private external fun nativeCreate(
+    private external fun nativeCreatePyannoteRuntime(
       instanceId: String,
       modelPath: String,
       windowShiftRatio: Float,
@@ -81,7 +81,7 @@ class PyannoteSegmentationRuntime private constructor(
     ): HashMap<String, Any>?
 
     @JvmStatic
-    private external fun nativeProcess(
+    private external fun nativeProcessPyannoteRuntime(
       instanceId: String,
       samples: FloatArray,
       sampleRate: Int,

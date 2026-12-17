@@ -1,7 +1,7 @@
 #include "common/DetectResultValue.h"
 #include "jni/jni_native_guard.h"
 #include "ort/NativeRunGuard.h"
-#include "OcrCapabilities.h"
+#include "OcrInitJsValue.h"
 #include "jni/jni_utf8.h"
 #include "OcrDetect.h"
 #include "OcrEngine.h"
@@ -13,7 +13,6 @@
 #include "OcrRecognizeJsValue.h"
 #include "OcrTextPopulate.h"
 #include "jni/jni_result.h"
-#include "jni/jni_so_value.h"
 #include "OcrTypes.h"
 #include "SoCancel.h"
 #include "sherpa-onnx-detect-jni-common.h"
@@ -28,9 +27,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "jni/jni_common.h"
-
-using sherpaonnx::NewHashMap;
 
 #define TAG "SherpaOnnx:ocr"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -82,26 +78,9 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeInitialize(JNIEnv* env, jclass /*clazz*/
       sherpaonnx::ResolveOcrInit,
       [](sherpa_onnx::ocr::OcrEngine& engine, const Config& config) { return engine.Initialize(config); },
       [](const Result& r) { return sherpaonnx::OcrLoadError(r); },
-      [](const Config& config, const Result& result) {
-        // Private JNI envelope. Kotlin still reads the report and builds the public OCR capabilities.
-        using so::Value;
-        const auto caps = sherpa_onnx::ocr::CapabilitiesForFamily(config.modelType);
-        auto tasks = Value::MakeArray();
-        for (const auto& task : caps.tasks) tasks.Push(Value::String(task));
-        auto granularities = Value::MakeArray();
-        for (const auto g : caps.granularities) {
-          granularities.Push(Value::String(sherpa_onnx::ocr::GranularityName(g)));
-        }
-        auto out = Value::MakeMap();
-        auto nullable = [](const std::string& s) { return s.empty() ? Value::ExplicitNull() : Value::String(s); };
-        out.Set("executionProvider", nullable(result.executionProvider));
-        out.Set("providerReport", nullable(result.providerReport));
-        out.Set("modelType", nullable(config.modelType));
-        out.Set("tasks", std::move(tasks));
-        out.Set("granularities", std::move(granularities));
-        out.Set("supportsCrop", Value::Bool(caps.supports_crop));
-        out.Set("producesElements", Value::Bool(caps.produces_elements));
-        return out;
+      [](const Config& config, const Result& result, const std::string& id) {
+        return sherpa_onnx::ocr::BuildOcrInitJsValue(
+            id, sherpa_onnx::ocr::CapabilitiesForFamily(config.modelType), result);
       });
 }
 
@@ -187,16 +166,11 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
   const std::string opId = sherpaonnx::JStringToUtf8(env, operationId);
   const std::string gran = sherpaonnx::JStringToUtf8(env, granularity);
 
-  jmethodID put = nullptr;
-  jobject map = NewHashMap(env, &put);
-  if (!map) return nullptr;
   sherpa_onnx::ocr::OcrEngine* engine = handle ? handle->lease.get() : nullptr;
   if (!engine) {
-    const bool complete =
-        sherpaonnx::PutBoolean(env, map, put, "ok", false) &&
-        sherpaonnx::PutString(env, map, put, "errorCode", kOcrCodes.instanceNotFound, /*keepEmpty=*/true) &&
-        sherpaonnx::PutString(env, map, put, "errorMessage", "OCR recognize without a leased engine", true);
-    return sherpaonnx::FinishMap(env, map, complete);
+    sherpaonnx::JniThrowCodedAscii(
+        env, kOcrCodes.instanceNotFound, "OCR recognize without a leased engine");
+    return nullptr;
   }
 
   sherpa_onnx::ocr::OcrEngine::RecognizeOptions opts;
@@ -273,33 +247,19 @@ Java_com_sherpaonnx_ocr_OcrNative_nativeRecognize(
     }
   }
 
-  // The success payload is the one shared so::Value (ocr/OcrRecognizeJsValue.h: no spans, they
-  // stay in the text buffer), converted generically and resolved by Kotlin through JniWritables.
-  // It is built and converted first: a payload the VM cannot build is one coded error, never a
-  // partial result.
-  jobject jpayload = nullptr;
-  if (outcome.ok) {
-    so::Value payload = sherpa_onnx::ocr::BuildOcrRecognizeSuccessValue(
-        outcome.family, std::move(outcome.result));
-    bool converted = false;
-    bool oom = false;
-    jpayload = sherpaonnx::SoValueToJObject(env, payload, &converted, &oom);
-    if (!converted) {
-      outcome.ok = false;
-      outcome.errorCode = oom ? kOcrCodes.outOfMemory : "OCR_INTERNAL_ERROR";
-      outcome.errorMessage = "recognize result could not be converted for the bridge";
+  return sherpaonnx::JniResult(env, [&] {
+    using so::Value;
+    auto out = Value::MakeMap();
+    out.Set("ok", Value::Bool(outcome.ok));
+    out.Set("cancelled", Value::Bool(outcome.cancelled));
+    out.Set("errorCode", Value::String(outcome.errorCode));
+    out.Set("errorMessage", Value::String(outcome.errorMessage));
+    if (outcome.ok) {
+      out.Set("result", sherpa_onnx::ocr::BuildOcrRecognizeSuccessValue(
+                            outcome.family, std::move(outcome.result)));
     }
-  }
-
-  // The control fields stay here (Kotlin rejects on them).
-  // PutLocal consumes the payload even on failure.
-  const bool complete =
-      (!jpayload || sherpaonnx::PutLocal(env, map, put, "result", jpayload)) &&
-      sherpaonnx::PutBoolean(env, map, put, "ok", outcome.ok) &&
-      sherpaonnx::PutBoolean(env, map, put, "cancelled", outcome.cancelled) &&
-      sherpaonnx::PutString(env, map, put, "errorCode", outcome.errorCode, /*keepEmpty=*/true) &&
-      sherpaonnx::PutString(env, map, put, "errorMessage", outcome.errorMessage, /*keepEmpty=*/true);
-  return sherpaonnx::FinishMap(env, map, complete);
+    return out;
+  });
 }
 
 }  // extern "C"

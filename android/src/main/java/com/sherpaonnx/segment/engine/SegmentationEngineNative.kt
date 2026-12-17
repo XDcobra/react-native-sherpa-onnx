@@ -8,15 +8,15 @@ internal object SegmentationEngineNative {
     SherpaOnnxNativeLoader.ensureLoaded()
   }
 
-  @JvmStatic external fun nativeAttach(bufferId: String, domain: String, policyJson: String): String
+  @JvmStatic external fun nativeAttach(bufferId: String, domain: String, policyJson: String): HashMap<String, Any>?
 
   @JvmStatic
   external fun nativeDetach(engineId: String, flushFinal: Boolean): String
 
-  @JvmStatic external fun nativeGetInfo(engineId: String): String
+  @JvmStatic external fun nativeGetInfo(engineId: String): HashMap<String, Any>?
 
   @JvmStatic
-  external fun nativeSegmentOffline(bufferId: String, domain: String, policyJson: String): String
+  external fun nativeSegmentOffline(bufferId: String, domain: String, policyJson: String): HashMap<String, Any>?
 
   @JvmStatic external fun nativeFlush(engineId: String): String
 

@@ -6,13 +6,13 @@
 #include "../../common/SoJsonEscape.h"
 #include <android/log.h>
 #include "jni/jni_scoped_env.h"
-#include "jni/jni_so_value.h"
+#include "jni/jni_result.h"
 #include "jni/jni_utf8.h"
 #include <jni.h>
 #include "CodedSplit.h"
 
 #include "LiveSegmentAppendedJsValue.h"
-#include "SegEngine.h"
+#include "SegEngineResultJsValue.h"
 #include "SegmentRegistry.h"
 
 #include <cctype>
@@ -114,55 +114,6 @@ bool policyFromJson(const std::string &json, SegEnginePolicy *out, std::string *
   return true;
 }
 
-std::string policyToJson(const SegEnginePolicy &p) {
-  std::string j = "{";
-  j += "\"evaluator\":\"" + so::SoJsonEscape(p.evaluator) + "\"";
-  j += ",\"maxLengthChars\":" + std::to_string(p.maxLengthChars);
-  j += std::string(",\"sentenceBoundary\":") + (p.sentenceBoundary ? "true" : "false");
-  if (!p.sentenceBoundaryChars.empty()) {
-    j += ",\"sentenceBoundaryChars\":[";
-    for (size_t i = 0; i < p.sentenceBoundaryChars.size(); ++i) {
-      if (i) j += ",";
-      j += "\"" + so::SoJsonEscape(p.sentenceBoundaryChars[i]) + "\"";
-    }
-    j += "]";
-  }
-  j += ",\"silenceThresholdMs\":" + std::to_string(p.silenceThresholdMs);
-  j += ",\"energyThresholdDb\":" + std::to_string(p.energyThresholdDb);
-  j += ",\"minSegmentMs\":" + std::to_string(p.minSegmentMs);
-  j += ",\"maxSegmentMs\":" + std::to_string(p.maxSegmentMs);
-  j += ",\"hangoverMs\":" + std::to_string(p.hangoverMs);
-  j += ",\"checkpointIntervalMs\":" + std::to_string(p.checkpointIntervalMs);
-  j += ",\"punctuationInstanceId\":\"" + so::SoJsonEscape(p.punctuationInstanceId) + "\"";
-  j += ",\"modelPath\":\"" + so::SoJsonEscape(p.modelPath) + "\"";
-  j += ",\"modelType\":\"" + so::SoJsonEscape(p.modelType) + "\"";
-  j += ",\"vadThreshold\":" + std::to_string(p.vadThreshold);
-  j += ",\"vadMinSpeechMs\":" + std::to_string(p.vadMinSpeechMs);
-  j += ",\"vadMinSilenceMs\":" + std::to_string(p.vadMinSilenceMs);
-  j += ",\"windowShiftRatio\":" + std::to_string(p.windowShiftRatio);
-  j += ",\"minDurationOnMs\":" + std::to_string(p.minDurationOn * 1000.0);
-  j += ",\"minDurationOffMs\":" + std::to_string(p.minDurationOff * 1000.0);
-  j += "}";
-  return j;
-}
-
-std::string infoToJson(const SegEngineInfoSnapshot &info) {
-  std::string j = "{\"engineId\":\"" + so::SoJsonEscape(info.engineId) + "\"";
-  j += ",\"attachedBufferId\":\"" + so::SoJsonEscape(info.attachedBufferId) + "\"";
-  j += ",\"domain\":\"" + so::SoJsonEscape(info.domain) + "\"";
-  j += ",\"state\":\"" + so::SoJsonEscape(info.state) + "\"";
-  j += ",\"totalSegmentsCommitted\":" + std::to_string(info.totalSegmentsCommitted);
-  j += ",\"lastSegmentId\":\"" + so::SoJsonEscape(info.lastSegmentId) + "\"";
-  j += ",\"segmentBufferId\":\"" + so::SoJsonEscape(info.segmentBufferId) + "\"";
-  j += ",\"policy\":" + policyToJson(info.policy);
-  j += "}";
-  return j;
-}
-
-std::string okInfo(const SegEngineInfoSnapshot &info) {
-  return std::string("{\"ok\":true,\"info\":") + infoToJson(info) + "}";
-}
-
 // `reportKnown`: the failure came from the init of the policy's VAD model; `report` is then its
 // provider report (JSON, "" when no attempt list ran) and goes out as a string the bridge parses.
 std::string failJson(const std::string &code, const std::string &message, bool reportKnown = false,
@@ -181,6 +132,19 @@ std::string failJson(const std::string &code, const std::string &message, bool r
 // Whether the failure is a failed init of the policy's VAD model (SegEngine.cpp
 // seg_init_vad_runtime): then it carries `userInfo.attempts` (empty before the first attempt).
 // VAD_PROVIDER_FAILED is an init failure only when the ladder ran (a run failure has no report).
+so::Value SegFailure(const std::string& code, const std::string& error,
+                     bool reportKnown = false, const std::string& report = {}) {
+  using so::Value;
+  auto out = Value::MakeMap();
+  out.Set("ok", Value::Bool(false));
+  out.Set("code", Value::String(code));
+  const std::string prefix = code + ": ";
+  out.Set("message", Value::String(!code.empty() && error.compare(0, prefix.size(), prefix) == 0
+                                      ? error.substr(prefix.size()) : error));
+  if (reportKnown) out.Set("report", Value::String(report));
+  return out;
+}
+
 bool isVadInitFailure(const std::string &code, const std::string &report) {
   if (code == "VAD_PROVIDER_FAILED") return !report.empty();
   return code == "VAD_OUT_OF_MEMORY" || code == "SEGMENTATION_POLICY_MODEL_UNAVAILABLE";
@@ -240,64 +204,38 @@ void installSpeechEmitter(const std::string &segmentBufferId) {
   entry->segmentAppendedEmitter = emitAppended;
 }
 
-std::string offlineResultJson(bool textDomain, const std::string &sourceBufferId,
-                              const std::string &outBufferId, int segmentCount,
-                              const std::vector<SegOfflineTextSegment> &segments) {
-  std::string j = "{\"ok\":true,\"bufferId\":\"" +
-                  so::SoJsonEscape(textDomain ? sourceBufferId : outBufferId) + "\"";
-  j += std::string(",\"kind\":\"") + (textDomain ? "offlineTextBuffer" : "offlineSegmentBuffer") +
-       "\"";
-  j += ",\"state\":\"immutable\"";
-  j += ",\"segmentCount\":" + std::to_string(segmentCount);
-  if (!textDomain) {
-    j += ",\"sourceAudioBufferId\":\"" + so::SoJsonEscape(sourceBufferId) + "\"";
-  }
-  if (textDomain) {
-    j += ",\"segments\":[";
-    for (size_t i = 0; i < segments.size(); ++i) {
-      const auto &s = segments[i];
-      if (i) j += ",";
-      j += "{\"segmentId\":\"" + so::SoJsonEscape(s.segmentId) + "\"";
-      j += ",\"startOffset\":" + std::to_string(s.startOffset);
-      j += ",\"endOffset\":" + std::to_string(s.endOffset);
-      j += ",\"reason\":\"" + so::SoJsonEscape(s.reason) + "\"";
-      j += ",\"source\":\"" + so::SoJsonEscape(s.source) + "\"";
-      j += ",\"text\":\"" + so::SoJsonEscape(s.text) + "\"}";
-    }
-    j += "]";
-  }
-  j += "}";
-  return j;
-}
-
 }  // namespace
 
 extern "C" {
 
-JNIEXPORT jstring JNICALL
+JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeAttach(JNIEnv *env, jclass,
                                                                         jstring bufferId,
                                                                         jstring domain,
                                                                         jstring policyJson) {
-  env->GetJavaVM(&g_vm);
-  ensureBridge(env);
-  SegEnginePolicy policy;
-  std::string policyError;
-  if (!policyFromJson(sherpaonnx::JStringToUtf8(env, policyJson), &policy, &policyError)) {
-    return utf8ToJstring(env, failJson("SEGMENTATION_POLICY_INVALID", policyError));
-  }
-  SegEngineInfoSnapshot info;
-  std::string code;
-  std::string error;
-  std::string report;
-  if (!seg_engine_attach(sherpaonnx::JStringToUtf8(env, bufferId), sherpaonnx::JStringToUtf8(env, domain), policy, &info,
-                         &code, &error, &report)) {
-    return utf8ToJstring(env, failJson(code.empty() ? "SEGMENT_INTERNAL_ERROR" : code,
-                                       error.empty() ? "attach failed" : error,
-                                       isVadInitFailure(code, report), report));
-  }
-  installSpeechEmitter(info.segmentBufferId);
-  return utf8ToJstring(env, okInfo(info));
+  return sherpaonnx::JniResult(env, "Attach segmentation engine", [&] {
+    env->GetJavaVM(&g_vm);
+    ensureBridge(env);
+    SegEnginePolicy policy;
+    std::string policyError;
+    if (!policyFromJson(sherpaonnx::JStringToUtf8(env, policyJson), &policy, &policyError)) {
+      return SegFailure("SEGMENTATION_POLICY_INVALID", policyError);
+    }
+    SegEngineInfoSnapshot info;
+    std::string code;
+    std::string error;
+    std::string report;
+    if (!seg_engine_attach(sherpaonnx::JStringToUtf8(env, bufferId), sherpaonnx::JStringToUtf8(env, domain), policy, &info,
+                           &code, &error, &report)) {
+      return SegFailure(code.empty() ? "SEGMENT_INTERNAL_ERROR" : code,
+                                         error.empty() ? "attach failed" : error,
+                                         isVadInitFailure(code, report), report);
+    }
+    installSpeechEmitter(info.segmentBufferId);
+    auto out = BuildSegEngineInfoJsValue(info);
+    out.Set("ok", so::Value::Bool(true));
+    return out;
+  });
 }
 
 JNIEXPORT jstring JNICALL
@@ -314,46 +252,54 @@ Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeDetach(JNIEnv 
   return utf8ToJstring(env, "{\"ok\":true}");
 }
 
-JNIEXPORT jstring JNICALL
+JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeGetInfo(JNIEnv *env, jclass,
                                                                          jstring engineId) {
-  SegEngineInfoSnapshot info;
-  std::string code;
-  std::string error;
-  if (!seg_engine_get_info(sherpaonnx::JStringToUtf8(env, engineId), &info, &code, &error)) {
-    return utf8ToJstring(env, failJson(code.empty() ? "SEGMENTATION_ENGINE_DETACHED" : code,
-                                       error.empty() ? "engine not found" : error));
-  }
-  return utf8ToJstring(env, okInfo(info));
+  return sherpaonnx::JniResult(env, "Read segmentation engine info", [&] {
+    SegEngineInfoSnapshot info;
+    std::string code;
+    std::string error;
+    if (!seg_engine_get_info(sherpaonnx::JStringToUtf8(env, engineId), &info, &code, &error)) {
+      return SegFailure(code.empty() ? "SEGMENTATION_ENGINE_DETACHED" : code,
+                                         error.empty() ? "engine not found" : error);
+    }
+    auto out = BuildSegEngineInfoJsValue(info);
+    out.Set("ok", so::Value::Bool(true));
+    return out;
+  });
 }
 
-JNIEXPORT jstring JNICALL
+JNIEXPORT jobject JNICALL
 Java_com_sherpaonnx_segment_engine_SegmentationEngineNative_nativeSegmentOffline(
     JNIEnv *env, jclass, jstring bufferId, jstring domain, jstring policyJson) {
-  SegEnginePolicy policy;
-  std::string policyError;
-  if (!policyFromJson(sherpaonnx::JStringToUtf8(env, policyJson), &policy, &policyError)) {
-    return utf8ToJstring(env, failJson("SEGMENTATION_POLICY_INVALID", policyError));
-  }
-  const std::string bid = sherpaonnx::JStringToUtf8(env, bufferId);
-  const std::string domainRaw = sherpaonnx::JStringToUtf8(env, domain);
-  std::vector<SegOfflineTextSegment> segments;
-  std::string outId;
-  int count = 0;
-  std::string code;
-  std::string error;
-  std::string report;
-  if (!seg_engine_segment_offline(bid, domainRaw, policy, &segments, &outId, &count, &code,
-                                  &error, &report)) {
-    return utf8ToJstring(env, failJson(code.empty() ? "SEGMENT_INTERNAL_ERROR" : code,
-                                       error.empty() ? "segment offline failed" : error,
-                                       isVadInitFailure(code, report), report));
-  }
-  std::string domainLower = domainRaw;
-  for (char &c : domainLower) {
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  }
-  return utf8ToJstring(env, offlineResultJson(domainLower == "text", bid, outId, count, segments));
+  return sherpaonnx::JniResult(env, "Segment offline buffer", [&] {
+    SegEnginePolicy policy;
+    std::string policyError;
+    if (!policyFromJson(sherpaonnx::JStringToUtf8(env, policyJson), &policy, &policyError)) {
+      return SegFailure("SEGMENTATION_POLICY_INVALID", policyError);
+    }
+    const std::string bid = sherpaonnx::JStringToUtf8(env, bufferId);
+    const std::string domainRaw = sherpaonnx::JStringToUtf8(env, domain);
+    std::vector<SegOfflineTextSegment> segments;
+    std::string outId;
+    int count = 0;
+    std::string code;
+    std::string error;
+    std::string report;
+    if (!seg_engine_segment_offline(bid, domainRaw, policy, &segments, &outId, &count, &code,
+                                    &error, &report)) {
+      return SegFailure(code.empty() ? "SEGMENT_INTERNAL_ERROR" : code,
+                                         error.empty() ? "segment offline failed" : error,
+                                         isVadInitFailure(code, report), report);
+    }
+    std::string domainLower = domainRaw;
+    for (char &c : domainLower) {
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    auto out = BuildSegOfflineJsValue(domainLower == "text", bid, outId, count, segments);
+    out.Set("ok", so::Value::Bool(true));
+    return out;
+  });
 }
 
 JNIEXPORT jstring JNICALL
