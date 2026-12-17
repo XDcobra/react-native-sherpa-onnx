@@ -2349,27 +2349,6 @@ sherpa-onnx-zipformer-ctc-small-zh-2025-07-16/test_wavs/0.wav
 sherpa-onnx-zipformer-ctc-small-zh-2025-07-16/bbpe.model
 sherpa-onnx-zipformer-ctc-small-zh-2025-07-16/tokens.txt
 sherpa-onnx-zipformer-ctc-small-zh-2025-07-16/model.onnx
-# Asset: sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
-# updated_at: 2025-08-16T09:29:29Z
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/tokens.txt
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/joiner.int8.onnx
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/decoder.int8.onnx
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/en.wav
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/fr.wav
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/es.wav
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/de.wav
-# Asset: sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2
-# updated_at: 2025-08-16T09:30:13Z
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/tokens.txt
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/joiner.int8.onnx
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/decoder.int8.onnx
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/encoder.int8.onnx
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/test_wavs/
-sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/test_wavs/0.wav
 # Asset: sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06.tar.bz2
 # updated_at: 2025-08-16T13:03:17Z
 sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06/
@@ -5997,19 +5976,6 @@ sherpa-onnx-qnn-5-seconds-sense-voice-zh-en-ja-ko-yue-2025-09-09-int8-android-aa
 sherpa-onnx-qnn-5-seconds-sense-voice-zh-en-ja-ko-yue-2025-09-09-int8-android-aarch64/test_wavs/yue-14.wav
 sherpa-onnx-qnn-5-seconds-sense-voice-zh-en-ja-ko-yue-2025-09-09-int8-android-aarch64/tokens.txt
 sherpa-onnx-qnn-5-seconds-sense-voice-zh-en-ja-ko-yue-2025-09-09-int8-android-aarch64/README.md
-# Asset: sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10.tar.bz2
-# updated_at: 2025-11-14T01:17:26Z
-sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/
-sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/decoder-epoch-75-avg-11-chunk-16-left-128.onnx
-sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/encoder-epoch-75-avg-11-chunk-16-left-128.int8.onnx
-sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/test_wavs/
-sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/test_wavs/zh.wav
-sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/test_wavs/en.wav
-sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/test_wavs/ja.wav
-sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/bpe.model
-sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/README.md
-sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/tokens.txt
-sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/joiner-epoch-75-avg-11-chunk-16-left-128.int8.onnx
 # Asset: sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16.tar.bz2
 # updated_at: 2025-12-16T06:05:46Z
 sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/
@@ -6838,61 +6804,6 @@ sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-1120ms/bias.md
 sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-1120ms/encoder.int8.onnx
 sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-1120ms/test_wavs/
 sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-1120ms/test_wavs/0.wav
-# Asset: sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26.tar.bz2
-# updated_at: 2026-06-01T09:54:37Z
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/encoder.rknn
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/decoder.rknn
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/tokens.txt
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/joiner.rknn
-# Asset: sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26.tar.bz2
-# updated_at: 2026-06-01T09:54:46Z
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/encoder.rknn
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/decoder.rknn
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/tokens.txt
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/joiner.rknn
-# Asset: sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26.tar.bz2
-# updated_at: 2026-06-01T09:54:56Z
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/encoder.rknn
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/decoder.rknn
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/tokens.txt
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/joiner.rknn
-# Asset: sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26.tar.bz2
-# updated_at: 2026-06-01T09:55:04Z
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/encoder.rknn
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/decoder.rknn
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/tokens.txt
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/joiner.rknn
-# Asset: sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26.tar.bz2
-# updated_at: 2026-06-01T09:55:14Z
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/encoder.rknn
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/decoder.rknn
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/tokens.txt
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/joiner.rknn
 # Asset: sherpa-onnx-x-asr-1920ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2
 # updated_at: 2026-06-29T08:32:00Z
 sherpa-onnx-x-asr-1920ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05/
@@ -7283,136 +7194,6 @@ sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-80ms-int8-2026-06-11/test_wavs/uk.wa
 sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-80ms-int8-2026-06-11/test_wavs/ko.wav
 sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-80ms-int8-2026-06-11/test_wavs/es.wav
 sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-80ms-int8-2026-06-11/test_wavs/de.wav
-# Asset: sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
-# updated_at: 2026-07-16T02:09:17Z
-sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
-sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
-sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder.rknn
-sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/
-sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/4.wav
-sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/0.wav
-sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
-sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/2.wav
-sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/3.wav
-sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
-sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
-# Asset: sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
-# updated_at: 2026-07-16T02:09:25Z
-sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/
-sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
-sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/decoder.rknn
-sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/
-sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/4.wav
-sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wav
-sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
-sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/2.wav
-sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/3.wav
-sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
-sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
-# Asset: sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
-# updated_at: 2026-07-16T02:09:32Z
-sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
-sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
-sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder.rknn
-sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/
-sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/4.wav
-sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/0.wav
-sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
-sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/2.wav
-sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/3.wav
-sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
-sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
-# Asset: sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
-# updated_at: 2026-07-16T02:09:40Z
-sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/
-sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
-sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/decoder.rknn
-sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/
-sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/4.wav
-sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wav
-sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
-sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/2.wav
-sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/3.wav
-sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
-sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
-# Asset: sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
-# updated_at: 2026-07-16T02:09:46Z
-sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
-sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
-sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder.rknn
-sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/
-sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/4.wav
-sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/0.wav
-sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
-sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/2.wav
-sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/3.wav
-sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
-sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
-# Asset: sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
-# updated_at: 2026-07-16T02:09:55Z
-sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/
-sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
-sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/decoder.rknn
-sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/
-sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/4.wav
-sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wav
-sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
-sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/2.wav
-sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/3.wav
-sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
-sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
-# Asset: sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
-# updated_at: 2026-07-16T02:10:01Z
-sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
-sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
-sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder.rknn
-sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/
-sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/4.wav
-sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/0.wav
-sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
-sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/2.wav
-sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/3.wav
-sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
-sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
-# Asset: sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
-# updated_at: 2026-07-16T02:10:10Z
-sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/
-sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
-sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/decoder.rknn
-sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/
-sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/4.wav
-sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wav
-sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
-sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/2.wav
-sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/3.wav
-sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
-sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
-# Asset: sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
-# updated_at: 2026-07-16T02:10:16Z
-sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
-sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
-sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder.rknn
-sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/
-sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/4.wav
-sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/0.wav
-sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
-sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/2.wav
-sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/3.wav
-sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
-sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
-# Asset: sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
-# updated_at: 2026-07-16T02:10:25Z
-sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/
-sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
-sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/decoder.rknn
-sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/
-sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/4.wav
-sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wav
-sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
-sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/2.wav
-sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/3.wav
-sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
-sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
 # Asset: sherpa-onnx-nemo-ctc-fa-shenava-rizeh-v1.0-streaming-int8-2026-06-26.tar.bz2
 # updated_at: 2026-08-07T08:14:29Z
 sherpa-onnx-nemo-ctc-fa-shenava-rizeh-v1.0-streaming-int8-2026-06-26/
@@ -7545,19 +7326,443 @@ sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-2026-06-26/test_wavs/
 sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-2026-06-26/test_wavs/0.wav
 sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-2026-06-26/test.py
 sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-2026-06-26/README.md
+# Asset: sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2
+# updated_at: 2026-11-07T05:48:02Z
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/tokens.txt
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/README.md
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/joiner.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/decoder.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/encoder.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/test_wavs/
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/test_wavs/0.wav
+# Asset: sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8.tar.bz2
+# updated_at: 2026-11-07T05:51:38Z
+sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/
+sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/tokens.txt
+sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/README.md
+sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/joiner.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/decoder.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/encoder.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/test_wavs/
+sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/test_wavs/en.wav
+sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/test_wavs/fr.wav
+sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/test_wavs/es.wav
+sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/test_wavs/de.wav
+# Asset: sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8.tar.bz2
+# updated_at: 2026-11-12T09:25:03Z
+sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8/
+sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8/tokens.txt
+sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8/README.md
+sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8/joiner.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8/decoder.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8/encoder.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8/test_wavs/
+sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8/test_wavs/en.wav
+sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8/test_wavs/fr.wav
+sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8/test_wavs/es.wav
+sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8/test_wavs/de.wav
+# Asset: sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10.tar.bz2
+# updated_at: 2026-11-23T04:30:05Z
+sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/
+sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/bpe.model
+sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/decoder-epoch-75-avg-11-chunk-16-left-128.onnx
+sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/README.md
+sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/test_wavs/
+sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/test_wavs/ja.wav
+sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/test_wavs/zh.wav
+sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/test_wavs/en.wav
+sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/encoder-epoch-75-avg-11-chunk-16-left-128.int8.onnx
+sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/joiner-epoch-75-avg-11-chunk-16-left-128.int8.onnx
+sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/tokens.txt
+# Asset: sherpa-onnx-w2v-bert-ctc-gl-int8-2026-11-20.tar.bz2
+# updated_at: 2026-11-24T06:28:09Z
+sherpa-onnx-w2v-bert-ctc-gl-int8-2026-11-20/
+sherpa-onnx-w2v-bert-ctc-gl-int8-2026-11-20/model.int8.onnx
+sherpa-onnx-w2v-bert-ctc-gl-int8-2026-11-20/README.md
+sherpa-onnx-w2v-bert-ctc-gl-int8-2026-11-20/test_wavs/
+sherpa-onnx-w2v-bert-ctc-gl-int8-2026-11-20/test_wavs/transcript.txt
+sherpa-onnx-w2v-bert-ctc-gl-int8-2026-11-20/test_wavs/3.wav
+sherpa-onnx-w2v-bert-ctc-gl-int8-2026-11-20/test_wavs/2.wav
+sherpa-onnx-w2v-bert-ctc-gl-int8-2026-11-20/test_wavs/0.wav
+sherpa-onnx-w2v-bert-ctc-gl-int8-2026-11-20/test_wavs/1.wav
+sherpa-onnx-w2v-bert-ctc-gl-int8-2026-11-20/tokens.txt
+# Asset: sherpa-onnx-nemo-haas-ja-v1.0-int8.tar.bz2
+# updated_at: 2026-11-27T04:08:16Z
+sherpa-onnx-nemo-haas-ja-v1.0-int8/
+sherpa-onnx-nemo-haas-ja-v1.0-int8/bpe.vocab
+sherpa-onnx-nemo-haas-ja-v1.0-int8/decoder.int8.onnx
+sherpa-onnx-nemo-haas-ja-v1.0-int8/joiner.int8.onnx
+sherpa-onnx-nemo-haas-ja-v1.0-int8/README.md
+sherpa-onnx-nemo-haas-ja-v1.0-int8/test_wavs/
+sherpa-onnx-nemo-haas-ja-v1.0-int8/test_wavs/test_ja_2.wav
+sherpa-onnx-nemo-haas-ja-v1.0-int8/test_wavs/test_ja_1.wav
+sherpa-onnx-nemo-haas-ja-v1.0-int8/encoder.int8.onnx
+sherpa-onnx-nemo-haas-ja-v1.0-int8/tokens.txt
+# Asset: sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2
+# updated_at: 2026-11-29T07:57:06Z
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/decoder.onnx
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/LICENSE
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/joiner.onnx
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/export-onnx-rnnt-v4-punct.py
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/tokens.txt
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/README.md
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/run-rnnt-v4-punct.sh
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/test-onnx-rnnt.py
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/encoder.int8.onnx
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/test_wavs/
+sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/test_wavs/example.wav
+# Asset: sherpa-onnx-rumble-2-flash-int8-2026-12-04.tar.bz2
+# updated_at: 2026-12-04T07:59:14Z
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/decoder.int8.onnx
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/LICENSE
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/conv_frontend.onnx
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/test_wavs/
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/test_wavs/en.wav
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/test_wavs/vi.wav
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/encoder.int8.onnx
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/tokenizer/
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/tokenizer/tokenizer_config.json
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/tokenizer/generation_config.json
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/tokenizer/tokenizer.json
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/tokenizer/merges.txt
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/tokenizer/special_tokens_map.json
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/tokenizer/added_tokens.json
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/tokenizer/config.json
+sherpa-onnx-rumble-2-flash-int8-2026-12-04/tokenizer/vocab.json
+# Asset: sherpa-onnx-rumble-2-flash-2026-12-04.tar.bz2
+# updated_at: 2026-12-04T07:59:49Z
+sherpa-onnx-rumble-2-flash-2026-12-04/
+sherpa-onnx-rumble-2-flash-2026-12-04/encoder.onnx
+sherpa-onnx-rumble-2-flash-2026-12-04/decoder.onnx
+sherpa-onnx-rumble-2-flash-2026-12-04/LICENSE
+sherpa-onnx-rumble-2-flash-2026-12-04/conv_frontend.onnx
+sherpa-onnx-rumble-2-flash-2026-12-04/test_wavs/
+sherpa-onnx-rumble-2-flash-2026-12-04/test_wavs/en.wav
+sherpa-onnx-rumble-2-flash-2026-12-04/test_wavs/vi.wav
+sherpa-onnx-rumble-2-flash-2026-12-04/tokenizer/
+sherpa-onnx-rumble-2-flash-2026-12-04/tokenizer/tokenizer_config.json
+sherpa-onnx-rumble-2-flash-2026-12-04/tokenizer/generation_config.json
+sherpa-onnx-rumble-2-flash-2026-12-04/tokenizer/tokenizer.json
+sherpa-onnx-rumble-2-flash-2026-12-04/tokenizer/merges.txt
+sherpa-onnx-rumble-2-flash-2026-12-04/tokenizer/special_tokens_map.json
+sherpa-onnx-rumble-2-flash-2026-12-04/tokenizer/added_tokens.json
+sherpa-onnx-rumble-2-flash-2026-12-04/tokenizer/config.json
+sherpa-onnx-rumble-2-flash-2026-12-04/tokenizer/vocab.json
+# Asset: sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12.tar.bz2
+# updated_at: 2026-12-05T02:52:08Z
+sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12/
+sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12/model.int8.onnx
+sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12/README.md
+sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12/test_wavs/
+sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12/test_wavs/zh.wav
+sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12/test_wavs/en.wav
+sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12/test_wavs/de.wav
+sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12/tokens.txt
+# Asset: sherpa-onnx-zipa-small-crctc-multi-lang-2026-02-12.tar.bz2
+# updated_at: 2026-12-05T02:52:20Z
+sherpa-onnx-zipa-small-crctc-multi-lang-2026-02-12/
+sherpa-onnx-zipa-small-crctc-multi-lang-2026-02-12/model.onnx
+sherpa-onnx-zipa-small-crctc-multi-lang-2026-02-12/README.md
+sherpa-onnx-zipa-small-crctc-multi-lang-2026-02-12/test_wavs/
+sherpa-onnx-zipa-small-crctc-multi-lang-2026-02-12/test_wavs/zh.wav
+sherpa-onnx-zipa-small-crctc-multi-lang-2026-02-12/test_wavs/en.wav
+sherpa-onnx-zipa-small-crctc-multi-lang-2026-02-12/test_wavs/de.wav
+sherpa-onnx-zipa-small-crctc-multi-lang-2026-02-12/tokens.txt
+# Asset: fire_red_vad.onnx
+# updated_at: 2026-12-11T06:28:19Z
+./
+./fire_red_vad.onnx
+# Asset: fire_red_vad.int8.onnx
+# updated_at: 2026-12-11T06:28:24Z
+./
+./fire_red_vad.int8.onnx
+# Asset: sherpa-onnx-cohere-transcribe-2.0-nano.tar.bz2
+# updated_at: 2026-12-12T02:25:21Z
+sherpa-onnx-cohere-transcribe-2.0-nano/
+sherpa-onnx-cohere-transcribe-2.0-nano/README.md
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/ar_eg-1672__row_000408.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/pt_br-1797__row_000323.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/it_it-1842__row_000443.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/el_gr-1716__row_000235.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/ja_jp-1961__row_000592.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/pt_br-1829__row_000739.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/cmn_hans_cn-1972__row_000562.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/pl_pl-1735__row_000378.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/fr_fr-1765__row_000184.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/es_419-1729__row_000047.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/cmn_hans_cn-1759__row_000709.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/it_it-1694__row_000233.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/de_de-1756__row_000453.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/en_us-1852__row_000300.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/vi_vn-1675__row_000005.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/ko_kr-1679__row_000071.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/de_de-1919__row_000298.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/vi_vn-1813__row_000347.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/pl_pl-1769__row_000040.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/en_us-1671__row_000110.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/ja_jp-1744__row_000641.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/ko_kr-1670__row_000138.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/es_419-1664__row_000265.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/nl_nl-1937__row_000351.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/nl_nl-1689__row_000342.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/fr_fr-1735__row_000425.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/el_gr-1752__row_000511.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/test_wavs/ar_eg-1795__row_000336.wav
+sherpa-onnx-cohere-transcribe-2.0-nano/cohere-encoder.onnx
+sherpa-onnx-cohere-transcribe-2.0-nano/cohere-decoder.onnx
+sherpa-onnx-cohere-transcribe-2.0-nano/tokens.txt
+# Asset: sherpa-onnx-cohere-transcribe-2.0-nano-int8.tar.bz2
+# updated_at: 2026-12-12T02:25:40Z
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/cohere-encoder.int8.onnx
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/README.md
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/ar_eg-1672__row_000408.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/pt_br-1797__row_000323.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/it_it-1842__row_000443.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/el_gr-1716__row_000235.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/ja_jp-1961__row_000592.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/pt_br-1829__row_000739.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/cmn_hans_cn-1972__row_000562.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/pl_pl-1735__row_000378.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/fr_fr-1765__row_000184.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/es_419-1729__row_000047.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/cmn_hans_cn-1759__row_000709.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/it_it-1694__row_000233.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/de_de-1756__row_000453.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/en_us-1852__row_000300.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/vi_vn-1675__row_000005.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/ko_kr-1679__row_000071.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/de_de-1919__row_000298.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/vi_vn-1813__row_000347.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/pl_pl-1769__row_000040.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/en_us-1671__row_000110.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/ja_jp-1744__row_000641.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/ko_kr-1670__row_000138.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/es_419-1664__row_000265.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/nl_nl-1937__row_000351.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/nl_nl-1689__row_000342.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/fr_fr-1735__row_000425.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/el_gr-1752__row_000511.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/test_wavs/ar_eg-1795__row_000336.wav
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/cohere-decoder.int8.onnx
+sherpa-onnx-cohere-transcribe-2.0-nano-int8/tokens.txt
+# Asset: sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
+# updated_at: 2026-12-14T03:57:53Z
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/tokens.txt
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/README.md
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/joiner.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/decoder.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/bpe.vocab
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/en.wav
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/fr.wav
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/es.wav
+sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/de.wav
+# Asset: sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26.tar.bz2
+# updated_at: 2026-12-16T04:47:20Z
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/tokens.txt
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/decoder.rknn
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/encoder.rknn
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/joiner.rknn
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
+# Asset: sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26.tar.bz2
+# updated_at: 2026-12-16T04:47:29Z
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/tokens.txt
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/decoder.rknn
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/encoder.rknn
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/joiner.rknn
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
+# Asset: sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26.tar.bz2
+# updated_at: 2026-12-16T04:47:38Z
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/tokens.txt
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/decoder.rknn
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/encoder.rknn
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/joiner.rknn
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
+# Asset: sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26.tar.bz2
+# updated_at: 2026-12-16T04:47:47Z
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/tokens.txt
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/decoder.rknn
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/encoder.rknn
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/joiner.rknn
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
+# Asset: sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26.tar.bz2
+# updated_at: 2026-12-16T04:47:56Z
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/tokens.txt
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/decoder.rknn
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/encoder.rknn
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/joiner.rknn
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
+# Asset: sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
+# updated_at: 2026-12-16T05:42:30Z
+sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
+sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
+sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
+sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder.rknn
+sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/
+sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/4.wav
+sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/3.wav
+sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/2.wav
+sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/0.wav
+sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
+sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
+# Asset: sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
+# updated_at: 2026-12-16T05:42:39Z
+sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/
+sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
+sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
+sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/decoder.rknn
+sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/
+sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/4.wav
+sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/3.wav
+sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/2.wav
+sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wav
+sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
+sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
+# Asset: sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
+# updated_at: 2026-12-16T05:42:46Z
+sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
+sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
+sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
+sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder.rknn
+sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/
+sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/4.wav
+sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/3.wav
+sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/2.wav
+sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/0.wav
+sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
+sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
+# Asset: sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
+# updated_at: 2026-12-16T05:42:55Z
+sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/
+sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
+sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
+sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/decoder.rknn
+sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/
+sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/4.wav
+sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/3.wav
+sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/2.wav
+sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wav
+sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
+sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
+# Asset: sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
+# updated_at: 2026-12-16T05:43:02Z
+sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
+sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
+sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
+sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder.rknn
+sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/
+sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/4.wav
+sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/3.wav
+sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/2.wav
+sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/0.wav
+sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
+sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
+# Asset: sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
+# updated_at: 2026-12-16T05:43:13Z
+sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/
+sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
+sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
+sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/decoder.rknn
+sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/
+sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/4.wav
+sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/3.wav
+sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/2.wav
+sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wav
+sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
+sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
+# Asset: sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
+# updated_at: 2026-12-16T05:43:20Z
+sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
+sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
+sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
+sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder.rknn
+sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/
+sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/4.wav
+sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/3.wav
+sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/2.wav
+sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/0.wav
+sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
+sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
+# Asset: sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
+# updated_at: 2026-12-16T05:43:30Z
+sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/
+sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
+sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
+sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/decoder.rknn
+sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/
+sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/4.wav
+sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/3.wav
+sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/2.wav
+sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wav
+sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
+sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
+# Asset: sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
+# updated_at: 2026-12-16T05:43:37Z
+sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
+sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
+sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
+sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder.rknn
+sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/
+sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/4.wav
+sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/3.wav
+sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/2.wav
+sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/0.wav
+sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
+sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
+# Asset: sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
+# updated_at: 2026-12-16T05:43:47Z
+sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/
+sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
+sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
+sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/decoder.rknn
+sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/
+sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/4.wav
+sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/3.wav
+sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/2.wav
+sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wav
+sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
+sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
 # Asset: sherpa-onnx-zipformer-gigaspeech-2023-12-12.tar.bz2
-# updated_at: 2026-09-01T20:49:53Z
+# updated_at: 2026-12-17T02:23:06Z
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/joiner-epoch-30-avg-1.onnx
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/bpe.model
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/joiner-epoch-30-avg-1.int8.onnx
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/encoder-epoch-30-avg-1.int8.onnx
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/1221-135766-0002.wav
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/1221-135766-0001.wav
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/1089-134686-0001.wav
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/bpe.model
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/README.md
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/tokens.txt
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/decoder-epoch-30-avg-1.int8.onnx
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/encoder-epoch-30-avg-1.onnx
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/README.md
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/1221-135766-0001.wav
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/1221-135766-0002.wav
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/1089-134686-0001.wav
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/joiner-epoch-30-avg-1.onnx
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/decoder-epoch-30-avg-1.onnx
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/decoder-epoch-30-avg-1.int8.onnx
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/tokens.txt
