@@ -1,0 +1,2052 @@
+## canary full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=/m/canary-encoder.onnx|/m/canary-decoder.onnx|en|de|0
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## canary full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=/m/canary-encoder.onnx|/m/canary-decoder.onnx|en|de|0
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## canary plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=/m/canary-encoder.onnx|/m/canary-decoder.onnx|||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## canary plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=/m/canary-encoder.onnx|/m/canary-decoder.onnx|||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## cohere_transcribe full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=/m/cohere-encoder.onnx|/m/cohere-decoder.onnx|fr|0|0
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## cohere_transcribe full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=/m/cohere-encoder.onnx|/m/cohere-decoder.onnx|fr|0|0
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## cohere_transcribe plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=/m/cohere-encoder.onnx|/m/cohere-decoder.onnx|en|1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## cohere_transcribe plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=/m/cohere-encoder.onnx|/m/cohere-decoder.onnx|en|1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## dolphin full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=/m/dolphin.onnx
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## dolphin full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=/m/dolphin.onnx
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## dolphin plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=/m/dolphin.onnx
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## dolphin plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=/m/dolphin.onnx
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## fire_red_asr full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=/m/firered-encoder.onnx|/m/firered-decoder.onnx
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## fire_red_asr full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=/m/firered-encoder.onnx|/m/firered-decoder.onnx
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## fire_red_asr plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=/m/firered-encoder.onnx|/m/firered-decoder.onnx
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## fire_red_asr plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=/m/firered-encoder.onnx|/m/firered-decoder.onnx
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## funasr_nano full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=/m/funasr-adaptor.onnx|/m/funasr-llm.onnx|/m/funasr-embedding.onnx|/m/funasr-tokenizer|sys|user|9|0.5|0.25|3|en|0|x,y
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## funasr_nano full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=/m/funasr-adaptor.onnx|/m/funasr-llm.onnx|/m/funasr-embedding.onnx|/m/funasr-tokenizer|sys|user|9|0.5|0.25|3|en|0|x,y
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## funasr_nano plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=/m/funasr-adaptor.onnx|/m/funasr-llm.onnx|/m/funasr-embedding.onnx|/m/funasr-tokenizer|You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## funasr_nano plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=/m/funasr-adaptor.onnx|/m/funasr-llm.onnx|/m/funasr-embedding.onnx|/m/funasr-tokenizer|You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## medasr full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=/m/medasr.onnx
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## medasr full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=/m/medasr.onnx
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## medasr plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=/m/medasr.onnx
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## medasr plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=/m/medasr.onnx
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## moonshine full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=/m/moonshine-pre.onnx|/m/moonshine-encoder.onnx|/m/moonshine-uncached.onnx|/m/moonshine-cached.onnx||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## moonshine full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=/m/moonshine-pre.onnx|/m/moonshine-encoder.onnx|/m/moonshine-uncached.onnx|/m/moonshine-cached.onnx||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## moonshine plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=/m/moonshine-pre.onnx|/m/moonshine-encoder.onnx|/m/moonshine-uncached.onnx|/m/moonshine-cached.onnx||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## moonshine plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=/m/moonshine-pre.onnx|/m/moonshine-encoder.onnx|/m/moonshine-uncached.onnx|/m/moonshine-cached.onnx||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## moonshine_v2 full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|/m/moonshine-encoder.onnx|||/m/moonshine-merged.onnx|
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## moonshine_v2 full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|/m/moonshine-encoder.onnx|||/m/moonshine-merged.onnx|
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## moonshine_v2 plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|/m/moonshine-encoder.onnx|||/m/moonshine-merged.onnx|
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## moonshine_v2 plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|/m/moonshine-encoder.onnx|||/m/moonshine-merged.onnx|
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## nemo_ctc full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=/m/ctc.onnx
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## nemo_ctc full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=/m/ctc.onnx
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## nemo_ctc plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=/m/ctc.onnx
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## nemo_ctc plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=/m/ctc.onnx
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## nemo_transducer full auto
+feat=16000/80
+transducer=/m/encoder.onnx|/m/decoder.onnx|/m/joiner.onnx
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=modified_beam_search max_active_paths=4 hotwords_file=<hotwords> hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## nemo_transducer full custom
+feat=16000/80
+transducer=/m/encoder.onnx|/m/decoder.onnx|/m/joiner.onnx
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=modified_beam_search max_active_paths=4 hotwords_file=<hotwords> hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## nemo_transducer plain auto
+feat=16000/80
+transducer=/m/encoder.onnx|/m/decoder.onnx|/m/joiner.onnx
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## nemo_transducer plain custom
+feat=16000/80
+transducer=/m/encoder.onnx|/m/decoder.onnx|/m/joiner.onnx
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## omnilingual full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=/m/omnilingual.onnx
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## omnilingual full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=/m/omnilingual.onnx
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## omnilingual plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=/m/omnilingual.onnx
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## omnilingual plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=/m/omnilingual.onnx
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## paraformer full auto
+feat=16000/80
+transducer=||
+paraformer=/m/paraformer.onnx
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## paraformer full custom
+feat=16000/80
+transducer=||
+paraformer=/m/paraformer.onnx
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## paraformer plain auto
+feat=16000/80
+transducer=||
+paraformer=/m/paraformer.onnx
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## paraformer plain custom
+feat=16000/80
+transducer=||
+paraformer=/m/paraformer.onnx
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## qwen3_asr full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=/m/qwen3-conv.onnx|/m/qwen3-encoder.onnx|/m/qwen3-decoder.onnx|/m/qwen3-tokenizer||100|50|0.5|0.75|5
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## qwen3_asr full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=/m/qwen3-conv.onnx|/m/qwen3-encoder.onnx|/m/qwen3-decoder.onnx|/m/qwen3-tokenizer||100|50|0.5|0.75|5
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## qwen3_asr plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=/m/qwen3-conv.onnx|/m/qwen3-encoder.onnx|/m/qwen3-decoder.onnx|/m/qwen3-tokenizer||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## qwen3_asr plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=/m/qwen3-conv.onnx|/m/qwen3-encoder.onnx|/m/qwen3-decoder.onnx|/m/qwen3-tokenizer||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## sense_voice full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=/m/ctc.onnx|zh|1
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## sense_voice full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=/m/ctc.onnx|zh|1
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## sense_voice plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=/m/ctc.onnx||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## sense_voice plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=/m/ctc.onnx||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## telespeech_ctc full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=/m/telespeech.onnx
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## telespeech_ctc full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=/m/telespeech.onnx
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## telespeech_ctc plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=/m/telespeech.onnx
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## telespeech_ctc plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=/m/telespeech.onnx
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## transducer full auto
+feat=16000/80
+transducer=/m/encoder.onnx|/m/decoder.onnx|/m/joiner.onnx
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=modified_beam_search max_active_paths=4 hotwords_file=<hotwords> hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## transducer full custom
+feat=16000/80
+transducer=/m/encoder.onnx|/m/decoder.onnx|/m/joiner.onnx
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=modified_beam_search max_active_paths=4 hotwords_file=<hotwords> hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## transducer plain auto
+feat=16000/80
+transducer=/m/encoder.onnx|/m/decoder.onnx|/m/joiner.onnx
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## transducer plain custom
+feat=16000/80
+transducer=/m/encoder.onnx|/m/decoder.onnx|/m/joiner.onnx
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## wenet_ctc full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=/m/ctc.onnx
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## wenet_ctc full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=/m/ctc.onnx
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## wenet_ctc plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=/m/ctc.onnx
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## wenet_ctc plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=/m/ctc.onnx
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## whisper full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=/m/whisper-encoder.onnx|/m/whisper-decoder.onnx|de|translate|7|1|1
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## whisper full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=/m/whisper-encoder.onnx|/m/whisper-decoder.onnx|de|translate|7|1|1
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## whisper plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=/m/whisper-encoder.onnx|/m/whisper-decoder.onnx||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## whisper plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=/m/whisper-encoder.onnx|/m/whisper-decoder.onnx||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## zipformer_ctc full auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=/m/ctc.onnx
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## zipformer_ctc full custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=3 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=/m/ctc.onnx
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=2.5 rule_fsts=/r/a.fst rule_fars=/r/a.far blank_penalty=0
+## zipformer_ctc plain auto
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=/m/ctc.onnx
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0
+## zipformer_ctc plain custom
+feat=16000/80
+transducer=||
+paraformer=
+nemo_ctc=
+whisper=|||transcribe|-1|0|0
+tdnn=
+tokens=/m/tokens.txt
+num_threads=1 debug=0 provider=cpu model_type=
+modeling_unit=cjkchar bpe_vocab=
+telespeech_ctc=
+sense_voice=||0
+moonshine=|||||
+fire_red_asr=|
+dolphin=
+zipformer_ctc=/m/ctc.onnx
+canary=||||1
+wenet_ctc=
+omnilingual=
+medasr=
+funasr_nano=||||You are a helpful assistant.|语音转写：|512|1e-06|0.8|42||1|
+fire_red_asr_ctc=
+qwen3_asr=|||||512|128|1e-06|0.8|42
+cohere_transcribe=|||1|1
+w2v_bert_ctc= kaldi=
+lm=|1
+decoding=greedy_search max_active_paths=4 hotwords_file= hotwords_score=1.5 rule_fsts= rule_fars= blank_penalty=0

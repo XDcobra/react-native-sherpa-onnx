@@ -1,15 +1,22 @@
-# Collect sherpa-onnx model archive structures + license CSVs from k2-fsa/sherpa-onnx releases.
+# Collect model archive structures, ONNX/ORT signatures, and license CSVs.
 #
 # Allowed `stream` input values (must match scripts/ci/sherpa_model_collect_manifest.json):
-#   all          — all streams, one commit (default)
-#   asr          — ASR + QNN (sherpa_asr_model_release_streams.json)
+#   all          — every stream as a parallel job, one commit per stream (default)
+#   asr          — ASR + QNN (sherpa_asr_model_release_streams.json; ASR before QNN)
 #   tts          — TTS models
 #   punctuation  — Punctuation models
 #   enhancement  — Speech enhancement models
 #   separation   — Source separation models
+#   speaker-embedding — Speaker embedding / recognition models
+#   diarization  — Speaker diarization / segmentation models
+#   kws          — Keyword spotting models
+#   audio-tagging — Audio tagging models
+#   ocr          — OCR models (XDcobra ocr-models release)
 #
-# Invalid stream IDs fail in the validate step before any downloads.
-# Only one collect run per branch at a time (shared concurrency group).
+# Invalid stream IDs fail in the plan job before any downloads.
+# Asset workers run in parallel (COLLECT_JOBS, default 4).
+# Large signature streams collect index partitions before publishing combined fixtures.
+# Only one collect workflow per branch at a time (shared concurrency group).
 
 name: Testdata - Collect model structures
 
@@ -17,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       stream:
-        description: 'Stream to collect (all = every stream in manifest order)'
+        description: 'Stream to collect (all = every stream in parallel jobs)'
         required: false
         default: all
         type: choice
@@ -28,57 +35,236 @@ on:
           - punctuation
           - enhancement
           - separation
+          - speaker-embedding
+          - diarization
+          - kws
+          - audio-tagging
+          - ocr
       asset_limit:
         description: 'Max assets per stream (0 = no limit)'
         required: false
         default: 0
         type: number
+      signatures:
+        description: 'Collect ONNX/ORT signatures'
+        required: false
+        default: true
+        type: boolean
 
 concurrency:
   group: collect-model-structures-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  collect:
+  plan:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
+    outputs:
+      streams: ${{ steps.plan.outputs.streams }}
+      parts: ${{ steps.plan.outputs.parts }}
+      publish: ${{ steps.plan.outputs.publish }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          sparse-checkout: scripts/ci
 
       - name: Install jq
         run: sudo apt-get update && sudo apt-get install -y jq
 
-      - name: Validate stream against manifest
+      - name: Plan stream matrix
+        id: plan
         env:
           STREAM: ${{ inputs.stream }}
+          COLLECT_SIGNATURES: ${{ inputs.signatures }}
+          ASSET_LIMIT: ${{ inputs.asset_limit }}
+          ASR_PART_COUNT: "8"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          stream="$(echo -n "${STREAM:-all}" | xargs | tr '[:upper:]' '[:lower:]')"
-          [[ -z "$stream" ]] && stream="all"
-          mapfile -t allowed < <(jq -r '.streams[].id' scripts/ci/sherpa_model_collect_manifest.json)
-          allowed+=("all")
-          for id in "${allowed[@]}"; do
-            [[ "$id" == "$stream" ]] && exit 0
-          done
-          echo "Invalid stream: '$stream'" >&2
-          echo "Allowed: all ${allowed[*]//all /}" >&2
-          exit 1
+          flags=()
+          if [[ "$COLLECT_SIGNATURES" == true ]]; then
+            flags+=(--signatures)
+          fi
+          python3 -B scripts/ci/partition_model_collect.py plan "${flags[@]}" \
+            --stream "$STREAM" --asr-count "$ASR_PART_COUNT" --limit "$ASSET_LIMIT" \
+            --manifest scripts/ci/sherpa_model_collect_manifest.json \
+            --snapshots tree-cache/collect-releases --output "$GITHUB_OUTPUT"
 
-      - name: Collect and commit
+      - name: Upload partition release snapshots
+        if: ${{ steps.plan.outputs.parts != '[]' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: collect-release-snapshots
+          path: tree-cache/collect-releases/
+          if-no-files-found: error
+
+  collect:
+    needs: plan
+    if: ${{ needs.plan.outputs.streams != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        stream: ${{ fromJSON(needs.plan.outputs.streams) }}
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      COLLECT_JOBS: "4"
+
+    steps:
+      - &collect-checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - &install-jq
+        name: Install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
+
+      - &free-disk
+        name: Free runner disk
+        if: ${{ inputs.signatures }}
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk
+          df -h .
+
+      - &setup-python
+        name: Set up Python
+        if: ${{ inputs.signatures }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/ci/requirements-signatures.txt
+
+      - &signature-dependencies
+        name: Install signature dependencies
+        if: ${{ inputs.signatures }}
+        run: python3 -m pip install -r scripts/ci/requirements-signatures.txt
+
+      - name: Collect and commit (${{ matrix.stream }})
         env:
+          STREAM: ${{ matrix.stream }}
           ASSET_LIMIT: ${{ inputs.asset_limit }}
+          COLLECT_SIGNATURES: ${{ inputs.signatures }}
           HF_TOKEN: ${{ secrets.HUGGINGFACE_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
-          STREAM: ${{ inputs.stream }}
         run: |
           set -euo pipefail
           chmod +x scripts/ci/run_model_collect.sh
-          bash scripts/ci/run_model_collect.sh --stream "${STREAM:-all}"
+          bash scripts/ci/run_model_collect.sh --stream "$STREAM"
+
+
+  collect-parts:
+    name: Collect ${{ matrix.stream }} partition ${{ matrix.index }}
+    needs: plan
+    if: ${{ needs.plan.outputs.parts != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.parts) }}
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      COLLECT_JOBS: "4"
+      COLLECT_SIGNATURES: "true"
+      COLLECT_CONFIG_SCOPE: primary
+      COLLECT_RELEASE_ASSETS: tree-cache/collect-releases/${{ matrix.stream }}.txt
+      ASSET_LIMIT: ${{ inputs.asset_limit }}
+      PART_INDEX: ${{ matrix.index }}
+      PART_COUNT: ${{ matrix.count }}
+      STREAM: ${{ matrix.stream }}
+      STRUCTURE: ${{ matrix.structure }}
+
+    steps:
+      - *collect-checkout
+      - *install-jq
+      - *free-disk
+      - *setup-python
+      - *signature-dependencies
+
+      - &download-release-snapshots
+        name: Download release snapshots
+        uses: actions/download-artifact@v8
+        with:
+          name: collect-release-snapshots
+          path: tree-cache/collect-releases
+
+      - name: Collect partition
+        run: |
+          set -euo pipefail
+          bash scripts/ci/run_model_collect.sh --stream "$STREAM" --skip-commit
+          mkdir -p tree-cache/collect-part
+          cp "$STRUCTURE" "${STRUCTURE%-structure.txt}-signatures.json" tree-cache/collect-part/
+
+      - name: Upload partition
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.stream }}-part-${{ matrix.index }}
+          path: tree-cache/collect-part/
+          if-no-files-found: error
+
+  publish-asr:
+    name: Publish ${{ matrix.stream }} partitions
+    needs: [plan, collect-parts]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.publish != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.publish) }}
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      COLLECT_JOBS: "4"
+      COLLECT_SIGNATURES: "true"
+      HF_TOKEN: ${{ secrets.HUGGINGFACE_TOKEN }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_REF_NAME: ${{ github.ref_name }}
+      STREAM: ${{ matrix.stream }}
+
+    steps:
+      - *collect-checkout
+      - *install-jq
+      - *download-release-snapshots
+
+      - name: Download available partitions
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: ${{ matrix.stream }}-part-*
+          path: tree-cache/collect-parts
+
+      - name: Merge and publish available partitions
+        env:
+          COLLECT_RELEASE_ASSETS: tree-cache/collect-releases/${{ matrix.stream }}.txt
+          COLLECT_CONFIG_SCOPE: primary
+          COLLECT_METADATA_ONLY: "true"
+          PART_COUNT: ${{ matrix.count }}
+          ASSET_LIMIT: ${{ inputs.asset_limit }}
+          STRUCTURE: ${{ matrix.structure }}
+        run: |
+          set -euo pipefail
+          available="$(python3 -B scripts/ci/partition_model_collect.py merge \
+            --stream "$STREAM" --count "$PART_COUNT" --limit "$ASSET_LIMIT" \
+            --snapshot "$COLLECT_RELEASE_ASSETS" --structure "$STRUCTURE" --artifacts tree-cache/collect-parts)"
+          if (( available > 0 )); then
+            ASSET_LIMIT=0 COLLECT_DEFER_LICENSES=true bash scripts/ci/run_model_collect.sh --stream "$STREAM"
+            ASSET_LIMIT=0 bash scripts/ci/run_model_collect.sh --stream "$STREAM"
+          fi
+
+      - name: Collect QNN releases
+        if: ${{ matrix.stream == 'asr' }}
+        env:
+          COLLECT_CONFIG_SCOPE: remaining
+          ASSET_LIMIT: ${{ inputs.asset_limit }}
+        run: bash scripts/ci/run_model_collect.sh --stream asr

@@ -94,6 +94,9 @@ if [[ ${#staged_paths[@]} -eq 0 ]]; then
 fi
 
 for f in "${!staged_paths[@]}"; do
+  if [[ "$f" == *-signatures.json && ( "${COLLECT_SIGNATURES:-false}" != true || ! -f "$f" ) ]]; then
+    continue
+  fi
   git add "$f"
 done
 

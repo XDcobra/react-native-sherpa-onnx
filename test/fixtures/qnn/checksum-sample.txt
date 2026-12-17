@@ -1,0 +1,4 @@
+sherpa-onnx-qnn-QCS9100-binary-1-seconds-zipformer-ctc-zh-2025-07-03-int8.tar.bz2	4cb939b17505cda1fb88eab58bdd50b57680a3d6a16666f37b9cc17ba8e0707e
+sherpa-onnx-qnn-QCS9100-binary-1-seconds-zipformer-ctc-zh-2025-12-22-int8.tar.bz2	4e1f45e9fc35fa15e36b645b67424a54667ee028b6af179eb53c582d3d2689dd
+sherpa-onnx-qnn-QCS9100-binary-10-seconds-paraformer-zh-2023-03-28-int8.tar.bz2	73128c118ecf4d0de14a42298d1a8f2245c7a68ecf663c052a1c10e066c04f56
+sherpa-onnx-qnn-QCS9100-binary-10-seconds-paraformer-zh-2025-10-07-int8.tar.bz2	ba2228ca5355be63c3b0e96b9636c7e91ed9c70559f38010bc47032691ccee60

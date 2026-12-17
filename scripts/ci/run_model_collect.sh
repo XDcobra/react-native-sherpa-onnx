@@ -5,14 +5,20 @@
 #   run_model_collect.sh [--stream ID] [--manifest PATH] [--skip-commit]
 #
 # Stream IDs (also listed in .github/workflows/collect-model-structures.yml):
-#   all          — every stream in manifest order (default)
+#   all          — every stream in the manifest (in CI, each stream is its own job)
 #   asr          — ASR + QNN
 #   tts          — TTS
 #   punctuation  — Punctuation
 #   enhancement  — Speech enhancement
 #   separation   — Source separation
+#   speaker-embedding — Speaker embedding / recognition
+#   diarization  — Speaker diarization / segmentation
+#   kws          — Keyword spotting
+#   audio-tagging — Audio tagging
+#   ocr          — OCR (XDcobra ocr-models)
 #
-# Env: ASSET_LIMIT (0 = no limit), GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_REF_NAME (for commit step)
+# Env: ASSET_LIMIT (0 = no limit), COLLECT_JOBS (parallel asset workers, default 4),
+#      COLLECT_SIGNATURES=true to collect ONNX/ORT signatures.
 set -euo pipefail
 
 if (( BASH_VERSINFO[0] < 4 )); then
@@ -71,7 +77,7 @@ stream_is_allowed() {
 
 if ! stream_is_allowed "$STREAM"; then
   echo "Invalid stream: '$STREAM'" >&2
-  echo "Allowed values: all ${ALLOWED_IDS[@]//all /}" >&2
+  echo "Allowed values: ${ALLOWED_IDS[*]}" >&2
   exit 1
 fi
 
