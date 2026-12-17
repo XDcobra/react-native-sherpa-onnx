@@ -55,5 +55,12 @@ jobs:
       - name: Check Android JNI symbols match every external fun
         run: yarn check:android-jni-symbols
 
+      # The package ships the ONNX Runtime headers from this submodule (iOS builds against them).
+      - name: Check out the ONNX Runtime headers
+        run: git submodule update --init --depth 1 third_party/onnxruntime
+
+      - name: Check the npm package contains every required file
+        run: yarn check:package-files
+
       - name: Run JS tests
         run: yarn test --ci
