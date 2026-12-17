@@ -580,6 +580,10 @@ Also ensure ship archives exist under `sherpa_models/models/` **before** Xcode�
 
 ---
 
+## Types
+
+- `OdrDirectoryProbe` — One directory inspected by `listOdrDeliverySnapshot`, with its path, existence and entries.
+
 ## See also
 
 - [model-setup.md](./model-setup.md) — `bundledModelFileSource`, `listModelsAtPath`, FileSource

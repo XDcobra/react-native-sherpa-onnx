@@ -2,11 +2,9 @@ import { AlignmentErrorCode } from './customConfig';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
-import {
-  getOfflineSegmentBufferSegments,
-  resolveOfflineSegmentBufferId,
-} from '../segmentbuffer';
-import { resolvePipelineTextBufferId } from '../textbuffer';
+import { getOfflineSegmentBufferSegments } from '../segmentbuffer';
+import { resolveOfflineSegmentBufferId } from '../segmentbuffer/ids';
+import { resolvePipelineTextBufferId } from '../textbuffer/ids';
 import { runAccurateAsrMediated } from './asrMediated/driver';
 import { runAccurateChunkedForcedCtc } from './chunkedForcedCtc/driver';
 import {

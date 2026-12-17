@@ -4,7 +4,7 @@ import {
   createEngineLifecycle,
 } from '../engine/engineLifecycle';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 import { buildSpeakerEmbeddingInitBridgeOptions } from './speakerEmbeddingNativeBridge';
 import type {
@@ -21,7 +21,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 
 const nextSpeakerEmbeddingInstanceId =
   createInstanceIdFactory('speakerEmbedding');

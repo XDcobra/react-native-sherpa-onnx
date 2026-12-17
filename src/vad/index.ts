@@ -27,10 +27,9 @@ export type {
   VadOfflineSegmentEvent,
   VadSpeechStateChangedEvent,
 } from './types';
-export { DETECTION_SOURCES, VAD_MODEL_TYPES, isDetectionSource } from './types';
+export { VAD_MODEL_TYPES } from './types';
 export {
   assertVadCustomConfig,
-  resolveVadCustomConfigPaths,
   VadErrorCode,
   type VadCustomConfig,
   type VadCustomPathKey,

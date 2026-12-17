@@ -35,10 +35,10 @@ import {
   createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
-  populateOfflineSegmentBufferIfEmpty,
   releasePipelineSegmentBuffer,
-  resolvePipelineSegmentBufferId,
 } from '../segmentbuffer';
+import { populateOfflineSegmentBufferIfEmpty } from '../segmentbuffer/populateOfflineSegmentBuffer';
+import { resolvePipelineSegmentBufferId } from '../segmentbuffer/ids';
 import { validateSegmentationConfig } from '../segment/validation';
 import type {
   OrchestrationProgress,
@@ -54,7 +54,7 @@ import type {
 } from './types';
 import type { FileSource } from '../fileio/types';
 import { sdkError } from '../sdkError';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../providerBridge';
 import { samplesToUs } from '../pipeline/time';
 import { DEFAULT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 import { assertCallbackOption } from '../utils/assertCallbackOption';

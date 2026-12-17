@@ -482,6 +482,35 @@ const page = await ocr.recognize(image, textOut, {
 
 ---
 
+### `assertOcrCustomConfig(customConfig)`
+
+```ts
+function assertOcrCustomConfig(customConfig: Record<string, unknown>): void;
+```
+
+```ts
+import { assertOcrCustomConfig } from 'react-native-sherpa-onnx/ocr';
+assertOcrCustomConfig(customConfig);
+```
+
+Use in a custom model form before calling the engine factory. Throws `OCR_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
+
+### PaddleOCR-VL pixel limits
+
+```ts
+const PADDLEOCR_VL_MIN_PIXELS: 112896;
+const PADDLEOCR_VL_MOBILE_MAX_PIXELS: 401408;
+const PADDLEOCR_VL_OFFICIAL_MAX_PIXELS: 1003520;
+const PADDLEOCR_VL_SPOTTING_MAX_PIXELS: 1605632;
+```
+
+```ts
+import { PADDLEOCR_VL_MOBILE_MAX_PIXELS } from 'react-native-sherpa-onnx/ocr';
+const paddleocrVl = { maxPixels: PADDLEOCR_VL_MOBILE_MAX_PIXELS };
+```
+
+Use these constants for resize settings in a model picker. `PADDLEOCR_VL_MIN_PIXELS` is the resize floor. The mobile cap budgets 512 visual tokens. The official and spotting caps are the default ceilings for the other tasks and for spotting, respectively.
+
 ## Types
 
 ### Core OCR types (`react-native-sherpa-onnx/ocr`)
@@ -518,6 +547,20 @@ const page = await ocr.recognize(image, textOut, {
 | `TextSpatialSpan` | Span with `origin: 'ocr'`, boxes, frame index |
 
 See [imagebuffer-offline.md](imagebuffer-offline.md) and [textbuffer-offline.md](textbuffer-offline.md).
+
+### Additional exported types
+
+- `OcrPixelRect`, `OcrQuad` — A rectangular crop and a four-corner output region in image coordinates.
+- `OcrInstructionModelType` — OCR families that accept recognize-time instructions.
+- `OcrDocVlmInstruction`, `OcrNemotronParseInstruction`, `OcrPaddleocrVlInstruction` — Instructions accepted by each of the three VLM families.
+- `OcrDocVlmElement`, `OcrElementKind` — A DocVLM output element and the discriminator for an OCR element.
+- `OcrVlmRawMode`, `OcrStopReasonOf` — Raw stream mode and the set of stop reasons for a given VLM family.
+- `OcrCapabilitiesOf`, `OcrEngineOf`, `OcrRecognizeResultOf` — The capabilities, engine shape, and recognition result for a given OCR family.
+- `OcrEngineForInit` — Infers the engine type returned from a set of initialization options.
+- `OcrProgressPhase` — Phase of an OCR progress event.
+- `OcrInitializeOptionsAuto`, `OcrInitializeOptionsPpocr`, `OcrInitializeOptionsDoctr`, `OcrInitializeOptionsDocVlm`, `OcrInitializeOptionsNemotronParse`, `OcrInitializeOptionsPaddleocrVl` — Auto-detect and per-family initialization variants.
+- `OcrCustomInitializeOptions`, `OcrCustomConfig`, `OcrCustomConfigByModelType`, `OcrCustomPathKey` — Explicit-file init options, file layout, per-family mapping, and available file field names.
+- `OcrPpocrCustomConfig`, `OcrDoctrCustomConfig`, `OcrDocVlmCustomConfig` — Explicit file layouts for PP-OCR, DocTR, and DocVLM.
 
 ---
 

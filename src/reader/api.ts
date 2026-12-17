@@ -24,8 +24,8 @@ import { extractPdfTextLayer, rasterizePdfPages } from '../pdf';
 import {
   createEmptyOfflineTextBuffer,
   releasePipelineTextBuffer,
-  resolveOfflineTextBufferId,
 } from '../textbuffer';
+import { resolveOfflineTextBufferId } from '../textbuffer/ids';
 import type {
   OfflineTextBufferHandle,
   OfflineTextBufferIdSource,

@@ -17,7 +17,7 @@ import {
 import type { Spec } from '../NativeSherpaOnnx';
 import type { FileSource } from '../fileio/types';
 import type { OfflineImageBufferHandle } from '../imagebuffer/types';
-import { resolveOfflineTextBufferId } from '../textbuffer';
+import { resolveOfflineTextBufferId } from '../textbuffer/ids';
 import type { OfflineTextBufferHandle } from '../textbuffer/types';
 import { mapDocumentStructure } from './structure';
 import {

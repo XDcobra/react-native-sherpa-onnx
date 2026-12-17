@@ -443,6 +443,19 @@ await sid.labelOfflineSegments(audio, vadSegs, labeledOut, {
 
 Live overload uses `onLabeled` only (no offline `onProgress`) — see [speaker-identification-live.md](speaker-identification-live.md#js-events).
 
+### `assertSpeakerEmbeddingCustomConfig(customConfig)`
+
+```ts
+function assertSpeakerEmbeddingCustomConfig(customConfig: Record<string, unknown>): void;
+```
+
+```ts
+import { assertSpeakerEmbeddingCustomConfig } from 'react-native-sherpa-onnx/speaker-identification';
+assertSpeakerEmbeddingCustomConfig(customConfig);
+```
+
+Use in a custom model form before calling the engine factory. Throws `SPEAKER_EMBEDDING_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. The same validator is available from `react-native-sherpa-onnx/speaker-embedding` for speaker-embedding configurations. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
+
 ## Types
 
 ### Core SID types (`react-native-sherpa-onnx/speaker-identification`)
@@ -482,6 +495,12 @@ Live-only types (`SpeakerIdentificationLiveLabelOptions`, `SpeakerIdentification
 | `OfflineSegmentBufferIdSource` | Offline segment ref or handle for speech spans / label output |
 
 See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.md](segmentbuffer-offline.md).
+
+### Additional exported types
+
+- `SpeakerIdentificationIdentifyOptions` — Options for an offline speaker identification operation.
+- `SpeakerEmbeddingCustomConfig`, `SpeakerEmbeddingCustomPathKey` — Explicit embedding-model file layout and the available file field names. Both types are also exported from `react-native-sherpa-onnx/speaker-embedding`.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ## Error codes
 

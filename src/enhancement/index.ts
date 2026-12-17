@@ -16,9 +16,9 @@ import {
 import {
   liveAudioNotifyToSpeechSegment,
   releasePipelineAudioBuffer,
-  resolvePipelineAudioBufferId,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type {
   EnhancementDetectModelResult,
@@ -49,7 +49,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 import { isLiveAudioSource } from '../livePipeline/sources';
 import { ENHANCEMENT_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
@@ -354,7 +354,6 @@ export type {
 } from './types';
 export {
   assertEnhancementCustomConfig,
-  resolveEnhancementCustomConfigPaths,
   EnhancementErrorCode,
   type EnhancementCustomConfig,
   type EnhancementCustomConfigByModelType,
@@ -362,11 +361,7 @@ export {
   type GtcrnDpdfnetCustomConfig,
   type VoxLockCustomConfig,
 } from './customConfig';
-export {
-  ENHANCEMENT_MODEL_TYPES,
-  isEnhancementConcreteModelType,
-  isEnhancementModelType,
-} from './types';
+export { ENHANCEMENT_MODEL_TYPES } from './types';
 export {
   OrchestrationErrorCode,
   isOrchestrationCancelledError,

@@ -1,5 +1,5 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import type { OfflineAudioBufferIdSource } from '../audiobuffer/types';
 
 /**

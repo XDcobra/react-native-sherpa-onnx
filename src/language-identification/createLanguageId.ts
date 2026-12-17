@@ -37,7 +37,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 
 const nextLanguageIdInstanceId = createInstanceIdFactory('lang_id');
 

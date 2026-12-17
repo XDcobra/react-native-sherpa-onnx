@@ -22,12 +22,7 @@ export const LIBVPX_LICENSE = {
   url: 'https://github.com/webmproject/libvpx',
 } as const;
 
-export type {
-  CommercialUse,
-  LicenseObligation,
-  LicenseTerms,
-} from './licensing/terms';
-export type { ModelCredit } from './licensing/credits';
+export type { CommercialUse, LicenseObligation } from './licensing/terms';
 
 /**
  * Licence record of one prebuilt model asset.

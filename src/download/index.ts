@@ -69,14 +69,6 @@ export {
 } from './downloadTask';
 
 export {
-  createForegroundDownloadTask,
-  cancelForegroundDownload,
-  type ForegroundDownloadTask,
-} from './foregroundDownload';
-
-export { runAssetIndicesWithConcurrency } from './downloadConcurrency';
-
-export {
   extractModel,
   pauseExtraction,
   resumeExtraction,
@@ -86,49 +78,11 @@ export {
 
 export { ensureModel } from './ensureModel';
 
-export {
-  buildCatalogHintsMap,
-  categoryUsesCatalogDetect,
-  type CatalogDetectCategory,
-  type CatalogDetectHint,
-} from './catalogHints';
-
-export {
-  getAssetExtension,
-  isAssetSupportedForCategory,
-  stripAssetExtension,
-} from './sources/github-asset-rules';
-
-export {
-  filterLanguageIdWhisperModels,
-  isLanguageIdWhisperModelId,
-} from './languageIdWhisper';
-
-export {
-  buildSourceModelsFromGithubReleaseAssets,
-  deriveDisplayName,
-  type GitHubReleaseAsset,
-} from './sources/github-common';
-
-export {
-  filterHfRepoNamesForCategory,
-  isHfRepoNameSupportedForCategory,
-} from './sources/hf-author-filter';
-
-export {
-  buildFolderAssetsFromHfSiblings,
-  buildSourceModelsFromHfAuthorRepoNames,
-  hfRepoResolveUrl,
-  isIncludedHfModelPath,
-  type BuildHfAuthorSourceModelsOptions,
-  type HfSiblingLike,
-} from './sources/hf-author-common';
-
 export { getProtectedKeys } from './protectedModelKeys';
 
 export { purgeAll, type PurgeAllResult } from './bulkPurge';
 
-export { checkDiskSpace, validateChecksum } from './validation';
+export { checkDiskSpace } from './validation';
 
 export {
   resolveHuggingFaceRepoDigests,
@@ -147,7 +101,6 @@ export {
   getHuggingFaceSourceConfig,
   getSource,
   getSourceConfig,
-  huggingfaceProvider,
   listBuiltinSources,
   listSources,
   type DownloadErrorCode,
@@ -176,11 +129,22 @@ export {
   setDefaultSourceForCategory,
   sourceFetch,
   DEFAULT_REQUEST_TIMEOUT_MS,
-  assertSupportedLayout,
-  assertValidLayoutAssets,
   tryGetSource,
   unregisterSource,
 } from './sources';
 
-export * from './lexicons';
-export { DownloadTaskErrorCode } from './sources/errors';
+export {
+  listLexicons,
+  refreshLexicons,
+  getLexiconsCacheStatus,
+  downloadLexicon,
+  listDownloadedLexicons,
+  getLexiconPath,
+  deleteLexicon,
+  type DownloadLexiconOptions,
+  type DownloadLexiconResult,
+  type DownloadedLexicon,
+  type LexiconCatalogOptions,
+  type LexiconMeta,
+  type RefreshLexiconsOptions,
+} from './lexicons';

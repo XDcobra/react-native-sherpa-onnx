@@ -39,7 +39,8 @@ jest.mock('../../detect/resolveModelInput', () =>
   )
 );
 
-jest.mock('../../audiobuffer', () => ({
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((source: any) => {
     if (typeof source === 'string') return source;
     if (source?.id) return source.id;

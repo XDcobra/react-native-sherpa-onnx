@@ -17,7 +17,7 @@ import type {
   PipelineAudioDeviceInfo,
 } from './types';
 import type { FileDestination, ResolvedFileRef } from '../fileio/types';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import { normalizeAudioTimeRanges } from './ranges';
 import {
   createAudioSaveProgressForwarder,
@@ -302,8 +302,3 @@ export {
   type AudioFileDurationProbe,
   type AudioFileContainerProbe,
 } from './probe';
-export {
-  AudioSessionErrorCode,
-  EncodeErrorCode,
-  ProbeErrorCode,
-} from './types';

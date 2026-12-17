@@ -420,3 +420,44 @@ The monorepo example exposes **Offline Pipeline Showcase** and **Live Pipeline S
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
 
+## Pipeline errors
+
+### `LiveOfflinePipelineError`
+
+```ts
+class LiveOfflinePipelineError extends Error {
+  readonly code: 'PIPELINE_OFFLINE_SEGMENTATION_REQUIRED';
+  readonly feature: string;
+  constructor(feature: string, message: string, options?: ErrorOptions);
+}
+```
+
+```ts
+import { LiveOfflinePipelineError } from 'react-native-sherpa-onnx';
+if (error instanceof LiveOfflinePipelineError) showSegmentationSettings(error.feature);
+```
+
+Live overloads of offline operations throw this error when their required automatic segmentation configuration is missing or invalid. The `feature` field identifies the operation that rejected the configuration.
+
+### `PipelineErrorCode`
+
+```ts
+const PipelineErrorCode: Readonly<{
+  FAILED: 'PIPELINE_FAILED';
+  FLUSH_FAILED: 'PIPELINE_FLUSH_FAILED';
+  NOT_FOUND: 'PIPELINE_NOT_FOUND';
+  NOT_RUNNING: 'PIPELINE_NOT_RUNNING';
+  OFFLINE_SEGMENTATION_REQUIRED: 'PIPELINE_OFFLINE_SEGMENTATION_REQUIRED';
+  RESET_FAILED: 'PIPELINE_RESET_FAILED';
+  STATUS_FAILED: 'PIPELINE_STATUS_FAILED';
+  STOP_FAILED: 'PIPELINE_STOP_FAILED';
+}>;
+```
+
+```ts
+import { PipelineErrorCode } from 'react-native-sherpa-onnx';
+const needsSegmentation = error.code === PipelineErrorCode.OFFLINE_SEGMENTATION_REQUIRED;
+```
+
+Compare a pipeline error's `code` to these values when handling pipeline startup, segmentation configuration, and lifecycle failures.
+

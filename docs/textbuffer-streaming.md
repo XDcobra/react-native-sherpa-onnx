@@ -436,6 +436,14 @@ import {
 } from 'react-native-sherpa-onnx/textbuffer';
 ```
 
+### Additional exported types
+
+- `LiveTextBufferHandleRecording`, `LiveTextBufferHandle` — Handle of a recording buffer and the union of recording and finished handles.
+- `LiveTextBufferState`, `LiveTextBufferPartialSource` — Live buffer state and origin of a partial text segment.
+- `TextBufferSpoolingMode`, `TextBufferSpoolingOptions`, `LiveTextBufferSpoolInfo` — Spooling mode, configuration, and reported spool status.
+- `TextSegmentationMode`, `TextSegmentationConfig` — Mode and configuration for text segmentation.
+- `StreamEventSpec` — Enables an event stream and sets its minimum notification interval in milliseconds.
+
 ## Error codes
 
 The following codes are the relevant runtime outcomes for live/streaming text-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineTextBufferFromLive`, `release`).
@@ -504,4 +512,3 @@ await releasePipelineTextBuffer(offline);
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

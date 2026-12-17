@@ -18,10 +18,10 @@ import { ModelCategory, type QuantizationPreference } from '../download/types';
 import {
   getPipelineAudioBufferInfo,
   liveAudioNotifyToSpeechSegment,
-  resolvePipelineAudioBufferId,
   releasePipelineAudioBuffer,
   subscribeLiveAudioBufferEvents,
 } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import { resolveOfflineRunAudioBufferId } from '../audiobuffer/offlineRunId';
 import type {
   LiveAudioBufferIdSource,
@@ -59,7 +59,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 import { isLiveAudioSource } from '../livePipeline/sources';
 import { SEPARATION_DETECT_PATH_KEYS } from '../detect/detectPathKeys';
 
@@ -422,9 +422,6 @@ export { SEPARATION_MODEL_TYPES, SEPARATION_STEM_LABELS } from './types';
 
 export {
   assertSeparationCustomConfig,
-  resolveSeparationCustomConfigPaths,
-  resolveSpleeterCustomConfigPaths,
-  resolveUvrCustomConfigPaths,
   SeparationErrorCode,
   type SpleeterCustomConfig,
   type UvrCustomConfig,

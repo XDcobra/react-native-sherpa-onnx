@@ -567,6 +567,13 @@ strings, booleans, finite numbers and `null`. Nested `Date` values become ISO st
 or `null` for invalid dates. Unsupported values such as `undefined`, `BigInt`,
 non-finite numbers and circular references throw an SDK error with code `SEGMENT_INVALID`.
 
+### Additional exported types
+
+- `NonSpeechVadSegmentationPolicy` — Policy variants other than speech VAD.
+- `SpeechVadModelAuto`, `SpeechVadModelCustom`, `SpeechVadModelConfig` — Auto-detect and explicit-file VAD model settings and their union.
+- `SpeechVadSegmentationPolicy`, `SpeechPyannoteSegmentationPolicy` — Policies for VAD and Pyannote-based speech segmentation.
+- `SegmentBase`, `SpeechSegmentVadInfo` — Fields shared by segments and optional VAD decision metadata for speech segments.
+
 ## Error codes
 
 | Code | Meaning |
@@ -681,4 +688,3 @@ The monorepo example exposes **Segmentation** (`example/src/screens/segmentation
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

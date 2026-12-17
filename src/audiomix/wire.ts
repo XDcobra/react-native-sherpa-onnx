@@ -20,7 +20,7 @@
  * even when the platform resolved it to a new temp copy.
  */
 import type { FileSource } from '../fileio/types';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import { resolveOfflineVideoBufferId } from '../videobuffer/ids';
 import type { MixClip, MixFadeCurve, MixPlan } from './types';
 import { sdkError } from '../sdkError';

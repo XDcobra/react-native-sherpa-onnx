@@ -305,6 +305,19 @@ await slid.identify(audio, {
 
 Live overload uses `onSegment` / `onLanguageChanged` only (no offline `onProgress`) — see [language-identification-live.md](language-identification-live.md#js-events).
 
+### `assertLanguageIdCustomConfig(customConfig)`
+
+```ts
+function assertLanguageIdCustomConfig(customConfig: Record<string, unknown>): void;
+```
+
+```ts
+import { assertLanguageIdCustomConfig } from 'react-native-sherpa-onnx/language-identification';
+assertLanguageIdCustomConfig(customConfig);
+```
+
+Use in a custom model form before calling the engine factory. Throws `LANGUAGE_ID_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
+
 ## Types
 
 ### Core language-identification types (`react-native-sherpa-onnx/language-identification`)
@@ -345,6 +358,12 @@ Live-only types (`LanguageIdLivePipelineOptions`, `LanguageIdPipelineHandle`, `S
 | `OfflineSegmentBufferIdSource` | Offline segment buffer for `targetSegmentBuffer` / `labelOfflineSegments` |
 
 See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.md](segmentbuffer-offline.md).
+
+### Additional exported types
+
+- `LanguageIdCustomPathKey` — File field names for an explicit language-ID model configuration.
+- `ModelDetectResultBase` — Common metadata fields shared by model detection results.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ## Error codes
 

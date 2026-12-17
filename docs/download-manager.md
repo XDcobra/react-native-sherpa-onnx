@@ -993,6 +993,16 @@ type ChecksumMismatchInfo = {
 };
 ```
 
+### Additional exported types
+
+- `ChecksumMismatchReason` — Reason field in a `ChecksumMismatchInfo` record.
+- `DownloadFailedStep`, `DownloadResumeFrom` — Stage that failed and where a download can resume.
+- `RefreshModelsOptions`, `DownloadManagerConfig` — Options for `refreshModels` and `configureDownloadManager`, respectively.
+- `DownloadErrorMetadata` — Optional error details for `DownloadError`.
+- `HuggingFaceRepoSpec` — Repository description accepted by the Hugging Face source configuration.
+- `DownloadLexiconOptions`, `DownloadLexiconResult` — Options and result for downloading a lexicon.
+- `LexiconCatalogOptions`, `RefreshLexiconsOptions` — Options for listing and refreshing the lexicon catalog.
+
 ## Error codes
 
 | Code                                   | Meaning                                          |

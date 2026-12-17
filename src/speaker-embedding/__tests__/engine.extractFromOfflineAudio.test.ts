@@ -29,6 +29,10 @@ jest.mock('../../audiobuffer', () => ({
     mockGetPipelineAudioBufferInfo(...args),
   releasePipelineAudioBuffer: (...args: unknown[]) =>
     mockReleasePipelineAudioBuffer(...args),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 

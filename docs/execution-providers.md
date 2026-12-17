@@ -690,6 +690,15 @@ The monorepo example exposes **Settings** (provider diagnostics) as a developer 
 
 ---
 
+## Types
+
+- `QnnDeviceReason` — Reason from device eligibility checks for QNN.
+- `QnnPrepareOptions` — Options passed to `prepareQnnRuntime`, including the runtime library directory.
+- `QnnProbeReason` — Reason returned when probing the device or loading the QNN runtime fails.
+- `QnnRuntimeReason` — Reason returned when QNN runtime preparation fails.
+- `ProviderAttemptOutcome` — Whether an engine creation attempt was created, unavailable, or failed.
+- `ProviderAttemptReason` — Reason recorded for an unavailable or failed provider attempt.
+
 ## See also
 
 - [STT](stt-offline.md) — `provider` option in `createStt()`

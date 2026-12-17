@@ -6,7 +6,6 @@
  *
  * - {@link detectModel} / {@link detectModelsBatch} — category + type (native C++)
  * - {@link validateCustomModelPaths} / {@link getCustomModelPathRequirements} — custom-init path schema + validation (native C++)
- * - {@link resolveCustomModelConfigPaths} / {@link isFileSource} — shared custom-init FileSource → path resolution
  * - {@link resolveFileSource} — the one `FileSource` resolver: `'detect'` (`modelDir` + `assetName`), `'dir'`, `'file'`, `'files'` (supports `kind: 'auto'`)
  */
 
@@ -45,12 +44,31 @@ export {
   type CustomModelPathValidationResult,
 } from './validateCustomModelPaths';
 
-export {
-  assertCustomModelConfig,
-  createInvalidArgumentError,
-  isFileSource,
-  resolveCustomModelConfigPaths,
-} from './customConfigResolver';
-export { DetectErrorCode } from './errorCodes';
-
-export * from './detectPathKeys';
+export type {
+  SttDetectPathKey,
+  SttDetectPaths,
+  TtsDetectPathKey,
+  TtsDetectPaths,
+  VadDetectPathKey,
+  VadDetectPaths,
+  EnhancementDetectPathKey,
+  EnhancementDetectPaths,
+  SeparationDetectPathKey,
+  SeparationDetectPaths,
+  SpeakerEmbeddingDetectPathKey,
+  SpeakerEmbeddingDetectPaths,
+  DiarizationDetectPathKey,
+  DiarizationDetectPaths,
+  PunctuationDetectPathKey,
+  PunctuationDetectPaths,
+  AlignmentDetectPathKey,
+  AlignmentDetectPaths,
+  OcrDetectPathKey,
+  OcrDetectPaths,
+  LanguageIdDetectPathKey,
+  LanguageIdDetectPaths,
+  KwsDetectPathKey,
+  KwsDetectPaths,
+  AudioTaggingDetectPathKey,
+  AudioTaggingDetectPaths,
+} from './detectPathKeys';

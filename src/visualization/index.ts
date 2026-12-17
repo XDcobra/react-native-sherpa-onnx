@@ -1,8 +1,6 @@
 import SherpaOnnx from '../NativeSherpaOnnx';
-import {
-  resolvePipelineAudioBufferId,
-  type PipelineAudioBufferIdSource,
-} from '../audiobuffer';
+import { type PipelineAudioBufferIdSource } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import type { FileSource } from '../fileio/types';
 import type {
   AudioVisualizationInput,
@@ -562,4 +560,3 @@ export {
   isOrchestrationCancelledError,
 } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
-export { VisualizationErrorCode } from './types';

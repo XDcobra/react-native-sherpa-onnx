@@ -9,7 +9,7 @@
 import { TurboModuleRegistry } from 'react-native';
 import type { Spec } from '../NativeSherpaOnnx';
 import { requireJsi } from '../audiobuffer/jsi';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import { resolveOfflineVideoBufferId } from '../videobuffer/ids';
 import type {
   AudioPeaks,
@@ -288,4 +288,3 @@ export async function getAudioPeaksStats(): Promise<AudioPeaksStats> {
   >;
   return { count: Number(raw.count ?? 0), bytes: Number(raw.bytes ?? 0) };
 }
-export { AudioPeaksErrorCode } from './types';

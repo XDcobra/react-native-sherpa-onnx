@@ -34,10 +34,6 @@ const mockReleasePipelineAudioBuffer = jest.fn().mockResolvedValue(undefined);
 const mockGetPipelineAudioBufferInfo = jest.fn();
 
 jest.mock('../../audiobuffer', () => ({
-  resolvePipelineAudioBufferId: (source: unknown) =>
-    typeof source === 'string'
-      ? source
-      : (source as { bufferId?: string })?.bufferId ?? 'off_audio',
   getOfflineAudioBufferSamplesSlice: (...args: unknown[]) =>
     mockGetOfflineAudioBufferSamplesSlice(...args),
   createOfflineAudioBufferFromSamples: (...args: unknown[]) =>
@@ -46,6 +42,14 @@ jest.mock('../../audiobuffer', () => ({
     mockReleasePipelineAudioBuffer(...args),
   getPipelineAudioBufferInfo: (...args: unknown[]) =>
     mockGetPipelineAudioBufferInfo(...args),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
+  resolvePipelineAudioBufferId: (source: unknown) =>
+    typeof source === 'string'
+      ? source
+      : (source as { bufferId?: string })?.bufferId ?? 'off_audio',
 }));
 
 jest.mock('../../audiobuffer/offlineRunId', () => ({
@@ -75,10 +79,6 @@ const mockPopulateOfflineSegmentBufferIfEmpty = jest
 const mockReleasePipelineSegmentBuffer = jest.fn().mockResolvedValue(undefined);
 
 jest.mock('../../segmentbuffer', () => ({
-  resolvePipelineSegmentBufferId: (source: unknown) =>
-    typeof source === 'string'
-      ? source
-      : (source as { bufferId?: string })?.bufferId ?? 'seg_off_output',
   createEmptyOfflineSegmentBuffer: (...args: unknown[]) =>
     mockCreateEmptyOfflineSegmentBuffer(...args),
   getOfflineSegmentBufferSegments: (...args: unknown[]) =>
@@ -88,10 +88,22 @@ jest.mock('../../segmentbuffer', () => ({
     mockCreateLiveSegmentBuffer(...args),
   finalizeLiveSegmentBuffer: (...args: unknown[]) =>
     mockFinalizeLiveSegmentBuffer(...args),
-  populateOfflineSegmentBufferIfEmpty: (...args: unknown[]) =>
-    mockPopulateOfflineSegmentBufferIfEmpty(...args),
   releasePipelineSegmentBuffer: (...args: unknown[]) =>
     mockReleasePipelineSegmentBuffer(...args),
+}));
+
+jest.mock('../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../segmentbuffer/ids'),
+  resolvePipelineSegmentBufferId: (source: unknown) =>
+    typeof source === 'string'
+      ? source
+      : (source as { bufferId?: string })?.bufferId ?? 'seg_off_output',
+}));
+
+jest.mock('../../segmentbuffer/populateOfflineSegmentBuffer', () => ({
+  ...jest.requireActual('../../segmentbuffer/populateOfflineSegmentBuffer'),
+  populateOfflineSegmentBufferIfEmpty: (...args: unknown[]) =>
+    mockPopulateOfflineSegmentBufferIfEmpty(...args),
 }));
 
 import type { OrchestrationProgress } from '../types';

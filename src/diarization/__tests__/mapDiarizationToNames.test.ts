@@ -1,12 +1,14 @@
 jest.mock('../../segmentbuffer', () => ({
-  resolveOfflineSegmentBufferId: jest.fn((value: unknown) => String(value)),
   getOfflineSegmentBufferSegments: jest.fn(),
 }));
 
-import {
-  getOfflineSegmentBufferSegments,
-  resolveOfflineSegmentBufferId,
-} from '../../segmentbuffer';
+jest.mock('../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../segmentbuffer/ids'),
+  resolveOfflineSegmentBufferId: jest.fn((value: unknown) => String(value)),
+}));
+
+import { getOfflineSegmentBufferSegments } from '../../segmentbuffer';
+import { resolveOfflineSegmentBufferId } from '../../segmentbuffer/ids';
 import { mapDiarizationToNames } from '../mapDiarizationToNames';
 import type { DiarizationEngine, DiarizationNameSearch } from '../types';
 

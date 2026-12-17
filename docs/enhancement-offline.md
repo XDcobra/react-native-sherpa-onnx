@@ -332,6 +332,19 @@ await engine.enhance(audioIn, audioOut, {
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [Live overload](#live-overload-on-offline-enhancement-offline-weights-live-consumption).
 
+### `assertEnhancementCustomConfig(customConfig)`
+
+```ts
+function assertEnhancementCustomConfig(customConfig: Record<string, unknown>): void;
+```
+
+```ts
+import { assertEnhancementCustomConfig } from 'react-native-sherpa-onnx/enhancement';
+assertEnhancementCustomConfig(customConfig);
+```
+
+Use in a custom model form before calling the engine factory. Throws `ENHANCEMENT_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use the same check for offline and streaming enhancement configurations. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
+
 ## Types
 
 ### Core enhancement types (`react-native-sherpa-onnx/enhancement`)
@@ -369,6 +382,13 @@ Streaming types (`StreamingEnhancementEngine`, `EnhancementInitializeOptions`, `
 | `OfflineAudioBufferIdSource` | Offline audio ref or handle passed to `enhance` |
 
 See [audiobuffer-offline.md](audiobuffer-offline.md).
+
+### Additional exported types
+
+- `EnhancementAutoInitializeOptionsAuto`, `EnhancementAutoInitializeOptionsGtcrn`, `EnhancementAutoInitializeOptionsDpdfnet`, `EnhancementAutoInitializeOptionsVoxlock` — Auto-detect initialization variants for an inferred family, GTCRN, DPDFNet, and VoxLock.
+- `EnhancementCustomConfigByModelType`, `EnhancementCustomPathKey` — Per-family explicit enhancement file layouts and their file field names.
+- `GtcrnDpdfnetCustomConfig`, `VoxLockCustomConfig` — Explicit file layouts for GTCRN/DPDFNet and VoxLock, respectively.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ---
 

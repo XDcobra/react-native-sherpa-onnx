@@ -18,6 +18,10 @@ jest.mock('../../detect/resolveModelInput', () =>
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),
+}));
+
+jest.mock('../../model-languages/resolvePublicLanguageHints', () => ({
+  ...jest.requireActual('../../model-languages/resolvePublicLanguageHints'),
   readPublicLanguageRows: jest.fn(() => []),
 }));
 

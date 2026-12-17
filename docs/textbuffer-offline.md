@@ -311,6 +311,12 @@ import {
 } from 'react-native-sherpa-onnx/textbuffer';
 ```
 
+### Additional exported types
+
+- `PipelineTextBufferHandle` — Handle for either an offline or a live text buffer.
+- `OfflineTextBufferState` — State reported by offline text buffer metadata.
+- `JsonScalar` — String, number, boolean, or null within JSON segment metadata.
+
 ## Error codes
 
 The following codes are the relevant runtime outcomes for offline text-buffer reads and live-to-offline conversion in this document.
@@ -375,4 +381,3 @@ await releasePipelineTextBuffer(snapshot);
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

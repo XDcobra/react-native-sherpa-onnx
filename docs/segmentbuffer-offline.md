@@ -194,6 +194,15 @@ import {
 } from 'react-native-sherpa-onnx/segmentbuffer';
 ```
 
+### Additional exported types
+
+- `AlignmentSegmentMeta`, `SpeechSegmentMeta`, `DiarizationSegmentMeta` — Committed segment metadata variants distinguished by `kind`.
+- `DiarizationSegmentPayload`, `DiarizationSegmentInput` — Payload for a diarization segment and the input for appending one.
+- `SpeechSegmentPayloadSource` — Discriminates speech payloads by the producer of the segment.
+- `SpeakerIdentificationSpeechSegmentPayload`, `PyannoteSpeechSegmentPayload`, `VadSpeechSegmentPayload` — Speech payloads emitted by speaker identification, Pyannote segmentation, and VAD.
+- `SegmentKind` — The speech, alignment, or diarization discriminator.
+- `OfflineSegmentBufferState`, `OfflineSegmentBufferHandle` — State and typed handle of an offline segment buffer.
+
 ## Error codes
 
 The following codes are the relevant runtime outcomes for offline reads and live-to-offline conversion in this page.
@@ -255,4 +264,3 @@ alignmentOnly.forEach((seg) => console.log(seg.payload?.text, seg.payload?.timin
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

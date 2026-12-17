@@ -730,6 +730,16 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 ```
 
+### Additional exported types
+
+- `LiveBufferState` — Recording or finished state reported by a live audio buffer.
+- `LiveAudioAppendKind`, `LiveAudioIngressSource`, `LiveAudioPipelineWriter` — Distinguish ingress appends, pipeline writes, and mixed appends and identify their sources.
+- `LiveAudioMicInput`, `MicPauseReason` — Active mic route description and reason reported by pause events.
+- `AudioSegmentationMode`, `AudioSegmentationConfig` — Mode and configuration for automatic or manual audio segmentation.
+- `FileIngestStatus` — Live file-ingest progress, including frame counts and whether ingest is still running.
+- `StreamEventSpec` — Enables an event stream and sets its minimum notification interval in milliseconds.
+- `StreamingPipelineCompletionReason`, `StreamingPipelineErrorBuffer` — Why a streaming operation completed and which buffer was involved in an error.
+
 ## Error codes
 
 | Code | Meaning |

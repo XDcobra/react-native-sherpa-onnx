@@ -44,12 +44,6 @@ export type {
 
 export { FileIOErrorCode } from './types';
 export { isFileSource } from './isFileSource';
-export {
-  assertFileDestinationSupportedOnPlatform,
-  assertFileLocationsSupportedOnPlatform,
-  assertFileSourceSupportedOnPlatform,
-  createFileIOError,
-} from './platformValidation';
 
 function parseResolvedFileRef(result: {
   outputKind: string;

@@ -31,6 +31,10 @@ jest.mock('../../detect/resolveModelInput', () =>
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),
+}));
+
+jest.mock('../../model-languages/resolvePublicLanguageHints', () => ({
+  ...jest.requireActual('../../model-languages/resolvePublicLanguageHints'),
   readPublicLanguageRows: jest.fn(() => []),
 }));
 
@@ -40,6 +44,10 @@ jest.mock('../../audiobuffer', () => ({
     bufferId: 'off_1',
     sampleRate: 16000,
   })),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
@@ -62,13 +70,22 @@ jest.mock('../../segmentbuffer', () => ({
     bufferId: 'seg_off_1',
     segmentCount: 0,
   })),
-  populateOfflineSegmentBufferIfEmpty: jest.fn(async () => undefined),
   releasePipelineSegmentBuffer: jest.fn(async () => undefined),
+}));
+
+jest.mock('../../segmentbuffer/populateOfflineSegmentBuffer', () => ({
+  ...jest.requireActual('../../segmentbuffer/populateOfflineSegmentBuffer'),
+  populateOfflineSegmentBufferIfEmpty: jest.fn(async () => undefined),
+}));
+
+jest.mock('../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../segmentbuffer/ids'),
   resolveOfflineSegmentBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import * as segmentbuffer from '../../segmentbuffer';
+import { populateOfflineSegmentBufferIfEmpty } from '../../segmentbuffer/populateOfflineSegmentBuffer';
 import { createDiarization, DiarizationErrorCode } from '../index';
 
 describe('createDiarization', () => {
@@ -134,9 +151,7 @@ describe('createDiarization', () => {
     );
     expect(segmentbuffer.createEmptyLiveSegmentBuffer).not.toHaveBeenCalled();
     expect(segmentbuffer.appendLiveSegment).not.toHaveBeenCalled();
-    expect(
-      segmentbuffer.populateOfflineSegmentBufferIfEmpty
-    ).not.toHaveBeenCalled();
+    expect(populateOfflineSegmentBufferIfEmpty).not.toHaveBeenCalled();
 
     await engine.destroy();
     expect(native.destroyDiarization).toHaveBeenCalledWith(engine.instanceId);

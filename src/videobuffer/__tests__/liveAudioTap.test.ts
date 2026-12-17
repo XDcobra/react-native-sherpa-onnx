@@ -7,6 +7,10 @@ jest.mock('../../audiobuffer', () => ({
   createEmptyLiveAudioBuffer: jest.fn(),
   finalizeLiveAudioBuffer: jest.fn(),
   releasePipelineAudioBuffer: jest.fn(),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn(),
 }));
 

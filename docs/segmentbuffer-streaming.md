@@ -204,6 +204,24 @@ const live = await createEmptyLiveSegmentBuffer({
 });
 ```
 
+#### `subscribeLiveSegmentBufferEvents(liveBufferId, callbacks)`
+
+```ts
+function subscribeLiveSegmentBufferEvents(
+  liveBufferId: LiveSegmentBufferIdSource,
+  callbacks: {
+    onSegmentAppended?: (event: LiveSegmentBufferSegmentAppendedEvent) => void;
+  }
+): () => void;
+```
+
+```ts
+import { subscribeLiveSegmentBufferEvents } from 'react-native-sherpa-onnx/segmentbuffer';
+const unsubscribe = subscribeLiveSegmentBufferEvents(live, { onSegmentAppended });
+```
+
+Attach a listener to an existing buffer created with segment events enabled. Use the returned function to remove that listener. Call `readLiveSegment(event)` when you need the committed payload.
+
 #### `finalizeLiveSegmentBuffer(liveBuffer)`
 
 ```ts
@@ -323,6 +341,13 @@ import {
 } from 'react-native-sherpa-onnx/segmentbuffer';
 ```
 
+### Additional exported types
+
+- `SegmentBufferSpoolingMode`, `SegmentBufferSpoolingOptions`, `LiveSegmentBufferSpoolInfo` — Spooling mode, configuration, and reported spool status.
+- `LiveSegmentBufferState` — State reported by a live segment buffer.
+- `LiveSegmentBufferHandleRecording`, `LiveSegmentBufferHandleFinished`, `LiveSegmentBufferHandle` — Recording and finished handles and their union.
+- `StreamEventSpec` — Enables an event stream and sets its minimum notification interval in milliseconds.
+
 ## Error codes
 
 The following codes are the relevant runtime outcomes for live/streaming segment-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineSegmentBufferFromLive`, `release`).
@@ -385,4 +410,3 @@ await releasePipelineSegmentBuffer(offline);
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

@@ -21,6 +21,10 @@ jest.mock('../../model-languages', () => ({
     { iso6391Hint: 'en', id: 'en' },
     { iso6391Hint: 'de', id: 'de' },
   ]),
+}));
+
+jest.mock('../../model-languages/resolvePublicLanguageHints', () => ({
+  ...jest.requireActual('../../model-languages/resolvePublicLanguageHints'),
   readPublicLanguageRows: jest.fn(() => []),
 }));
 

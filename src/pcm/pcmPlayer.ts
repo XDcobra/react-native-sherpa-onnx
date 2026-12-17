@@ -11,7 +11,7 @@ import type {
   PcmPlayerAudioBuffer,
   PcmPlayerStatus,
 } from './types';
-import { resolvePipelineAudioBufferId } from '../audiobuffer/index';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import { sdkError } from '../sdkError';
 
 const nextPcmPlayerId = createInstanceIdFactory('pcm_player');

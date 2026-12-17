@@ -7,10 +7,8 @@ import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
 import { attachSegmentationEngine, detachSegmentationEngine } from '../segment';
 import { validateSegmentationConfig } from '../segment/validation';
-import {
-  getPipelineTextBufferInfo,
-  resolvePipelineTextBufferId,
-} from '../textbuffer';
+import { getPipelineTextBufferInfo } from '../textbuffer';
+import { resolvePipelineTextBufferId } from '../textbuffer/ids';
 import { resolveFileSource } from '../detect/resolveModelInput';
 import { createStreamingPunctuationConfig } from './detect';
 import { resolveTextInputNormalization } from './textInputNormalization';
@@ -26,7 +24,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 
 const nextStreamingPunctuationInstanceId = createInstanceIdFactory('punc_on');
 

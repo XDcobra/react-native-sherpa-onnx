@@ -25,7 +25,7 @@ jest.mock('../detect/resolveModelInput', () =>
 );
 
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { executionProviderOf, providerAttemptsOf } from '../provider';
+import { executionProviderOf, providerAttemptsOf } from '../providerBridge';
 import { createAudioTagging } from '../audio-tagging';
 import { createLanguageId } from '../language-identification';
 import { AudioTaggingErrorCode } from '../audio-tagging/types';

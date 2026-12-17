@@ -264,6 +264,12 @@ One span per block (`p`, `h1`–`h6`, `li`, `blockquote`, `pre`, `td`). Same `se
 
 Blocks joined with `\n\n`; `<br>` → `\n`; ruby keeps `rb`, drops `rt`/`rp`; `script` / `style` / `head` / `template` dropped. `alt` / `title` / `aria` do **not** count as text (scan chapters stay image-only).
 
+## Types
+
+- `DocumentFileFormat`, `DocumentImageFormat`, `DocumentTextFormat` — Container format reported by detection and the formats accepted by image and text extraction.
+- `DocumentSectionKind`, `DocumentStructureSection` — Structural section discriminator and section record.
+- `DocumentErrorCodeValue` — Union of the values in `DocumentErrorCode`.
+
 ## Errors
 
 | Code | When |
@@ -279,6 +285,31 @@ Blocks joined with `\n\n`; `<br>` → `\n`; ruby keeps `rb`, drops `rt`/`rp`; `s
 | `DOCUMENT_CANCELLED` | AbortSignal |
 | `DOCUMENT_PARSE_FAILED` | Broken OPF / XHTML / FB2 / MOBI |
 | `DOCUMENT_DETECT_FAILED` | `detectDocumentFormat`: native detection failed. |
+
+### `DocumentErrorCode`
+
+```ts
+const DocumentErrorCode: Readonly<{
+  ARCHIVE_DISABLED: 'DOCUMENT_ARCHIVE_DISABLED';
+  LEXBOR_DISABLED: 'DOCUMENT_LEXBOR_DISABLED';
+  UNSUPPORTED_FORMAT: 'DOCUMENT_UNSUPPORTED_FORMAT';
+  DRM: 'DOCUMENT_DRM';
+  OPEN_FAILED: 'DOCUMENT_OPEN_FAILED';
+  NO_TEXT: 'DOCUMENT_NO_TEXT';
+  NO_IMAGES: 'DOCUMENT_NO_IMAGES';
+  INVALID_ARGUMENT: 'DOCUMENT_INVALID_ARGUMENT';
+  CANCELLED: 'DOCUMENT_CANCELLED';
+  PARSE_FAILED: 'DOCUMENT_PARSE_FAILED';
+  DETECT_FAILED: 'DOCUMENT_DETECT_FAILED';
+}>;
+```
+
+```ts
+import { DocumentErrorCode } from 'react-native-sherpa-onnx/document';
+const isUnsupported = error.code === DocumentErrorCode.UNSUPPORTED_FORMAT;
+```
+
+Use these values to branch on errors from document operations.
 
 ## See also
 

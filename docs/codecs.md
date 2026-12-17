@@ -95,6 +95,12 @@ The example app opts in. Consumer apps keep it **off**. Availability is `avcodec
 
 Publish with the **FFmpeg video-SW** GitHub Actions (`ANDROID_VSW_RELEASE_TAG` / `IOS_VSW_RELEASE_TAG`).
 
+## Types
+
+- `CodecAttempt`, `CodecEvent` — One codec-selection attempt and the event reporting codec activity.
+- `CodecInfo`, `CodecOrigin`, `CodecResource`, `CodecTier` — Codec description, where it comes from, what it handles, and its implementation tier.
+- `CodecPolicy`, `ConfigureCodecsOptions` — Selection policy and the options passed to `configureCodecs`.
+
 ## Errors
 
 | Code | When |

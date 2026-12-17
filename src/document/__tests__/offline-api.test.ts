@@ -14,7 +14,8 @@ jest.mock('react-native', () => ({
   NativeModules: { SherpaOnnx: {} },
 }));
 
-jest.mock('../../textbuffer', () => ({
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolveOfflineTextBufferId: (id: unknown) =>
     typeof id === 'string' ? id : (id as { bufferId: string }).bufferId,
 }));

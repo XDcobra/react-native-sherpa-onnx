@@ -316,6 +316,10 @@ const result = await diar.diarize(audioIn, segmentOut, {
 
 See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.md](segmentbuffer-offline.md).
 
+### Additional exported types
+
+- `DiarizationProgressPhase` — Stage reported by the offline diarization progress callback.
+
 ---
 
 ## Error codes

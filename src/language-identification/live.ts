@@ -1,5 +1,5 @@
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import type {
   LiveAudioBufferIdSource,
   PipelineAudioBufferIdSource,
@@ -11,12 +11,12 @@ import {
   detachSegmentationEngine,
   getSegmentationEngineInfo,
 } from '../segment';
-import { resolveLiveSegmentBufferId } from '../segmentbuffer';
+import { resolveLiveSegmentBufferId } from '../segmentbuffer/ids';
 import {
   readLiveTextSegment,
-  resolvePipelineTextBufferId,
   subscribeLiveTextBufferEvents,
 } from '../textbuffer';
+import { resolvePipelineTextBufferId } from '../textbuffer/ids';
 import type {
   LiveTextBufferIdSource,
   LiveTextSegment,

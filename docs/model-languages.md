@@ -93,7 +93,7 @@ TTS / alignment / OCR hint helpers (ISO 639-1 strings only; for UI labels — ru
 | `iso6391HintsForAlignmentModelType(modelType?, modelKey?)` | Alignment — **pack-first** from `scripts/alignment-models/sources.csv` `languages` column (via generator); family fallbacks only for explicit multilingual markers (`multilingual-56`, MMS FA), never bare `xlsr` |
 | `iso6391HintsForOcrModelType(modelType?, modelKey?)` | OCR — **pack-first** from `scripts/ocr-models/sources.csv` `languages`; family fallback `ppocr`, `doctr`, `doc_vlm`, `nemotron_parse`, or `paddleocr_vl`. `auto` and an omitted type still fall back to ppocr hints |
 
-Constants (`WHISPER_LANGUAGES`, `POCKET_TTS_ISO6391_HINTS`, `WAV2VEC2_ALIGNMENT_ISO6391_HINTS`, `PPOCR_LANGUAGES`, `DOCTR_LANGUAGES`, `DOCTR_ISO6391_HINTS`, `DOC_VLM_ISO6391_HINTS`, …) mirror the getters — import when you need the raw array without a function call.
+Direct array exports are `WHISPER_LANGUAGES`, `POCKET_TTS_ISO6391_HINTS`, `WAV2VEC2_ALIGNMENT_ISO6391_HINTS`, `PPOCR_LANGUAGES`, `DOCTR_LANGUAGES`, `DOCTR_ISO6391_HINTS`, `DOC_VLM_ISO6391_HINTS`, and `NEMOTRON_PARSE_ISO6391_HINTS`. Use the getter or hint functions above for the rest of the catalog.
 
 ---
 

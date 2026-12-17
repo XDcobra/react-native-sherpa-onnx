@@ -4,9 +4,14 @@ import {
   TurboModuleRegistry,
 } from 'react-native';
 import type { Spec } from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
-import type { SpeechSegment } from '../segment/segment';
-import { toSegmentReason, toSegmentSource } from '../segment/utils';
+import {
+  assertValidSegmentBufferId,
+  resolveOfflineSegmentBufferId,
+  resolveLiveSegmentBufferId,
+  resolvePipelineSegmentBufferId,
+} from './ids';
+import { normalizeOfflineFromLiveMode } from './populateOfflineSegmentBuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import { PipelineSegmentErrorCode } from './types';
 import type {
   AlignmentSegmentPayload,
@@ -43,8 +48,6 @@ import { dispatchSafely } from '../utils/dispatchSafely';
 const getNative = (): Spec =>
   TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
 
-const SEGMENT_BUFFER_ID_PATTERN =
-  /^(seg_off|seg_live)_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const SEGMENT_KIND_VALUES = new Set<SegmentKind>([
   'speech',
   'alignment',
@@ -126,17 +129,6 @@ const SPEECH_PAYLOAD_KEYS_BY_SOURCE: Record<
   ]),
   manual: new Set(['source', ...SPEECH_PAYLOAD_ANNOTATION_KEYS]),
 };
-
-function assertValidSegmentBufferId(value: string, sourceName: string): string {
-  const id = value.trim();
-  if (!SEGMENT_BUFFER_ID_PATTERN.test(id)) {
-    throw sdkError(
-      PipelineSegmentErrorCode.INVALID_ARGUMENT,
-      `${sourceName} must be a pipeline segment buffer id in the form seg_off_<uuid> or seg_live_<uuid>; received "${value}".`
-    );
-  }
-  return id;
-}
 
 function assertValidSegmentKind(
   value: unknown,
@@ -574,87 +566,6 @@ function mapPipelineInfo(raw: {
   return mapOfflineInfo(raw);
 }
 
-function normalizeOfflineFromLiveMode(
-  mode: OfflineSegmentBufferFromLiveMode
-): OfflineSegmentBufferFromLiveMode {
-  if (mode === 'fullIfSpooled' || mode === 'windowSnapshot') {
-    return mode;
-  }
-  throw sdkError(
-    PipelineSegmentErrorCode.INVALID_ARGUMENT,
-    `mode must be 'fullIfSpooled' or 'windowSnapshot'; received "${String(
-      mode
-    )}".`
-  );
-}
-
-/**
- * Resolve an offline segment buffer source to a native id.
- * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — id is not `seg_off_<uuid>` or `seg_live_<uuid>`.
- */
-export function resolveOfflineSegmentBufferId(
-  source: OfflineSegmentBufferIdSource
-): string {
-  if (typeof source === 'object' && source !== null && 'info' in source) {
-    return assertValidSegmentBufferId(
-      String((source as OfflineSegmentBufferRef).bufferId),
-      'offline segment buffer source'
-    );
-  }
-  return assertValidSegmentBufferId(
-    String(source),
-    'offline segment buffer source'
-  );
-}
-
-/**
- * Resolve a live segment buffer source to a native id.
- * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — id is not `seg_off_<uuid>` or `seg_live_<uuid>`.
- */
-export function resolveLiveSegmentBufferId(
-  source: LiveSegmentBufferIdSource
-): string {
-  if (typeof source === 'object' && source !== null && 'info' in source) {
-    return assertValidSegmentBufferId(
-      String((source as LiveSegmentBufferRef).bufferId),
-      'live segment buffer source'
-    );
-  }
-  return assertValidSegmentBufferId(
-    String(source),
-    'live segment buffer source'
-  );
-}
-
-/**
- * Resolve any pipeline segment buffer source to a native id.
- * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — id is not `seg_off_<uuid>` or `seg_live_<uuid>`.
- */
-export function resolvePipelineSegmentBufferId(
-  source: PipelineSegmentBufferIdSource
-): string {
-  if (typeof source === 'object' && source !== null) {
-    if ('info' in source) {
-      return assertValidSegmentBufferId(
-        String(
-          (source as LiveSegmentBufferRef | OfflineSegmentBufferRef).bufferId
-        ),
-        'pipeline segment buffer source'
-      );
-    }
-    if ('kind' in source && 'bufferId' in source) {
-      return assertValidSegmentBufferId(
-        String((source as PipelineSegmentBufferInfo).bufferId),
-        'pipeline segment buffer source'
-      );
-    }
-  }
-  return assertValidSegmentBufferId(
-    String(source),
-    'pipeline segment buffer source'
-  );
-}
-
 type NativeSubscription = { remove: () => void };
 
 const segmentAppendedCallbacks = new Map<
@@ -938,28 +849,6 @@ export async function createOfflineSegmentBufferFromLive(
 }
 
 /**
- * Fill an empty offline segment buffer from a live buffer (no-op if already populated).
- * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — malformed id or invalid `mode`.
- * @throws {Error} `SEGMENT_BUFFER_NOT_FOUND` — target or live buffer was released.
- * @throws {Error} `SEGMENT_INVALID_STATE` — target is not empty or live is not snapshottable.
- * @throws {Error} `SEGMENT_INTERNAL_ERROR` — native populate failed.
- */
-export async function populateOfflineSegmentBufferIfEmpty(
-  targetBuffer: OfflineSegmentBufferIdSource,
-  liveBuffer: LiveSegmentBufferIdSource,
-  mode: OfflineSegmentBufferFromLiveMode = 'fullIfSpooled'
-): Promise<void> {
-  const targetId = resolveOfflineSegmentBufferId(targetBuffer);
-  const liveId = resolveLiveSegmentBufferId(liveBuffer);
-  const normalizedMode = normalizeOfflineFromLiveMode(mode);
-  await getNative().populateOfflineSegmentBufferIfEmpty(
-    targetId,
-    liveId,
-    normalizedMode
-  );
-}
-
-/**
  * Get metadata for any pipeline segment buffer.
  * @throws {Error} `SEGMENT_INVALID_ARGUMENT` — malformed buffer id.
  * @throws {Error} `SEGMENT_BUFFER_NOT_FOUND` — buffer was released.
@@ -1177,58 +1066,12 @@ export async function readLiveSegment(
   return segments[0];
 }
 
-/**
- * Map a notify event (+ optional pulled SegmentMeta) into a domain SpeechSegment
- * for audio-side product callbacks.
- */
-export function liveSegmentNotifyToSpeechSegment(
-  event: LiveSegmentBufferSegmentAppendedEvent,
-  meta?: SegmentMeta,
-  annotation?: {
-    reason?: string;
-    source?: string;
-    createdAtMs?: number;
-  }
-): SpeechSegment {
-  const reason = toSegmentReason(
-    annotation?.reason ??
-      (typeof meta?.reason === 'string' ? meta.reason : undefined)
-  );
-  const source = toSegmentSource(
-    annotation?.source ??
-      (typeof meta?.source === 'string' ? meta.source : undefined)
-  );
-  const createdAtMs =
-    typeof annotation?.createdAtMs === 'number'
-      ? Math.trunc(annotation.createdAtMs)
-      : typeof meta?.createdAtMs === 'number'
-      ? Math.trunc(meta.createdAtMs)
-      : Date.now();
-
-  return {
-    segmentId:
-      event.segmentId || `seg_${event.segmentBufferId}_${event.segmentIndex}`,
-    domain: 'speech',
-    startOffset: event.startSample,
-    endOffset: event.endSample,
-    reason,
-    source,
-    createdAtMs,
-    segmentIndex: event.segmentIndex,
-    sourceAudioBufferId: event.sourceAudioBufferId,
-    sampleRate: event.sampleRate,
-    durationUs: event.durationUs,
-    ...(typeof event.confidence === 'number'
-      ? { confidence: event.confidence }
-      : {}),
-    ...(meta?.payload != null ? { meta: { payload: meta.payload } } : {}),
-  };
-}
-
 export type {
   AlignmentTimingMode,
   AlignmentGranularity,
   AlignmentSegmentPayload,
+  AlignmentSegmentMeta,
+  SpeechSegmentMeta,
   DiarizationSegmentMeta,
   DiarizationSegmentPayload,
   DiarizationSegmentInput,
@@ -1239,7 +1082,6 @@ export type {
   LanguageIdSpeechSegmentPayload,
   AudioTaggingSpeechSegmentPayload,
   VadSpeechSegmentPayload,
-  PipelineSegmentBufferKind,
   SegmentKind,
   SegmentMeta,
   SegmentInput,

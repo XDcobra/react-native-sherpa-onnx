@@ -21,13 +21,11 @@ import type {
 } from '../provider';
 import { DEFAULT_SHORT_SPEECH_SEGMENTATION_POLICY } from '../segment/defaultPolicies';
 
-export {
-  DETECTION_SOURCES,
-  isDetectionSource,
-  type DetectionSource,
-  type DetectedModelEntry,
-  type LanguageIdDetectModelResult,
-  type ModelDetectResultBase,
+export type {
+  DetectionSource,
+  DetectedModelEntry,
+  LanguageIdDetectModelResult,
+  ModelDetectResultBase,
 } from '../types/modelDetect';
 
 export type { OrchestrationProgress };

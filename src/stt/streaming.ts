@@ -13,13 +13,13 @@ import type {
   StreamingSttInitializeOptions,
   SttPipelineHandle,
 } from './streamingTypes';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
-import { resolvePipelineTextBufferId } from '../textbuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
+import { resolvePipelineTextBufferId } from '../textbuffer/ids';
 import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 
 const nextStreamingSttInstanceId = createInstanceIdFactory('streaming_stt');
 

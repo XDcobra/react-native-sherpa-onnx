@@ -25,12 +25,16 @@ jest.mock('../../detect', () =>
 
 const mockSubscribeLiveAudioBufferEvents = jest.fn();
 jest.mock('../../audiobuffer', () => ({
-  resolvePipelineAudioBufferId: jest.fn((value: unknown) =>
-    typeof value === 'string' ? value : (value as { bufferId: string }).bufferId
-  ),
   subscribeLiveAudioBufferEvents: (...args: unknown[]) =>
     mockSubscribeLiveAudioBufferEvents(...args),
   releasePipelineAudioBuffer: jest.fn(),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
+  resolvePipelineAudioBufferId: jest.fn((value: unknown) =>
+    typeof value === 'string' ? value : (value as { bufferId: string }).bufferId
+  ),
 }));
 
 jest.mock('../../audiobuffer/offlineRunId', () => ({
@@ -39,7 +43,8 @@ jest.mock('../../audiobuffer/offlineRunId', () => ({
   ),
 }));
 
-jest.mock('../../textbuffer', () => ({
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolvePipelineTextBufferId: jest.fn((value: unknown) => String(value)),
 }));
 

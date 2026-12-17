@@ -11,10 +11,8 @@ jest.mock('react-native', () => {
   };
 });
 
-import {
-  populateOfflineSegmentBufferIfEmpty,
-  createOfflineSegmentBufferFromLive,
-} from '../index';
+import { createOfflineSegmentBufferFromLive } from '../index';
+import { populateOfflineSegmentBufferIfEmpty } from '../populateOfflineSegmentBuffer';
 
 const reactNativeModule = jest.requireMock('react-native') as {
   __segmentbufferMockNative: {

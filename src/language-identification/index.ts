@@ -1,6 +1,10 @@
 export * from './types';
 export * from './streamingTypes';
-export * from './customConfig';
+export {
+  assertLanguageIdCustomConfig,
+  type LanguageIdCustomConfig,
+  type LanguageIdCustomPathKey,
+} from './customConfig';
 export { detectLanguageIdModel } from './detectLanguageIdModel';
 export { createLanguageId } from './createLanguageId';
 export {

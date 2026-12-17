@@ -10,7 +10,8 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../audiobuffer/index', () => ({
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((buffer: unknown) =>
     typeof buffer === 'string' ? buffer : (buffer as { id: string }).id
   ),

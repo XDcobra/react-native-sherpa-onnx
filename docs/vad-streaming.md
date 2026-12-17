@@ -495,6 +495,19 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
 });
 ```
 
+### `assertVadCustomConfig(customConfig)`
+
+```ts
+function assertVadCustomConfig(customConfig: Record<string, unknown>): void;
+```
+
+```ts
+import { assertVadCustomConfig } from 'react-native-sherpa-onnx/vad';
+assertVadCustomConfig(customConfig);
+```
+
+Use in a custom model form before calling the engine factory. Throws `VAD_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
+
 ## Types
 
 ### Core VAD types (`react-native-sherpa-onnx/vad`)
@@ -541,6 +554,11 @@ const segmentOut = await createEmptyLiveSegmentBuffer({
 | `OfflineSegmentBufferIdSource` | Offline segment buffer for batch output |
 
 See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-streaming.md](segmentbuffer-streaming.md).
+
+### Additional exported types
+
+- `ModelDetectResultBase` — Common metadata fields shared by model detection results.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ---
 

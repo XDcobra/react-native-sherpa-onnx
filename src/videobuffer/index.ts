@@ -35,8 +35,8 @@ import {
   createEmptyLiveAudioBuffer,
   finalizeLiveAudioBuffer,
   releasePipelineAudioBuffer,
-  resolvePipelineAudioBufferId,
 } from '../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
 import type {
   CreateEmptyLiveVideoBufferOptions,
   CreateLiveAudioBufferFromLiveVideoOptions,

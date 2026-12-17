@@ -26,11 +26,19 @@ jest.mock('../../detect', () =>
 
 jest.mock('../../model-languages', () => ({
   publicLanguageHintsFromNative: jest.fn(() => []),
+}));
+
+jest.mock('../../model-languages/resolvePublicLanguageHints', () => ({
+  ...jest.requireActual('../../model-languages/resolvePublicLanguageHints'),
   readPublicLanguageRows: jest.fn(() => []),
 }));
 
 jest.mock('../../audiobuffer', () => ({
   releasePipelineAudioBuffer: jest.fn(),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => {
     if (value && typeof value === 'object' && 'bufferId' in (value as object)) {
       return String((value as { bufferId: string }).bufferId);

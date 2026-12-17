@@ -7,8 +7,6 @@ export type { PunctuationDetectModelResult } from '../types/modelDetect';
 export {
   assertPunctuationCustomConfig,
   assertStreamingPunctuationCustomConfig,
-  resolvePunctuationCustomConfigPaths,
-  resolveStreamingPunctuationCustomConfigPaths,
   PunctuationErrorCode,
 } from './customConfig';
 export type {

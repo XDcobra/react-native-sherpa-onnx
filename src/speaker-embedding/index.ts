@@ -15,27 +15,15 @@ export type {
   SpeakerEmbeddingConcreteModelType,
   SpeakerEmbeddingModelType,
   SpeakerEmbeddingDetectModelResult,
-  SpeakerEmbeddingEngine,
-  SpeakerEmbeddingExtractOptions,
-  SpeakerEmbeddingExtractRange,
   SpeakerEmbeddingInitializeOptions,
-  SpeakerEmbeddingManager,
 } from './types';
-export {
-  DETECTION_SOURCES,
-  isDetectionSource,
-  SPEAKER_EMBEDDING_MODEL_TYPES,
-} from './types';
+export { SPEAKER_EMBEDDING_MODEL_TYPES } from './types';
 
 export type {
   SpeakerEmbeddingCustomConfig,
   SpeakerEmbeddingCustomPathKey,
 } from './customConfig';
-export {
-  SpeakerEmbeddingErrorCode,
-  assertSpeakerEmbeddingCustomConfig,
-  resolveSpeakerEmbeddingCustomConfigPaths,
-} from './customConfig';
+export { SpeakerEmbeddingErrorCode } from './customConfig';
 
 /**
  * Detect a speaker-embedding model layout from a `FileSource`.

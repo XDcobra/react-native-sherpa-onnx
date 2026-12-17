@@ -29,13 +29,18 @@ jest.mock('../detectKwsModel', () => ({
   detectKwsModel: jest.fn(),
 }));
 
-jest.mock('../../audiobuffer', () => ({
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn(() => 'audio_1'),
 }));
 
 jest.mock('../../textbuffer', () => ({
-  resolvePipelineTextBufferId: jest.fn(() => 'text_1'),
   subscribeLiveTextBufferEvents: jest.fn(() => () => {}),
+}));
+
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
+  resolvePipelineTextBufferId: jest.fn(() => 'text_1'),
 }));
 
 jest.mock('../../audiobuffer/streamingPipelineCompletion', () => ({

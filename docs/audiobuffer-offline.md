@@ -623,6 +623,12 @@ import {
 } from 'react-native-sherpa-onnx/audiobuffer';
 ```
 
+### Additional exported types
+
+- `PipelineBufferHandle` — Handle of an offline or live audio buffer.
+- `OfflineTransferFromLiveMode` — Transfer mode that uses full audio when the live buffer is spooled.
+- `OfflineFromSamplesOptions` — Options for creating an offline audio buffer from samples.
+
 ---
 
 ## Error codes
@@ -718,4 +724,3 @@ await releasePipelineAudioBuffer(snapshot);
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

@@ -307,6 +307,19 @@ await tagger.tag(audio, {
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [audio-tagging-live.md](audio-tagging-live.md#js-events).
 
+### `assertAudioTaggingCustomConfig(customConfig)`
+
+```ts
+function assertAudioTaggingCustomConfig(customConfig: Record<string, unknown>): void;
+```
+
+```ts
+import { assertAudioTaggingCustomConfig } from 'react-native-sherpa-onnx/audio-tagging';
+assertAudioTaggingCustomConfig(customConfig);
+```
+
+Use in a custom model form before calling the engine factory. Throws `AUDIO_TAGGING_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
+
 ## Types
 
 ### Core audio-tagging types (`react-native-sherpa-onnx/audio-tagging`)
@@ -343,6 +356,12 @@ Live-only types (`AudioTaggingLivePipelineOptions`, `AudioTaggingLiveSegmentEven
 | `OfflineSegmentBufferIdSource` | Optional `targetSegmentBuffer` for payload append |
 
 See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.md](segmentbuffer-offline.md).
+
+### Additional exported types
+
+- `AudioTaggingAutoInitializeOptions`, `AudioTaggingCustomInitializeOptions`, `AudioTaggingInitializeOptionsShared` — Auto-detect, explicit-file, and common options for `createAudioTagging`.
+- `AudioTaggingCustomPathKey` — File field names for explicit audio-tagging initialization.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ## Error codes
 

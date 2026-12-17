@@ -43,6 +43,10 @@ jest.mock('../../audiobuffer', () => ({
     bufferId: 'off_audio',
     sampleRate: 16000,
   })),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 
@@ -56,6 +60,10 @@ jest.mock('../../segmentbuffer', () => ({
     bufferId: 'seg_off_out',
     segmentCount: 0,
   })),
+}));
+
+jest.mock('../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../segmentbuffer/ids'),
   resolveOfflineSegmentBufferId: jest.fn((value: unknown) => String(value)),
 }));
 

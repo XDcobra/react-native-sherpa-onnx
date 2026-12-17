@@ -26,6 +26,10 @@ jest.mock('../../model-languages', () => ({
 
 jest.mock('../../audiobuffer', () => ({
   releasePipelineAudioBuffer: jest.fn(),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((value: unknown) => String(value)),
 }));
 

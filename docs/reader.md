@@ -154,6 +154,19 @@ const doc = await loadReaderDocument({ kind: 'fs', path: '/books/frankenstein.ep
 
 Opens a book in one call, by the file's content. EPUB, FB2 and MOBI / AZW3: text, images (`scope: 'all'`) and `documentKey`. PDF: reading text from the text layer and every page as a lazily rendered image (`pdfDpi`, default 144; `password` for encrypted files). CBZ / CBR: a page document over lazily decoded pages. `imagesMaxSide` caps images and pages (default 2048). The document owns the image buffer; release it with `releaseReaderDocument`.
 
+#### `getReaderToc(doc)`
+
+```ts
+function getReaderToc(doc: ReaderDocument): Promise<ReaderTocEntry[]>;
+```
+
+```ts
+import { getReaderToc } from 'react-native-sherpa-onnx/reader';
+const entries = await getReaderToc(doc);
+```
+
+Get the document's table of contents in reading order. Entries carry a title, a one-based nesting level, and a locator for navigation. Books without a table of contents fall back to titled sections.
+
 #### `createReaderDocument(options)`
 
 ```ts
@@ -937,6 +950,11 @@ import type {
 | `ReadAloudAlignedWord` | `{ text, startSample, endSample }` (exact word times) |
 | `CreateReadAloudTimelineOptions` | `{ text?, slice?, tts, textOffset?, granularity?, words?: { timing?, split? } }` |
 | `ReadAloudHighlightOptions` | `{ show?, sentenceStyle?, wordStyle?, follow?, idPrefix? }` |
+
+### Additional exported types
+
+- `ReaderDocumentFormat` — Source format of a loaded reader document.
+- `ReaderTocEntry` — Table-of-contents title, nesting level, and navigation locator.
 
 ## Error codes
 

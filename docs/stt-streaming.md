@@ -374,6 +374,19 @@ const textOut = await createEmptyLiveTextBuffer({
 });
 ```
 
+### `assertStreamingSttCustomConfig(customConfig)`
+
+```ts
+function assertStreamingSttCustomConfig(customConfig: Record<string, unknown>): void;
+```
+
+```ts
+import { assertStreamingSttCustomConfig } from 'react-native-sherpa-onnx/stt';
+assertStreamingSttCustomConfig(customConfig);
+```
+
+Use in a custom model form before calling the engine factory. Throws `STT_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
+
 ## Types
 
 ### Streaming-specific STT types (`react-native-sherpa-onnx/stt`)
@@ -394,6 +407,12 @@ const textOut = await createEmptyLiveTextBuffer({
 | `StreamingPipelineStatus` | Snapshot from `getStatus()` |
 
 Offline engine, detect, model-options, and result types: [stt-offline.md](stt-offline.md#types).
+
+### Additional exported types
+
+- `StreamingSttAutoInitializeOptions`, `StreamingSttCustomInitializeOptions` — Auto-detect and explicit-file variants of `createStreamingStt` options.
+- `StreamingSttCustomConfig`, `StreamingSttCustomConfigByModelType`, `StreamingSttCustomPathKey` — Streaming model file layout, its per-family mapping, and the available file field names.
+- `StreamingTransducerCustomConfig`, `StreamingQnnTransducerCustomConfig`, `StreamingParaformerCustomConfig`, `StreamingSingleModelCustomConfig` — Streaming ONNX transducer, QNN transducer, Paraformer, and single-model path layouts, respectively.
 
 ## Error codes
 

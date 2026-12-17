@@ -30,10 +30,14 @@ jest.mock('../../model-languages', () => ({
 }));
 
 jest.mock('../../audiobuffer', () => ({
+  releasePipelineAudioBuffer: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((value: any) =>
     typeof value === 'string' ? value : value?.bufferId ?? String(value)
   ),
-  releasePipelineAudioBuffer: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../../audiobuffer/offlineRunId', () => ({
@@ -42,7 +46,8 @@ jest.mock('../../audiobuffer/offlineRunId', () => ({
   ),
 }));
 
-jest.mock('../../textbuffer', () => ({
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolvePipelineTextBufferId: jest.fn((value: any) =>
     typeof value === 'string' ? value : value?.bufferId ?? String(value)
   ),

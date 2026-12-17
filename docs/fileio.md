@@ -223,6 +223,19 @@ Applies to `<cache>/fileio_nofd/` only. Omitted fields keep the current native v
 
 A file is **pinned** while an offline VideoBuffer still has it open. Ingest pins only for the duration of the call. Eviction runs on process start, after each nofd copy/hit, after unpin, and when you call `configureFileIO`.
 
+### `isFileSource(value)`
+
+```ts
+function isFileSource(value: unknown): value is FileSource;
+```
+
+```ts
+import { isFileSource } from 'react-native-sherpa-onnx/fileio';
+if (isFileSource(value) && value.kind === 'fs') console.log(value.path);
+```
+
+Check whether an untyped value is a non-null object with a string `kind`. This shallow guard leaves field, file, and platform validation to the operation that uses the source.
+
 ## Types and constants
 
 ```ts
@@ -273,6 +286,11 @@ interface FileIOProgressEvent {
   percent: number;
 }
 ```
+
+### Additional exported types
+
+- `FileSourceAutoTryTarget` — One entry in the auto resolver's source search order.
+- `ShareAnchor` — A rectangle used to anchor the iPad share popover.
 
 ## Error codes
 
@@ -359,4 +377,3 @@ The monorepo example exposes **File I/O** (`example/src/components/ExampleAudioS
 ## Native crash diagnostics
 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
-

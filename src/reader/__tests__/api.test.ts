@@ -55,6 +55,10 @@ jest.mock('../../textbuffer', () => ({
     mockText.createEmptyOfflineTextBuffer(...a),
   releasePipelineTextBuffer: (...a: unknown[]) =>
     mockText.releasePipelineTextBuffer(...a),
+}));
+
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolveOfflineTextBufferId: (id: unknown) =>
     typeof id === 'string' ? id : (id as { bufferId: string }).bufferId,
 }));

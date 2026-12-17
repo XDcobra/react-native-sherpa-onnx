@@ -27,6 +27,10 @@ jest.mock('../../textbuffer', () => ({
   getOfflineTextBufferTextSlice: jest.fn(),
   getPipelineTextBufferInfo: jest.fn(),
   releasePipelineTextBuffer: jest.fn(),
+}));
+
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolveOfflineTextBufferId: jest.fn((value: unknown) =>
     typeof value === 'object' && value != null && 'bufferId' in value
       ? String((value as { bufferId: string }).bufferId)

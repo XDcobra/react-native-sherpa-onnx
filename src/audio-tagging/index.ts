@@ -3,15 +3,11 @@ export type { AudioTaggingDetectOptions } from './detectAudioTaggingModel';
 export type { AudioTaggingDetectModelResult } from '../types/modelDetect';
 
 export { createAudioTagging } from './createAudioTagging';
-export {
-  assertAudioTaggingCustomConfig,
-  resolveAudioTaggingCustomConfigPaths,
-} from './customConfig';
+export { assertAudioTaggingCustomConfig } from './customConfig';
 export type {
   AudioTaggingCustomConfig,
   AudioTaggingCustomPathKey,
 } from './customConfig';
-export type { AudioTaggingInitBridgeOptions } from './audioTaggingNativeBridge';
 export type {
   AudioTaggingPipelineHandle,
   StreamingPipelineCompletion,

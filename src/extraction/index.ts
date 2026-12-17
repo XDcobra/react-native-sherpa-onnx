@@ -37,7 +37,6 @@ export type {
   BundledArchive,
   ExtractArchiveOptions,
   ExtractArchiveResult,
-  ExtractNotificationArgs,
   ExtractResult,
   ExtractProgressEvent,
 } from './types';

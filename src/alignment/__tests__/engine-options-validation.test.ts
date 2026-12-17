@@ -23,7 +23,8 @@ jest.mock('../../NativeSherpaOnnx', () => ({
   },
 }));
 
-jest.mock('../../audiobuffer', () => ({
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: (source: unknown) =>
     typeof source === 'string'
       ? source
@@ -37,7 +38,8 @@ jest.mock('../../audiobuffer/offlineRunId', () => ({
       : (source as { bufferId?: string })?.bufferId ?? 'off_audio',
 }));
 
-jest.mock('../../textbuffer', () => ({
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolvePipelineTextBufferId: (source: unknown) =>
     typeof source === 'string'
       ? source
@@ -56,6 +58,10 @@ jest.mock('../../segmentbuffer', () => ({
       endMs: 200,
     },
   ]),
+}));
+
+jest.mock('../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../segmentbuffer/ids'),
   resolveOfflineSegmentBufferId: (source: unknown) =>
     typeof source === 'string'
       ? source

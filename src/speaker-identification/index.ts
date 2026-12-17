@@ -12,10 +12,10 @@ import {
   createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
-  populateOfflineSegmentBufferIfEmpty,
   releasePipelineSegmentBuffer,
-  resolveOfflineSegmentBufferId,
 } from '../segmentbuffer';
+import { populateOfflineSegmentBufferIfEmpty } from '../segmentbuffer/populateOfflineSegmentBuffer';
+import { resolveOfflineSegmentBufferId } from '../segmentbuffer/ids';
 import type {
   LiveSegmentBufferIdSource,
   OfflineSegmentBufferIdSource,
@@ -88,9 +88,8 @@ export {
   detectSpeakerEmbeddingModel,
   SPEAKER_EMBEDDING_MODEL_TYPES,
   SpeakerEmbeddingErrorCode,
-  assertSpeakerEmbeddingCustomConfig,
-  resolveSpeakerEmbeddingCustomConfigPaths,
 } from '../speaker-embedding';
+export { assertSpeakerEmbeddingCustomConfig } from '../speaker-embedding/customConfig';
 export type {
   SpeakerEmbeddingCustomConfig,
   SpeakerEmbeddingCustomPathKey,
@@ -144,9 +143,7 @@ function numberArraysToEmbeddings(
  * Engine cache keys also embed provider/numThreads — those must not block
  * reloading the same gallery after a threads/provider change.
  */
-export function enrollmentModelIdentityFromKey(
-  modelKey: string | undefined
-): string {
+function enrollmentModelIdentityFromKey(modelKey: string | undefined): string {
   if (typeof modelKey !== 'string') {
     return '';
   }
@@ -861,4 +858,3 @@ export async function createSpeakerIdentification(
     },
   };
 }
-export { SpeakerIdentificationErrorCode } from './types';

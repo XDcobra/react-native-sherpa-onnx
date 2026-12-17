@@ -310,6 +310,21 @@ The container is chosen from `format`, not from the file name, so the output pat
   - Opus: `low=24`, `medium=64`, `high=128`
 - `quality` and `bitrate` are ignored for `wav` and `flac`.
 
+### `normalizeAudioTimeRanges(ranges?)`
+
+```ts
+function normalizeAudioTimeRanges(
+  ranges?: ReadonlyArray<AudioTimeRange> | null
+): AudioTimeRange[] | undefined;
+```
+
+```ts
+import { normalizeAudioTimeRanges } from 'react-native-sherpa-onnx/audio';
+const ranges = normalizeAudioTimeRanges([{ fromUs: 0, toUs: 1_000_000 }]);
+```
+
+Use to preview the sorted, merged ranges before exporting. Overlapping and adjacent half-open ranges merge. An empty input gives `undefined` for the full input. Invalid bounds throw `AUDIO_SAVE_INVALID_RANGE`.
+
 ## Types and constants
 
 ```ts

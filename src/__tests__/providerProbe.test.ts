@@ -10,12 +10,12 @@ jest.mock('../NativeSherpaOnnx', () => ({
 
 import SherpaOnnx from '../NativeSherpaOnnx';
 import {
-  ProviderErrorCode,
   getCoreMlSupport,
   getNnapiSupport,
   getQnnSupport,
   getXnnpackSupport,
 } from '../provider';
+import { ProviderErrorCode } from '../errors/commonErrorCodes';
 
 const native = SherpaOnnx as unknown as Record<string, jest.Mock>;
 

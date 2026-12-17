@@ -18,13 +18,13 @@ jest.mock('../detect/resolveModelInput', () =>
 );
 
 import SherpaOnnx from '../NativeSherpaOnnx';
+import { ProviderErrorCode } from '../errors/commonErrorCodes';
 import {
-  ProviderErrorCode,
   encodeProviderRequest,
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 import { createAudioTagging } from '../audio-tagging';
 import { sdkRunError } from '../sdkError';
 import { providerUserInfoOf } from '../alignment/providerFailure';

@@ -318,6 +318,19 @@ await sep.separate(mixed, [vocalsOut, accompOut], {
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [separation-live.md](separation-live.md#js-events).
 
+### `assertSeparationCustomConfig(customConfig)`
+
+```ts
+function assertSeparationCustomConfig(customConfig: Record<string, unknown>): void;
+```
+
+```ts
+import { assertSeparationCustomConfig } from 'react-native-sherpa-onnx/separation';
+assertSeparationCustomConfig(customConfig);
+```
+
+Use in a custom model form before calling the engine factory. Throws `SEPARATION_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
+
 ## Types
 
 ### Core separation types (`react-native-sherpa-onnx/separation`)
@@ -350,6 +363,13 @@ Live-only types (`SeparationLivePipelineOptions`, `SeparationPipelineHandle`): [
 | `OfflineAudioBufferIdSource` | Offline audio ref or handle passed to `separate` |
 
 See [audiobuffer-offline.md](audiobuffer-offline.md).
+
+### Additional exported types
+
+- `SeparationAutoInitializeOptions`, `SeparationCustomInitializeOptions` — Auto-detect and explicit-file separation initialization options.
+- `SpleeterCustomConfig`, `UvrCustomConfig` — Explicit file layouts for Spleeter and UVR.
+- `SpleeterCustomPathKey`, `UvrCustomPathKey` — File field names for Spleeter and UVR custom configurations.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ---
 

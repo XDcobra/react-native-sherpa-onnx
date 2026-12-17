@@ -420,6 +420,19 @@ await engine.punctuate(textIn, textOut, {
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [Live overload](#live-overload-on-offline-punctuation-offline-weights-live-consumption).
 
+### `assertPunctuationCustomConfig(customConfig)`
+
+```ts
+function assertPunctuationCustomConfig(customConfig: Record<string, unknown>): void;
+```
+
+```ts
+import { assertPunctuationCustomConfig } from 'react-native-sherpa-onnx/punctuation';
+assertPunctuationCustomConfig(customConfig);
+```
+
+Use in a custom model form before calling the engine factory. Throws `PUNCTUATION_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
+
 ## Types
 
 ### Core punctuation types (`react-native-sherpa-onnx/punctuation`)
@@ -455,6 +468,11 @@ Streaming types (`StreamingPunctuationEngine`, `StreamingPunctuationInitializeOp
 | `OfflineTextBufferRef` | `{ info, bufferId }` returned by `createOfflineTextBufferFromText` |
 
 See [textbuffer-offline.md](textbuffer-offline.md).
+
+### Additional exported types
+
+- `PunctuationCustomPathKey` — File field names for explicit offline punctuation initialization.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ---
 

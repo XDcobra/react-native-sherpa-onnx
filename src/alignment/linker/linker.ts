@@ -1,9 +1,9 @@
-import { resolvePipelineAudioBufferId } from '../../audiobuffer';
+import { resolvePipelineAudioBufferId } from '../../audiobuffer/ids';
 import {
   getOfflineSegmentBufferSegments,
   getPipelineSegmentBufferInfo,
-  resolveOfflineSegmentBufferId,
 } from '../../segmentbuffer';
+import { resolveOfflineSegmentBufferId } from '../../segmentbuffer/ids';
 import { addSegmentLink, createSegmentLinkMap } from '../../segment';
 import type { SpeechSegmentMeta } from '../../segmentbuffer/types';
 import {
@@ -11,8 +11,8 @@ import {
   getOfflineTextBufferTimestampsSlice,
   getOfflineTextBufferTokensSlice,
   getPipelineTextBufferInfo,
-  resolveOfflineTextBufferId,
 } from '../../textbuffer';
+import { resolveOfflineTextBufferId } from '../../textbuffer/ids';
 import { groupAssignmentsByAnchor, createAnchorTimings } from './anchorMap';
 import {
   computeGlobalConfidence,

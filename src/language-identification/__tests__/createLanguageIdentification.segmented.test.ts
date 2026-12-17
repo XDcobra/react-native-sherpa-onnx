@@ -39,10 +39,14 @@ jest.mock('../../segmentbuffer', () => {
     createEmptyOfflineSegmentBuffer: jest.fn(),
     appendLiveSegment: jest.fn(),
     finalizeLiveSegmentBuffer: jest.fn(),
-    populateOfflineSegmentBufferIfEmpty: jest.fn(),
     releasePipelineSegmentBuffer: jest.fn(),
   };
 });
+
+jest.mock('../../segmentbuffer/populateOfflineSegmentBuffer', () => ({
+  ...jest.requireActual('../../segmentbuffer/populateOfflineSegmentBuffer'),
+  populateOfflineSegmentBufferIfEmpty: jest.fn(),
+}));
 
 jest.mock('../../detect/resolveModelInput', () =>
   require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
@@ -73,9 +77,9 @@ import {
   createEmptyLiveSegmentBuffer,
   finalizeLiveSegmentBuffer,
   getOfflineSegmentBufferSegments,
-  populateOfflineSegmentBufferIfEmpty,
   releasePipelineSegmentBuffer,
 } from '../../segmentbuffer';
+import { populateOfflineSegmentBufferIfEmpty } from '../../segmentbuffer/populateOfflineSegmentBuffer';
 import type { SegmentMeta } from '../../segmentbuffer/types';
 import {
   createLanguageId,

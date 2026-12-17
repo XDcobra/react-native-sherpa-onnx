@@ -1,7 +1,7 @@
 {
   "name": "react-native-sherpa-onnx",
   "version": "0.4.3",
-  "description": "Offline Speech-to-text, text-to-speech, speaker diarization, speech enhancement, source separation, and VAD with sherpa-onnx for React NativeSpeech-to-Text with sherpa-onnx for React Native",
+  "description": "Offline Speech-to-text, text-to-speech, speaker diarization, speech enhancement, source separation, and VAD with sherpa-onnx for React Native",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
   "exports": {
@@ -219,8 +219,8 @@
     "lib",
     "android",
     "ios",
-    "scripts/**",
-    "scripts/**/*",
+    "scripts/ios-embed-pdfium.sh",
+    "scripts/setup-ios-framework.sh",
     "cpp",
     "*.podspec",
     "react-native.config.js",
@@ -357,6 +357,9 @@
   "workspaces": [
     "example"
   ],
+  "engines": {
+    "node": "^20.19.4 || ^22.12.0 || >=23.4.0"
+  },
   "packageManager": "yarn@4.11.0",
   "react-native-builder-bob": {
     "source": "src",

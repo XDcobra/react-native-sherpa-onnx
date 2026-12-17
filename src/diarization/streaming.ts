@@ -5,8 +5,8 @@ import {
 } from '../engine/engineLifecycle';
 import { createLivePipelineHandle } from '../livePipeline/pipelineHandle';
 import SherpaOnnx from '../NativeSherpaOnnx';
-import { resolvePipelineAudioBufferId } from '../audiobuffer';
-import { resolvePipelineSegmentBufferId } from '../segmentbuffer';
+import { resolvePipelineAudioBufferId } from '../audiobuffer/ids';
+import { resolvePipelineSegmentBufferId } from '../segmentbuffer/ids';
 import {
   assertDiarizationCustomConfig,
   resolveDiarizationCustomConfigPaths,
@@ -32,7 +32,7 @@ import {
   executionProviderOf,
   providerAttemptsOf,
   sdkInitError,
-} from '../provider';
+} from '../providerBridge';
 
 const nextStreamingDiarizationInstanceId =
   createInstanceIdFactory('diar_stream');

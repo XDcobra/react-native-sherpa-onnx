@@ -191,6 +191,10 @@ import type {
 } from 'react-native-sherpa-onnx/audio';
 ```
 
+### Additional exported types
+
+- `PipelineAudioProfile` — The coordinator's inactive, playback, or duplex profile.
+
 ## Error codes
 
 | Code | Meaning |

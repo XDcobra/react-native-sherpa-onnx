@@ -423,6 +423,19 @@ const result = await engine.transcribe(audio, textOut, {
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [Live overload](#live-overload-offline-weights-live-consumption).
 
+### `assertSttCustomConfig(customConfig)`
+
+```ts
+function assertSttCustomConfig(customConfig: Record<string, unknown>): void;
+```
+
+```ts
+import { assertSttCustomConfig } from 'react-native-sherpa-onnx/stt';
+assertSttCustomConfig(customConfig);
+```
+
+Use in a custom model form before calling the engine factory. Throws `STT_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
+
 ## Types
 
 ### Core STT types (`react-native-sherpa-onnx/stt`)
@@ -464,6 +477,16 @@ Streaming-only types (`StreamingSttEngine`, `SttPipelineHandle`, `SttPipelineOpt
 | `OfflineTextBufferIdSource` | Offline text ref or handle for output |
 
 See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](textbuffer-offline.md).
+
+### Additional exported types
+
+- `SttAutoInitializeOptions`, `SttCustomInitializeOptions` — Auto-detect and explicit-file variants of `createStt` options.
+- `SttSegmentationConfig` — Controls segmentation for offline transcription.
+- `SttCustomConfig`, `SttCustomConfigByModelType`, `SttCustomPathKey` — Custom model file layout, its per-family mapping, and the available file field names.
+- `SttTransducerCustomConfig`, `SttWhisperCustomConfig` — Custom path layouts for ONNX transducer and Whisper models.
+- `SttQnnCustomPathKey` — QNN context-binary field names.
+- `SttQnnSingleModelCustomConfig`, `SttQnnParaformerCustomConfig`, `SttQnnTransducerCustomConfig`, `SttQnnEncoderDecoderCustomConfig` — QNN custom layouts for single-model, Paraformer, transducer, and encoder/decoder packs, respectively.
+- `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ---
 

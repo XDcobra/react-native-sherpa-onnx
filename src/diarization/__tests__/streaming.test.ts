@@ -65,7 +65,8 @@ jest.mock('../../detect/resolveModelInput', () =>
   )
 );
 
-jest.mock('../../audiobuffer', () => ({
+jest.mock('../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../audiobuffer/ids'),
   resolvePipelineAudioBufferId: jest.fn((val: unknown) =>
     typeof val === 'object' && val && 'id' in val
       ? (val as { id: string }).id
@@ -73,7 +74,8 @@ jest.mock('../../audiobuffer', () => ({
   ),
 }));
 
-jest.mock('../../segmentbuffer', () => ({
+jest.mock('../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../segmentbuffer/ids'),
   resolvePipelineSegmentBufferId: jest.fn((val: unknown) =>
     typeof val === 'object' && val && 'id' in val
       ? (val as { id: string }).id

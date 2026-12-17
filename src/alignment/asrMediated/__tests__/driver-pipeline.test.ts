@@ -33,7 +33,6 @@ jest.mock('../../../detect', () =>
 );
 
 jest.mock('../../../audiobuffer', () => ({
-  resolvePipelineAudioBufferId: jest.fn((id: string) => id),
   getPipelineAudioBufferInfo: jest.fn().mockResolvedValue({
     bufferId: 'off_audio',
     kind: 'offlinePcmBuffer',
@@ -45,8 +44,12 @@ jest.mock('../../../audiobuffer', () => ({
   }),
 }));
 
+jest.mock('../../../audiobuffer/ids', () => ({
+  ...jest.requireActual('../../../audiobuffer/ids'),
+  resolvePipelineAudioBufferId: jest.fn((id: string) => id),
+}));
+
 jest.mock('../../../textbuffer', () => ({
-  resolveOfflineTextBufferId: jest.fn((id: string) => id),
   getPipelineTextBufferInfo: jest.fn((id: string) => {
     if (id === 'txt_ref') {
       return Promise.resolve({
@@ -69,8 +72,12 @@ jest.mock('../../../textbuffer', () => ({
     .mockResolvedValue('hello world again'),
 }));
 
+jest.mock('../../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../../textbuffer/ids'),
+  resolveOfflineTextBufferId: jest.fn((id: string) => id),
+}));
+
 jest.mock('../../../segmentbuffer', () => ({
-  resolveOfflineSegmentBufferId: jest.fn((id: string) => id),
   getPipelineSegmentBufferInfo: jest.fn((id: string) => {
     if (id === 'seg_out') {
       return Promise.resolve({
@@ -124,8 +131,17 @@ jest.mock('../../../segmentbuffer', () => ({
     segmentIndex: 0,
   }),
   finalizeLiveSegmentBuffer: jest.fn().mockResolvedValue(undefined),
-  populateOfflineSegmentBufferIfEmpty: jest.fn().mockResolvedValue(undefined),
   releasePipelineSegmentBuffer: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock('../../../segmentbuffer/ids', () => ({
+  ...jest.requireActual('../../../segmentbuffer/ids'),
+  resolveOfflineSegmentBufferId: jest.fn((id: string) => id),
+}));
+
+jest.mock('../../../segmentbuffer/populateOfflineSegmentBuffer', () => ({
+  ...jest.requireActual('../../../segmentbuffer/populateOfflineSegmentBuffer'),
+  populateOfflineSegmentBufferIfEmpty: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../../linker/linker', () => ({
@@ -169,9 +185,11 @@ const native = SherpaOnnx as unknown as {
   alignAccurateFromPcm: jest.Mock;
 };
 
+const { populateOfflineSegmentBufferIfEmpty } = jest.requireMock(
+  '../../../segmentbuffer/populateOfflineSegmentBuffer'
+) as { populateOfflineSegmentBufferIfEmpty: jest.Mock };
 const segmentbuffer = jest.requireMock('../../../segmentbuffer') as {
   appendLiveSegment: jest.Mock;
-  populateOfflineSegmentBufferIfEmpty: jest.Mock;
 };
 
 describe('asrMediated/driver pipeline', () => {
@@ -256,9 +274,11 @@ describe('asrMediated/driver pipeline', () => {
     expect(firstProgressCallOrder!).toBeLessThan(firstNativeCallOrder!);
     expect(secondProgressCallOrder!).toBeLessThan(secondNativeCallOrder!);
 
-    expect(
-      segmentbuffer.populateOfflineSegmentBufferIfEmpty
-    ).toHaveBeenCalledWith('seg_out', 'seg_live_out', 'fullIfSpooled');
+    expect(populateOfflineSegmentBufferIfEmpty).toHaveBeenCalledWith(
+      'seg_out',
+      'seg_live_out',
+      'fullIfSpooled'
+    );
 
     expect(segmentbuffer.appendLiveSegment).toHaveBeenCalledTimes(2);
     expect(out).toMatchObject({

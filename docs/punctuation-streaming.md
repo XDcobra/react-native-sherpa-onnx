@@ -315,6 +315,19 @@ const textOut = await createEmptyLiveTextBuffer({
 });
 ```
 
+### `assertStreamingPunctuationCustomConfig(customConfig)`
+
+```ts
+function assertStreamingPunctuationCustomConfig(customConfig: Record<string, unknown>): void;
+```
+
+```ts
+import { assertStreamingPunctuationCustomConfig } from 'react-native-sherpa-onnx/punctuation';
+assertStreamingPunctuationCustomConfig(customConfig);
+```
+
+Use in a custom model form before calling the engine factory. Throws `PUNCTUATION_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
+
 ## Types
 
 ### Core streaming punctuation types (`react-native-sherpa-onnx/punctuation`)
@@ -343,6 +356,10 @@ const textOut = await createEmptyLiveTextBuffer({
 | `StreamingPipelineCompletion` | Settles when the worker fully stops |
 
 Offline types (`PunctuationEngine`, `PunctuationInitializeOptions`, `PunctuateResult`): [punctuation-offline.md](punctuation-offline.md#types).
+
+### Additional exported types
+
+- `StreamingPunctuationCustomPathKey` — File field names for explicit streaming punctuation initialization.
 
 ---
 

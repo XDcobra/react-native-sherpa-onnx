@@ -32,6 +32,10 @@ jest.mock('../../segment', () => ({
 jest.mock('../../textbuffer', () => ({
   getPipelineTextBufferInfo: jest.fn(),
   getLiveTextBufferSegments: jest.fn(),
+}));
+
+jest.mock('../../textbuffer/ids', () => ({
+  ...jest.requireActual('../../textbuffer/ids'),
   resolvePipelineTextBufferId: jest.fn((value: unknown) => String(value)),
 }));
 

@@ -249,6 +249,10 @@ r.structure?.sections[0]; // { kind: 'page', href: 'page:1', label: 'i', title?,
 
 The text keeps PDFium's order, which is the order the PDF draws its text in. Columns stay in the right order when the PDF draws them one after the other, which is the usual case. Columns drawn line by line across the page are not re-sorted. A paragraph that runs over a page break is split at the page. Reading text and blocks may change between versions; the structure carries a version for that (`structure.version`).
 
+## Types
+
+- `RasterizePdfStrategy` — Select eager page rasterization or a lazy LRU cache.
+
 ## Errors
 
 | Code | Meaning |
