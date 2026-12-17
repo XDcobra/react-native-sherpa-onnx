@@ -1,6 +1,7 @@
 import { TurboModuleRegistry, type TurboModule } from 'react-native';
 import type { AccelerationSupport } from './provider';
 import type { ExtractArchiveResult } from './extraction/types';
+import { assertNewArchitecture } from './assertNewArchitecture';
 
 /**
  * TurboModule init bridge option shapes (flat ReadableMap / NSDictionary).
@@ -4166,6 +4167,8 @@ export interface Spec extends TurboModule {
   /** Required by NativeEventEmitter on RN iOS/Android. */
   removeListeners(count: number): void;
 }
+
+assertNewArchitecture();
 
 let SherpaOnnxModule: Spec;
 try {

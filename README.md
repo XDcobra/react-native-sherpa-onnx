@@ -41,6 +41,8 @@ A high-performance React Native TurboModule for on-device speech and document AI
 npm install react-native-sherpa-onnx
 ```
 
+The SDK needs React Native >= 0.81 with the **New Architecture** (the old architecture is not supported; React Native removed it in 0.82). The New Architecture is the default from React Native 0.76 on. On the old architecture the SDK throws a clear error on first use.
+
 ### Android
 
 No additional setup required.
@@ -584,7 +586,7 @@ Full guide: [Audio visualization](./docs/audio-visualization.md).
 
 ## Requirements
 
-- React Native >= 0.74
+- React Native >= 0.81 with the New Architecture (the old architecture is not supported)
 - Android API 24+ (Android 7.0+)
 - Android NDK r26 or newer
 - iOS 13.0+

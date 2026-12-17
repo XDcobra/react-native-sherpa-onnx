@@ -18,22 +18,41 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-integration
   cancel-in-progress: true
 
-# Pin the fresh-app RN template to the SDK's 0.83 line (see package.json / example).
-# Use the latest 0.83.x patch: 0.83.0–0.83.4 ship fmt 11.0.2, which fails to compile
-# under Xcode 26.4+; 0.83.5+ bumps fmt to 12.1.0.
-env:
-  RN_VERSION: '0.83.10'
-  # Gradle wrapper shipped by the RN_VERSION template (verified before the Android build).
-  EXPECTED_TEMPLATE_GRADLE_VERSION: '9.0.0'
-  RN_CLI_VERSION: '20.0.0'
+# The SDK supports React Native >= 0.81 with the New Architecture only. The fresh-app jobs run
+# over a version matrix (latest patch of 0.81 and 0.83); add newer minors here as they come.
+# The app is created by scripts/ci/create-integration-app.sh, which picks the matching
+# @react-native-community/cli (20.0.0 for 0.81 and 0.83) and enables the New Architecture.
+#
+# Per-version toolchain:
+#   RN      Gradle  NDK (template)       JDK  iOS runner / Xcode
+#   0.81.6  8.14.3  27.1.12297006 (r27)  17   macos-latest / 26.2
+#   0.83.10 9.0.0   27.1.12297006 (r29 installed, as before)  17   macos-latest / 26.2
+# fmt: 0.81.x (latest 0.81.6) and 0.83.0-0.83.4 ship fmt 11.0.2, which fails to compile under
+# recent Xcode (observed locally with Xcode 27.2: consteval errors in fmt/format-inl.h; the 0.83
+# note says 26.4+). 0.83.5+ bumps fmt to 12.1.0, so 0.83 uses the latest patch. 0.81 has no
+# fixed patch, so it stays on Xcode 26.2, where fmt 11.0.2 compiles.
 
 jobs:
   test-integration-android:
+    name: Android (RN ${{ matrix.rn_version }}, New Architecture)
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rn_version: '0.81.6'
+            gradle_version: '8.14.3'
+            ndk_version: 'r27c'
+          - rn_version: '0.83.10'
+            gradle_version: '9.0.0'
+            ndk_version: 'r29'
+
     env:
       JAVA_VERSION: '17'
+      RN_VERSION: ${{ matrix.rn_version }}
+      EXPECTED_TEMPLATE_GRADLE_VERSION: ${{ matrix.gradle_version }}
 
     steps:
       - name: Checkout SDK
@@ -61,7 +80,7 @@ jobs:
         id: setup-ndk
         uses: nttld/setup-ndk@v1
         with:
-          ndk-version: r29
+          ndk-version: ${{ matrix.ndk_version }}
           add-to-path: true
           local-cache: false  # disable local cache to avoid linking errors: https://github.com/nttld/setup-ndk/issues/518#event-16541651206
 
@@ -123,19 +142,11 @@ jobs:
 
           npm view react-native-sherpa-onnx version --registry http://localhost:4873
 
-      - name: Initialize Fresh React Native App
-        run: |
-          echo "y" | npx "@react-native-community/cli@${RN_CLI_VERSION}" init TestProject \
-            --version "${RN_VERSION}" \
-            --skip-install
-
-      - name: Install Dependencies & SDK in TestProject
-        working-directory: TestProject
+      - name: Create Fresh React Native App (New Architecture) and install SDK
         run: |
           npm config set registry http://localhost:4873/
           yarn config set registry http://localhost:4873/
-          yarn install
-          yarn add react-native-sherpa-onnx
+          react-native-sherpa-onnx/scripts/ci/create-integration-app.sh "${RN_VERSION}" android "$PWD/TestProject"
 
       - name: Build Android App in TestProject
         working-directory: TestProject/android
@@ -143,7 +154,7 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
-          # Use the RN template Gradle wrapper as-is (0.83.x → Gradle 9).
+          # Use the RN template Gradle wrapper as-is (the matrix pins the expected Gradle per RN version).
           # Do not re-pin — an older wrapper breaks the template AGP line.
           # Fail fast if the template's wrapper changes (bump with RN_VERSION).
           EXPECTED_GRADLE="${EXPECTED_TEMPLATE_GRADLE_VERSION}"
@@ -165,13 +176,13 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: testproject-android-build-logs
+          name: testproject-android-build-logs-${{ matrix.rn_version }}
           path: /tmp/testproject-build-android.log
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: testproject-release-apk
+          name: testproject-release-apk-${{ matrix.rn_version }}
           path: TestProject/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 7
           if-no-files-found: error
@@ -319,12 +330,25 @@ jobs:
           if-no-files-found: error
 
   test-integration-ios:
-    runs-on: macos-latest
+    name: iOS (RN ${{ matrix.rn_version }}, New Architecture)
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
 
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rn_version: '0.81.6'
+            runner: macos-latest
+            xcode_version: '26.2'
+          - rn_version: '0.83.10'
+            runner: macos-latest
+            xcode_version: '26.2'
+
     env:
-      # Align with sdk-ios.yml; must be selected via setup-xcode (env alone is a no-op).
-      XCODE_VERSION: '26.2'
+      # 26.2 matches sdk-ios.yml; must be selected via setup-xcode (env alone is a no-op).
+      XCODE_VERSION: ${{ matrix.xcode_version }}
+      RN_VERSION: ${{ matrix.rn_version }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
@@ -410,22 +434,17 @@ jobs:
 
           npm view react-native-sherpa-onnx version --registry http://localhost:4873
 
-      - name: Initialize Fresh React Native App
-        run: |
-          echo "y" | npx "@react-native-community/cli@${RN_CLI_VERSION}" init TestProject \
-            --version "${RN_VERSION}" \
-            --skip-install
-
-      - name: Install Dependencies & SDK in TestProject
-        working-directory: TestProject
+      - name: Create Fresh React Native App (New Architecture) and install SDK
         run: |
           npm config set registry http://localhost:4873/
           yarn config set registry http://localhost:4873/
-          yarn install
-          yarn add react-native-sherpa-onnx
+          react-native-sherpa-onnx/scripts/ci/create-integration-app.sh "${RN_VERSION}" ios "$PWD/TestProject"
 
       - name: Install iOS Pods
         working-directory: TestProject/ios
+        env:
+          # New Architecture is the default on 0.81+; kept explicit.
+          RCT_NEW_ARCH_ENABLED: '1'
         run: |
           bundle install
           bundle exec pod install
@@ -450,5 +469,137 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: testproject-ios-build-logs
+          name: testproject-ios-build-logs-${{ matrix.rn_version }}
           path: /tmp/testproject-build-ios.log
+
+  # Expo + development client on iOS (expo prebuild + xcodebuild); mirrors the Android Expo job.
+  # Expo SDK 54 (React Native ~0.81) -> same runner/Xcode as the 0.81 matrix cell.
+  test-integration-ios-expo:
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    env:
+      XCODE_VERSION: '26.2'
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Checkout SDK
+        uses: actions/checkout@v7
+        with:
+          path: react-native-sherpa-onnx
+          submodules: recursive
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: react-native-sherpa-onnx/.nvmrc
+
+      - name: Use appropriate Xcode version
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      - name: Set up Ruby and Bundler
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+          bundler: 'default'
+
+      - name: Start Local NPM Registry (Verdaccio)
+        run: |
+          npm install -g verdaccio wait-on --registry https://registry.npmjs.org/
+
+          PASS_HASH=$(echo -n "ci-password" | openssl dgst -sha1 -binary | openssl base64)
+          echo "ci-user:{SHA}${PASS_HASH}" > ./htpasswd
+
+          cat << 'CONF' > verdaccio-config.yaml
+          storage: ./storage
+          auth:
+            htpasswd:
+              file: ./htpasswd
+              max_users: -1
+          uplinks:
+            npmjs:
+              url: https://registry.npmjs.org/
+          packages:
+            '@*/*':
+              access: $all
+              publish: $authenticated
+              proxy: npmjs
+            '**':
+              access: $all
+              publish: $authenticated
+              proxy: npmjs
+          CONF
+
+          verdaccio --config verdaccio-config.yaml --listen 4873 &
+          wait-on http://localhost:4873/-/ping
+
+          AUTH_BASE64=$(echo -n 'ci-user:ci-password' | base64)
+          cat > ~/.npmrc << NPMRC
+          registry=http://localhost:4873/
+          always-auth=true
+          //localhost:4873/:_auth=${AUTH_BASE64}
+          //localhost:4873/:email=ci@example.com
+          NPMRC
+
+          npm whoami --registry http://localhost:4873
+
+      - name: Build and Publish SDK to Local Registry
+        working-directory: react-native-sherpa-onnx
+        run: |
+          yarn install
+          yarn prepare
+
+          npm version prerelease --preid ci --no-git-tag-version
+
+          node -e "const p=require('./package.json'); p.publishConfig={registry:'http://localhost:4873/'}; require('fs').writeFileSync('./package.json',JSON.stringify(p,null,2)+'\n')"
+
+          npm publish --registry http://localhost:4873
+
+          npm view react-native-sherpa-onnx version --registry http://localhost:4873
+
+      - name: Initialize Fresh Expo App (dev-client workflow)
+        run: |
+          CI=1 npx create-expo-app@latest TestExpoProject --template blank-typescript@sdk-54 --yes
+
+      - name: Install dev client, SDK, and peers in TestExpoProject
+        working-directory: TestExpoProject
+        run: |
+          npm config set registry http://localhost:4873/
+          npm install
+          npx expo install expo-dev-client
+          npm install react-native-sherpa-onnx
+
+      - name: Generate native iOS project (expo prebuild, installs pods)
+        working-directory: TestExpoProject
+        env:
+          CI: '1'
+        run: |
+          npx expo prebuild --platform ios --clean
+
+      - name: Build iOS App in TestExpoProject
+        working-directory: TestExpoProject/ios
+        run: |
+          set -o pipefail
+          WORKSPACE="$(ls -d *.xcworkspace | head -n1)"
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          xcodebuild -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            clean build 2>&1 | tee /tmp/testexpo-build-ios.log
+          XCB_EXIT=${PIPESTATUS[0]}
+          if [ "$XCB_EXIT" -ne 0 ]; then
+            echo "::error::Expo iOS Build Failed"
+            exit "$XCB_EXIT"
+          fi
+
+      - name: Upload Expo iOS Logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: testexpo-ios-build-logs
+          path: /tmp/testexpo-build-ios.log
