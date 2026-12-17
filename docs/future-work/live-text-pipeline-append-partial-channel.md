@@ -1,5 +1,7 @@
 # Live text pipeline: append channel for partials (future work)
 
+**Status (2026-12):** JS already has separate `onPartial` and `onSegment` callbacks. The proposal on this page is a native opt-in channel. It does not change the public shape.
+
 **Status:** Design note — not implemented.  
 **Scope:** Native / pipeline **append listeners** on `LiveTextBuffer` (and any mirror API on the JS facade). **Does not** change the default contract until explicitly opted in.
 

@@ -25,6 +25,7 @@ The SDK tooling requires Node `^20.19.4 || ^22.12.0 || >=23.4.0`. The npm packag
 | [model-licenses.md](./model-licenses.md) | Per-model licence data: `getModelLicenses()`, commercial use, obligations, credit |
 | [execution-providers.md](./execution-providers.md) | CPU, NNAPI, XNNPACK, Core ML, QNN |
 | [engine-lifecycle.md](./engine-lifecycle.md) | Engine init / re-init / destroy rules, busy and not-found codes, cancel at the quiesce step, Android queues and their documented exceptions |
+| [sdk-init-bridge.md](./sdk-init-bridge.md) | Public `create*` init versus TurboModule `initialize*` option maps |
 | [streaming-pipelines-overview.md](./streaming-pipelines-overview.md) | Shared streaming pipeline lifecycle — handles (`stop` / `flush` / …); **live overload vs true streaming** |
 | [native-diagnostics.md](./native-diagnostics.md) | Native crash ring buffer, signal-handler dumps (`SherpaNativeDiag`), snapshot API |
 

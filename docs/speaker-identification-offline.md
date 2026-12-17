@@ -296,7 +296,7 @@ const { matchCount, mismatchCount, matches } = await sid.verifyOfflineSegments(
 
 ### Cancel (segment-buffer calls)
 
-`enrollOfflineSegments`, `labelOfflineSegments` and `verifyOfflineSegments` take an `AbortSignal` as `signal`. It is checked before the call starts and before each native step: each span for label and verify, each speaker for enroll. A step that is already running in native code finishes first. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`). No callback follows the rejection. If the signal aborts while the last step runs, the call still resolves.
+`enrollOfflineSegments`, `labelOfflineSegments` and `verifyOfflineSegments` take an `AbortSignal` as `signal`. It is checked before the call starts and before each native step: each span for label and verify, each speaker for enroll. A step that is already running in native code finishes first. Currently a cancel takes effect between steps. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`). No callback follows the rejection. Currently, if the signal aborts while the last step runs, the call still resolves.
 
 | Call | State after abort |
 | --- | --- |

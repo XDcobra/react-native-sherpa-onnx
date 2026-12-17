@@ -587,14 +587,11 @@ Full guide: [Audio visualization](./docs/audio-visualization.md).
 - React Native >= 0.74
 - Android API 24+ (Android 7.0+)
 - Android NDK r26 or newer
-- iOS 13.0+
+- iOS 15.1+
 
 ## Bundled sherpa-onnx version
 
-| Platform | Version |
-|----------|---------|
-| Android | 2.0.1 |
-| iOS | 2.0.1 |
+The SDK uses sherpa-onnx 2.0.x on Android and iOS.
 
 ## Known issues
 
@@ -749,6 +746,12 @@ This SDK includes the following open source components:
 - [pugixml (MIT License)](/THIRD_PARTY_LICENSES/pugixml.txt): https://github.com/zeux/pugixml — EPUB/FB2 XML (`react-native-sherpa-onnx/document`)
 - [lexbor (Apache License 2.0)](/THIRD_PARTY_LICENSES/lexbor.txt): https://github.com/lexbor/lexbor — HTML5 parser for EPUB XHTML (`react-native-sherpa-onnx/document`)
 - [foliate-js (MIT License)](/THIRD_PARTY_LICENSES/foliate-js.txt): https://github.com/johnfactotum/foliate-js — MOBI/KF8 PalmDOC + HUFF/CDIC algorithms ported to C++ in `document/` (we do not vendor the JS)
+- [libvpx (BSD-3-Clause + patent grant)](/THIRD_PARTY_LICENSES/libvpx.txt): https://github.com/webmproject/libvpx — VP9 software encode linked into FFmpeg
+- [libwebp (BSD-3-Clause + patent grant)](/THIRD_PARTY_LICENSES/libwebp.txt): https://github.com/webmproject/libwebp — WebP decode/export for ImageBuffer (`react-native-sherpa-onnx/imagebuffer`); opt-in
+- [signalsmith-stretch / signalsmith-linear (MIT License)](/THIRD_PARTY_LICENSES/signalsmith.txt): https://github.com/Signalsmith-Audio/signalsmith-stretch — time-stretch for the audio mixer (`react-native-sherpa-onnx/audiomix`)
+- [uroman (MIT-style permission notice)](/THIRD_PARTY_LICENSES/uroman.txt): https://github.com/isi-nlp/uroman — romanization rule data used by alignment (`react-native-sherpa-onnx/alignment`)
+- [NVIDIA Open Model License](/THIRD_PARTY_LICENSES/nvidia_omla.txt): https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/ — model packs whose licence CSV rows use `nvidia-open-model-license`
+- [PDFium (BSD-3-Clause, Apache-2.0 parts)](/THIRD_PARTY_LICENSES/pdfium/pdfium.txt): https://github.com/bblanchon/pdfium-binaries — PDF text-layer extract and page raster (`react-native-sherpa-onnx/pdf`); opt-in. Bundled component licences are in [THIRD_PARTY_LICENSES/pdfium/](/THIRD_PARTY_LICENSES/pdfium/)
 
 Full license texts are available in the [THIRD_PARTY_LICENSES](/THIRD_PARTY_LICENSES/) directory.
 

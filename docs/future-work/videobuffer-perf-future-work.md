@@ -1,8 +1,10 @@
 # VideoBuffer — video-specific performance (future work)
 
-**Status:** Candidates only — **not implemented, not measured.** Host RGB-layout benches in [`docs/internal/videobuffer/performance/videobuffer-experiment-findings.md`](../internal/videobuffer/performance/videobuffer-experiment-findings.md) cover mmap/zero-copy/lazy-RGB/ring (Image/Audio analogs). This list is the **video-only** layer on top: demux, GOP, seek, decode, color, dual sink.  
-**Decision rule:** each item gets a test vs a named baseline; ship only if the gate in that section holds.  
-**SOT:** C++ `VideoRegistry` (Android + iOS wrappers later).  
+**Status (2026-12):** The public time axis is already PTS in microseconds. Rotation from the display matrix, colour range, and VFR timing are implemented. The remaining items on this page stay performance candidates.
+
+**Candidates below:** not implemented, not measured. Host RGB-layout benches in [`docs/internal/videobuffer/performance/videobuffer-experiment-findings.md`](../internal/videobuffer/performance/videobuffer-experiment-findings.md) cover mmap/zero-copy/lazy-RGB/ring (Image/Audio analogs). This list is the **video-only** layer on top: demux, GOP, seek, decode, color, dual sink.
+**Decision rule:** each item gets a test vs a named baseline; ship only if the gate in that section holds.
+**SOT:** C++ `VideoRegistry` (Android + iOS wrappers later).
 **Constraint:** shipped FFmpeg is **audio-only** (`--disable-everything`, no H.264/HEVC, `--disable-swscale`). Decoder-backed tests need a host FFmpeg with video, a fixture GOP stream, and/or a device (MediaCodec / VideoToolbox).
 
 Image analog (do not duplicate here): [`imagebuffer-perf-future-work.md`](./imagebuffer-perf-future-work.md).
@@ -204,11 +206,11 @@ Sticky decoder: keep the codec context, walk forward. Random `EnsureAt` is the o
 
 ## Suggested test order
 
-1. **§9 fixtures** (VFR, rotation, range) — correctness before speed.  
-2. **§1 + §2 + §6** on **device** (MediaExtractor/AVAsset + HW decode) with a real 720p/1080p file — biggest “do we even decode everything?” questions. Host keeps synthetic GOPs only.  
-3. **§3 + §8** — GOP cache vs sticky iterator (analysis).  
-4. **§5** — Y vs RGB convert + one gray OCR quality check.  
-5. **§11 libyuv** — same convert/scale/rotate microbench: in-tree vs libyuv (host + device).  
+1. **§9 fixtures** (VFR, rotation, range) — correctness before speed.
+2. **§1 + §2 + §6** on **device** (MediaExtractor/AVAsset + HW decode) with a real 720p/1080p file — biggest “do we even decode everything?” questions. Host keeps synthetic GOPs only.
+3. **§3 + §8** — GOP cache vs sticky iterator (analysis).
+4. **§5** — Y vs RGB convert + one gray OCR quality check.
+5. **§11 libyuv** — same convert/scale/rotate microbench: in-tree vs libyuv (host + device).
 6. **§7 + §4 + §10** on device — player/scrub/live; host cannot sign off.
 
 Do not use the existing RGB `videobuffer_bench` backings as accept/reject for §1–4, §6–8, §10.

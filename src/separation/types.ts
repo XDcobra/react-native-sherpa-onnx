@@ -97,7 +97,7 @@ export interface SeparateOptions {
   preserveTiming?: boolean | AudioPreserveTimingOptions;
   /**
    * Stops the call. Checked before the call and before each segment and retry; a segment that is already running
-   * finishes first; a native pass cannot be stopped (upstream ignores the progress callback's return value), so with `segmentation.mode: 'off'` only an abort before the start has an effect. On abort the promise rejects with `code:
+   * finishes first; a native pass cannot be stopped (upstream ignores the progress callback's return value), so currently, with `segmentation.mode: 'off'`, only an abort before the start has an effect. On abort the promise rejects with `code:
    * 'ORCHESTRATION_CANCELLED'` (`name: 'AbortError'`) and `audioOuts` stays empty.
    */
   signal?: AbortSignal;

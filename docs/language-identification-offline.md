@@ -200,7 +200,7 @@ const result = await slid.identify(audio, {
 });
 ```
 
-**Cancel.** Pass an `AbortSignal` as `signal` (segmented `identify`, oneshot `identify` and `labelOfflineSegments`). It is checked before the call starts and before each segment. A segment that is already running in native code finishes first; in oneshot mode only an abort before the start has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary segment buffers and `targetSegmentBuffer` / `segmentsOut` stays empty. No callback follows the rejection. If the signal aborts while the last segment runs, the call still resolves.
+**Cancel.** Pass an `AbortSignal` as `signal` (segmented `identify`, oneshot `identify` and `labelOfflineSegments`). It is checked before the call starts and before each segment. Currently a cancel takes effect between segments; a segment that is already running finishes. Currently, in oneshot mode, only an abort before the start has an effect. On abort the promise rejects with an error whose `name` is `'AbortError'` and `code` is `'ORCHESTRATION_CANCELLED'` (check with `isOrchestrationCancelledError`), the SDK releases its temporary segment buffers and `targetSegmentBuffer` / `segmentsOut` stays empty. No callback follows the rejection. Currently, if the signal aborts while the last segment runs, the call still resolves.
 
 Without callbacks, segmented calls label all spans in one native pass. A call with a `signal` runs span by span instead, so it can stop between spans.
 
