@@ -160,7 +160,7 @@ jobs:
 
 
   collect-parts:
-    name: Collect ${{ matrix.stream }} partition ${{ matrix.index }}
+    name: Collect partition
     needs: plan
     if: ${{ needs.plan.outputs.parts != '[]' }}
     runs-on: ubuntu-latest
@@ -212,7 +212,7 @@ jobs:
           if-no-files-found: error
 
   publish-asr:
-    name: Publish ${{ matrix.stream }} partitions
+    name: Publish partitions
     needs: [plan, collect-parts]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.publish != '[]' }}
     runs-on: ubuntu-latest
