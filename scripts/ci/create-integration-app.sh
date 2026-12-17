@@ -25,8 +25,8 @@ case "$PLATFORM" in android | ios) ;; *) echo "platform must be android or ios" 
 
 # @react-native-community/cli version matching the RN line (the one RN itself depends on).
 case "$RN_VERSION" in
-  0.8[1-9].*) CLI_DEFAULT='20.0.0' ;;
-  *) echo "unsupported RN version: $RN_VERSION" >&2; exit 2 ;;
+  0.8[1-3].*) CLI_DEFAULT='20.0.0' ;;
+  *) echo "untested React Native version: $RN_VERSION (tested: 0.81-0.83; set RN_CLI_VERSION and extend the case to try another)" >&2; exit 2 ;;
 esac
 CLI_VERSION="${RN_CLI_VERSION:-$CLI_DEFAULT}"
 

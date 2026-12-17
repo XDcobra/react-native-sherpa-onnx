@@ -12,19 +12,39 @@ export function isNewArchitecture(g: any = globalThis): boolean {
   return g.__turboModuleProxy != null || g.RN$Bridgeless === true;
 }
 
-/**
- * Throws a clear error on the old architecture. Skipped under Jest (no native
- * runtime globals there).
- */
-export function assertNewArchitecture(g: any = globalThis): void {
-  if (
+function isJest(g: any): boolean {
+  return (
     g === globalThis &&
     typeof process !== 'undefined' &&
     process.env?.JEST_WORKER_ID != null
-  ) {
-    return;
+  );
+}
+
+/** A module stand-in whose every method throws the New Architecture error. */
+export function createOldArchitectureModule<T extends object>(): T {
+  return new Proxy({} as T, {
+    get(_target, prop) {
+      if (prop === 'then') return undefined;
+      return () => {
+        throw new Error(NEW_ARCHITECTURE_REQUIRED_MESSAGE);
+      };
+    },
+  });
+}
+
+/**
+ * Never throws (importing the SDK must work in web, SSR and tooling too). On a real
+ * old-architecture app, that is: not New Architecture, not Jest, and the native module
+ * did resolve (`resolved`), returns a stand-in whose every method throws the clear
+ * error on first use. Otherwise returns `module` unchanged.
+ */
+export function applyArchitectureCheck<T extends object>(
+  module: T,
+  resolved: boolean,
+  g: any = globalThis
+): T {
+  if (resolved && !isJest(g) && !isNewArchitecture(g)) {
+    return createOldArchitectureModule<T>();
   }
-  if (!isNewArchitecture(g)) {
-    throw new Error(NEW_ARCHITECTURE_REQUIRED_MESSAGE);
-  }
+  return module;
 }

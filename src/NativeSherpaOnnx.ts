@@ -1,7 +1,7 @@
 import { TurboModuleRegistry, type TurboModule } from 'react-native';
 import type { AccelerationSupport } from './provider';
 import type { ExtractArchiveResult } from './extraction/types';
-import { assertNewArchitecture } from './assertNewArchitecture';
+import { applyArchitectureCheck } from './assertNewArchitecture';
 
 /**
  * TurboModule init bridge option shapes (flat ReadableMap / NSDictionary).
@@ -4168,11 +4168,12 @@ export interface Spec extends TurboModule {
   removeListeners(count: number): void;
 }
 
-assertNewArchitecture();
-
 let SherpaOnnxModule: Spec;
 try {
-  SherpaOnnxModule = TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx');
+  SherpaOnnxModule = applyArchitectureCheck(
+    TurboModuleRegistry.getEnforcing<Spec>('SherpaOnnx'),
+    true
+  );
 } catch {
   SherpaOnnxModule = new Proxy({} as Spec, {
     get(_target, prop) {

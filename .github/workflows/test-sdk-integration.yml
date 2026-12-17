@@ -25,8 +25,8 @@ concurrency:
 #
 # Per-version toolchain:
 #   RN      Gradle  NDK (template)       JDK  iOS runner / Xcode
-#   0.81.6  8.14.3  27.1.12297006 (r27)  17   macos-latest / 26.2
-#   0.83.10 9.0.0   27.1.12297006 (r29 installed, as before)  17   macos-latest / 26.2
+#   0.81.6  8.14.3  27.1.12297006 (r27b)                    17   macos-latest / 26.2
+#   0.83.10 9.0.0   27.1.12297006 (r27b; r29 installed, as before)  17   macos-latest / 26.2
 # fmt: 0.81.x (latest 0.81.6) and 0.83.0-0.83.4 ship fmt 11.0.2, which fails to compile under
 # recent Xcode (observed locally with Xcode 27.2: consteval errors in fmt/format-inl.h; the 0.83
 # note says 26.4+). 0.83.5+ bumps fmt to 12.1.0, so 0.83 uses the latest patch. 0.81 has no
@@ -44,7 +44,7 @@ jobs:
         include:
           - rn_version: '0.81.6'
             gradle_version: '8.14.3'
-            ndk_version: 'r27c'
+            ndk_version: 'r27b'
           - rn_version: '0.83.10'
             gradle_version: '9.0.0'
             ndk_version: 'r29'
@@ -453,6 +453,7 @@ jobs:
         working-directory: TestProject/ios
         run: |
           set -o pipefail
+          set +e
           xcodebuild -workspace TestProject.xcworkspace \
             -scheme TestProject \
             -configuration Release \
@@ -582,6 +583,7 @@ jobs:
         working-directory: TestExpoProject/ios
         run: |
           set -o pipefail
+          set +e
           WORKSPACE="$(ls -d *.xcworkspace | head -n1)"
           SCHEME="${WORKSPACE%.xcworkspace}"
           xcodebuild -workspace "$WORKSPACE" \
