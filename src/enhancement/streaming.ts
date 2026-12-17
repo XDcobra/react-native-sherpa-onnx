@@ -38,7 +38,7 @@ const nextStreamingEnhancementInstanceId = createInstanceIdFactory(
  * Optional `voiceSample` is applied after Create via `setVoiceSample` when
  * `modelType` is `'voxlock'`. Failure unloads the instance and rethrows.
  * Returns `StreamingEnhancementEngineOf<T>` when `modelType` is a concrete family.
- * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — custom model paths are incomplete or invalid, or `voiceSample` is too short.
+ * @throws {Error} `ENHANCEMENT_INVALID_ARGUMENT` — folder detection found a model incompatible with streaming, custom paths are invalid, or `voiceSample` is too short.
  * @throws {Error} Native init failed (`Streaming enhancement initialization failed` / `ENHANCEMENT_INIT_FAILED`).
  */
 export async function createStreamingEnhancement<

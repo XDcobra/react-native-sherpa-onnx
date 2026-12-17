@@ -255,10 +255,21 @@ TEST(PunctuationInitResolve, AutoInitRules) {
   e = ResolvePunctuationOfflineInit(Opts({{"modelDir", S("/no/such/punct/dir")}, {"numThreads", S("two")}}), {}, &off);
   EXPECT_EQ(e.kind, SoInitErrorKind::kInvalidOption);
   EXPECT_EQ(e.key, "numThreads");
-  // A directory of the other engine's layout is a detect failure of this engine, not a silent load.
+}
+
+TEST(PunctuationInitResolve, DirectionMismatchMessagesMatchJavaScript) {
+  // Mirrored in src/detect/__tests__/modelDirectionMismatch.test.ts.
+  PunctuationOfflineEngineConfig off;
+  PunctuationOnlineEngineConfig on;
   ModelDir online("punct-online", {"bpe.vocab", "model.onnx"});
-  e = ResolvePunctuationOfflineInit(Opts({{"modelDir", S(online.str().c_str())}}), {}, &off);
-  EXPECT_EQ(e.kind, SoInitErrorKind::kDetect);
+  auto e = ResolvePunctuationOfflineInit(Opts({{"modelDir", S(online.str().c_str())}}), {}, &off);
+  EXPECT_STREQ(kPunctuationCodes.codeFor(e.kind), "PUNCTUATION_INVALID_ARGUMENT");
+  EXPECT_EQ(e.message, "model is streaming-only; createPunctuation needs an offline model");
+
+  ModelDir offline("punct-offline", {"tokens.json", "model.onnx"});
+  e = ResolvePunctuationOnlineInit(Opts({{"modelDir", S(offline.str().c_str())}}), {}, &on);
+  EXPECT_STREQ(kPunctuationCodes.codeFor(e.kind), "PUNCTUATION_INVALID_ARGUMENT");
+  EXPECT_EQ(e.message, "model is incompatible with streaming; createStreamingPunctuation needs a streaming model");
 }
 
 TEST(PunctuationInitResolve, CodeRowOfEveryKind) {

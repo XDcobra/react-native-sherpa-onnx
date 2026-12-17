@@ -23,7 +23,10 @@
 #include "sherpa-onnx-model-detect-helper.h"
 #include "sherpa-onnx-ort-guard-utils.h"
 
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define SHERPA_ONNX_STT_GUARD_HAS_ORT SHERPA_ONNX_ORT_GUARD_UTILS_HAS_ORT
@@ -364,11 +367,68 @@ OnlineGuardResult GuardZapformerEncoder(
 
 // ── Icefall Transducer dispatcher ──────────────────────────────────────
 
-OnlineGuardResult GuardIcefallTransducer(
-    const std::string& encoderPath,
-    const std::string& decoderPath,
-    const std::string& joinerPath
-) {
+OnlineGuardResult GuardIcefallEncoder(
+    const Ort::Session& session, const Ort::ModelMetadata& meta, OrtAllocator* alloc) {
+    OnlineGuardResult out;
+    out.passed = false;
+    std::string modelType;
+    if (!ReadRequiredMetadataString(meta, alloc, "model_type", &modelType, &out.error)) {
+        return out;
+    }
+    if (modelType == "conformer") return GuardConformerEncoder(meta, alloc);
+    if (modelType == "ebranchformer") return GuardEbranchformerEncoder(meta, alloc);
+    if (modelType == "lstm") return GuardLstmEncoder(meta, alloc);
+    if (modelType == "zipformer") return GuardZipformerEncoder(meta, alloc);
+    if (modelType == "zipformer2") return GuardZipformer2Encoder(meta, alloc);
+    if (modelType == "zapformer") return GuardZapformerEncoder(meta, alloc, session);
+    out.error = "unknown transducer encoder model_type: '" + modelType + "'";
+    return out;
+}
+
+// Offline transducer encoders expose feature and length tensors at both ends.
+// A failed metadata check alone cannot identify that layout. Check only on failure,
+// using the already opened encoder and decoder.
+bool ConfirmsOfflineTransducer(
+    const Ort::Session& encoder, const Ort::ModelMetadata& meta, OrtAllocator* alloc,
+    const SttModelPaths& paths, Ort::Env& env, const Ort::SessionOptions& opts) {
+    try {
+        if (encoder.GetInputCount() != 2 || encoder.GetOutputCount() != 2 ||
+            !LookupMetadataValue(meta, "decode_chunk_len", alloc).empty() ||
+            !LookupMetadataValue(meta, "cache_last_channel_dim1", alloc).empty() ||
+            !LookupMetadataValue(meta, "streaming_model_type", alloc).empty()) {
+            return false;
+        }
+        const auto isLength = [](const Ort::TypeInfo& type) {
+            if (type.GetONNXType() != ONNX_TYPE_TENSOR) return false;
+            const auto tensor = type.GetTensorTypeAndShapeInfo();
+            const auto element = tensor.GetElementType();
+            return tensor.GetDimensionsCount() == 1 &&
+                   (element == ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32 ||
+                    element == ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64);
+        };
+        const auto isFeatures = [](const Ort::TypeInfo& type) {
+            if (type.GetONNXType() != ONNX_TYPE_TENSOR) return false;
+            const auto tensor = type.GetTensorTypeAndShapeInfo();
+            return tensor.GetDimensionsCount() == 3 &&
+                   tensor.GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT;
+        };
+        if (!isFeatures(encoder.GetInputTypeInfo(0)) || !isLength(encoder.GetInputTypeInfo(1)) ||
+            !isFeatures(encoder.GetOutputTypeInfo(0)) || !isLength(encoder.GetOutputTypeInfo(1)) ||
+            !std::filesystem::is_regular_file(paths.tokens) || !std::ifstream(paths.tokens).good() ||
+            !std::filesystem::is_regular_file(paths.joiner)) {
+            return false;
+        }
+        // The decoder probe already opened its file. Verify the last graph before
+        // classifying the pack, leaving the original diagnostic on a load failure.
+        const auto joiner = CreateOrtSession(env, paths.joiner, opts);
+        (void)joiner;
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+OnlineGuardResult GuardIcefallTransducer(const SttModelPaths& paths, bool confirmOffline) {
     OnlineGuardResult out;
     out.passed = false;
 
@@ -377,36 +437,18 @@ OnlineGuardResult GuardIcefallTransducer(
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "stt_transducer_guard");
         Ort::SessionOptions opts;
 
-        // ── Encoder ────────────────────────────────────────────────
-        Ort::Session encoderSession = CreateOrtSession(env, encoderPath, opts);
+        Ort::Session encoderSession = CreateOrtSession(env, paths.encoder, opts);
         Ort::ModelMetadata encoderMeta = encoderSession.GetModelMetadata();
         Ort::AllocatorWithDefaultOptions alloc;
-
-        std::string modelType;
-        if (!ReadRequiredMetadataString(encoderMeta, alloc, "model_type", &modelType, &out.error)) {
+        out = GuardIcefallEncoder(encoderSession, encoderMeta, alloc);
+        if (!out.passed) {
+            out.offlineOnly = confirmOffline &&
+                ConfirmsOfflineTransducer(encoderSession, encoderMeta, alloc, paths, env, opts);
             return out;
         }
-
-        if (modelType == "conformer") {
-            out = GuardConformerEncoder(encoderMeta, alloc);
-        } else if (modelType == "ebranchformer") {
-            out = GuardEbranchformerEncoder(encoderMeta, alloc);
-        } else if (modelType == "lstm") {
-            out = GuardLstmEncoder(encoderMeta, alloc);
-        } else if (modelType == "zipformer") {
-            out = GuardZipformerEncoder(encoderMeta, alloc);
-        } else if (modelType == "zipformer2") {
-            out = GuardZipformer2Encoder(encoderMeta, alloc);
-        } else if (modelType == "zapformer") {
-            out = GuardZapformerEncoder(encoderMeta, alloc, encoderSession);
-        } else {
-            out.error = "unknown transducer encoder model_type: '" + modelType + "'";
-            return out;
-        }
-        if (!out.passed) return out;
 
         // ── Decoder ────────────────────────────────────────────────
-        Ort::Session decoderSession = CreateOrtSession(env, decoderPath, opts);
+        Ort::Session decoderSession = CreateOrtSession(env, paths.decoder, opts);
         Ort::ModelMetadata decoderMeta = decoderSession.GetModelMetadata();
 
         int32_t vocabSize, contextSize;
@@ -423,7 +465,7 @@ OnlineGuardResult GuardIcefallTransducer(
 
         // ── Joiner ─────────────────────────────────────────────────
         // Joiner has no required metadata; just verify it loads.
-        Ort::Session joinerSession = CreateOrtSession(env, joinerPath, opts);
+        Ort::Session joinerSession = CreateOrtSession(env, paths.joiner, opts);
         (void)joinerSession;
 
     } catch (const std::exception& e) {
@@ -442,7 +484,7 @@ OnlineGuardResult GuardIcefallTransducer(
 
 OnlineGuardResult GuardTransducerOnlineCompatibility(
     const SttModelPaths& paths,
-    const std::string& /*modelDir*/
+    bool confirmOffline
 ) {
     OnlineGuardResult out;
     out.passed = false;
@@ -487,7 +529,11 @@ OnlineGuardResult GuardTransducerOnlineCompatibility(
             Ort::Session encoderSession = CreateOrtSession(env, paths.encoder, opts);
             Ort::ModelMetadata encoderMeta = encoderSession.GetModelMetadata();
             Ort::AllocatorWithDefaultOptions alloc;
-            return GuardNemoTransducerEncoder(encoderMeta, alloc);
+            auto guard = GuardNemoTransducerEncoder(encoderMeta, alloc);
+            if (confirmOffline && !guard.passed) {
+                guard.offlineOnly = ConfirmsOfflineTransducer(encoderSession, encoderMeta, alloc, paths, env, opts);
+            }
+            return guard;
         }
     } catch (const std::exception& e) {
         out.error = std::string("transducer probe exception: ") + e.what();
@@ -495,7 +541,7 @@ OnlineGuardResult GuardTransducerOnlineCompatibility(
     }
 
     // Icefall transducer
-    return GuardIcefallTransducer(paths.encoder, paths.decoder, paths.joiner);
+    return GuardIcefallTransducer(paths, confirmOffline);
 }
 
 OnlineGuardResult GuardZipformer2TransducerOnlineCompatibility(
@@ -633,9 +679,7 @@ OnlineGuardResult GuardTransducerOfflineCompatibility(
 
     if (!reason.empty()) {
         out.passed = false;
-        out.error =
-            "STT_MODEL_NOT_OFFLINE: this is a streaming transducer (" + reason +
-            "); it cannot run in the offline recognizer. Use createStreamingStt.";
+        out.error = std::move(reason);
     }
     return out;
 }
@@ -644,7 +688,7 @@ OnlineGuardResult GuardTransducerOfflineCompatibility(
 
 OnlineGuardResult GuardTransducerOnlineCompatibility(
     const SttModelPaths& /*paths*/,
-    const std::string& /*modelDir*/
+    bool /*confirmOffline*/
 ) {
     return OnlineGuardResult{true, ""};
 }

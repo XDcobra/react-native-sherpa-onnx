@@ -1,5 +1,8 @@
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { detectPunctuationModel } from '../detect';
+import {
+  createStreamingPunctuationConfig,
+  detectPunctuationModel,
+} from '../detect';
 
 jest.mock('../../detect/resolveModelInput', () =>
   require('../../../test/jest/resolveFileSourceMock').createResolveFileSourceMock(
@@ -22,6 +25,23 @@ describe('detectPunctuationModel', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('reports the offline layout even when explicit CNN-BiLSTM detection fails', async () => {
+    mockSherpa.detectPunctuationModel.mockResolvedValueOnce({
+      success: false,
+      isStreaming: false,
+      error: 'Punctuation: cnn_bilstm layout not found',
+      detectedModels: [{ type: 'ct_transformer', modelDir: '/models/punct' }],
+    });
+
+    await expect(
+      createStreamingPunctuationConfig('/models/punct')
+    ).rejects.toMatchObject({
+      code: 'PUNCTUATION_INVALID_ARGUMENT',
+      message:
+        'PUNCTUATION_INVALID_ARGUMENT: model is incompatible with streaming; createStreamingPunctuation needs a streaming model',
+    });
   });
 
   it('forwards modelType and quantization options to native', async () => {

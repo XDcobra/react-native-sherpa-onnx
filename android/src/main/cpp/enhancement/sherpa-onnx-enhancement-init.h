@@ -49,7 +49,7 @@ inline constexpr EnhancementInitRows::Row kEnhancementInitRows[] = {
  * streaming engine.
  */
 SoInitError ResolveEnhancementInit(const OptionMap& options, const OptionMap& modelPaths,
-                                   EnhancementEngineConfig* out);
+                                   EnhancementEngineConfig* out, bool streaming);
 
 /** The SoInitError of a failed engine load (out of memory, provider, else load). */
 inline SoInitError EnhancementLoadError(const EnhancementInitializeResult& result) {

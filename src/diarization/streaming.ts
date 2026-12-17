@@ -14,6 +14,7 @@ import {
 import { detectDiarizationModel } from './detectDiarizationModel';
 import { diarizationSpansToUs } from './spans';
 import { DiarizationErrorCode } from './types';
+import { modelDirectionMismatch } from '../detect/modelDirectionMismatch';
 import { sdkError, sdkRunError } from '../sdkError';
 import { throwIfOrchestrationAborted } from '../pipeline/cancellation';
 import type {
@@ -79,13 +80,14 @@ export async function createStreamingDiarization(
       quantization: options.quantization,
     });
 
-    if (!detected.isStreaming) {
-      throw sdkError(
+    if (detected.success && !detected.isStreaming) {
+      throw modelDirectionMismatch(
         DiarizationErrorCode.INVALID_ARGUMENT,
-        'Detected model is an offline diarization model. Use createDiarization for offline diarization.'
+        'createStreamingDiarization',
+        'streaming'
       );
     }
-    if (!detected.paths || !detected.paths.model) {
+    if (!detected.isStreaming || !detected.paths || !detected.paths.model) {
       throw sdkInitError(
         DiarizationErrorCode.INIT_FAILED,
         'Failed to resolve streaming diarization model path'

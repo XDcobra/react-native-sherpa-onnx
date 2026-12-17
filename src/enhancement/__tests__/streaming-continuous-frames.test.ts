@@ -68,6 +68,22 @@ describe('streaming enhancement continuous_frames attach', () => {
     (detachSegmentationEngine as jest.Mock).mockResolvedValue(undefined);
   });
 
+  it('propagates the native model direction error', async () => {
+    const message =
+      'model is incompatible with streaming; createStreamingEnhancement needs a streaming model';
+    native.initializeStreamingEnhancement.mockRejectedValueOnce(
+      Object.assign(new Error(message), {
+        code: 'ENHANCEMENT_INVALID_ARGUMENT',
+      })
+    );
+
+    await expect(
+      createStreamingEnhancement({
+        modelSource: { kind: 'fs', path: '/models/gtcrn' },
+      })
+    ).rejects.toMatchObject({ code: 'ENHANCEMENT_INVALID_ARGUMENT', message });
+  });
+
   it('attaches continuous_frames policy before starting enhancement pipeline', async () => {
     let settle!: (completion: unknown) => void;
     (

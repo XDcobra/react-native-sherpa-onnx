@@ -29,6 +29,7 @@ import type {
   KwsInitializeOptions,
   KwsPipelineOptions,
 } from './types';
+import { modelDirectionMismatch } from '../detect/modelDirectionMismatch';
 import { sdkError } from '../sdkError';
 import {
   executionProviderOf,
@@ -157,10 +158,10 @@ async function resolveInitPaths(
     );
   }
   if (!detected.isStreaming) {
-    throw sdkInitError(
-      'KWS_INIT_FAILED',
-      `Keyword spotting requires a streaming (online) KWS pack for ${modelDir}`,
-      { attempts: [] }
+    throw modelDirectionMismatch(
+      KwsErrorCode.INVALID_ARGUMENT,
+      'createKws',
+      'streaming'
     );
   }
   if (!detected.paths) {
@@ -175,8 +176,7 @@ async function resolveInitPaths(
 
 /**
  * Create a keyword-spotting engine. Call `destroy()` when finished.
- * @throws {Error} `KWS_INVALID_ARGUMENT` — custom model paths are incomplete or invalid, or `keywordsPath`
- *   is not a FileSource or the file is empty.
+ * @throws {Error} `KWS_INVALID_ARGUMENT` — the detected model is incompatible with streaming, custom model paths are invalid, or `keywordsPath` is invalid or empty.
  * @throws {Error} `FILEIO_NOT_FOUND` / `FILEIO_*` — `keywordsPath` does not resolve to an existing file
  *   (checked before the model is detected).
  * @throws {Error} Native init failed (`Keyword spotting initialization failed` / `KWS_INIT_FAILED`).

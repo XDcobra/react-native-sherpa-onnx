@@ -255,7 +255,6 @@ const MESSAGE_PREFIXES: Record<string, string> = {
     'message prefix inside STT_INVALID_ARGUMENT / STT_CONFIG_FAILED',
   STT_HOTWORDS_UNSUPPORTED:
     'message prefix inside STT_INVALID_ARGUMENT / STT_CONFIG_FAILED',
-  STT_MODEL_NOT_OFFLINE: 'message prefix inside STT_INIT_FAILED',
   STT_MODELING_UNIT_INVALID: 'message prefix inside STT_INVALID_ARGUMENT',
 };
 

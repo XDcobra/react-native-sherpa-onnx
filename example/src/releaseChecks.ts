@@ -5343,8 +5343,44 @@ async function onlineSttDefaultsChecks(): Promise<CaseResult[]> {
  * - every streaming option loads once.
  * The same codes on both platforms. The QNN rows (`qnn_engine_*`) keep their expectations.
  */
-async function sttInitChecks(): Promise<CaseResult[]> {
+async function sttInitChecks(params: unknown): Promise<CaseResult[]> {
   const cases: CaseResult[] = [];
+  const { streamingSttModelDirs } = (params ?? {}) as {
+    streamingSttModelDirs?: Record<string, unknown>;
+  };
+  // The existing Zipformer rows cover transducers. Supply staged model dirs for the other families.
+  for (const family of [
+    'nemo_transducer',
+    'paraformer',
+    'zipformer2_ctc',
+    'nemo_ctc',
+    'tone_ctc',
+  ]) {
+    const name = `stt_stream_auto_${family}_init_and_release`;
+    const path = streamingSttModelDirs?.[family];
+    if (typeof path !== 'string' || path.trim().length === 0) {
+      cases.push(
+        skippedCase(name, `provide params.streamingSttModelDirs.${family}`)
+      );
+      continue;
+    }
+    try {
+      const engine = await createStreamingStt({
+        modelSource: { kind: 'fs', path },
+        modelType: 'auto',
+      });
+      await engine.destroy();
+      cases.push({ name, modelDir: path, ok: true });
+    } catch (e) {
+      cases.push({
+        name,
+        modelDir: path,
+        ok: false,
+        code: codeOf(e),
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
   const native = TurboModuleRegistry.getEnforcing<any>('SherpaOnnx');
   const outcome = (p: Promise<unknown>): Promise<string> =>
     p.then(
@@ -10658,7 +10694,7 @@ export async function runReleaseChecks(): Promise<void> {
     if (only === 'stt_init') {
       // The shared STT init: defaults, every option, invalid values, both re-init rules.
       await step('stt_init', async () => {
-        cases.push(...(await sttInitChecks()));
+        cases.push(...(await sttInitChecks(params)));
       });
       await save();
       await moveFile(`${dir}/request.json`, `${dir}/request.done.json`).catch(
@@ -11021,7 +11057,7 @@ export async function runReleaseChecks(): Promise<void> {
       cases.push(...(await sttModelOptionsChecks()));
     });
     await step('stt_init', async () => {
-      cases.push(...(await sttInitChecks()));
+      cases.push(...(await sttInitChecks(params)));
     });
     await step('tts_init', async () => {
       cases.push(...(await ttsInitChecks()));

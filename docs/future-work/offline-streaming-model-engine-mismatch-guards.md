@@ -1,9 +1,20 @@
 # Offline vs streaming: model / engine direction mismatch (future work)
 
-**Status:** Design note — not implemented.  
+**Status:** Shared mismatch policy implemented for model directions identified by existing detection and native guards. Broader detection work remains open.
 **Scope:** Cross-cutting policy and native **guards** when a model asset is used with the “other” engine family: **OfflineEngine** (batch / non-streaming APIs) vs **streaming** (online / stateful) engines.
 
 **Related (implemented or in flight):** Feature-specific **online** ORT / layout guards (e.g. [enhancement online guard](../../android/src/main/cpp/jni/model_detect/enhancement/sherpa-onnx-enhancement-online-guard.cpp), punctuation [online guard](../../android/src/main/cpp/jni/model_detect/punctuation/sherpa-onnx-punctuation-online-guard.cpp), [punctuation model detect](../../android/src/main/cpp/jni/model_detect/punctuation/sherpa-onnx-model-detect-punctuation.cpp). This document generalises the **asymmetric** rules and a **reusable** path for the dangerous direction.
+
+
+An identified direction mismatch uses the feature’s `*_INVALID_ARGUMENT` code and a shared message that names the compatibility finding, factory, and required direction. See [Engine lifecycle](../engine-lifecycle.md#init-and-re-init).
+
+| Engine | Guard in place |
+|-----------|----------------|
+| Streaming STT | Auto model selection checks the detected direction, including CTC. Native ONNX transducer preflight also covers explicit types and custom paths. |
+| Offline STT | The existing ONNX and QNN transducer guards reject streaming exports. Folder detection also rejects stateful NeMo and Zipformer2 CTC, split streaming Paraformer, and T-One CTC when their streaming direction is identified. |
+| KWS and streaming diarization | A detection result identifying a non-streaming model rejects before initialization. |
+| Punctuation | Folder detection rejects the opposite layout for either engine. |
+| Streaming enhancement | Initialization uses the existing online layout check for readable ONNX models during folder detection. |
 
 ---
 
@@ -63,10 +74,11 @@ Optional later: a **soft** “info” in detect (e.g. *“this directory is also
 
 ---
 
-## 5. Open questions (not blocking the write-up)
+## 5. Remaining work
 
-- **Single** cross-feature error code vs **feature-scoped** codes (easier to map to support / docs).  
-- Whether `detect*Model` JSON should carry **explicit** booleans like `suitableForOfflineEngine` / `suitableForStreamingEngine` for the JS layer, or we keep that logic native-only to avoid desync.
+- Review inputs that bypass folder detection, including explicit and custom streaming STT CTC and Paraformer, custom enhancement and punctuation, and the two separate offline diarization model inputs.
+- Review WeNet CTC. Its existing metadata probe does not establish whether the graph requires streaming cache inputs.
+- Improve the detector’s ability to identify models compatible with both directions and distinguish an offline layout from an unreadable or unsupported graph.
 
 ---
 

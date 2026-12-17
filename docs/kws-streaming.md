@@ -416,7 +416,7 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [textbuffer-streamin
 
 | Code | Typical reason |
 | --- | --- |
-| `KWS_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, a required model path missing), custom config / keywords override malformed or not a `FileSource` |
+| `KWS_INVALID_ARGUMENT` | A blank `instanceId`, an init option that is not usable (wrong type, not whole, not finite, a required model path missing), custom config / keywords override malformed or not a `FileSource`. A detected non-streaming model passed to `createKws` also uses this code. |
 | `KWS_INSTANCE_NOT_FOUND` | No usable engine for the `instanceId`: never initialized, destroyed natively, or its re-init failed (also when that happens while a pipeline starts; `getStatus()` carries it as `errorCode` in that case). A running pipeline whose engine is destroyed or re-initialized ends quietly with completion reason `stopped`. A method of an engine object after its own `destroy()` throws `KWS_DESTROYED` in JS instead (no native call). |
 | `KWS_INSTANCE_BUSY` | An init of the same instance id already runs, or a running use of its engine did not end within the wait of a re-init; the engine is unchanged and still usable, try again later. A destroy is never busy. |
 | `KWS_INIT_FAILED` | Native keyword spotter init failed (model files that cannot be found or loaded, or an engine problem). `error.userInfo.attempts` lists the attempts made (empty when the call failed before the first one). |

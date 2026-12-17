@@ -220,7 +220,8 @@ TEST(SttOfflineHost, InitCustomStreamingTransducerIsCodedErrorNotProcessExit) {
     sherpaonnx::SttWrapper stt;
     const auto r = stt_test::InitCustom(stt, type, fake.paths);
     EXPECT_FALSE(r.success) << type;
-    EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos)
+    EXPECT_EQ(r.errorCode, "STT_INVALID_ARGUMENT") << r.error;
+    EXPECT_EQ(r.error.find("model is streaming-only; createStt needs an offline model"), 0u)
         << type << ": " << r.error;
     EXPECT_FALSE(stt.isInitialized());
   }
@@ -231,7 +232,8 @@ TEST(SttOfflineHost, InitCustomNemoStreamingEncoderIsCodedError) {
   sherpaonnx::SttWrapper stt;
   const auto r = stt_test::InitCustom(stt, "nemo_transducer", fake.paths);
   EXPECT_FALSE(r.success);
-  EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos) << r.error;
+  EXPECT_EQ(r.errorCode, "STT_INVALID_ARGUMENT") << r.error;
+  EXPECT_EQ(r.error.find("model is streaming-only; createStt needs an offline model"), 0u) << r.error;
 }
 
 TEST(SttOfflineHost, OfflineGuardPassesEncoderWithoutStreamingMetadata) {
@@ -263,7 +265,8 @@ TEST(SttOfflineHost, OfflineGuardRejectsRealStreamingTransducer) {
   sherpaonnx::SttWrapper stt;
   const auto r = stt_test::InitCustom(stt, "transducer", paths);
   EXPECT_FALSE(r.success);
-  EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos) << r.error;
+  EXPECT_EQ(r.errorCode, "STT_INVALID_ARGUMENT") << r.error;
+  EXPECT_EQ(r.error.find("model is streaming-only; createStt needs an offline model"), 0u) << r.error;
   EXPECT_FALSE(stt.isInitialized());
 }
 

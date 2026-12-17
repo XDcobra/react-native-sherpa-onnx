@@ -246,7 +246,7 @@ export async function detectSttModel(
  *
  * @param options - STT initialization options
  * @returns Promise resolving to an SttEngine instance
- * @throws {Error} `STT_INVALID_ARGUMENT` — custom model paths are incomplete or invalid.
+ * @throws {Error} `STT_INVALID_ARGUMENT` — model detection found a streaming-only export, the native transducer check rejected a streaming model, or custom paths are invalid.
  * @throws {Error} Native init failed (`STT initialization failed` / `STT_INIT_FAILED`).
  * @example
  * ```typescript

@@ -3,6 +3,8 @@
 // included), the custom path validation, the QNN path rules and the error kinds (-> the STT code
 // row). Compiled with the model detect sources; no model is loaded.
 #include "OptionMap.h"
+#include "fake_onnx_model.h"
+#include "sherpa-onnx-ort-guard-utils.h"
 #include "sherpa-onnx-stt-init-defaults.h"
 #include "sherpa-onnx-stt-init.h"
 
@@ -14,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <vector>
@@ -323,6 +326,44 @@ TEST(SttInitResolve, AutoInitDetectsAndPassesTheQuantization) {
   e = Resolve(Opts({{"modelDir", S(dir.str().c_str())}, {"modelType", S("paraformer")}, {"quantization", S("fp16")}}),
               {}, &c);
   EXPECT_FALSE(e.failed()) << e.message;
+}
+
+TEST(SttInitResolve, DetectedStreamingCtcRequiresTheStreamingEngine) {
+  if (!SHERPA_ONNX_ORT_GUARD_UTILS_HAS_ORT) GTEST_SKIP() << "Requires ONNX Runtime headers";
+  const auto fixture = fs::path(__FILE__).parent_path() / "../../fixtures/alignment/relu_smoke.onnx";
+  std::ifstream input(fixture, std::ios::binary);
+  ASSERT_TRUE(input.is_open()) << fixture;
+  const std::string graph{std::istreambuf_iterator<char>(input), {}};
+  const std::vector<std::pair<const char*, std::vector<const char*>>> cases = {
+      {"tone_ctc", {"frame_length_ms", "state_dim", "sample_rate"}},
+      {"nemo_ctc", {"window_size", "chunk_shift", "subsampling_factor", "vocab_size",
+                    "cache_last_channel_dim1", "cache_last_channel_dim2", "cache_last_channel_dim3",
+                    "cache_last_time_dim1", "cache_last_time_dim2", "cache_last_time_dim3"}},
+      {"zipformer_ctc", {"encoder_dims", "query_head_dims", "value_head_dims", "num_heads",
+                         "num_encoder_layers", "cnn_module_kernels", "left_context_len", "T",
+                         "decode_chunk_len"}},
+  };
+  for (const auto& [type, keys] : cases) {
+    SCOPED_TRACE(type);
+    ModelDir dir(type, {"model.onnx", "tokens.txt"});
+    std::string onnx = graph;
+    for (const char* key : keys) {
+      fake_onnx::PutLengthDelimited(&onnx, 14, fake_onnx::Entry(key, "16"));
+    }
+    fake_onnx::WriteFile(dir.root / "model.onnx", onnx);
+
+    SttEngineConfig c;
+    const auto opts = Opts({{"modelDir", S(dir.str().c_str())}, {"modelType", S(type)}});
+    const auto e = Resolve(opts, {}, &c);
+    EXPECT_STREQ(kSttCodes.codeFor(e.kind), "STT_INVALID_ARGUMENT") << e.message;
+    EXPECT_EQ(e.message, "model is streaming-only; createStt needs an offline model");
+
+    if (std::string(type) != "tone_ctc") {
+      fake_onnx::WriteFile(dir.root / "model.onnx", graph);
+      const auto offline = Resolve(opts, {}, &c);
+      EXPECT_FALSE(offline.failed()) << offline.message;
+    }
+  }
 }
 
 TEST(SttInitResolve, ReportsTheSelectedKindWhenMultipleKindsAreDetected) {

@@ -1,8 +1,10 @@
 #include "sherpa-onnx-stt-init.h"
 
 #include "init/SoInitErrors.h"
+#include "init/SoModelDirectionMismatch.h"
 #include "init/SoInitRequest.h"
 #include "sherpa-onnx-model-path-fill.h"
+#include "sherpa-onnx-ort-guard-utils.h"
 #include "sherpa-onnx-stt-codes.h"
 #include "sherpa-onnx-stt-text-options.h"
 #include "sherpa-onnx-stt-qnn.h"
@@ -57,6 +59,15 @@ SoInitError ResolveSttInit(const OptionMap& options, const OptionMap& modelPaths
       return so_init::DetectFailed(*envelope.modelDir, detect.error, "compatible model type");
     }
     kind = detect.selectedKind;
+    // Stateful NeMo and Zipformer2 CTC exports require inputs absent from the offline config.
+    // Streaming Paraformer supplies an encoder/decoder pair; offline needs a single model.
+    const bool streamingOnlyCtc = SHERPA_ONNX_ORT_GUARD_UTILS_HAS_ORT &&
+                                  (kind == SttModelKind::kNemoCtc || kind == SttModelKind::kZipformerCtc ||
+                                   kind == SttModelKind::kToneCtc);
+    const bool splitParaformer = kind == SttModelKind::kParaformer && detect.paths.paraformerModel.empty();
+    if (detect.isStreaming && (streamingOnlyCtc || splitParaformer)) {
+      return SoInitError::Invalid("modelDir", SoModelDirectionMismatchMessage("createStt", false));
+    }
     config.paths = detect.paths;
     config.detectedModels = detect.detectedModels;
     config.modelDir = *envelope.modelDir;

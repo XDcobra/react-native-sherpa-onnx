@@ -28,6 +28,8 @@ struct OnlineGuardResult {
      * (T for Icefall, window_size for NeMo); 0 when the family has none. Streaming STT sizes its tail padding with it.
      */
     int32_t encoderChunkFrames = 0;
+    /** A failed transducer probe confirmed an offline encoder layout in a readable pack. */
+    bool offlineOnly = false;
 };
 
 /**
@@ -56,9 +58,10 @@ OnlineGuardResult RunOnlineCompatibilityGuard(
 // Per-family guards — internal, called by RunOnlineCompatibilityGuard.
 // Exposed in header for unit testing.
 
+// Only native initialization needs to distinguish a confirmed offline pack from other failures.
 OnlineGuardResult GuardTransducerOnlineCompatibility(
     const SttModelPaths& paths,
-    const std::string& modelDir
+    bool confirmOffline
 );
 
 /**
@@ -79,7 +82,7 @@ OnlineGuardResult GuardZipformer2TransducerOnlineCompatibility(
  * metadata carries `decode_chunk_len` (icefall families) or
  * `cache_last_channel_dim1` (NeMo), or when it takes cache inputs.
  *
- * passed=false carries "STT_MODEL_NOT_OFFLINE: ..." in `error`. Unreadable
+ * passed=false carries the streaming signature in `error`. Unreadable
  * files pass (the recognizer reports those without exiting). Without ORT at
  * compile time the guard passes.
  */

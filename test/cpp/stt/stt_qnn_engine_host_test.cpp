@@ -374,7 +374,8 @@ TEST(SttQnnEngine, AStreamingQnnPackIsRefusedByTheOfflineRecognizerBeforeCreate)
     sherpaonnx::SttInitializeResult r;
     built = CaptureCustom(type, paths, "qnn", &r).size();
     EXPECT_EQ(built, 0u) << type;
-    EXPECT_NE(r.error.find("STT_MODEL_NOT_OFFLINE"), std::string::npos) << type << ": " << r.error;
+    EXPECT_EQ(r.errorCode, "STT_INVALID_ARGUMENT") << r.error;
+    EXPECT_EQ(r.error.find("model is streaming-only; createStt needs an offline model"), 0u) << type << ": " << r.error;
     EXPECT_TRUE(r.providerReport.empty()) << r.providerReport;
   }
 }

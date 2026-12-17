@@ -1,11 +1,13 @@
 #include "sherpa-onnx-punctuation-init.h"
 
 #include "init/SoInitErrors.h"
+#include "init/SoModelDirectionMismatch.h"
 #include "init/SoInitRequest.h"
 #include "init/SoRequiredPaths.h"
 #include "sherpa-onnx-model-path-fill.h"
 #include "sherpa-onnx-validate-punctuation.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -48,6 +50,15 @@ SoInitError ResolveModel(const SoInitRequest& envelope, PunctuationModelKind exp
     if (!envelope.modelDir.has_value()) return so_init::AutoNeedsModelDir();
     const PunctuationDetectResult detect =
         DetectPunctuationModel(envelope.modelDir, std::nullopt, expectedName, envelope.quantization.value_or(""));
+    const bool streaming = expected == PunctuationModelKind::kCnnBilstm;
+    const char* otherKind = streaming ? "ct_transformer" : "cnn_bilstm";
+    // The candidate list describes the actual layout even when explicit detection fails.
+    if (std::any_of(detect.detectedModels.begin(), detect.detectedModels.end(),
+                    [otherKind](const DetectedModel& model) { return model.type == otherKind; })) {
+      return SoInitError::Invalid(
+          "modelDir", SoModelDirectionMismatchMessage(
+                          streaming ? "createStreamingPunctuation" : "createPunctuation", streaming));
+    }
     if (!detect.ok) {
       return so_init::DetectFailed(*envelope.modelDir, detect.error, expectedName + " punctuation model");
     }

@@ -4,6 +4,7 @@ import { resolveFileSource } from '../detect/resolveModelInput';
 import { mapDetectResult } from '../detect/mapDetectResult';
 import { ModelCategory, type QuantizationPreference } from '../download/types';
 import type { PunctuationDetectModelResult } from '../types/modelDetect';
+import { modelDirectionMismatch } from '../detect/modelDirectionMismatch';
 import { sdkError } from '../sdkError';
 import type {
   StreamingPunctuationConcreteModelType,
@@ -61,6 +62,17 @@ export async function createStreamingPunctuationConfig(
     { kind: 'fs', path: modelDir },
     { modelType: requested === 'auto' ? 'cnn_bilstm' : requested }
   );
+  // Explicit cnn_bilstm detection still reports a CT-Transformer layout as a candidate.
+  if (
+    (detect.success && detect.isStreaming === false) ||
+    detect.detectedModels.some(({ type }) => type === 'ct_transformer')
+  ) {
+    throw modelDirectionMismatch(
+      'PUNCTUATION_INVALID_ARGUMENT',
+      'createStreamingPunctuation',
+      'streaming'
+    );
+  }
   if (
     !detect.success ||
     detect.isStreaming !== true ||
