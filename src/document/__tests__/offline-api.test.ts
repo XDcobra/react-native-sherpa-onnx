@@ -21,11 +21,11 @@ jest.mock('../../textbuffer/ids', () => ({
 }));
 
 import {
-  DocumentErrorCode,
   detectDocumentFormat,
   extractDocumentImages,
   extractDocumentText,
 } from '../index';
+import { DocumentErrorCode } from '../types';
 
 const TEXT_OUT = 'txt_off_00000000-0000-0000-0000-000000000001';
 

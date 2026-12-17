@@ -10,6 +10,7 @@ import type {
 } from '../segmentbuffer/types';
 import type { SpeakerIdentificationPipelineHandle } from './streamingTypes';
 import type { ExecutionProvider, ProviderAttempt } from '../provider';
+import type { SpeakerEmbeddingErrorCode } from '../speaker-embedding/customConfig';
 
 export type { OrchestrationProgress };
 
@@ -375,3 +376,7 @@ export const SpeakerIdentificationErrorCode = {
   BUFFER_KIND_MISMATCH: 'SPEAKER_IDENTIFICATION_BUFFER_KIND_MISMATCH',
   BUFFER_NOT_RECORDING: 'SPEAKER_IDENTIFICATION_BUFFER_NOT_RECORDING',
 } as const;
+
+export type SpeakerIdentificationErrorCode =
+  | (typeof SpeakerIdentificationErrorCode)[keyof typeof SpeakerIdentificationErrorCode]
+  | SpeakerEmbeddingErrorCode;

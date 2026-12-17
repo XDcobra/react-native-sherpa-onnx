@@ -23,7 +23,7 @@ export const DocumentErrorCode = {
   DETECT_FAILED: 'DOCUMENT_DETECT_FAILED',
 } as const;
 
-export type DocumentErrorCodeValue =
+export type DocumentErrorCode =
   (typeof DocumentErrorCode)[keyof typeof DocumentErrorCode];
 
 /** Container format by content (`detectDocumentFormat`). MOBI includes AZW3. */

@@ -243,6 +243,8 @@ Releases an offline or live buffer. Call when you are done with the id.
 
 ## Errors
 
+- Import `ImageErrorCode` as a type from `react-native-sherpa-onnx/imagebuffer` for the corresponding code strings.
+
 | Code | When |
 | --- | --- |
 | `IMAGE_INVALID_ARGUMENT` | Malformed id, empty blob, missing FileSource. |

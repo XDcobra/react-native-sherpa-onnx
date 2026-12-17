@@ -197,6 +197,8 @@ import type {
 
 ## Error codes
 
+- Import `AudioSessionErrorCode` as a type from `react-native-sherpa-onnx/audio` for the corresponding code strings.
+
 | Code | Meaning |
 | --- | --- |
 | `AUDIO_SESSION_CONFIG_FAILED` | Session policy/configuration could not be applied |

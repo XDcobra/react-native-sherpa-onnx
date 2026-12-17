@@ -255,6 +255,8 @@ The text keeps PDFium's order, which is the order the PDF draws its text in. Col
 
 ## Errors
 
+- Import `PdfErrorCode` as a type from `react-native-sherpa-onnx/pdf` for the corresponding code strings.
+
 | Code | Meaning |
 |------|---------|
 | `PDF_PDFIUM_DISABLED` | Binary built without PDFium |

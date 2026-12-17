@@ -107,6 +107,9 @@ Types: [`CreateEmptyLiveAudioBufferOptions`](../src/audiobuffer/types.ts), [`Liv
 
 ## Errors
 
+- Import `DecodeErrorCode` as a type from `react-native-sherpa-onnx/audiobuffer` for the corresponding code strings.
+- Import `PipelineAudioErrorCode` as a type from `react-native-sherpa-onnx/audiobuffer` for the corresponding code strings.
+
 Asynchronous functions reject with an `Error` that has a `code` string property. The synchronous sample functions (`appendSamplesToLiveAudioBuffer`, `getLiveAudioBufferSamplesSlice`) throw an `Error` with the same `code` and a message of the form `CODE: message`. The codes are listed in [Error codes](audiobuffer-offline.md#error-codes).
 
 ---
@@ -721,11 +724,10 @@ import type {
   FileIngestHandle, // controls active file ingest into live buffer
   FileIngestOptions, // options for ingestFileToLiveAudioBuffer
   PipelineAudioBufferInfo, // offline/live metadata union for info APIs
-  PipelineAudioErrorCodeValue, // string union of audio error codes
+  PipelineAudioErrorCode, // string union of audio error codes
 } from 'react-native-sherpa-onnx/audiobuffer';
 
 import {
-  PipelineAudioErrorCode, // runtime constants for code-based error handling
   subscribeLiveAudioBufferEvents, // attach additional listeners beyond create-time callbacks
 } from 'react-native-sherpa-onnx/audiobuffer';
 ```

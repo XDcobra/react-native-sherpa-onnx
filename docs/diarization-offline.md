@@ -304,7 +304,6 @@ const result = await diar.diarize(audioIn, segmentOut, {
 | `MapDiarizationToNamesOptions` | `{ threshold?: number }` — cosine similarity threshold, default `0.5` |
 | `MapDiarizationToNamesResult` | `{ clusterToName: Map<number, string \| null>; timeline: NamedDiarizationSpan[] }` |
 | `NamedDiarizationSpan` | `{ startSample, endSample, sampleRate, startUs, endUs, clusterId, name }` |
-| `DiarizationErrorCode` | Error code object (`DESTROYED`, `INVALID_ARGUMENT`, `INIT_FAILED`, `INSTANCE_NOT_FOUND`, `INSTANCE_BUSY`, `CANCELLED`, `BUFFER_NOT_FOUND`, `BUFFER_KIND_MISMATCH`, `BUFFER_NOT_RECORDING`, `SAMPLE_RATE_MISMATCH`, `FAILED`, `PROVIDER_FAILED`, `OUT_OF_MEMORY`) |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 
 ### Related buffer types
@@ -323,6 +322,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 ---
 
 ## Error codes
+
+- Import `DiarizationErrorCode` as a type from `react-native-sherpa-onnx/diarization` for the corresponding code strings.
 
 | Code | Typical reason |
 | --- | --- |

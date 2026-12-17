@@ -145,7 +145,7 @@ export const AudioSaveErrorCode = {
   CANCELLED: 'AUDIO_SAVE_CANCELLED',
 } as const;
 
-export type AudioSaveErrorCodeValue =
+export type AudioSaveErrorCode =
   (typeof AudioSaveErrorCode)[keyof typeof AudioSaveErrorCode];
 
 // ── Pipeline Audio Session Types ──────────────────────────────────────────
@@ -228,6 +228,9 @@ export const AudioSessionErrorCode = {
   STATE_FAILED: 'AUDIO_SESSION_STATE_FAILED',
 } as const;
 
+export type AudioSessionErrorCode =
+  (typeof AudioSessionErrorCode)[keyof typeof AudioSessionErrorCode];
+
 /** Error codes of the native audio encoder. */
 export const EncodeErrorCode = {
   ALREADY_FINISHED: 'ENCODE_ALREADY_FINISHED',
@@ -247,6 +250,9 @@ export const EncodeErrorCode = {
   RESAMPLE_UNAVAILABLE: 'ENCODE_RESAMPLE_UNAVAILABLE',
 } as const;
 
+export type EncodeErrorCode =
+  (typeof EncodeErrorCode)[keyof typeof EncodeErrorCode];
+
 /** Error codes of the audio probe. */
 export const ProbeErrorCode = {
   DURATION_UNKNOWN: 'PROBE_DURATION_UNKNOWN',
@@ -259,3 +265,6 @@ export const ProbeErrorCode = {
   FORMAT_UNSUPPORTED: 'PROBE_FORMAT_UNSUPPORTED',
   OPEN_FAILED: 'PROBE_OPEN_FAILED',
 } as const;
+
+export type ProbeErrorCode =
+  (typeof ProbeErrorCode)[keyof typeof ProbeErrorCode];

@@ -31,7 +31,6 @@ export {
   locatorAtTextOffset,
   mapTextRanges,
   parseBlockId,
-  ReaderErrorCode,
   releaseReaderDocument,
   remapLocator,
   removeSection,
@@ -46,7 +45,6 @@ export type { RecognizeReaderPagesOptions } from './ocr';
 export type {
   CreateReaderDocumentOptions,
   LoadReaderDocumentOptions,
-  ReaderErrorCodeValue,
 } from './api';
 export { READER_STRUCTURE_VERSION, READER_TEXT_HASH_VERSION } from './types';
 export type {
@@ -83,3 +81,5 @@ export type {
   ReaderViewProps,
   ReaderVisibleRange,
 } from './types';
+
+export type { ReaderErrorCode } from './api';

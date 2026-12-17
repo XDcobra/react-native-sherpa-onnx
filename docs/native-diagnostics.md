@@ -129,6 +129,8 @@ Details are sanitized: no full filesystem paths, only basenames or `key=value` f
 
 ## Error codes
 
+- Import `DiagnosticsErrorCode` as a type from `react-native-sherpa-onnx/diagnostics` for the corresponding code strings.
+
 | Code | Meaning |
 | --- | --- |
 | `DIAGNOSTICS_CONFIGURE_FAILED` | Configuring the native diagnostics failed. |

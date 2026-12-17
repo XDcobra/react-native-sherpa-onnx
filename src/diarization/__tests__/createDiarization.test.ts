@@ -86,7 +86,8 @@ jest.mock('../../segmentbuffer/ids', () => ({
 import SherpaOnnx from '../../NativeSherpaOnnx';
 import * as segmentbuffer from '../../segmentbuffer';
 import { populateOfflineSegmentBufferIfEmpty } from '../../segmentbuffer/populateOfflineSegmentBuffer';
-import { createDiarization, DiarizationErrorCode } from '../index';
+import { createDiarization } from '../index';
+import { DiarizationErrorCode } from '../types';
 
 describe('createDiarization', () => {
   const native = SherpaOnnx as unknown as {

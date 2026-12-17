@@ -288,3 +288,5 @@ export async function getAudioPeaksStats(): Promise<AudioPeaksStats> {
   >;
   return { count: Number(raw.count ?? 0), bytes: Number(raw.bytes ?? 0) };
 }
+
+export type { AudioPeaksErrorCode } from './types';

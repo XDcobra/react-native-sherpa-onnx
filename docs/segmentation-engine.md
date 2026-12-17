@@ -576,6 +576,9 @@ non-finite numbers and circular references throw an SDK error with code `SEGMENT
 
 ## Error codes
 
+- Import `SegmentLinkErrorCode` as a type from `react-native-sherpa-onnx/segment` for the corresponding code strings.
+- Import `SegmentationErrorCode` as a type from `react-native-sherpa-onnx/segment` for the corresponding code strings.
+
 | Code | Meaning |
 | --- | --- |
 | `SEGMENT_INVALID_ARGUMENT` | Invalid buffer id, id source, index, or unsupported buffer kind for the called API |

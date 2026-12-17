@@ -316,3 +316,5 @@ async function extractFromAsset(
     removeAbortListener?.();
   }
 }
+
+export type { ExtractionErrorCode } from './types';

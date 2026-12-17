@@ -599,19 +599,6 @@ const result = await tts.synthesize(textBuf, audioBuf, {
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [tts-live.md](tts-live.md#js-events).
 
-### `assertTtsCustomConfig(customConfig)`
-
-```ts
-function assertTtsCustomConfig(customConfig: Record<string, unknown>): void;
-```
-
-```ts
-import { assertTtsCustomConfig } from 'react-native-sherpa-onnx/tts';
-assertTtsCustomConfig(customConfig);
-```
-
-Use in a custom model form before calling the engine factory. Throws `TTS_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. The TTS check also accepts an array of `FileSource` entries for `lexicon`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
-
 ## Types
 
 ### Core TTS types (`react-native-sherpa-onnx/tts`)
@@ -674,6 +661,8 @@ Use in a custom model form before calling the engine factory. Throws `TTS_INVALI
 - `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ## Error codes
+
+- Import `TtsErrorCode` as a type from `react-native-sherpa-onnx/tts` for the corresponding code strings.
 
 | Code | Thrown by | Cause |
 | --- | --- | --- |

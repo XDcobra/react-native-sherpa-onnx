@@ -639,6 +639,9 @@ The download module uses unified batch detection internally. App catalog code sh
 
 ## Error codes
 
+- Import `AssetsErrorCode` as a type from `react-native-sherpa-onnx/utils` for the corresponding code strings.
+- Import `DetectErrorCode` as a type from `react-native-sherpa-onnx/detect` for the corresponding code strings.
+
 | Code | Meaning |
 | --- | --- |
 | `DETECT_FAILED` | `detectModel`: native model detection failed. |

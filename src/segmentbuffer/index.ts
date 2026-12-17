@@ -1107,7 +1107,7 @@ export type {
   CreateEmptyLiveSegmentBufferOptions,
   CreateEmptyOfflineSegmentBufferOptions,
   LiveSegmentBufferSegmentAppendedEvent,
-  PipelineSegmentErrorCodeValue,
 } from './types';
-export { PipelineSegmentErrorCode } from './types';
 export type { StreamEventSpec } from '../pipeline/streamEvents';
+
+export type { PipelineSegmentErrorCode } from './types';

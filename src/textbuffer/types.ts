@@ -362,7 +362,7 @@ export const PipelineTextErrorCode = {
   INTERNAL_ERROR: 'TEXT_INTERNAL_ERROR',
 } as const;
 
-export type PipelineTextErrorCodeValue =
+export type PipelineTextErrorCode =
   (typeof PipelineTextErrorCode)[keyof typeof PipelineTextErrorCode];
 
 // ========== Slice Constants ==========

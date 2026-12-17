@@ -279,7 +279,6 @@ const FILE_FORMATS: readonly DocumentFileFormat[] = [
 ];
 
 export type {
-  DocumentErrorCodeValue,
   DocumentFileFormat,
   DocumentImageFormat,
   DocumentSectionInfo,
@@ -297,4 +296,4 @@ export type {
   OfflineTextBufferIdSource,
 } from './types';
 
-export { DocumentErrorCode } from './types';
+export type { DocumentErrorCode } from './types';

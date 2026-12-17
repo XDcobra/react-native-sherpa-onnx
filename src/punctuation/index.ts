@@ -4,11 +4,6 @@ export { createStreamingPunctuation } from './streaming';
 export { PUNCTUATION_MODEL_TYPES } from './types';
 export { STREAMING_PUNCTUATION_MODEL_TYPES } from './streamingTypes';
 export type { PunctuationDetectModelResult } from '../types/modelDetect';
-export {
-  assertPunctuationCustomConfig,
-  assertStreamingPunctuationCustomConfig,
-  PunctuationErrorCode,
-} from './customConfig';
 export type {
   PunctuationCustomConfig,
   PunctuationCustomPathKey,
@@ -47,9 +42,8 @@ export {
   normalizePunctuationInputText,
   resolveTextInputNormalization,
 } from './textInputNormalization';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
+
+export type { PunctuationErrorCode } from './customConfig';

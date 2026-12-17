@@ -318,19 +318,6 @@ await sep.separate(mixed, [vocalsOut, accompOut], {
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [separation-live.md](separation-live.md#js-events).
 
-### `assertSeparationCustomConfig(customConfig)`
-
-```ts
-function assertSeparationCustomConfig(customConfig: Record<string, unknown>): void;
-```
-
-```ts
-import { assertSeparationCustomConfig } from 'react-native-sherpa-onnx/separation';
-assertSeparationCustomConfig(customConfig);
-```
-
-Use in a custom model form before calling the engine factory. Throws `SEPARATION_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
-
 ## Types
 
 ### Core separation types (`react-native-sherpa-onnx/separation`)
@@ -350,7 +337,6 @@ Use in a custom model form before calling the engine factory. Throws `SEPARATION
 | `SEPARATION_STEM_LABELS` | `['vocals', 'accompaniment']` — index labels for the two-stem MVP |
 | `SeparationEngine` | `separate` (offline / live), `getSampleRate`, `getNumStems`, `destroy` |
 | `SeparationEngineInfo` | `{ instanceId, modelType, sampleRate, numStems }` |
-| `SeparationErrorCode` | Error code object |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
@@ -374,6 +360,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 ---
 
 ## Error codes
+
+- Import `SeparationErrorCode` as a type from `react-native-sherpa-onnx/separation` for the corresponding code strings.
 
 | Error code | Explanation |
 | --- | --- |

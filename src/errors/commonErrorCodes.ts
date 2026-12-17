@@ -7,6 +7,9 @@ export const AssetsErrorCode = {
   READ_FAILED: 'ASSETS_READ_FAILED',
 } as const;
 
+export type AssetsErrorCode =
+  (typeof AssetsErrorCode)[keyof typeof AssetsErrorCode];
+
 /** Error codes shared by every pipeline start and control call. */
 export const PipelineErrorCode = {
   FAILED: 'PIPELINE_FAILED',
@@ -18,6 +21,9 @@ export const PipelineErrorCode = {
   STATUS_FAILED: 'PIPELINE_STATUS_FAILED',
   STOP_FAILED: 'PIPELINE_STOP_FAILED',
 } as const;
+
+export type PipelineErrorCode =
+  (typeof PipelineErrorCode)[keyof typeof PipelineErrorCode];
 
 /** Error codes of the execution provider request and probes. */
 export const ProviderErrorCode = {
@@ -31,3 +37,6 @@ export const ProviderErrorCode = {
   QNN_PROBE_FAILED: 'PROVIDER_QNN_PROBE_FAILED',
   XNNPACK_PROBE_FAILED: 'PROVIDER_XNNPACK_PROBE_FAILED',
 } as const;
+
+export type ProviderErrorCode =
+  (typeof ProviderErrorCode)[keyof typeof ProviderErrorCode];

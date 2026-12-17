@@ -1397,3 +1397,6 @@ export {
   segmentToJson,
 } from './segment-serialization';
 export { validateSegment, validateSegmentLink } from './segment-validation';
+
+export type { SegmentationErrorCode } from './engine-types';
+export type { SegmentLinkErrorCode } from './segment-link';

@@ -23,7 +23,6 @@ export type {
   SpeakerEmbeddingCustomConfig,
   SpeakerEmbeddingCustomPathKey,
 } from './customConfig';
-export { SpeakerEmbeddingErrorCode } from './customConfig';
 
 /**
  * Detect a speaker-embedding model layout from a `FileSource`.
@@ -59,3 +58,5 @@ export async function detectSpeakerEmbeddingModel(
     SPEAKER_EMBEDDING_DETECT_PATH_KEYS
   );
 }
+
+export type { SpeakerEmbeddingErrorCode } from './customConfig';

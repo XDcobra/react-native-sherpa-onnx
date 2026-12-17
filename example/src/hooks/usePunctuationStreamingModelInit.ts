@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import {
-  assertStreamingPunctuationCustomConfig,
   createStreamingPunctuation,
   type StreamingPunctuationEngine,
 } from 'react-native-sherpa-onnx/punctuation';
@@ -171,9 +170,6 @@ export function usePunctuationStreamingModelInit(
     try {
       await releaseCurrentEngine();
       const customConfig = { ...customInitForm.fileSources };
-      assertStreamingPunctuationCustomConfig(
-        customConfig as unknown as Record<string, unknown>
-      );
       const nt = Math.max(1, parseInt(numThreads, 10) || 1);
       const eng = await createStreamingPunctuation({
         initMode: 'custom',

@@ -74,9 +74,9 @@ import type { SegmentMeta } from '../../segmentbuffer/types';
 import {
   createAudioTagging,
   DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY,
-  AudioTaggingErrorCode,
   type SegmentedAudioTaggingResult,
 } from '../index';
+import { AudioTaggingErrorCode } from '../types';
 
 describe('createAudioTagging - segmented mode', () => {
   const audioId = 'off_11111111-1111-1111-1111-111111111111';

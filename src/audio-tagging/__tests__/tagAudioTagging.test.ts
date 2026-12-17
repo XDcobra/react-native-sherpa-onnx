@@ -57,7 +57,8 @@ jest.mock('../../audiobuffer/offlineRunId', () => ({
 }));
 
 import SherpaOnnx from '../../NativeSherpaOnnx';
-import { createAudioTagging, AudioTaggingErrorCode } from '../index';
+import { createAudioTagging } from '../index';
+import { AudioTaggingErrorCode } from '../types';
 
 describe('tagAudioTagging oneshot', () => {
   beforeEach(() => {

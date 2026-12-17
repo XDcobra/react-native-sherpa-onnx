@@ -28,14 +28,8 @@ export type {
   VadSpeechStateChangedEvent,
 } from './types';
 export { VAD_MODEL_TYPES } from './types';
-export {
-  assertVadCustomConfig,
-  VadErrorCode,
-  type VadCustomConfig,
-  type VadCustomPathKey,
-} from './customConfig';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { type VadCustomConfig, type VadCustomPathKey } from './customConfig';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
+
+export type { VadErrorCode } from './customConfig';

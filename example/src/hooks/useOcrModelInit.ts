@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
-  assertOcrCustomConfig,
   createOcr,
   detectOcrModel,
   type OcrConcreteModelType,
@@ -399,7 +398,6 @@ export function useOcrModelInit(options: UseOcrModelInitOptions = {}) {
       const customConfig = {
         ...customInitForm.fileSources,
       } as OcrCustomConfig;
-      assertOcrCustomConfig(customConfig as unknown as Record<string, unknown>);
       const family = customInitForm.modelType;
       const extras = familyInitExtras(family, {
         detUnclipRatio,

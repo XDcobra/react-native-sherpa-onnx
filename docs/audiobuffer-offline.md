@@ -614,11 +614,10 @@ import type {
   AudioRangeMapping, // { sourceStartUs, sourceEndUs, outputStartUs, outputEndUs }
   AudioDecodeOptions, // decode options for createOfflineAudioBufferFromFile
   DecodeProgressEvent, // progress payload during decode
-  PipelineAudioErrorCodeValue, // string union of audio error codes
+  PipelineAudioErrorCode, // string union of audio error codes
 } from 'react-native-sherpa-onnx/audiobuffer';
 
 import {
-  PipelineAudioErrorCode, // runtime constants for error-code checks
   isJsiAvailable, // check whether JSI path is available
 } from 'react-native-sherpa-onnx/audiobuffer';
 ```
@@ -632,6 +631,12 @@ import {
 ---
 
 ## Error codes
+
+- Import `AudioSaveErrorCode` as a type from `react-native-sherpa-onnx/audio` for the corresponding code strings.
+- Import `DecodeErrorCode` as a type from `react-native-sherpa-onnx/audiobuffer` for the corresponding code strings.
+- Import `EncodeErrorCode` as a type from `react-native-sherpa-onnx/audio` for the corresponding code strings.
+- Import `PipelineAudioErrorCode` as a type from `react-native-sherpa-onnx/audiobuffer` for the corresponding code strings.
+- Import `ProbeErrorCode` as a type from `react-native-sherpa-onnx/audio` for the corresponding code strings.
 
 Asynchronous functions reject with an `Error` that has a `code` string property. Synchronous functions (the JSI sample transport such as `getOfflineAudioBufferSamplesSlice`, `copyOfflineAudioBufferSamplesInto`, `appendSamplesToLiveAudioBuffer`) throw an `Error` with the same `code` property and a message of the form `CODE: message`, so `error.code` works the same on both paths.
 

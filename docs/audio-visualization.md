@@ -385,6 +385,8 @@ import type {
 
 ## Error codes
 
+- Import `VisualizationErrorCode` as a type from `react-native-sherpa-onnx/visualization` for the corresponding code strings.
+
 | Code | Meaning |
 | --- | --- |
 | `AUDIO_VISUALIZATION_INVALID_INPUT` | Input shape or handle/source is invalid. |

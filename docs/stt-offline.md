@@ -423,19 +423,6 @@ const result = await engine.transcribe(audio, textOut, {
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [Live overload](#live-overload-offline-weights-live-consumption).
 
-### `assertSttCustomConfig(customConfig)`
-
-```ts
-function assertSttCustomConfig(customConfig: Record<string, unknown>): void;
-```
-
-```ts
-import { assertSttCustomConfig } from 'react-native-sherpa-onnx/stt';
-assertSttCustomConfig(customConfig);
-```
-
-Use in a custom model form before calling the engine factory. Throws `STT_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
-
 ## Types
 
 ### Core STT types (`react-native-sherpa-onnx/stt`)
@@ -463,7 +450,6 @@ Use in a custom model form before calling the engine factory. Throws `STT_INVALI
 | `SttTranscribeResult` | `{ status, totalSegments, completedSegments, skippedSegments, failedSegment?, processingTimeMs, linkMap? }` |
 | `SttLivePipelineOptions` | Live-overload options: mandatory `segmentation.policy`, optional `onSegment` |
 | `SttEngine` | `transcribe` (offline / live overload), `setConfig`, `destroy` |
-| `SttErrorCode` | Error code object |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
@@ -491,6 +477,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 ---
 
 ## Error codes
+
+- Import `SttErrorCode` as a type from `react-native-sherpa-onnx/stt` for the corresponding code strings.
 
 | Code | Typical reason |
 | --- | --- |

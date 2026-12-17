@@ -314,8 +314,7 @@ export const SttErrorCode = {
   DESTROY_FAILED: 'STT_DESTROY_FAILED',
 } as const;
 
-export type SttErrorCodeValue =
-  (typeof SttErrorCode)[keyof typeof SttErrorCode];
+export type SttErrorCode = (typeof SttErrorCode)[keyof typeof SttErrorCode];
 
 export interface SttSegmentationConfig {
   mode?: 'off' | 'manual' | 'auto';

@@ -839,7 +839,7 @@ export type {
   ResolvedFileRef,
 };
 
-export { ImageErrorCode, OfflineImageBufferFrameView };
+export { OfflineImageBufferFrameView };
 export {
   OfflineImageBufferAnnotatedView,
   type OfflineImageBufferAnnotatedViewProps,
@@ -852,3 +852,5 @@ export {
   type MapTextSpatialSpansToFrameOrigin,
   type MappedTextSpatialSpan,
 } from './mapToFrame';
+
+export type { ImageErrorCode } from './types';

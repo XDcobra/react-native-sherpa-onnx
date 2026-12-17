@@ -1556,9 +1556,6 @@ export async function renderVideoThumbnails(
   };
 }
 
-export { VideoBufferErrorCode } from './types';
-export type { VideoBufferErrorCodeValue } from './types';
-
 export type {
   VideoText,
   VideoTextAlign,
@@ -1637,3 +1634,5 @@ export type {
   VideoRetention,
   CreateLiveAudioBufferFromLiveVideoOptions,
 } from './types';
+
+export type { VideoBufferErrorCode } from './types';

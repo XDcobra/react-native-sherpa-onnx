@@ -7,10 +7,6 @@ import {
   View,
 } from 'react-native';
 import {
-  PADDLEOCR_VL_MIN_PIXELS,
-  PADDLEOCR_VL_MOBILE_MAX_PIXELS,
-  PADDLEOCR_VL_OFFICIAL_MAX_PIXELS,
-  PADDLEOCR_VL_SPOTTING_MAX_PIXELS,
   type OcrConcreteModelType,
   type OcrCustomPathKey,
 } from 'react-native-sherpa-onnx/ocr';
@@ -56,11 +52,12 @@ type OcrCustomInitFormProps = {
 };
 
 const MAX_NEW_TOKEN_PRESETS = [0, 512, 2048, 4096, 8192] as const;
+export const PHONE_OCR_MAX_PIXELS = 401_408;
 const MAX_PIXEL_PRESETS = [
   0,
-  PADDLEOCR_VL_MOBILE_MAX_PIXELS,
-  PADDLEOCR_VL_MIN_PIXELS,
-  PADDLEOCR_VL_SPOTTING_MAX_PIXELS,
+  PHONE_OCR_MAX_PIXELS,
+  112_896,
+  1_605_632,
 ] as const;
 const DET_BOX_THRESH_PRESETS = [0, 0.15, 0.3] as const;
 const DET_BOX_SCORE_THRESH_PRESETS = [0, 0.15, 0.5] as const;
@@ -124,9 +121,8 @@ export function PaddleocrVlMaxPixelsChips({
     <View>
       <Text style={styles.subheading}>paddleocrVl.maxPixels</Text>
       <Text style={styles.hint}>
-        Vision smart_resize area. 0 is the official{' '}
-        {PADDLEOCR_VL_OFFICIAL_MAX_PIXELS} cap. {PADDLEOCR_VL_MOBILE_MAX_PIXELS}{' '}
-        is a phone-oriented 512-token cap.
+        Vision smart_resize area. 0 uses the default for the recognition task.{' '}
+        {PHONE_OCR_MAX_PIXELS} is a phone-oriented 512-token cap.
       </Text>
       <View style={styles.typeRow}>
         {MAX_PIXEL_PRESETS.map((preset) => {

@@ -97,3 +97,6 @@ export const CODEC_RESOURCES: readonly CodecResource[] = [
 export const CodecErrorCode = {
   INVALID_ARGUMENT: 'CODEC_INVALID_ARGUMENT',
 } as const;
+
+export type CodecErrorCode =
+  (typeof CodecErrorCode)[keyof typeof CodecErrorCode];

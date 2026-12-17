@@ -251,6 +251,8 @@ Engine, detect, and offline result types: [audio-tagging-offline.md](audio-taggi
 
 ## Error codes
 
+- Import `AudioTaggingErrorCode` as a type from `react-native-sherpa-onnx/audio-tagging` for the corresponding code strings.
+
 | Code / token | Typical reason |
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing `segmentation` / `policy`, or `mode !== 'auto'`. Also when `attachedSegmentationEngineId` or `segmentLiveBufferId` is missing. |

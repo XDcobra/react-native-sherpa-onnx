@@ -727,7 +727,6 @@ export type {
   SttTransducerCustomConfig,
   SttWhisperCustomConfig,
 } from './customConfig';
-export { assertSttCustomConfig } from './customConfig';
 export type {
   StreamingSttCustomConfig,
   StreamingSttCustomConfigByModelType,
@@ -737,17 +736,14 @@ export type {
   StreamingParaformerCustomConfig,
   StreamingSingleModelCustomConfig,
 } from './streamingCustomConfig';
-export { assertStreamingSttCustomConfig } from './streamingCustomConfig';
 export type { SttDetectModelResult } from '../types/modelDetect';
 export {
   STT_MODEL_TYPES,
   STT_HOTWORDS_MODEL_TYPES,
   sttSupportsHotwords,
-  SttErrorCode,
 } from './types';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
+
+export type { SttErrorCode } from './types';

@@ -34,7 +34,6 @@ describe('alignment public exports', () => {
 
   it('exports only the runtime alignment APIs', () => {
     expect(Object.keys(alignment).sort()).toEqual([
-      'OrchestrationErrorCode',
       'createAlignment',
       'detectAlignmentModel',
       'isOrchestrationCancelledError',

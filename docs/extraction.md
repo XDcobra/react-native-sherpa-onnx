@@ -301,10 +301,14 @@ Prefer `ExtractResult` in app code; `ExtractArchiveResult` is the native wire sh
 
 ## Error codes
 
+- Import `ExtractionErrorCode` as a type from `react-native-sherpa-onnx/extraction` for the corresponding code strings. It covers extraction, archive integrity and cancellation.
+
 | Code | Where |
 | --- | --- |
 | `DOWNLOAD_INTEGRITY_TRUNCATED` | `probeArchiveIntegrity` / filesystem `extractArchive` |
-| `DOWNLOAD_EXTRACT_UNSUPPORTED_FORMAT` | same |
+| `DOWNLOAD_EXTRACT_UNSUPPORTED_FORMAT` | Unsupported archive format during integrity probing or extraction. |
+| `DOWNLOAD_EXTRACT_FAILED` | The archive could not be extracted. |
+| `DOWNLOAD_CANCELLED` | Extraction stopped after its abort signal. |
 | `AbortError` | `signal` cancel |
 | plain `Error` / `FILEIO_*` | native extract / path resolve |
 

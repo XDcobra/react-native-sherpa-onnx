@@ -584,6 +584,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [textbuffer-offline.md](
 
 ## Error codes
 
+- Import `AlignmentErrorCode` as a type from `react-native-sherpa-onnx/alignment` for the corresponding code strings.
+
 Offline alignment requires mono PCM. A multi-channel buffer rejects with `AUDIO_INVALID_ARGUMENT`. If the file backing an offline audio buffer changes before a slice is read, both segmented strategies propagate `AUDIO_BUFFER_SOURCE_MODIFIED`.
 
 | Code | Meaning |

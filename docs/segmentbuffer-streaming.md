@@ -333,11 +333,7 @@ import type {
   SpeechSegmentPayload, // strict speech payload by source discriminator
   AlignmentSegmentPayload, // strict alignment payload contract
   PipelineSegmentBufferInfo, // offline/live info union
-  PipelineSegmentErrorCodeValue, // string union of segmentbuffer error codes
-} from 'react-native-sherpa-onnx/segmentbuffer';
-
-import {
-  PipelineSegmentErrorCode, // runtime constants for code-based error handling
+  PipelineSegmentErrorCode, // string union of segmentbuffer error codes
 } from 'react-native-sherpa-onnx/segmentbuffer';
 ```
 
@@ -349,6 +345,8 @@ import {
 - `StreamEventSpec` — Enables an event stream and sets its minimum notification interval in milliseconds.
 
 ## Error codes
+
+- Import `PipelineSegmentErrorCode` as a type from `react-native-sherpa-onnx/segmentbuffer` for the corresponding code strings.
 
 The following codes are the relevant runtime outcomes for live/streaming segment-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineSegmentBufferFromLive`, `release`).
 

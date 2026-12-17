@@ -1670,7 +1670,6 @@ export type {
   LiveAudioMicInterruptionEndedEvent,
   AudioSegmentationMode,
   AudioSegmentationConfig,
-  PipelineAudioErrorCodeValue,
   AudioDecodeOptions,
   OfflineFromSamplesOptions,
   DecodeProgressEvent,
@@ -1680,7 +1679,6 @@ export type {
   FileIngestOptions,
 } from './types';
 
-export { PipelineAudioErrorCode } from './types';
 export { createOfflineAudioBufferFromRanges } from './ranges';
 export type { StreamEventSpec } from '../pipeline/streamEvents';
 export { isJsiAvailable } from './jsi';
@@ -1698,3 +1696,5 @@ export type {
  * Accepts buffer references, info objects, handles, or raw strings.
  * @throws {Error} `AUDIO_INVALID_ARGUMENT` — id is not `off_<uuid>` or `live_<uuid>`.
  */
+
+export type { PipelineAudioErrorCode, DecodeErrorCode } from './types';

@@ -383,7 +383,9 @@ import type {
 
 ## Error codes
 
-The codes are the `VideoBufferErrorCode` constants (`VideoBufferErrorCode.BUFFER_NOT_FOUND` is `VIDEO_BUFFER_NOT_FOUND`), see [offline — Error codes](videobuffer-offline.md#error-codes).
+- Import `VideoBufferErrorCode` as a type from `react-native-sherpa-onnx/videobuffer` for the corresponding code strings.
+
+See [offline — Error codes](videobuffer-offline.md#error-codes) for the same code strings.
 
 | Code | Meaning |
 | --- | --- |

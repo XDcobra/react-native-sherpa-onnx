@@ -72,3 +72,5 @@ export type {
   AudioTaggingDetectPathKey,
   AudioTaggingDetectPaths,
 } from './detectPathKeys';
+
+export type { DetectErrorCode } from './errorCodes';

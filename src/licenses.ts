@@ -8,20 +8,6 @@ import {
   type LicenseObligation,
 } from './licensing/terms';
 
-/** libyuv (BSD-3-Clause + PATENTS). Submodule third_party/libyuv; full text: THIRD_PARTY_LICENSES/libyuv.txt */
-export const LIBYUV_LICENSE = {
-  name: 'libyuv',
-  license: 'BSD-3-Clause',
-  url: 'https://chromium.googlesource.com/libyuv/libyuv',
-} as const;
-
-/** libvpx (BSD-3-Clause + WebM PATENTS). Submodule third_party/libvpx; full text: THIRD_PARTY_LICENSES/libvpx.txt */
-export const LIBVPX_LICENSE = {
-  name: 'libvpx',
-  license: 'BSD-3-Clause',
-  url: 'https://github.com/webmproject/libvpx',
-} as const;
-
 export type { CommercialUse, LicenseObligation } from './licensing/terms';
 
 /**

@@ -421,16 +421,13 @@ export type { SeparationPipelineHandle } from './streamingTypes';
 export { SEPARATION_MODEL_TYPES, SEPARATION_STEM_LABELS } from './types';
 
 export {
-  assertSeparationCustomConfig,
-  SeparationErrorCode,
   type SpleeterCustomConfig,
   type UvrCustomConfig,
   type SpleeterCustomPathKey,
   type UvrCustomPathKey,
 } from './customConfig';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
+
+export type { SeparationErrorCode } from './customConfig';

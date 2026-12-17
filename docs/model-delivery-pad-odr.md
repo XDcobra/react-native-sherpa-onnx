@@ -593,6 +593,9 @@ Also ensure ship archives exist under `sherpa_models/models/` **before** Xcodeâ€
 
 ## Error codes
 
+- Import `OdrErrorCode` as a type from `react-native-sherpa-onnx/utils` for the corresponding code strings.
+- Import `PadErrorCode` as a type from `react-native-sherpa-onnx/utils` for the corresponding code strings.
+
 | Code | Meaning |
 | --- | --- |
 | `ODR_FETCH_FAILED` | iOS On-Demand Resources could not fetch the tag. |

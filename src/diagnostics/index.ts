@@ -17,3 +17,5 @@ export {
   type DebugQnnSimulation,
   type DebugQnnSimulationRuntime,
 } from './debugQnnSimulation';
+
+export type { DiagnosticsErrorCode } from './errorCodes';

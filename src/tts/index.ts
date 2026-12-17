@@ -753,8 +753,6 @@ export type {
 } from './types';
 export { TTS_MODEL_TYPES, isTtsModelType } from './types';
 export {
-  assertTtsCustomConfig,
-  TtsErrorCode,
   type TtsCustomConfig,
   type TtsCustomConfigByModelType,
   type TtsCustomPathKey,
@@ -774,8 +772,7 @@ export {
   type TtsLexiconLanguage,
   type AlignmentDetectModelResult,
 } from '../types/modelDetect';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
+
+export type { TtsErrorCode } from './customConfig';

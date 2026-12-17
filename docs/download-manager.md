@@ -886,7 +886,6 @@ import {
   ModelCategory,
   BUILTIN_SOURCE_IDS,
   SUPPORTED_ARCHIVE_FORMATS,
-  DOWNLOAD_ERROR_CODES,
   PauseError,
   DownloadError,
   isPauseError,
@@ -1004,6 +1003,8 @@ type ChecksumMismatchInfo = {
 - `LexiconCatalogOptions`, `RefreshLexiconsOptions` — Options for listing and refreshing the lexicon catalog.
 
 ## Error codes
+
+- Import `DownloadErrorCode` as a type from `react-native-sherpa-onnx/download` for the corresponding code strings. The union includes source and download-task errors. The `isDownloadErrorCode` guard checks both sets.
 
 | Code                                   | Meaning                                          |
 | -------------------------------------- | ------------------------------------------------ |

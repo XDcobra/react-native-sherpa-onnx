@@ -555,8 +555,7 @@ export type {
   VisualizationProgressPhase,
 } from './types';
 
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
+
+export type { VisualizationErrorCode } from './types';

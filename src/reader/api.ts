@@ -16,8 +16,8 @@ import {
   detectDocumentFormat,
   extractDocumentImages,
   extractDocumentText,
-  DocumentErrorCode,
 } from '../document';
+import { DocumentErrorCode } from '../document/types';
 import type { FileSource } from '../fileio/types';
 import { releasePipelineImageBuffer } from '../imagebuffer';
 import { extractPdfTextLayer, rasterizePdfPages } from '../pdf';
@@ -58,7 +58,7 @@ export const ReaderErrorCode = {
   SIDECAR_WRITE: 'READER_SIDECAR_WRITE',
 } as const;
 
-export type ReaderErrorCodeValue =
+export type ReaderErrorCode =
   (typeof ReaderErrorCode)[keyof typeof ReaderErrorCode];
 
 const MAX_BLOCKS_PER_CALL = 4096;

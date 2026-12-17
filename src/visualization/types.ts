@@ -152,3 +152,6 @@ export const VisualizationErrorCode = {
   SIDECAR_UNSUPPORTED: 'AUDIO_VISUALIZATION_SIDECAR_UNSUPPORTED',
   TRANSFER_NOT_FOUND: 'AUDIO_VISUALIZATION_TRANSFER_NOT_FOUND',
 } as const;
+
+export type VisualizationErrorCode =
+  (typeof VisualizationErrorCode)[keyof typeof VisualizationErrorCode];

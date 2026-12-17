@@ -305,19 +305,6 @@ await slid.identify(audio, {
 
 Live overload uses `onSegment` / `onLanguageChanged` only (no offline `onProgress`) — see [language-identification-live.md](language-identification-live.md#js-events).
 
-### `assertLanguageIdCustomConfig(customConfig)`
-
-```ts
-function assertLanguageIdCustomConfig(customConfig: Record<string, unknown>): void;
-```
-
-```ts
-import { assertLanguageIdCustomConfig } from 'react-native-sherpa-onnx/language-identification';
-assertLanguageIdCustomConfig(customConfig);
-```
-
-Use in a custom model form before calling the engine factory. Throws `LANGUAGE_ID_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
-
 ## Types
 
 ### Core language-identification types (`react-native-sherpa-onnx/language-identification`)
@@ -342,7 +329,6 @@ Use in a custom model form before calling the engine factory. Throws `LANGUAGE_I
 | `LanguageIdLabelResult` | `{ labeledCount, dominantLanguage, distribution, switches }` |
 | `LanguageIdEngine` | `identify` (oneshot / segmented / live), `labelOfflineSegments`, `destroy` |
 | `DEFAULT_LANGUAGE_ID_SEGMENTATION_POLICY` | Runtime constant — energy silence, `minSegmentMs: 1500` |
-| `LanguageIdErrorCode` | Offline/live error code object |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
@@ -366,6 +352,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 - `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ## Error codes
+
+- Import `LanguageIdErrorCode` as a type from `react-native-sherpa-onnx/language-identification` for the corresponding code strings.
 
 | Error code | Explanation |
 | --- | --- |

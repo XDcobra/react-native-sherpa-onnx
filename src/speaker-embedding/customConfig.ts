@@ -56,6 +56,9 @@ export const SpeakerEmbeddingErrorCode = {
   MANAGER_FAILED: 'SPEAKER_EMBEDDING_MANAGER_FAILED',
 } as const;
 
+export type SpeakerEmbeddingErrorCode =
+  (typeof SpeakerEmbeddingErrorCode)[keyof typeof SpeakerEmbeddingErrorCode];
+
 export type SpeakerEmbeddingCustomPathKey = 'model';
 
 export interface SpeakerEmbeddingCustomConfig {

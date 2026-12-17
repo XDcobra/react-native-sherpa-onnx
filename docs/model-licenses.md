@@ -75,20 +75,6 @@ const allowed = (l: ModelLicense) =>
   l.commercialUse === 'yes' && !l.obligations.includes('copyleft');
 ```
 
-### `LIBYUV_LICENSE` and `LIBVPX_LICENSE`
-
-```ts
-const LIBYUV_LICENSE: Readonly<{ name: 'libyuv'; license: 'BSD-3-Clause'; url: string }>;
-const LIBVPX_LICENSE: Readonly<{ name: 'libvpx'; license: 'BSD-3-Clause'; url: string }>;
-```
-
-```ts
-import { LIBYUV_LICENSE, LIBVPX_LICENSE } from 'react-native-sherpa-onnx/licenses';
-const videoLibraryCredits = [LIBYUV_LICENSE, LIBVPX_LICENSE];
-```
-
-Each record provides the library name, licence identifier, and upstream project URL for an app's credits. The full licence and patent notices are in [Third-party licences](../THIRD_PARTY_LICENSES/README.md).
-
 ## Types
 
 - `CommercialUse` — The commercial-use classification recorded in a `ModelLicense` row.

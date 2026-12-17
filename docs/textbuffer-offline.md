@@ -301,11 +301,10 @@ import type {
   TextSpatialSpan, // OCR / text-layer spatial provenance
   PipelineTextBufferInfo, // offline/live info union for shared info APIs
   PipelineTextBufferIdSource, // ref/info/handle/id accepted by shared APIs
-  PipelineTextErrorCodeValue, // string union of textbuffer error codes
+  PipelineTextErrorCode, // string union of textbuffer error codes
 } from 'react-native-sherpa-onnx/textbuffer';
 
 import {
-  PipelineTextErrorCode, // runtime constants for code-based error handling
   TEXT_DEFAULT_SLICE_COUNT, // default slice size helper
   TEXT_MAX_SLICE_COUNT, // maximum safe slice size helper
 } from 'react-native-sherpa-onnx/textbuffer';
@@ -318,6 +317,8 @@ import {
 - `JsonScalar` — String, number, boolean, or null within JSON segment metadata.
 
 ## Error codes
+
+- Import `PipelineTextErrorCode` as a type from `react-native-sherpa-onnx/textbuffer` for the corresponding code strings.
 
 The following codes are the relevant runtime outcomes for offline text-buffer reads and live-to-offline conversion in this document.
 

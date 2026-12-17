@@ -478,8 +478,6 @@ import type {
   FileDestination,
   ResolvedFileRef,
 } from 'react-native-sherpa-onnx/imagebuffer';
-
-import { ImageErrorCode } from 'react-native-sherpa-onnx/imagebuffer';
 ```
 
 ### Additional exported types
@@ -491,6 +489,8 @@ import { ImageErrorCode } from 'react-native-sherpa-onnx/imagebuffer';
 ---
 
 ## Error codes
+
+- Import `ImageErrorCode` as a type from `react-native-sherpa-onnx/imagebuffer` for the corresponding code strings.
 
 | Code | Meaning |
 | --- | --- |

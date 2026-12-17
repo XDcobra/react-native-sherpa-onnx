@@ -223,23 +223,10 @@ Applies to `<cache>/fileio_nofd/` only. Omitted fields keep the current native v
 
 A file is **pinned** while an offline VideoBuffer still has it open. Ingest pins only for the duration of the call. Eviction runs on process start, after each nofd copy/hit, after unpin, and when you call `configureFileIO`.
 
-### `isFileSource(value)`
-
-```ts
-function isFileSource(value: unknown): value is FileSource;
-```
-
-```ts
-import { isFileSource } from 'react-native-sherpa-onnx/fileio';
-if (isFileSource(value) && value.kind === 'fs') console.log(value.path);
-```
-
-Check whether an untyped value is a non-null object with a string `kind`. This shallow guard leaves field, file, and platform validation to the operation that uses the source.
-
 ## Types and constants
 
 ```ts
-import { copyFile, readText, saveText, shareFile, configureFileIO, FileIOErrorCode } from 'react-native-sherpa-onnx/fileio'; // runtime APIs + error code constants
+import { copyFile, readText, saveText, shareFile, configureFileIO } from 'react-native-sherpa-onnx/fileio';
 
 import type {
   FileSource, // unified input source descriptor
@@ -252,7 +239,7 @@ import type {
   SaveTextOptions, // saveText options (encoding, overwrite)
   ShareFileOptions, // share sheet options
   FileIOProgressEvent, // copy progress payload
-  FileIOErrorCodeValue, // string union of FILEIO_* codes
+  FileIOErrorCode, // string union of FILEIO_* codes
   NoFdCacheOptions, // fileio_nofd LRU / age
   ConfigureFileIOOptions, // configureFileIO payload
 } from 'react-native-sherpa-onnx/fileio';
@@ -293,6 +280,8 @@ interface FileIOProgressEvent {
 - `ShareAnchor` — A rectangle used to anchor the iPad share popover.
 
 ## Error codes
+
+- Import `FileIOErrorCode` as a type from `react-native-sherpa-onnx/fileio` for the corresponding code strings.
 
 Error codes thrown by file I/O operations:
 

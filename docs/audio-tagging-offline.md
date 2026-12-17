@@ -307,19 +307,6 @@ await tagger.tag(audio, {
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [audio-tagging-live.md](audio-tagging-live.md#js-events).
 
-### `assertAudioTaggingCustomConfig(customConfig)`
-
-```ts
-function assertAudioTaggingCustomConfig(customConfig: Record<string, unknown>): void;
-```
-
-```ts
-import { assertAudioTaggingCustomConfig } from 'react-native-sherpa-onnx/audio-tagging';
-assertAudioTaggingCustomConfig(customConfig);
-```
-
-Use in a custom model form before calling the engine factory. Throws `AUDIO_TAGGING_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
-
 ## Types
 
 ### Core audio-tagging types (`react-native-sherpa-onnx/audio-tagging`)
@@ -340,7 +327,6 @@ Use in a custom model form before calling the engine factory. Throws `AUDIO_TAGG
 | `SegmentedAudioTaggingResult` | `{ segments, totalSegments, processingTimeMs }` |
 | `AudioTaggingEngine` | `tag` (oneshot / segmented / live), `destroy` |
 | `DEFAULT_AUDIO_TAGGING_SEGMENTATION_POLICY` | Runtime constant — energy silence, `minSegmentMs: 1500` |
-| `AudioTaggingErrorCode` | Offline/live error code object |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, `currentSegmentStartUs?`, `currentSegmentEndUs?`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
 
@@ -364,6 +350,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 - `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ## Error codes
+
+- Import `AudioTaggingErrorCode` as a type from `react-native-sherpa-onnx/audio-tagging` for the corresponding code strings.
 
 | Error code | Explanation |
 | --- | --- |

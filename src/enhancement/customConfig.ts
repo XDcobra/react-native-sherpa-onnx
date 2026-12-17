@@ -60,6 +60,9 @@ export const EnhancementErrorCode = {
   OUTPUT_NOT_EMPTY: 'ENHANCEMENT_OUTPUT_NOT_EMPTY',
 } as const;
 
+export type EnhancementErrorCode =
+  (typeof EnhancementErrorCode)[keyof typeof EnhancementErrorCode];
+
 export type GtcrnDpdfnetCustomPathKey = 'model';
 
 export type VoxLockCustomPathKey = 'enrollModel' | 'chunkModel';

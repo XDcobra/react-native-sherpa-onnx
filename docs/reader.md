@@ -899,7 +899,6 @@ import {
   createReadAloudTimeline, // TTS timeline → sentences / words on the reader
   useReadAloudHighlights, // spoken units → highlights (React hook)
   splitWords, // default word splitter
-  ReaderErrorCode, // error code object
   READER_STRUCTURE_VERSION, // current structure rules version
   READER_TEXT_HASH_VERSION, // current textHash version
 } from 'react-native-sherpa-onnx/reader';
@@ -912,7 +911,7 @@ import type {
   ReaderTap, ReaderMarker, ReaderSelectionSnap, ReaderSelectionMenuItem, ReaderSelectionAction, ReaderSentence,
   CreateReaderDocumentOptions, LoadReaderDocumentOptions, RecognizeReaderPagesOptions, ReaderTextSlice,
   ReadAloudTimeline, ReadAloudUnit, ReadAloudPosition, ReadAloudAlignedWord,
-  CreateReadAloudTimelineOptions, ReadAloudHighlightOptions, ReaderErrorCodeValue,
+  CreateReadAloudTimelineOptions, ReadAloudHighlightOptions, ReaderErrorCode,
 } from 'react-native-sherpa-onnx/reader';
 ```
 
@@ -957,6 +956,8 @@ import type {
 - `ReaderTocEntry` — Table-of-contents title, nesting level, and navigation locator.
 
 ## Error codes
+
+- Import `ReaderErrorCode` as a type from `react-native-sherpa-onnx/reader` for the corresponding code strings.
 
 | Code | Meaning |
 | --- | --- |

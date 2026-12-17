@@ -59,6 +59,9 @@ export const PunctuationErrorCode = {
   PIPELINE_FAILED: 'PUNCTUATION_PIPELINE_FAILED',
 } as const;
 
+export type PunctuationErrorCode =
+  (typeof PunctuationErrorCode)[keyof typeof PunctuationErrorCode];
+
 export type PunctuationCustomPathKey = 'ct_transformer';
 
 export type StreamingPunctuationCustomPathKey = 'cnn_bilstm' | 'bpe_vocab';

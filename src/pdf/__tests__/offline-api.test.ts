@@ -23,9 +23,9 @@ jest.mock('../../textbuffer/ids', () => ({
 import {
   extractPdfTextLayer,
   isPdfiumEnabled,
-  PdfErrorCode,
   rasterizePdfPages,
 } from '../index';
+import { PdfErrorCode } from '../types';
 
 describe('pdf offline api', () => {
   beforeEach(() => {

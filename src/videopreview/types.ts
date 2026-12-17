@@ -1,7 +1,7 @@
 import type { ViewProps } from 'react-native';
 import type {
   PipelineVideoBufferKind,
-  VideoBufferErrorCodeValue,
+  VideoBufferErrorCode,
   ExportVideoLayer,
   ExportVideoCanvas,
   ExportVideoFit,
@@ -264,7 +264,7 @@ export type VideoPreviewEvent =
   | VideoPreviewAudioUnavailableEvent
   | { type: 'audioInterrupted'; reason: 'focusLoss' | 'sessionInterruption' }
   | { type: 'ended' }
-  | { type: 'error'; code: VideoPreviewErrorCodeValue; message: string };
+  | { type: 'error'; code: VideoPreviewErrorCode; message: string };
 
 export type VideoPreviewEventType = VideoPreviewEvent['type'];
 export type VideoPreviewEventOf<T extends VideoPreviewEventType> = Extract<
@@ -296,27 +296,15 @@ export const VideoPreviewErrorCode = {
   VIDEO_COMPOSE_INTERNAL_ERROR: 'VIDEO_COMPOSE_INTERNAL_ERROR',
 } as const;
 
+/** Codes reported by preview errors and error events, including forwarded buffer errors. */
 export type VideoPreviewErrorCode =
-  (typeof VideoPreviewErrorCode)[keyof typeof VideoPreviewErrorCode];
-
-/**
- * What `VideoPreviewError.code` and the `error` event carry: a preview code, or
- * a video buffer code (`VideoBufferErrorCode`: `VIDEO_BUFFER_NOT_FOUND`,
- * `VIDEO_CODEC_UNSUPPORTED`, `VIDEO_FRAME_EVICTED`, ...) that reached the preview
- * from the buffer.
- */
-export type VideoPreviewErrorCodeValue =
-  | VideoPreviewErrorCode
-  | VideoBufferErrorCodeValue;
+  | (typeof VideoPreviewErrorCode)[keyof typeof VideoPreviewErrorCode]
+  | VideoBufferErrorCode;
 
 export class VideoPreviewError extends Error {
-  readonly code: VideoPreviewErrorCodeValue;
+  readonly code: VideoPreviewErrorCode;
   readonly cause?: unknown;
-  constructor(
-    code: VideoPreviewErrorCodeValue,
-    message: string,
-    cause?: unknown
-  ) {
+  constructor(code: VideoPreviewErrorCode, message: string, cause?: unknown) {
     // `CODE: detail`, like every coded error (the prefix is not added twice).
     super(sdkError(code, message).message);
     this.name = 'VideoPreviewError';

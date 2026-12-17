@@ -157,3 +157,6 @@ export const PcmPlayerErrorCode = {
   BUFFER_KIND_MISMATCH: 'PCM_PLAYER_BUFFER_KIND_MISMATCH',
   CHANNEL_COUNT_MISMATCH: 'PCM_PLAYER_CHANNEL_COUNT_MISMATCH',
 } as const;
+
+export type PcmPlayerErrorCode =
+  (typeof PcmPlayerErrorCode)[keyof typeof PcmPlayerErrorCode];

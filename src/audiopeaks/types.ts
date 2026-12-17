@@ -143,3 +143,6 @@ export const AudioPeaksErrorCode = {
   SOURCE_FAILED: 'AUDIO_PEAKS_SOURCE_FAILED',
   TOO_LARGE: 'AUDIO_PEAKS_TOO_LARGE',
 } as const;
+
+export type AudioPeaksErrorCode =
+  (typeof AudioPeaksErrorCode)[keyof typeof AudioPeaksErrorCode];

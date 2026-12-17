@@ -103,6 +103,8 @@ Publish with the **FFmpeg video-SW** GitHub Actions (`ANDROID_VSW_RELEASE_TAG` /
 
 ## Errors
 
+- Import `CodecErrorCode` as a type from `react-native-sherpa-onnx/codec` for the corresponding code strings.
+
 | Code | When |
 | --- | --- |
 | `VIDEO_DECODER_UNAVAILABLE` / `VIDEO_ENCODER_UNAVAILABLE` | No usable codec for the policy (`not-present`, `os-too-old`, `unsupported-stream`, `configure-failed`, …) |

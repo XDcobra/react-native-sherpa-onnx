@@ -76,10 +76,7 @@ export type {
 } from './types';
 
 export type { SpeakerIdentificationPipelineHandle } from './streamingTypes';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 
 // DX parity with other feature packages: detect / model types / error codes
@@ -87,9 +84,7 @@ export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 export {
   detectSpeakerEmbeddingModel,
   SPEAKER_EMBEDDING_MODEL_TYPES,
-  SpeakerEmbeddingErrorCode,
 } from '../speaker-embedding';
-export { assertSpeakerEmbeddingCustomConfig } from '../speaker-embedding/customConfig';
 export type {
   SpeakerEmbeddingCustomConfig,
   SpeakerEmbeddingCustomPathKey,
@@ -858,3 +853,5 @@ export async function createSpeakerIdentification(
     },
   };
 }
+
+export type { SpeakerIdentificationErrorCode } from './types';

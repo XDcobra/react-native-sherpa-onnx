@@ -186,11 +186,7 @@ import type {
   SpeechSegmentPayload, // strict payload contract for speech segments
   AlignmentSegmentPayload, // strict payload contract for alignment segments
   PipelineSegmentBufferInfo, // offline/live metadata union
-  PipelineSegmentErrorCodeValue, // string union of segmentbuffer error codes
-} from 'react-native-sherpa-onnx/segmentbuffer';
-
-import {
-  PipelineSegmentErrorCode, // runtime constants for code-based error handling
+  PipelineSegmentErrorCode, // string union of segmentbuffer error codes
 } from 'react-native-sherpa-onnx/segmentbuffer';
 ```
 
@@ -204,6 +200,9 @@ import {
 - `OfflineSegmentBufferState`, `OfflineSegmentBufferHandle` — State and typed handle of an offline segment buffer.
 
 ## Error codes
+
+- Import `PipelineSegmentErrorCode` as a type from `react-native-sherpa-onnx/segmentbuffer` for the corresponding code strings.
+- Import `SegmentLinkErrorCode` as a type from `react-native-sherpa-onnx/segment` for the corresponding code strings.
 
 The following codes are the relevant runtime outcomes for offline reads and live-to-offline conversion in this page.
 

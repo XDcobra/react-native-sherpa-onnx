@@ -425,11 +425,10 @@ import type {
   CreateEmptyLiveTextBufferOptions, // options for createEmptyLiveTextBuffer
   OfflineTextBufferFromLiveMode, // conversion mode from live to offline
   PipelineTextBufferInfo, // offline/live metadata union
-  PipelineTextErrorCodeValue, // string union of textbuffer error codes
+  PipelineTextErrorCode, // string union of textbuffer error codes
 } from 'react-native-sherpa-onnx/textbuffer';
 
 import {
-  PipelineTextErrorCode, // runtime constants for code-based error handling
   subscribeLiveTextBufferEvents, // attach additional listeners after buffer creation
   TEXT_DEFAULT_SLICE_COUNT, // default safe slice count for reads
   TEXT_MAX_SLICE_COUNT, // maximum safe slice count for reads
@@ -445,6 +444,8 @@ import {
 - `StreamEventSpec` — Enables an event stream and sets its minimum notification interval in milliseconds.
 
 ## Error codes
+
+- Import `PipelineTextErrorCode` as a type from `react-native-sherpa-onnx/textbuffer` for the corresponding code strings.
 
 The following codes are the relevant runtime outcomes for live/streaming text-buffer operations in this document (`create`, `append`, `finalize`, `slice`, `createOfflineTextBufferFromLive`, `release`).
 

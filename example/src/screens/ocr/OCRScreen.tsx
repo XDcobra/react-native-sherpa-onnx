@@ -27,7 +27,6 @@ import {
 import {
   extractPdfTextLayer,
   isPdfiumEnabled,
-  PdfErrorCode,
 } from 'react-native-sherpa-onnx/pdf';
 import {
   OfflineImageBufferAnnotatedView,
@@ -341,9 +340,9 @@ export default function OCRScreen() {
       setPdfiumOn(enabled);
       if (!enabled) {
         setPdfExtractStatus('error');
-        setPdfExtractMessage(PdfErrorCode.PDFIUM_DISABLED);
+        setPdfExtractMessage('PDF_PDFIUM_DISABLED');
         setError(
-          `${PdfErrorCode.PDFIUM_DISABLED}: rebuild with sherpaOnnxEnablePdfium=true / SHERPA_ONNX_ENABLE_PDFIUM=1`
+          `PDF_PDFIUM_DISABLED: rebuild with sherpaOnnxEnablePdfium=true / SHERPA_ONNX_ENABLE_PDFIUM=1`
         );
         return;
       }
@@ -394,8 +393,7 @@ export default function OCRScreen() {
           ? String((err as { code: unknown }).code)
           : '';
       const noTextLayer =
-        code === PdfErrorCode.NO_TEXT_LAYER ||
-        msg.includes(PdfErrorCode.NO_TEXT_LAYER);
+        code === 'PDF_NO_TEXT_LAYER' || msg.includes('PDF_NO_TEXT_LAYER');
       if (__DEV__) {
         console.log('[OCR] extractPdf catch', {
           code,
@@ -414,7 +412,7 @@ export default function OCRScreen() {
         setPdfExtractStatus('noTextLayer');
         setPdfExtractMessage(
           [
-            PdfErrorCode.NO_TEXT_LAYER,
+            'PDF_NO_TEXT_LAYER',
             imageInfo?.frameCount != null
               ? `frames=${imageInfo.frameCount}`
               : null,

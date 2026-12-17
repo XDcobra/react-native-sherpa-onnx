@@ -58,7 +58,7 @@ export type {
   NamedDiarizationSpan,
 } from './types';
 
-export { DIARIZATION_MODEL_TYPES, DiarizationErrorCode } from './types';
+export { DIARIZATION_MODEL_TYPES } from './types';
 
 export type {
   DiarizationCustomConfig,
@@ -406,3 +406,5 @@ export type {
   DiarizationPipelineHandle,
   StreamingDiarizationEngine,
 } from './streamingTypes';
+
+export type { DiarizationErrorCode } from './types';

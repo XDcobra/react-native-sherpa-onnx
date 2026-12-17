@@ -559,18 +559,13 @@ export type {
   OcrCustomConfigByModelType,
 } from './customConfig';
 
-export { assertOcrCustomConfig } from './customConfig';
-
 export type { OcrDetectModelResult } from '../types/modelDetect';
 export type { TextSpatialSpanLevel } from '../textbuffer/types';
 
 export {
-  OcrErrorCode,
   OCR_CAPABILITIES,
   OCR_DEFAULT_INSTRUCTIONS,
   OCR_PROGRESS_PHASES,
-  PADDLEOCR_VL_MIN_PIXELS,
-  PADDLEOCR_VL_MOBILE_MAX_PIXELS,
-  PADDLEOCR_VL_OFFICIAL_MAX_PIXELS,
-  PADDLEOCR_VL_SPOTTING_MAX_PIXELS,
 } from './types';
+
+export type { OcrErrorCode } from './types';

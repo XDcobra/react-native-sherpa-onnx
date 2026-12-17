@@ -332,19 +332,6 @@ await engine.enhance(audioIn, audioOut, {
 
 Live overload uses `onSegment` only (no offline `onProgress`) — see [Live overload](#live-overload-on-offline-enhancement-offline-weights-live-consumption).
 
-### `assertEnhancementCustomConfig(customConfig)`
-
-```ts
-function assertEnhancementCustomConfig(customConfig: Record<string, unknown>): void;
-```
-
-```ts
-import { assertEnhancementCustomConfig } from 'react-native-sherpa-onnx/enhancement';
-assertEnhancementCustomConfig(customConfig);
-```
-
-Use in a custom model form before calling the engine factory. Throws `ENHANCEMENT_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. Use the same check for offline and streaming enhancement configurations. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
-
 ## Types
 
 ### Core enhancement types (`react-native-sherpa-onnx/enhancement`)
@@ -393,6 +380,8 @@ See [audiobuffer-offline.md](audiobuffer-offline.md).
 ---
 
 ## Error codes
+
+- Import `EnhancementErrorCode` as a type from `react-native-sherpa-onnx/enhancement` for the corresponding code strings.
 
 | Error code | Explanation |
 | --- | --- |

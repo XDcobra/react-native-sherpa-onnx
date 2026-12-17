@@ -316,7 +316,7 @@ const run = sid.labelOfflineSegments(audio, vadSegs, labeledOut, {
 
 ### Cancel (one embedding)
 
-`sid.identify(audio, { signal })` and the standalone `createSpeakerEmbeddingEngine(...).extractFromOfflineAudio(audio, range, { signal })` stop inside one embedding. On abort the call rejects with `name: 'AbortError'` and `code: 'SPEAKER_EMBEDDING_CANCELLED'` (`SpeakerEmbeddingErrorCode.CANCELLED`). A signal that is already aborted rejects at once; no result follows the rejection.
+`sid.identify(audio, { signal })` and the standalone `createSpeakerEmbeddingEngine(...).extractFromOfflineAudio(audio, range, { signal })` stop inside one embedding. On abort the call rejects with `name: 'AbortError'` and `code: 'SPEAKER_EMBEDDING_CANCELLED'`. A signal that is already aborted rejects at once; no result follows the rejection.
 
 A cancel takes effect while the call waits for the model (which diarization and other calls on the same model share), while the audio is prepared, and right after the model run. The model run itself cannot be interrupted: a cancel during it rejects when the run ends, and its embedding is dropped. A longer span runs longer, so cut long audio into spans (`labelOfflineSegments`, or `extractFromOfflineAudio` with a `range`) to keep the wait after a cancel short.
 
@@ -443,19 +443,6 @@ await sid.labelOfflineSegments(audio, vadSegs, labeledOut, {
 
 Live overload uses `onLabeled` only (no offline `onProgress`) — see [speaker-identification-live.md](speaker-identification-live.md#js-events).
 
-### `assertSpeakerEmbeddingCustomConfig(customConfig)`
-
-```ts
-function assertSpeakerEmbeddingCustomConfig(customConfig: Record<string, unknown>): void;
-```
-
-```ts
-import { assertSpeakerEmbeddingCustomConfig } from 'react-native-sherpa-onnx/speaker-identification';
-assertSpeakerEmbeddingCustomConfig(customConfig);
-```
-
-Use in a custom model form before calling the engine factory. Throws `SPEAKER_EMBEDDING_INVALID_ARGUMENT` if a supplied field is missing the basic `FileSource` shape: an object with a string `kind`. The same validator is available from `react-native-sherpa-onnx/speaker-embedding` for speaker-embedding configurations. Use `validateCustomModelPaths` from [Model detection](model-detect.md) to check required fields against paths you have already resolved.
-
 ## Types
 
 ### Core SID types (`react-native-sherpa-onnx/speaker-identification`)
@@ -483,7 +470,6 @@ Use in a custom model form before calling the engine factory. Throws `SPEAKER_EM
 | `ImportEnrollmentsResult` | `{ imported: number; skipped: number }` |
 | `OrchestrationProgress` | Shared offline progress payload (`currentSegment`, `totalSegments`, `fraction`, …) |
 | `OrchestrationErrorCode`, `isOrchestrationCancelledError` | Cancel error code (`ORCHESTRATION_CANCELLED`) and a guard for it |
-| `SpeakerEmbeddingErrorCode` | Error code object from the native speaker-embedding layer |
 
 Live-only types (`SpeakerIdentificationLiveLabelOptions`, `SpeakerIdentificationLiveLabeledSegmentEvent`, `SpeakerIdentificationPipelineHandle`): [speaker-identification-live.md](speaker-identification-live.md#types).
 
@@ -503,6 +489,9 @@ See [audiobuffer-offline.md](audiobuffer-offline.md) · [segmentbuffer-offline.m
 - `OrchestrationCancelledError` — The `AbortError` recognized by `isOrchestrationCancelledError` with code `ORCHESTRATION_CANCELLED`.
 
 ## Error codes
+
+- Import `SpeakerEmbeddingErrorCode` as a type from `react-native-sherpa-onnx/speaker-embedding` for the corresponding code strings.
+- Import `SpeakerIdentificationErrorCode` as a type from `react-native-sherpa-onnx/speaker-identification` for the corresponding code strings. It includes errors from the underlying embedding engine.
 
 | Error code | Explanation |
 | --- | --- |

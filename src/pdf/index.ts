@@ -337,4 +337,4 @@ export type {
   RasterizePdfStrategy,
 } from './types';
 
-export { PdfErrorCode } from './types';
+export type { PdfErrorCode } from './types';

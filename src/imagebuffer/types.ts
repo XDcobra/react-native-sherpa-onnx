@@ -202,6 +202,9 @@ export const ImageErrorCode = {
   SW_DECODER_UNAVAILABLE: 'IMAGE_SW_DECODER_UNAVAILABLE',
 } as const;
 
+export type ImageErrorCode =
+  (typeof ImageErrorCode)[keyof typeof ImageErrorCode];
+
 /** Header-only sniff from {@link probeImageFileContainer}. No RGB. */
 export type ImageFileContainerProbe = {
   inputFormatName: string;

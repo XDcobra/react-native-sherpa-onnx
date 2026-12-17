@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
-  assertSeparationCustomConfig,
   createSeparation,
   detectSeparationModel,
   type SeparationEngine,
@@ -215,10 +214,6 @@ export function useSeparationModelInit(
     try {
       await releaseCurrentEngine();
       const customConfig = { ...customInitForm.fileSources };
-      assertSeparationCustomConfig(
-        customConfig as unknown as Record<string, unknown>
-      );
-
       const engine =
         customInitForm.modelType === 'spleeter'
           ? await createSeparation({

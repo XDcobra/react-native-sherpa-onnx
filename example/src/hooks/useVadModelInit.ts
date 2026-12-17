@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
-  assertVadCustomConfig,
   createStreamingVad,
   detectVadModel,
   type VadEngine,
@@ -231,7 +230,6 @@ export function useVadModelInit(options: UseVadModelInitOptions = {}) {
         throw new Error('Pick a VAD model file for custom init.');
       }
       const customConfig = { model: modelSource };
-      assertVadCustomConfig(customConfig as unknown as Record<string, unknown>);
       const sampleRate = parseSampleRate(sampleRateInput);
       const threshold = parseThreshold(thresholdInput);
       const modelType = customInitForm.modelType;

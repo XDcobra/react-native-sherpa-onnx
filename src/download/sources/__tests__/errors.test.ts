@@ -58,6 +58,7 @@ describe('download source errors', () => {
 
   it('checks code literals safely', () => {
     expect(isDownloadErrorCode('DOWNLOAD_CANCELLED')).toBe(true);
+    expect(isDownloadErrorCode('DOWNLOAD_START_FAILED')).toBe(true);
     expect(isDownloadErrorCode('DOWNLOAD_NOT_A_REAL_CODE')).toBe(false);
   });
 

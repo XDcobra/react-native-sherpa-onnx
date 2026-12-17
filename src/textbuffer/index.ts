@@ -1130,7 +1130,6 @@ export type {
   TextSegmentationMode,
   TextSegmentationConfig,
   OfflineTextBufferFromLiveMode,
-  PipelineTextErrorCodeValue,
   TextSpatialSpan,
   TextSpatialSpanLevel,
   TextSpatialSpanOrigin,
@@ -1138,11 +1137,7 @@ export type {
 
 export type { StreamEventSpec } from '../pipeline/streamEvents';
 
-export {
-  PipelineTextErrorCode,
-  TEXT_DEFAULT_SLICE_COUNT,
-  TEXT_MAX_SLICE_COUNT,
-} from './types';
+export { TEXT_DEFAULT_SLICE_COUNT, TEXT_MAX_SLICE_COUNT } from './types';
 
 export type { JsonScalar, JsonValue } from './jsonMeta';
 
@@ -1151,3 +1146,5 @@ export type { JsonScalar, JsonValue } from './jsonMeta';
  * Accepts buffer references, info objects, handles, or raw strings.
  * @throws {Error} `TEXT_INVALID_ARGUMENT` — id is not `txt_off_<uuid>` or `txt_live_<uuid>`.
  */
+
+export type { PipelineTextErrorCode } from './types';

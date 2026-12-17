@@ -7,7 +7,6 @@ import { createPcmPlayer, type PcmPlayer } from 'react-native-sherpa-onnx/pcm';
 import {
   createReadAloudTimeline,
   createReaderTextSlice,
-  ReaderErrorCode,
   type ReadAloudTimeline,
   type ReaderDocument,
   type ReaderLocator,
@@ -79,7 +78,7 @@ export function useReaderReadAloud(
           });
         } catch (e) {
           // No text from `at` on: the end of the book.
-          if (errorCode(e).includes(ReaderErrorCode.INVALID_ARGUMENT)) {
+          if (errorCode(e).includes('READER_INVALID_ARGUMENT')) {
             return null;
           }
           throw e;

@@ -14,7 +14,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as DocumentPicker from '@react-native-documents/picker';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
-import { PADDLEOCR_VL_MOBILE_MAX_PIXELS } from 'react-native-sherpa-onnx/ocr';
 import {
   getReaderBlocks,
   insertSection,
@@ -43,6 +42,7 @@ import {
 
 import { ExampleDocumentFileList } from '../../components/ExampleDocumentFileList';
 import { FileSourcePicker } from '../../components/FileSourcePicker';
+import { PHONE_OCR_MAX_PIXELS } from '../../components/modelInit/OcrCustomInitForm';
 import { OcrChoiceRow } from '../../components/ocr/OcrChoiceRow';
 import { ScreenIntroModal } from '../../components/ScreenIntroModal';
 import { READER_FILES } from '../../documentConfig';
@@ -239,9 +239,7 @@ export default function ReaderScreen() {
   const { setCustomInitForm } = ocr;
   useEffect(() => {
     setCustomInitForm((prev) =>
-      prev.maxPixels > 0
-        ? prev
-        : { ...prev, maxPixels: PADDLEOCR_VL_MOBILE_MAX_PIXELS }
+      prev.maxPixels > 0 ? prev : { ...prev, maxPixels: PHONE_OCR_MAX_PIXELS }
     );
   }, [setCustomInitForm]);
   const [direction, setDirection] = useState<'ltr' | 'rtl'>('ltr');

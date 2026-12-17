@@ -44,3 +44,6 @@ export const SegmentLinkErrorCode = {
   INVALID: 'SEGMENT_LINK_INVALID',
   MAP_NOT_FOUND: 'SEGMENT_LINK_MAP_NOT_FOUND',
 } as const;
+
+export type SegmentLinkErrorCode =
+  (typeof SegmentLinkErrorCode)[keyof typeof SegmentLinkErrorCode];

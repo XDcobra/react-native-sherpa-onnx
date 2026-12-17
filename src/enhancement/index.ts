@@ -353,8 +353,6 @@ export type {
   EnhanceSegmentationConfig,
 } from './types';
 export {
-  assertEnhancementCustomConfig,
-  EnhancementErrorCode,
   type EnhancementCustomConfig,
   type EnhancementCustomConfigByModelType,
   type EnhancementCustomPathKey,
@@ -362,9 +360,8 @@ export {
   type VoxLockCustomConfig,
 } from './customConfig';
 export { ENHANCEMENT_MODEL_TYPES } from './types';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationProgress } from '../pipeline/offlineOrchestrator';
+
+export type { EnhancementErrorCode } from './customConfig';

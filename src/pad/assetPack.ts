@@ -520,6 +520,8 @@ export const OdrErrorCode = {
   STALLED: 'ODR_STALLED',
 } as const;
 
+export type OdrErrorCode = (typeof OdrErrorCode)[keyof typeof OdrErrorCode];
+
 /** Error codes of Play Asset Delivery. */
 export const PadErrorCode = {
   ACCESS_DENIED: 'PAD_ACCESS_DENIED',
@@ -533,3 +535,5 @@ export const PadErrorCode = {
   DELIVERY_CANCELED: 'PAD_DELIVERY_CANCELED',
   DELIVERY_FAILED: 'PAD_DELIVERY_FAILED',
 } as const;
+
+export type PadErrorCode = (typeof PadErrorCode)[keyof typeof PadErrorCode];

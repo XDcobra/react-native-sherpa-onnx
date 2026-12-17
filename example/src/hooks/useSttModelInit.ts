@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import {
-  assertSttCustomConfig,
   createStt,
   detectSttModel,
   type SttCustomConfig,
@@ -234,8 +233,6 @@ export function useSttModelInit(options: UseSttModelInitOptions = {}) {
       const customConfig = {
         ...customInitForm.fileSources,
       } as SttCustomConfig;
-      assertSttCustomConfig(customConfig as unknown as Record<string, unknown>);
-
       const provider = await providerForSttCustomConfig(
         customConfig as unknown as Record<string, unknown>
       );

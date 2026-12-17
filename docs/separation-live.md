@@ -171,6 +171,8 @@ Engine, detect, and offline result types: [separation-offline.md](separation-off
 
 ## Error codes
 
+- Import `SeparationErrorCode` as a type from `react-native-sherpa-onnx/separation` for the corresponding code strings.
+
 | Error code | Typical reason |
 | --- | --- |
 | `PIPELINE_OFFLINE_SEGMENTATION_REQUIRED` | Missing / invalid `segmentation.policy`, or evaluator not `continuous_frames`. Also when `attachedSegmentationEngineId` or `segmentLiveBufferId` is missing. |

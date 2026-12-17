@@ -175,7 +175,7 @@ Nothing is kept across creates. Init runs no inference, so a create call does no
 try {
   tts = await createTts({ modelSource, provider: ['coreml'] });
 } catch (e: any) {
-  if (e.code === TtsErrorCode.PROVIDER_FAILED && e.userInfo?.phase === 'init') {
+  if (e.code === 'TTS_PROVIDER_FAILED' && e.userInfo?.phase === 'init') {
     tts = await createTts({ modelSource, provider: 'cpu' });
   }
 }
@@ -206,7 +206,7 @@ flowchart LR
 try {
   await tts.synthesize(textIn, audioOut);
 } catch (e: any) {
-  if (e.code === TtsErrorCode.PROVIDER_FAILED) {
+  if (e.code === 'TTS_PROVIDER_FAILED') {
     await tts.destroy();
     tts = await createTts({ modelSource, provider: 'cpu' });
   }
@@ -234,7 +234,7 @@ Only a failure of the engine run itself maps to `PROVIDER_FAILED`. The same fail
 | Text recognition (OCR) | `OCR_INIT_FAILED` | `OCR_PROVIDER_FAILED` | `OCR_OUT_OF_MEMORY` |
 | Alignment (accurate) | `ALIGNMENT_INIT_FAILED` | `ALIGNMENT_PROVIDER_FAILED` | `ALIGNMENT_OUT_OF_MEMORY` |
 
-`<MODULE>_INIT_FAILED` means the last attempt was `cpu`, or that the call failed before the first attempt: a model or configuration problem, not a provider problem. Every rejection of a create call carries `error.userInfo.attempts`, an array that is empty only when no attempt was made: `<MODULE>_INIT_FAILED`, `<MODULE>_PROVIDER_FAILED` (phase `init`, with `provider` and `phase` next to it), and `<MODULE>_OUT_OF_MEMORY`, which ends the list at the attempt that ran out of memory. Each module's `ErrorCode` table (`TtsErrorCode.PROVIDER_FAILED`, ...) has the three codes. `PROVIDER_INVALID_REQUEST` is not module-prefixed: it is thrown from JS for an invalid `provider` option (see [ProviderRequest](#providerrequest)) and listed in each module's error section.
+`<MODULE>_INIT_FAILED` means the last attempt was `cpu`, or that the call failed before the first attempt: a model or configuration problem, not a provider problem. Every rejection of a create call carries `error.userInfo.attempts`, an array that is empty only when no attempt was made: `<MODULE>_INIT_FAILED`, `<MODULE>_PROVIDER_FAILED` (phase `init`, with `provider` and `phase` next to it), and `<MODULE>_OUT_OF_MEMORY`, which ends the list at the attempt that ran out of memory. Each feature's error section lists those codes. `PROVIDER_INVALID_REQUEST` is not module-prefixed: it is thrown from JS for an invalid `provider` option (see [ProviderRequest](#providerrequest)) and listed in each module's error section.
 
 ---
 
@@ -717,6 +717,8 @@ The monorepo example exposes **Settings** (provider diagnostics) as a developer 
 If native code fails or the app crashes but the tombstone shows only a UI/GPU thread, inspect the SDK **last-activity ring buffer** (enabled by default when the native library loads). Full details: [native-diagnostics.md](./native-diagnostics.md) — Android log tag `SherpaNativeDiag`; iOS subsystem `com.sherpaonnx.diag`. Optional JS: `getNativeDiagnosticSnapshot` / `configureNativeDiagnostics` from `react-native-sherpa-onnx/diagnostics`.
 
 ## Error codes
+
+- Import `ProviderErrorCode` as a type from `react-native-sherpa-onnx/provider` for the corresponding code strings.
 
 | Code | Meaning |
 | --- | --- |

@@ -24,7 +24,7 @@ export const DOWNLOAD_ERROR_CODES = {
 
 /**
  * Codes of the download task, the native downloader and the asset download that are not
- * source-contract codes (`DOWNLOAD_ERROR_CODES` above stays the frozen set of `DownloadError`).
+ * part of the source contract. The public union covers both tables.
  */
 export const DownloadTaskErrorCode = {
   /** Some files of the model failed to download: the retry downloads only those. */
@@ -43,7 +43,8 @@ export const DownloadTaskErrorCode = {
 } as const;
 
 export type DownloadErrorCode =
-  (typeof DOWNLOAD_ERROR_CODES)[keyof typeof DOWNLOAD_ERROR_CODES];
+  | (typeof DOWNLOAD_ERROR_CODES)[keyof typeof DOWNLOAD_ERROR_CODES]
+  | (typeof DownloadTaskErrorCode)[keyof typeof DownloadTaskErrorCode];
 
 export type DownloadErrorMetadata = {
   source?: string;
@@ -116,8 +117,9 @@ export function isDownloadError(error: unknown): error is DownloadError {
 }
 
 export function isDownloadErrorCode(value: string): value is DownloadErrorCode {
-  return Object.values(DOWNLOAD_ERROR_CODES).includes(
-    value as DownloadErrorCode
+  return (
+    Object.values<string>(DOWNLOAD_ERROR_CODES).includes(value) ||
+    Object.values<string>(DownloadTaskErrorCode).includes(value)
   );
 }
 

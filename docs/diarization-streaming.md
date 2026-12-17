@@ -502,6 +502,8 @@ See [audiobuffer-streaming.md](audiobuffer-streaming.md) · [segmentbuffer-strea
 
 ## Error codes
 
+- Import `DiarizationErrorCode` as a type from `react-native-sherpa-onnx/diarization` for the corresponding code strings.
+
 | Error code | Explanation |
 | --- | --- |
 | `DIARIZATION_DETECT_FAILED` | Model detection failed or input directory is invalid. |

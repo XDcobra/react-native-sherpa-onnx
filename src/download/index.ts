@@ -91,7 +91,6 @@ export {
 
 export {
   BUILTIN_SOURCE_IDS,
-  DOWNLOAD_ERROR_CODES,
   DownloadError,
   buildSourceFetchContext,
   configureSource,
@@ -103,7 +102,6 @@ export {
   getSourceConfig,
   listBuiltinSources,
   listSources,
-  type DownloadErrorCode,
   type DownloadErrorMetadata,
   type BuiltinSourceId,
   SUPPORTED_ARCHIVE_FORMATS,
@@ -148,3 +146,5 @@ export {
   type LexiconMeta,
   type RefreshLexiconsOptions,
 } from './lexicons';
+
+export type { DownloadErrorCode } from './sources/errors';

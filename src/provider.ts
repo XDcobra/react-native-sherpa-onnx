@@ -327,3 +327,5 @@ export function getCoreMlSupport(
     SherpaOnnx.getCoreMlSupport(model, entry)
   );
 }
+
+export type { ProviderErrorCode } from './errors/commonErrorCodes';

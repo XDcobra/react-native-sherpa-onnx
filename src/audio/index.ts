@@ -186,9 +186,6 @@ export type {
   PipelineAudioSessionState,
   PipelineAudioDeviceInfo,
 } from './types';
-export { AudioSaveErrorCode } from './types';
-export type { AudioSaveErrorCodeValue } from './types';
-export { normalizeAudioTimeRanges } from './ranges';
 
 // ── Pipeline Audio Session API ────────────────────────────────────────────
 
@@ -302,3 +299,10 @@ export {
   type AudioFileDurationProbe,
   type AudioFileContainerProbe,
 } from './probe';
+
+export type {
+  AudioSaveErrorCode,
+  AudioSessionErrorCode,
+  EncodeErrorCode,
+  ProbeErrorCode,
+} from './types';

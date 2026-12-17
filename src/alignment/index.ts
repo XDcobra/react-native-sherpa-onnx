@@ -49,10 +49,7 @@ export type {
   OrchestrationProgress,
 } from './types';
 export type { AlignmentDetectModelResult } from '../types/modelDetect';
-export {
-  OrchestrationErrorCode,
-  isOrchestrationCancelledError,
-} from '../pipeline/cancellation';
+export { isOrchestrationCancelledError } from '../pipeline/cancellation';
 export type { OrchestrationCancelledError } from '../pipeline/cancellation';
 
 /**
@@ -83,3 +80,5 @@ export async function detectAlignmentModel(
     { isStreaming: false }
   );
 }
+
+export type { AlignmentErrorCode } from './types';

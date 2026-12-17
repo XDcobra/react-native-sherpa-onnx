@@ -1,9 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
-import {
-  DocumentErrorCode,
-  extractDocumentImages,
-} from 'react-native-sherpa-onnx/document';
+import { extractDocumentImages } from 'react-native-sherpa-onnx/document';
 import type { FileSource } from 'react-native-sherpa-onnx/fileio';
 import { releasePipelineImageBuffer } from 'react-native-sherpa-onnx/imagebuffer';
 import {
@@ -101,8 +98,8 @@ export function ReaderReadAloudPanel({
         } catch (e) {
           const code = (e as { code?: string })?.code ?? '';
           if (
-            code !== DocumentErrorCode.NO_IMAGES &&
-            !String(e).includes(DocumentErrorCode.NO_IMAGES)
+            code !== 'DOCUMENT_NO_IMAGES' &&
+            !String(e).includes('DOCUMENT_NO_IMAGES')
           ) {
             throw e;
           }
