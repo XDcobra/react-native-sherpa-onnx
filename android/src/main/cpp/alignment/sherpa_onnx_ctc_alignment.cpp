@@ -569,7 +569,7 @@ static OrtEnvHolder& ProcessOrtEnv() {
   static OrtEnvHolder holder;
   std::lock_guard<std::mutex> lock(mutex);
   if (holder.env == nullptr) {
-    std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
+    sherpa_onnx::NativeEnvReadLock environment;
     const OrtApi* api = ResolveOrtApiForAlignment();
     OrtEnv* env = nullptr;
     CheckOrtStatus(api,

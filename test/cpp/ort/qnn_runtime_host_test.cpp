@@ -61,27 +61,83 @@ class QnnRuntimeProbeTest : public ::testing::Test {
 
 using namespace std::chrono_literals;
 
+class NativeEnvLockDeathTest : public ::testing::Test {
+ protected:
+  void SetUp() override { GTEST_FLAG_SET(death_test_style, "threadsafe"); }
+};
+
+TEST_F(NativeEnvLockDeathTest, RejectsNestedRead) {
+  EXPECT_DEATH_IF_SUPPORTED(
+      {
+        NativeEnvReadLock outer;
+        NativeEnvReadLock inner(std::try_to_lock);
+      },
+      "Native environment lock: nested acquisition");
+}
+
+TEST_F(NativeEnvLockDeathTest, RejectsReadUnderWriter) {
+  EXPECT_DEATH_IF_SUPPORTED(
+      {
+        NativeEnvWriteLock outer;
+        NativeEnvReadLock inner(std::try_to_lock);
+      },
+      "Native environment lock: nested acquisition");
+}
+
+TEST_F(NativeEnvLockDeathTest, RejectsWriteUnderWriter) {
+  EXPECT_DEATH_IF_SUPPORTED(
+      {
+        NativeEnvWriteLock outer;
+        NativeEnvWriteLock inner(std::try_to_lock);
+      },
+      "Native environment lock: nested acquisition");
+}
+
+TEST_F(NativeEnvLockDeathTest, RejectsWriteUnderReader) {
+  EXPECT_DEATH_IF_SUPPORTED(
+      {
+        NativeEnvReadLock outer;
+        NativeEnvWriteLock inner(std::try_to_lock);
+      },
+      "Native environment lock: nested acquisition");
+}
+
+TEST_F(NativeEnvLockDeathTest, PinQnnEngineLibrariesRequiresCallerReadLock) {
+  EXPECT_DEATH_IF_SUPPORTED(PinQnnEngineLibraries(nullptr),
+                            "caller must hold a read lock");
+  EXPECT_DEATH_IF_SUPPORTED(
+      {
+        NativeEnvWriteLock writer;
+        PinQnnEngineLibraries(nullptr);
+      },
+      "caller must hold a read lock");
+}
+
 TEST(NativeEnvLock, IndependentCreatesCanOverlap) {
-  std::shared_lock first(NativeEnvMutex());
-  auto second = std::async(std::launch::async, [] {
-    std::shared_lock reader(NativeEnvMutex());
-  });
-  EXPECT_EQ(second.wait_for(5s), std::future_status::ready);
-  first.unlock();
+  std::future<void> second;
+  {
+    NativeEnvReadLock first;
+    second = std::async(std::launch::async, [] {
+      NativeEnvReadLock reader;
+    });
+    EXPECT_EQ(second.wait_for(5s), std::future_status::ready);
+  }
   second.get();
 }
 
 TEST_F(QnnRuntimeProbeTest, PrepareWaitsForInFlightCreate) {
   ASSERT_TRUE(SetQnnRuntimeSimulation("ok"));
-  std::shared_lock create(NativeEnvMutex());
   std::promise<void> started;
-  auto prepare = std::async(std::launch::async, [&] {
-    started.set_value();
-    return PrepareQnnRuntime({});
-  });
-  started.get_future().wait();
-  EXPECT_EQ(prepare.wait_for(100ms), std::future_status::timeout);
-  create.unlock();
+  std::future<QnnPrepareResult> prepare;
+  {
+    NativeEnvReadLock create;
+    prepare = std::async(std::launch::async, [&] {
+      started.set_value();
+      return PrepareQnnRuntime({});
+    });
+    started.get_future().wait();
+    EXPECT_EQ(prepare.wait_for(100ms), std::future_status::timeout);
+  }
   EXPECT_TRUE(prepare.get().simulated);
 }
 
@@ -100,7 +156,7 @@ TEST_F(QnnRuntimeProbeTest, SimulatedPrepareExcludesProbeAndCreate) {
   ASSERT_EQ(status, std::future_status::ready);
   // The hook runs before the library mutex, so only the environment lock can
   // keep a simulated probe (which never loads a library) out.
-  std::shared_lock create(NativeEnvMutex(), std::try_to_lock);
+  NativeEnvReadLock create(std::try_to_lock);
   EXPECT_FALSE(create.owns_lock());
   auto probe = std::async(std::launch::async, [&] {
     probing.set_value();
@@ -500,7 +556,7 @@ TEST_F(QnnDirectoryTest, SimulationValidatesAndSelectsWithoutPinningOrChangingTh
   // Engine creation remains real under simulation and pins the selected paths.
   std::string error;
   {
-    std::shared_lock environment(NativeEnvMutex());
+    NativeEnvReadLock environment;
     ASSERT_TRUE(PinQnnEngineLibraries(&error)) << error;
   }
   EXPECT_TRUE(sherpa_onnx_test::IsImageMapped(dir / kQnnBackendLibrary));

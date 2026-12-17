@@ -106,7 +106,7 @@ const SystemProvider* ResolveProvider(QnnBinaryInfo* why) {
         why->detail = load_error;
         return nullptr;
     }
-    std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
+    sherpa_onnx::NativeEnvReadLock environment;
     auto get_providers = reinterpret_cast<GetProvidersFn>(dlsym(lib, "QnnSystemInterface_getProviders"));
     if (!get_providers) {
         why->status = "symbol_missing";
@@ -155,7 +155,7 @@ QnnBinaryInfo ReadOne(const SystemProvider* provider, const std::string& path) {
     }
 
     void* handle = nullptr;
-    std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
+    sherpa_onnx::NativeEnvReadLock environment;
     const ErrorHandle cerr = provider->impl.create(&handle);
     if (cerr != 0 || handle == nullptr) {
         out.status = "info_failed";

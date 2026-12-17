@@ -284,7 +284,7 @@ PrecheckResult PrecheckProvider(const ProviderSpec& spec, const EngineTraits& en
   }
 
   // Provider enumeration and the scratch session options both enter ORT.
-  std::shared_lock environment(NativeEnvMutex());
+  NativeEnvReadLock environment;
   const char* ep = OrtEpNameOf(name);
   if (ep[0] != '\0') {
     bool list_known = false;

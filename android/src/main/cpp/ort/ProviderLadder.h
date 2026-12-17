@@ -289,7 +289,7 @@ ProviderLadderResult RunProviderLadderImpl(std::string_view requested, const cha
     (void)TakeAllocationFailure();
     const bool ok = prepared && ladder_detail::Guarded(
         [&] {
-          std::shared_lock environment(NativeEnvMutex());
+          NativeEnvReadLock environment;
           return build(step, &error);
         },
         &error, &out_of_memory);

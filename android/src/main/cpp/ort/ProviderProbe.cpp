@@ -88,7 +88,7 @@ double TestOffset() {
 }
 
 bool HasProvider(const std::string& ep) {
-  std::shared_lock environment(NativeEnvMutex());
+  NativeEnvReadLock environment;
   if (ep.empty()) return false;
   for (const std::string& name : OrtAvailableProviders()) {
     if (name == ep) return true;
@@ -334,7 +334,7 @@ bool CpuBaseline(Ort::Env& env, const char* provider, const void* data, size_t s
 void ProbeSession(const OrtProviderAttempt& attempt, const void* data, size_t size,
                   ProviderProbeResult* r) {
   const OrtApi* api = &Ort::GetApi();
-  std::shared_lock environment(NativeEnvMutex());
+  NativeEnvReadLock environment;
   Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "sherpa-onnx-provider-probe");
   std::vector<std::string> names;
   std::vector<Ort::Value> inputs;
@@ -420,7 +420,7 @@ void ProbeSession(const OrtProviderAttempt& attempt, const void* data, size_t si
 }  // namespace
 
 std::vector<std::string> AvailableProviderNames() {
-  std::shared_lock environment(NativeEnvMutex());
+  NativeEnvReadLock environment;
   static const std::string kSuffix = "ExecutionProvider";
   std::vector<std::string> out;
   for (std::string name : OrtAvailableProviders()) {

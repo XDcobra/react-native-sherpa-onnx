@@ -82,7 +82,7 @@ OnlineGuardResult GuardCnnBilstmOnlineCompatibility(const std::string& modelPath
     }
 
     try {
-        std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
+        sherpa_onnx::NativeEnvReadLock environment;
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "punctuation_detect_cnn_bilstm_guard");
         Ort::SessionOptions opts;
         Ort::Session session = CreateOrtSession(env, modelPath, opts);

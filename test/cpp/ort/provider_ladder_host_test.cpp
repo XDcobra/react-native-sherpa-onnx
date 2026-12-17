@@ -130,10 +130,10 @@ TEST_F(ProviderLadderTest, EngineBuildSharesEnvironmentAndExcludesPreparation) {
         "cpu", "test",
         [](const ProviderStep&, std::string*) {
           std::thread contender([] {
-            std::unique_lock writer(NativeEnvMutex(), std::try_to_lock);
+            NativeEnvWriteLock writer(std::try_to_lock);
             EXPECT_FALSE(writer.owns_lock());
             if (!writer.owns_lock()) {
-              std::shared_lock reader(NativeEnvMutex(), std::try_to_lock);
+              NativeEnvReadLock reader(std::try_to_lock);
               EXPECT_TRUE(reader.owns_lock());
             }
           });

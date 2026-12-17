@@ -72,12 +72,12 @@ const NnapiLib& Nnapi() {
 }  // namespace
 
 bool PinNnapiLibrary() {
-  std::shared_lock environment(NativeEnvMutex());
+  NativeEnvReadLock environment;
   return Nnapi().handle != nullptr;
 }
 
 bool HasNnapiAccelerator(int sdk_int) {
-  std::shared_lock environment(NativeEnvMutex());
+  NativeEnvReadLock environment;
   __android_log_print(ANDROID_LOG_INFO, kLogTag, "NNAPI hasAccelerator: called (runtime SDK=%d)", sdk_int);
   if (sdk_int < 29) {
     __android_log_print(ANDROID_LOG_INFO, kLogTag, "NNAPI: SDK %d < 29, returning false", sdk_int);

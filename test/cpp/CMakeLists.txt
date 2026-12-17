@@ -196,6 +196,7 @@ add_executable(qnn_runtime_host_test
   "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp/ort/CoreMlConfig.cpp")
 target_include_directories(qnn_runtime_host_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../android/src/main/cpp")
 target_compile_definitions(qnn_runtime_host_test PRIVATE SHERPAONNX_QNN_SIMULATION_HOST_TEST QNN_STUB_LIB="$<TARGET_FILE:qnn_runtime_stub>")
+target_compile_options(qnn_runtime_host_test PRIVATE -UNDEBUG)
 add_dependencies(qnn_runtime_host_test qnn_runtime_stub)
 set(SHERPA_ONNX_HOST_QAIRT_INCLUDE "" CACHE PATH "Optional: QAIRT include/QNN dir; checks the QNN interface layout of ort/QnnRuntime.cpp against it")
 if(SHERPA_ONNX_HOST_QAIRT_INCLUDE)

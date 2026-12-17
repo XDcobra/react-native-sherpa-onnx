@@ -172,7 +172,7 @@ OnlineGuardResult GuardCtcOnlineCompatibility(
     }
 
     try {
-        std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
+        sherpa_onnx::NativeEnvReadLock environment;
         Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "stt_ctc_guard");
         Ort::SessionOptions opts;
         Ort::Session session = CreateOrtSession(env, modelPath, opts);

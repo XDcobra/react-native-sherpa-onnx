@@ -18,7 +18,7 @@ namespace codec {
 
 inline bool& CodecLogEnabled() {
   static bool enabled = [] {
-    std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
+    sherpa_onnx::NativeEnvReadLock environment;
     const char* env = std::getenv("SHERPA_CODEC_DEBUG");
     if (env != nullptr && env[0] != '\0' && std::strcmp(env, "0") != 0) {
       return true;

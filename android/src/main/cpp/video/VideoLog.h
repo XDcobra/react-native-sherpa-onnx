@@ -21,7 +21,7 @@ namespace video {
 // Runtime info/debug gate. Errors always log. TS sets this from __DEV__.
 inline bool& VideoLogEnabled() {
   static bool enabled = [] {
-    std::shared_lock environment(sherpa_onnx::NativeEnvMutex());
+    sherpa_onnx::NativeEnvReadLock environment;
     const char* env = std::getenv("SHERPA_VIDEO_DEBUG");
     return env != nullptr && env[0] != '\0' && std::strcmp(env, "0") != 0;
   }();
