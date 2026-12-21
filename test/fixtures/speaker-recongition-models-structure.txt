@@ -1,37 +1,37 @@
 # Asset: 3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
-# updated_at: 2024-10-14T03:41:21Z
+# updated_at: 2026-11-19T07:54:58Z
 ./
 ./3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
 # Asset: 3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx
-# updated_at: 2024-10-14T03:41:20Z
+# updated_at: 2026-11-19T07:54:56Z
 ./
 ./3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx
 # Asset: 3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx
-# updated_at: 2024-10-14T03:41:19Z
+# updated_at: 2026-11-19T07:54:53Z
 ./
 ./3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx
 # Asset: 3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx
-# updated_at: 2024-10-14T03:41:08Z
+# updated_at: 2026-11-19T07:54:23Z
 ./
 ./3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx
 # Asset: 3dspeaker_speech_eres2net_base_200k_sv_zh-cn_16k-common.onnx
-# updated_at: 2024-10-14T03:41:18Z
+# updated_at: 2026-11-19T07:54:50Z
 ./
 ./3dspeaker_speech_eres2net_base_200k_sv_zh-cn_16k-common.onnx
 # Asset: 3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
-# updated_at: 2024-10-14T03:41:16Z
+# updated_at: 2026-11-19T07:54:47Z
 ./
 ./3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
 # Asset: 3dspeaker_speech_eres2net_large_sv_zh-cn_3dspeaker_16k.onnx
-# updated_at: 2024-10-14T03:41:15Z
+# updated_at: 2026-11-19T07:54:44Z
 ./
 ./3dspeaker_speech_eres2net_large_sv_zh-cn_3dspeaker_16k.onnx
 # Asset: 3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx
-# updated_at: 2024-10-14T03:41:13Z
+# updated_at: 2026-11-19T07:54:38Z
 ./
 ./3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx
 # Asset: 3dspeaker_speech_eres2net_sv_zh-cn_16k-common.onnx
-# updated_at: 2024-10-14T03:41:12Z
+# updated_at: 2026-11-19T07:54:35Z
 ./
 ./3dspeaker_speech_eres2net_sv_zh-cn_16k-common.onnx
 # Asset: nemo_en_speakerverification_speakernet.onnx
@@ -47,38 +47,38 @@
 ./
 ./nemo_en_titanet_small.onnx
 # Asset: wespeaker_en_voxceleb_CAM++.onnx
-# updated_at: 2024-10-14T02:33:09Z
+# updated_at: 2026-12-07T14:24:02Z
 ./
 ./wespeaker_en_voxceleb_CAM++.onnx
 # Asset: wespeaker_en_voxceleb_CAM++_LM.onnx
-# updated_at: 2024-10-14T02:33:08Z
+# updated_at: 2026-12-07T14:23:59Z
 ./
 ./wespeaker_en_voxceleb_CAM++_LM.onnx
 # Asset: wespeaker_en_voxceleb_resnet152_LM.onnx
-# updated_at: 2024-10-14T02:33:06Z
+# updated_at: 2026-12-07T14:23:57Z
 ./
 ./wespeaker_en_voxceleb_resnet152_LM.onnx
 # Asset: wespeaker_en_voxceleb_resnet221_LM.onnx
-# updated_at: 2024-10-14T02:33:03Z
+# updated_at: 2026-12-07T14:23:53Z
 ./
 ./wespeaker_en_voxceleb_resnet221_LM.onnx
 # Asset: wespeaker_en_voxceleb_resnet293_LM.onnx
-# updated_at: 2024-10-14T02:32:59Z
+# updated_at: 2026-12-07T14:23:48Z
 ./
 ./wespeaker_en_voxceleb_resnet293_LM.onnx
 # Asset: wespeaker_en_voxceleb_resnet34.onnx
-# updated_at: 2024-10-14T02:32:55Z
+# updated_at: 2026-12-07T14:23:41Z
 ./
 ./wespeaker_en_voxceleb_resnet34.onnx
 # Asset: wespeaker_en_voxceleb_resnet34_LM.onnx
-# updated_at: 2024-10-14T02:32:53Z
+# updated_at: 2026-12-07T14:23:38Z
 ./
 ./wespeaker_en_voxceleb_resnet34_LM.onnx
 # Asset: wespeaker_zh_cnceleb_resnet34.onnx
-# updated_at: 2024-10-14T02:32:51Z
+# updated_at: 2026-12-07T14:23:36Z
 ./
 ./wespeaker_zh_cnceleb_resnet34.onnx
 # Asset: wespeaker_zh_cnceleb_resnet34_LM.onnx
-# updated_at: 2024-10-14T02:32:49Z
+# updated_at: 2026-12-07T14:23:33Z
 ./
 ./wespeaker_zh_cnceleb_resnet34_LM.onnx

@@ -11,8 +11,8 @@ asset_name,model_type
 nemo_en_speakerverification_speakernet.onnx,nemo
 nemo_en_titanet_large.onnx,nemo
 nemo_en_titanet_small.onnx,nemo
-wespeaker_en_voxceleb_CAM++.onnx,wespeaker
-wespeaker_en_voxceleb_CAM++_LM.onnx,wespeaker
+wespeaker_en_voxceleb_CAM++.onnx,
+wespeaker_en_voxceleb_CAM++_LM.onnx,
 wespeaker_en_voxceleb_resnet152_LM.onnx,wespeaker
 wespeaker_en_voxceleb_resnet221_LM.onnx,wespeaker
 wespeaker_en_voxceleb_resnet293_LM.onnx,wespeaker
