@@ -1,0 +1,13 @@
+asset_name,license_type,commercial_use,obligations,creator,source_url,license_url,converted_by,confidence,detection_source
+doctr-default.tar.bz2,apache-2.0,yes,,,,doctr-default/LICENSE,,high,archive_license_file
+doctr-mobile.tar.bz2,apache-2.0,yes,,,,doctr-mobile/LICENSE,,high,archive_license_file
+docvlm-granite-258m-fp16.tar.bz2,apache-2.0,yes,,,,docvlm-granite-258m-fp16/LICENSE,,high,archive_license_file
+docvlm-granite-258m-fp32.tar.bz2,apache-2.0,yes,,,,docvlm-granite-258m-fp32/LICENSE,,high,archive_license_file
+docvlm-granite-258m-q4f16.tar.bz2,apache-2.0,yes,,,,docvlm-granite-258m-q4f16/LICENSE,,high,archive_license_file
+docvlm-granite-258m-q8.tar.bz2,apache-2.0,yes,,,,docvlm-granite-258m-q8/LICENSE,,high,archive_license_file
+nemotron-3.5-parse-fp16.tar.bz2,mit,yes,,,,nemotron-3.5-parse-fp16/LICENSE,,high,archive_license_file
+nemotron-3.5-parse-int8.tar.bz2,mit,yes,,,,nemotron-3.5-parse-int8/LICENSE,,high,archive_license_file
+paddleocr-vl-1.6-fp16.tar.bz2,apache-2.0,yes,,,,paddleocr-vl-1.6-fp16/LICENSE,,high,archive_license_file
+ppocrv6-medium.tar.bz2,apache-2.0,yes,,,,ppocrv6-medium/LICENSE,,high,archive_license_file
+ppocrv6-small.tar.bz2,apache-2.0,yes,,,,ppocrv6-small/LICENSE,,high,archive_license_file
+ppocrv6-tiny.tar.bz2,apache-2.0,yes,,,,ppocrv6-tiny/LICENSE,,high,archive_license_file

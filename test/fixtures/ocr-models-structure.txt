@@ -13,7 +13,7 @@ doctr-mobile/LICENSE
 doctr-mobile/rec.onnx
 doctr-mobile/ocr_manifest.json
 # Asset: docvlm-granite-258m-fp16.tar.bz2
-# updated_at: 2026-10-26T10:09:08Z
+# updated_at: 2026-10-26T10:11:31Z
 docvlm-granite-258m-fp16/
 docvlm-granite-258m-fp16/ocr_manifest.json
 docvlm-granite-258m-fp16/added_tokens.json
@@ -35,7 +35,7 @@ docvlm-granite-258m-fp16/embed_tokens.onnx
 docvlm-granite-258m-fp16/vision_encoder.onnx_data
 docvlm-granite-258m-fp16/preprocessor_config.json
 # Asset: docvlm-granite-258m-fp32.tar.bz2
-# updated_at: 2026-10-26T10:09:08Z
+# updated_at: 2026-10-26T10:11:30Z
 docvlm-granite-258m-fp32/
 docvlm-granite-258m-fp32/ocr_manifest.json
 docvlm-granite-258m-fp32/added_tokens.json
@@ -57,7 +57,7 @@ docvlm-granite-258m-fp32/embed_tokens.onnx
 docvlm-granite-258m-fp32/vision_encoder.onnx_data
 docvlm-granite-258m-fp32/preprocessor_config.json
 # Asset: docvlm-granite-258m-q4f16.tar.bz2
-# updated_at: 2026-10-26T10:09:08Z
+# updated_at: 2026-10-26T10:11:17Z
 docvlm-granite-258m-q4f16/
 docvlm-granite-258m-q4f16/ocr_manifest.json
 docvlm-granite-258m-q4f16/added_tokens.json
@@ -79,7 +79,7 @@ docvlm-granite-258m-q4f16/embed_tokens.onnx
 docvlm-granite-258m-q4f16/vision_encoder.onnx_data
 docvlm-granite-258m-q4f16/preprocessor_config.json
 # Asset: docvlm-granite-258m-q8.tar.bz2
-# updated_at: 2026-10-26T10:09:08Z
+# updated_at: 2026-10-26T10:11:16Z
 docvlm-granite-258m-q8/
 docvlm-granite-258m-q8/ocr_manifest.json
 docvlm-granite-258m-q8/added_tokens.json
@@ -100,6 +100,57 @@ docvlm-granite-258m-q8/vocab.json
 docvlm-granite-258m-q8/embed_tokens.onnx
 docvlm-granite-258m-q8/vision_encoder.onnx_data
 docvlm-granite-258m-q8/preprocessor_config.json
+# Asset: nemotron-3.5-parse-fp16.tar.bz2
+# updated_at: 2026-10-26T13:48:49Z
+nemotron-3.5-parse-fp16/
+nemotron-3.5-parse-fp16/vision_encoder.onnx_data
+nemotron-3.5-parse-fp16/LICENSE
+nemotron-3.5-parse-fp16/embed_tokens.onnx
+nemotron-3.5-parse-fp16/tokenizer.json
+nemotron-3.5-parse-fp16/vision_encoder.onnx
+nemotron-3.5-parse-fp16/embed_tokens.onnx_data
+nemotron-3.5-parse-fp16/TOKENIZER_ATTRIBUTION.md
+nemotron-3.5-parse-fp16/pos_embed.npy
+nemotron-3.5-parse-fp16/decoder_model_merged.onnx
+nemotron-3.5-parse-fp16/patch_embed.onnx_data
+nemotron-3.5-parse-fp16/ocr_manifest.json
+nemotron-3.5-parse-fp16/decoder_model_merged.onnx_data
+nemotron-3.5-parse-fp16/patch_embed.onnx
+# Asset: nemotron-3.5-parse-int8.tar.bz2
+# updated_at: 2026-10-26T13:49:09Z
+nemotron-3.5-parse-int8/
+nemotron-3.5-parse-int8/vision_encoder.onnx_data
+nemotron-3.5-parse-int8/LICENSE
+nemotron-3.5-parse-int8/embed_tokens.onnx
+nemotron-3.5-parse-int8/tokenizer.json
+nemotron-3.5-parse-int8/vision_encoder.onnx
+nemotron-3.5-parse-int8/embed_tokens.onnx_data
+nemotron-3.5-parse-int8/TOKENIZER_ATTRIBUTION.md
+nemotron-3.5-parse-int8/pos_embed.npy
+nemotron-3.5-parse-int8/decoder_model_merged.onnx
+nemotron-3.5-parse-int8/patch_embed.onnx_data
+nemotron-3.5-parse-int8/ocr_manifest.json
+nemotron-3.5-parse-int8/decoder_model_merged.onnx_data
+nemotron-3.5-parse-int8/patch_embed.onnx
+# Asset: paddleocr-vl-1.6-fp16.tar.bz2
+# updated_at: 2026-10-28T11:50:50Z
+paddleocr-vl-1.6-fp16/
+paddleocr-vl-1.6-fp16/ocr_manifest.json
+paddleocr-vl-1.6-fp16/decoder.onnx
+paddleocr-vl-1.6-fp16/decoder.onnx_data
+paddleocr-vl-1.6-fp16/LICENSE
+paddleocr-vl-1.6-fp16/tokenizer_config.json
+paddleocr-vl-1.6-fp16/special_tokens_map.json
+paddleocr-vl-1.6-fp16/config.json
+paddleocr-vl-1.6-fp16/tokenizer.json
+paddleocr-vl-1.6-fp16/processor_config.json
+paddleocr-vl-1.6-fp16/generation_config.json
+paddleocr-vl-1.6-fp16/vision_encoder.onnx
+paddleocr-vl-1.6-fp16/embedding.onnx
+paddleocr-vl-1.6-fp16/chat_template.jinja
+paddleocr-vl-1.6-fp16/embedding.onnx_data
+paddleocr-vl-1.6-fp16/vision_encoder.onnx_data
+paddleocr-vl-1.6-fp16/preprocessor_config.json
 # Asset: ppocrv6-medium.tar.bz2
 # updated_at: 2026-10-14T09:05:51Z
 ppocrv6-medium/
@@ -124,25 +175,3 @@ ppocrv6-tiny/cls.onnx
 ppocrv6-tiny/LICENSE
 ppocrv6-tiny/rec.onnx
 ppocrv6-tiny/rec_inference.yml
-# Asset: paddleocr-vl-1.6-fp16.tar.bz2
-# updated_at: 2026-10-28T11:50:50Z
-paddleocr-vl-1.6-fp16/
-paddleocr-vl-1.6-fp16/LICENSE
-paddleocr-vl-1.6-fp16/chat_template.jinja
-paddleocr-vl-1.6-fp16/config.json
-paddleocr-vl-1.6-fp16/configuration_paddleocr_vl.py
-paddleocr-vl-1.6-fp16/decoder.onnx
-paddleocr-vl-1.6-fp16/decoder.onnx_data
-paddleocr-vl-1.6-fp16/embedding.onnx
-paddleocr-vl-1.6-fp16/embedding.onnx_data
-paddleocr-vl-1.6-fp16/generation_config.json
-paddleocr-vl-1.6-fp16/image_processing_paddleocr_vl.py
-paddleocr-vl-1.6-fp16/ocr_manifest.json
-paddleocr-vl-1.6-fp16/preprocessor_config.json
-paddleocr-vl-1.6-fp16/processing_paddleocr_vl.py
-paddleocr-vl-1.6-fp16/processor_config.json
-paddleocr-vl-1.6-fp16/special_tokens_map.json
-paddleocr-vl-1.6-fp16/tokenizer.json
-paddleocr-vl-1.6-fp16/tokenizer_config.json
-paddleocr-vl-1.6-fp16/vision_encoder.onnx
-paddleocr-vl-1.6-fp16/vision_encoder.onnx_data

@@ -5,7 +5,9 @@ docvlm-granite-258m-fp16.tar.bz2,doc_vlm
 docvlm-granite-258m-fp32.tar.bz2,doc_vlm
 docvlm-granite-258m-q4f16.tar.bz2,doc_vlm
 docvlm-granite-258m-q8.tar.bz2,doc_vlm
+nemotron-3.5-parse-fp16.tar.bz2,
+nemotron-3.5-parse-int8.tar.bz2,
+paddleocr-vl-1.6-fp16.tar.bz2,paddleocr_vl
 ppocrv6-medium.tar.bz2,ppocr
 ppocrv6-small.tar.bz2,ppocr
 ppocrv6-tiny.tar.bz2,ppocr
-paddleocr-vl-1.6-fp16.tar.bz2,paddleocr_vl
