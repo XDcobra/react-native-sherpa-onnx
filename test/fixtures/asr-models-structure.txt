@@ -7566,62 +7566,62 @@ sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/fr.wav
 sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/es.wav
 sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/test_wavs/de.wav
 # Asset: sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26.tar.bz2
-# updated_at: 2026-12-16T04:47:20Z
+# updated_at: 2026-12-17T15:03:25Z
 sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/tokens.txt
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/decoder.rknn
 sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/encoder.rknn
 sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/joiner.rknn
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/decoder.rknn
 sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/
-sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
 sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
 sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
+sherpa-onnx-rk3588-streaming-zipformer-en-2023-06-26/tokens.txt
 # Asset: sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26.tar.bz2
-# updated_at: 2026-12-16T04:47:29Z
+# updated_at: 2026-12-17T15:03:36Z
 sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/tokens.txt
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/decoder.rknn
 sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/encoder.rknn
 sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/joiner.rknn
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/decoder.rknn
 sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/
-sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
 sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
 sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
+sherpa-onnx-rk3576-streaming-zipformer-en-2023-06-26/tokens.txt
 # Asset: sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26.tar.bz2
-# updated_at: 2026-12-16T04:47:38Z
+# updated_at: 2026-12-17T15:04:00Z
 sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/tokens.txt
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/decoder.rknn
 sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/encoder.rknn
 sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/joiner.rknn
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/decoder.rknn
 sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/
-sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
 sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
 sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
+sherpa-onnx-rk3568-streaming-zipformer-en-2023-06-26/tokens.txt
 # Asset: sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26.tar.bz2
-# updated_at: 2026-12-16T04:47:47Z
+# updated_at: 2026-12-17T15:04:09Z
 sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/tokens.txt
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/decoder.rknn
 sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/encoder.rknn
 sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/joiner.rknn
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/decoder.rknn
 sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/
-sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
 sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
 sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
+sherpa-onnx-rk3566-streaming-zipformer-en-2023-06-26/tokens.txt
 # Asset: sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26.tar.bz2
-# updated_at: 2026-12-16T04:47:56Z
+# updated_at: 2026-12-17T15:04:32Z
 sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/tokens.txt
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/decoder.rknn
 sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/encoder.rknn
 sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/joiner.rknn
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/decoder.rknn
 sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/
-sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
 sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/2.wav
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/0.wav
 sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/test_wavs/1.wav
+sherpa-onnx-rk3562-streaming-zipformer-en-2023-06-26/tokens.txt
 # Asset: sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
-# updated_at: 2026-12-16T05:42:30Z
+# updated_at: 2026-12-17T15:45:55Z
 sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
 sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
 sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
@@ -7634,7 +7634,7 @@ sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wav
 sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
 sherpa-onnx-rk3588-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
 # Asset: sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
-# updated_at: 2026-12-16T05:42:39Z
+# updated_at: 2026-12-17T15:46:10Z
 sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/
 sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
 sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
@@ -7647,7 +7647,7 @@ sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wa
 sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
 sherpa-onnx-rk3588-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
 # Asset: sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
-# updated_at: 2026-12-16T05:42:46Z
+# updated_at: 2026-12-17T15:46:19Z
 sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
 sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
 sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
@@ -7660,7 +7660,7 @@ sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wav
 sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
 sherpa-onnx-rk3576-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
 # Asset: sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
-# updated_at: 2026-12-16T05:42:55Z
+# updated_at: 2026-12-17T15:46:32Z
 sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/
 sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
 sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
@@ -7673,7 +7673,7 @@ sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wa
 sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
 sherpa-onnx-rk3576-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
 # Asset: sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
-# updated_at: 2026-12-16T05:43:02Z
+# updated_at: 2026-12-17T15:46:41Z
 sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
 sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
 sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
@@ -7686,7 +7686,7 @@ sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wav
 sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
 sherpa-onnx-rk3568-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
 # Asset: sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
-# updated_at: 2026-12-16T05:43:13Z
+# updated_at: 2026-12-17T15:46:52Z
 sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/
 sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
 sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
@@ -7699,7 +7699,7 @@ sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wa
 sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
 sherpa-onnx-rk3568-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
 # Asset: sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
-# updated_at: 2026-12-16T05:43:20Z
+# updated_at: 2026-12-17T15:47:01Z
 sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
 sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
 sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
@@ -7712,7 +7712,7 @@ sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wav
 sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
 sherpa-onnx-rk3566-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
 # Asset: sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
-# updated_at: 2026-12-16T05:43:30Z
+# updated_at: 2026-12-17T15:47:13Z
 sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/
 sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
 sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
@@ -7725,7 +7725,7 @@ sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wa
 sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
 sherpa-onnx-rk3566-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
 # Asset: sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
-# updated_at: 2026-12-16T05:43:37Z
+# updated_at: 2026-12-17T15:47:21Z
 sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/
 sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder.rknn
 sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner.rknn
@@ -7738,7 +7738,7 @@ sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wav
 sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/test_wavs/1.wav
 sherpa-onnx-rk3562-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt
 # Asset: sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2
-# updated_at: 2026-12-16T05:43:47Z
+# updated_at: 2026-12-17T15:47:38Z
 sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/
 sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/encoder.rknn
 sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/joiner.rknn
@@ -7751,18 +7751,18 @@ sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/0.wa
 sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/test_wavs/1.wav
 sherpa-onnx-rk3562-streaming-zipformer-bilingual-zh-en-2023-02-20/tokens.txt
 # Asset: sherpa-onnx-zipformer-gigaspeech-2023-12-12.tar.bz2
-# updated_at: 2026-12-17T02:23:06Z
+# updated_at: 2026-12-21T03:14:27Z
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/encoder-epoch-30-avg-1.int8.onnx
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/joiner-epoch-30-avg-1.onnx
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/bpe.model
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/joiner-epoch-30-avg-1.int8.onnx
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/encoder-epoch-30-avg-1.int8.onnx
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/encoder-epoch-30-avg-1.onnx
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/README.md
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/encoder-epoch-30-avg-1.onnx
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/1221-135766-0001.wav
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/1221-135766-0002.wav
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/1089-134686-0001.wav
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/joiner-epoch-30-avg-1.onnx
-sherpa-onnx-zipformer-gigaspeech-2023-12-12/decoder-epoch-30-avg-1.onnx
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/1221-135766-0002.wav
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/test_wavs/1221-135766-0001.wav
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/decoder-epoch-30-avg-1.int8.onnx
 sherpa-onnx-zipformer-gigaspeech-2023-12-12/tokens.txt
+sherpa-onnx-zipformer-gigaspeech-2023-12-12/decoder-epoch-30-avg-1.onnx
