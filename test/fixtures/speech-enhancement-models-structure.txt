@@ -22,3 +22,27 @@
 # updated_at: 2025-03-10T03:29:50Z
 ./
 ./gtcrn_simple.onnx
+# Asset: sherpa-onnx-voxlock-int8.tar.bz2
+# updated_at: 2026-10-26T04:09:10Z
+sherpa-onnx-voxlock-int8/
+sherpa-onnx-voxlock-int8/enroll.onnx
+sherpa-onnx-voxlock-int8/test_wavs/
+sherpa-onnx-voxlock-int8/test_wavs/zh-voice-sample-f.wav
+sherpa-onnx-voxlock-int8/test_wavs/en-combined.wav
+sherpa-onnx-voxlock-int8/test_wavs/zh-voice-sample-m.wav
+sherpa-onnx-voxlock-int8/test_wavs/zh-combined.wav
+sherpa-onnx-voxlock-int8/test_wavs/en-voice-sample-f.wav
+sherpa-onnx-voxlock-int8/README.md
+sherpa-onnx-voxlock-int8/chunk_int8.onnx
+# Asset: sherpa-onnx-voxlock.tar.bz2
+# updated_at: 2026-10-26T04:09:08Z
+sherpa-onnx-voxlock/
+sherpa-onnx-voxlock/enroll.onnx
+sherpa-onnx-voxlock/test_wavs/
+sherpa-onnx-voxlock/test_wavs/zh-voice-sample-f.wav
+sherpa-onnx-voxlock/test_wavs/en-combined.wav
+sherpa-onnx-voxlock/test_wavs/zh-voice-sample-m.wav
+sherpa-onnx-voxlock/test_wavs/zh-combined.wav
+sherpa-onnx-voxlock/test_wavs/en-voice-sample-f.wav
+sherpa-onnx-voxlock/README.md
+sherpa-onnx-voxlock/chunk.onnx
