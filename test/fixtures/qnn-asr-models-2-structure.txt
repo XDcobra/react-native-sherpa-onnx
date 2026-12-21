@@ -1284,6 +1284,18 @@ sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-23s-transducer/test_wavs/1.wa
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-23s-transducer/test_wavs/0.wav
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-23s-transducer/test_wavs/2.wav
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-23s-transducer/info.txt
+# Asset: sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-25s-transducer.tar.bz2
+# updated_at: 2026-07-03T11:02:38Z
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-25s-transducer/
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-25s-transducer/joiner.bin
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-25s-transducer/encoder.bin
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-25s-transducer/decoder.bin
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-25s-transducer/tokens.txt
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-25s-transducer/test_wavs/
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-25s-transducer/test_wavs/1.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-25s-transducer/test_wavs/0.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-25s-transducer/test_wavs/2.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-25s-transducer/info.txt
 # Asset: sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-28s-transducer.tar.bz2
 # updated_at: 2026-07-03T10:50:40Z
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt-0.6b-v3-28s-transducer/
@@ -1410,6 +1422,18 @@ sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s-transducer/test_wavs/
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s-transducer/test_wavs/5.wav
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s-transducer/test_wavs/4.wav
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s-transducer/info.txt
+# Asset: sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s.tar.bz2
+# updated_at: 2026-06-18T11:48:55Z
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s/
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s/tokens.txt
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s/model.bin
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s/test_wavs/
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s/test_wavs/1.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s/test_wavs/3.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s/test_wavs/2.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s/test_wavs/5.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s/test_wavs/4.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-15s/info.txt
 # Asset: sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-18s-transducer.tar.bz2
 # updated_at: 2026-06-22T11:37:30Z
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-18s-transducer/
@@ -1476,6 +1500,18 @@ sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/test_wavs/
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/test_wavs/5.wav
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/test_wavs/4.wav
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/info.txt
+# Asset: sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s.tar.bz2
+# updated_at: 2026-06-18T11:48:34Z
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s/
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s/info.txt
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s/tokens.txt
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s/model.bin
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s/test_wavs/
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s/test_wavs/4.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s/test_wavs/5.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s/test_wavs/2.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s/test_wavs/1.wav
+sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-23s/test_wavs/3.wav
 # Asset: sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-25s-transducer.tar.bz2
 # updated_at: 2026-06-22T11:38:18Z
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-0.6b-ja-25s-transducer/
@@ -1896,6 +1932,16 @@ sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-110m-8s/test_wavs/
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-110m-8s/test_wavs/0.wav
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-110m-8s/test_wavs/2.wav
 sherpa-onnx-qnn-SA8255-binary-parakeet-tdt_ctc-110m-8s/test_wavs/1.wav
+# Asset: sherpa-onnx-qnn-SA8255-binary-whisper-base.en.tar.bz2
+# updated_at: 2026-06-24T04:17:28Z
+sherpa-onnx-qnn-SA8255-binary-whisper-base.en/
+sherpa-onnx-qnn-SA8255-binary-whisper-base.en/encoder.bin
+sherpa-onnx-qnn-SA8255-binary-whisper-base.en/decoder.bin
+sherpa-onnx-qnn-SA8255-binary-whisper-base.en/tokens.txt
+sherpa-onnx-qnn-SA8255-binary-whisper-base.en/test_wavs/
+sherpa-onnx-qnn-SA8255-binary-whisper-base.en/test_wavs/1.wav
+sherpa-onnx-qnn-SA8255-binary-whisper-base.en/test_wavs/0.wav
+sherpa-onnx-qnn-SA8255-binary-whisper-base.en/test_wavs/8k.wav
 # Asset: sherpa-onnx-qnn-SA8255-binary-whisper-base.tar.bz2
 # updated_at: 2026-06-24T04:27:40Z
 sherpa-onnx-qnn-SA8255-binary-whisper-base/
@@ -2008,6 +2054,18 @@ sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-1120ms/test_wavs
 sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-1120ms/test_wavs/0.wav
 sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-1120ms/test_wavs/2.wav
 sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-1120ms/info.txt
+# Asset: sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-160ms.tar.bz2
+# updated_at: 2026-07-10T03:32:47Z
+sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-160ms/
+sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-160ms/joiner.bin
+sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-160ms/encoder.bin
+sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-160ms/decoder.bin
+sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-160ms/tokens.txt
+sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-160ms/test_wavs/
+sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-160ms/test_wavs/1.wav
+sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-160ms/test_wavs/0.wav
+sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-160ms/test_wavs/2.wav
+sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-160ms/info.txt
 # Asset: sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-560ms.tar.bz2
 # updated_at: 2026-07-10T03:07:32Z
 sherpa-onnx-qnn-SA8295-binary-nemotron-speech-streaming-en-0.6b-560ms/
@@ -2916,6 +2974,16 @@ sherpa-onnx-qnn-SA8295-binary-whisper-base/test_wavs/
 sherpa-onnx-qnn-SA8295-binary-whisper-base/test_wavs/1.wav
 sherpa-onnx-qnn-SA8295-binary-whisper-base/test_wavs/0.wav
 sherpa-onnx-qnn-SA8295-binary-whisper-base/test_wavs/8k.wav
+# Asset: sherpa-onnx-qnn-SA8295-binary-whisper-distil-medium.en.tar.bz2
+# updated_at: 2026-06-24T04:31:56Z
+sherpa-onnx-qnn-SA8295-binary-whisper-distil-medium.en/
+sherpa-onnx-qnn-SA8295-binary-whisper-distil-medium.en/encoder.bin
+sherpa-onnx-qnn-SA8295-binary-whisper-distil-medium.en/decoder.bin
+sherpa-onnx-qnn-SA8295-binary-whisper-distil-medium.en/tokens.txt
+sherpa-onnx-qnn-SA8295-binary-whisper-distil-medium.en/test_wavs/
+sherpa-onnx-qnn-SA8295-binary-whisper-distil-medium.en/test_wavs/1.wav
+sherpa-onnx-qnn-SA8295-binary-whisper-distil-medium.en/test_wavs/0.wav
+sherpa-onnx-qnn-SA8295-binary-whisper-distil-medium.en/test_wavs/8k.wav
 # Asset: sherpa-onnx-qnn-SA8295-binary-whisper-distil-small.en.tar.bz2
 # updated_at: 2026-06-24T04:22:06Z
 sherpa-onnx-qnn-SA8295-binary-whisper-distil-small.en/
@@ -4232,6 +4300,16 @@ sherpa-onnx-qnn-SM8450-binary-whisper-medium.en/test_wavs/
 sherpa-onnx-qnn-SM8450-binary-whisper-medium.en/test_wavs/1.wav
 sherpa-onnx-qnn-SM8450-binary-whisper-medium.en/test_wavs/0.wav
 sherpa-onnx-qnn-SM8450-binary-whisper-medium.en/test_wavs/8k.wav
+# Asset: sherpa-onnx-qnn-SM8450-binary-whisper-medium.tar.bz2
+# updated_at: 2026-06-24T04:41:28Z
+sherpa-onnx-qnn-SM8450-binary-whisper-medium/
+sherpa-onnx-qnn-SM8450-binary-whisper-medium/encoder.bin
+sherpa-onnx-qnn-SM8450-binary-whisper-medium/decoder.bin
+sherpa-onnx-qnn-SM8450-binary-whisper-medium/tokens.txt
+sherpa-onnx-qnn-SM8450-binary-whisper-medium/test_wavs/
+sherpa-onnx-qnn-SM8450-binary-whisper-medium/test_wavs/1.wav
+sherpa-onnx-qnn-SM8450-binary-whisper-medium/test_wavs/0.wav
+sherpa-onnx-qnn-SM8450-binary-whisper-medium/test_wavs/8k.wav
 # Asset: sherpa-onnx-qnn-SM8450-binary-whisper-small.en.tar.bz2
 # updated_at: 2026-06-24T04:32:25Z
 sherpa-onnx-qnn-SM8450-binary-whisper-small.en/
@@ -4560,6 +4638,18 @@ sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-28s-transducer/test_wavs/1.wa
 sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-28s-transducer/test_wavs/0.wav
 sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-28s-transducer/test_wavs/2.wav
 sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-28s-transducer/info.txt
+# Asset: sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-30s-transducer.tar.bz2
+# updated_at: 2026-07-03T11:04:34Z
+sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-30s-transducer/
+sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-30s-transducer/joiner.bin
+sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-30s-transducer/encoder.bin
+sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-30s-transducer/decoder.bin
+sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-30s-transducer/tokens.txt
+sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-30s-transducer/test_wavs/
+sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-30s-transducer/test_wavs/1.wav
+sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-30s-transducer/test_wavs/0.wav
+sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-30s-transducer/test_wavs/2.wav
+sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-30s-transducer/info.txt
 # Asset: sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-3s-transducer.tar.bz2
 # updated_at: 2026-07-03T10:59:44Z
 sherpa-onnx-qnn-SM8475-binary-parakeet-tdt-0.6b-v3-3s-transducer/
@@ -7666,6 +7756,18 @@ sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s-transducer/test_wavs/
 sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s-transducer/test_wavs/5.wav
 sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s-transducer/test_wavs/4.wav
 sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s-transducer/info.txt
+# Asset: sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s.tar.bz2
+# updated_at: 2026-06-18T12:06:33Z
+sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s/
+sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s/info.txt
+sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s/tokens.txt
+sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s/model.bin
+sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s/test_wavs/
+sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s/test_wavs/4.wav
+sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s/test_wavs/5.wav
+sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s/test_wavs/2.wav
+sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s/test_wavs/1.wav
+sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-10s/test_wavs/3.wav
 # Asset: sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-13s-transducer.tar.bz2
 # updated_at: 2026-06-22T12:13:12Z
 sherpa-onnx-qnn-SM8750-binary-parakeet-tdt_ctc-0.6b-ja-13s-transducer/
@@ -8840,6 +8942,20 @@ sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-20s/test_wavs/5.wav
 sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-20s/test_wavs/2.wav
 sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-20s/test_wavs/1.wav
 sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-20s/test_wavs/3.wav
+# Asset: sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer.tar.bz2
+# updated_at: 2026-06-22T12:37:35Z
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/joiner.bin
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/encoder.bin
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/decoder.bin
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/tokens.txt
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/test_wavs/
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/test_wavs/1.wav
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/test_wavs/3.wav
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/test_wavs/2.wav
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/test_wavs/5.wav
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/test_wavs/4.wav
+sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s-transducer/info.txt
 # Asset: sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s.tar.bz2
 # updated_at: 2026-06-18T12:02:17Z
 sherpa-onnx-qnn-SM8850-binary-parakeet-tdt_ctc-0.6b-ja-23s/
@@ -9292,6 +9408,16 @@ sherpa-onnx-qnn-SM8850-binary-whisper-base/test_wavs/
 sherpa-onnx-qnn-SM8850-binary-whisper-base/test_wavs/1.wav
 sherpa-onnx-qnn-SM8850-binary-whisper-base/test_wavs/0.wav
 sherpa-onnx-qnn-SM8850-binary-whisper-base/test_wavs/8k.wav
+# Asset: sherpa-onnx-qnn-SM8850-binary-whisper-distil-medium.en.tar.bz2
+# updated_at: 2026-06-24T05:16:21Z
+sherpa-onnx-qnn-SM8850-binary-whisper-distil-medium.en/
+sherpa-onnx-qnn-SM8850-binary-whisper-distil-medium.en/encoder.bin
+sherpa-onnx-qnn-SM8850-binary-whisper-distil-medium.en/decoder.bin
+sherpa-onnx-qnn-SM8850-binary-whisper-distil-medium.en/tokens.txt
+sherpa-onnx-qnn-SM8850-binary-whisper-distil-medium.en/test_wavs/
+sherpa-onnx-qnn-SM8850-binary-whisper-distil-medium.en/test_wavs/1.wav
+sherpa-onnx-qnn-SM8850-binary-whisper-distil-medium.en/test_wavs/0.wav
+sherpa-onnx-qnn-SM8850-binary-whisper-distil-medium.en/test_wavs/8k.wav
 # Asset: sherpa-onnx-qnn-SM8850-binary-whisper-distil-small.en.tar.bz2
 # updated_at: 2026-06-24T04:44:25Z
 sherpa-onnx-qnn-SM8850-binary-whisper-distil-small.en/
@@ -9322,6 +9448,16 @@ sherpa-onnx-qnn-SM8850-binary-whisper-medium.en/test_wavs/
 sherpa-onnx-qnn-SM8850-binary-whisper-medium.en/test_wavs/1.wav
 sherpa-onnx-qnn-SM8850-binary-whisper-medium.en/test_wavs/0.wav
 sherpa-onnx-qnn-SM8850-binary-whisper-medium.en/test_wavs/8k.wav
+# Asset: sherpa-onnx-qnn-SM8850-binary-whisper-medium.tar.bz2
+# updated_at: 2026-06-24T05:17:56Z
+sherpa-onnx-qnn-SM8850-binary-whisper-medium/
+sherpa-onnx-qnn-SM8850-binary-whisper-medium/encoder.bin
+sherpa-onnx-qnn-SM8850-binary-whisper-medium/decoder.bin
+sherpa-onnx-qnn-SM8850-binary-whisper-medium/tokens.txt
+sherpa-onnx-qnn-SM8850-binary-whisper-medium/test_wavs/
+sherpa-onnx-qnn-SM8850-binary-whisper-medium/test_wavs/1.wav
+sherpa-onnx-qnn-SM8850-binary-whisper-medium/test_wavs/0.wav
+sherpa-onnx-qnn-SM8850-binary-whisper-medium/test_wavs/8k.wav
 # Asset: sherpa-onnx-qnn-SM8850-binary-whisper-small.en.tar.bz2
 # updated_at: 2026-06-24T04:47:13Z
 sherpa-onnx-qnn-SM8850-binary-whisper-small.en/

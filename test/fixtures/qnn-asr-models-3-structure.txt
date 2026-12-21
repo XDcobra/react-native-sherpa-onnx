@@ -124,6 +124,15 @@ sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-5s/info.txt
 sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-5s/decoder.bin
 sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-5s/encoder.bin
 sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-5s/tokens.txt
+# Asset: sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-8s.tar.bz2
+# updated_at: 2026-07-13T08:36:07Z
+sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-8s/
+sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-8s/test_wavs/
+sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-8s/test_wavs/0.wav
+sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-8s/info.txt
+sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-8s/decoder.bin
+sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-8s/encoder.bin
+sherpa-onnx-qnn-QCS9100-binary-moonshine-base-uk-8s/tokens.txt
 # Asset: sherpa-onnx-qnn-QCS9100-binary-moonshine-base-vi-10s.tar.bz2
 # updated_at: 2026-07-13T08:36:38Z
 sherpa-onnx-qnn-QCS9100-binary-moonshine-base-vi-10s/
@@ -1980,6 +1989,15 @@ sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-5s/info.txt
 sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-5s/decoder.bin
 sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-5s/encoder.bin
 sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-5s/tokens.txt
+# Asset: sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-8s.tar.bz2
+# updated_at: 2026-07-13T08:18:48Z
+sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-8s/
+sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-8s/test_wavs/
+sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-8s/test_wavs/0.wav
+sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-8s/info.txt
+sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-8s/decoder.bin
+sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-8s/encoder.bin
+sherpa-onnx-qnn-SM8475-binary-moonshine-base-ko-8s/tokens.txt
 # Asset: sherpa-onnx-qnn-SM8475-binary-moonshine-base-uk-10s.tar.bz2
 # updated_at: 2026-07-13T08:07:49Z
 sherpa-onnx-qnn-SM8475-binary-moonshine-base-uk-10s/
@@ -2818,6 +2836,15 @@ sherpa-onnx-qnn-SM8550-binary-nemotron-3.5-asr-streaming-0.6b-80ms/info.txt
 sherpa-onnx-qnn-SM8550-binary-nemotron-3.5-asr-streaming-0.6b-80ms/decoder.bin
 sherpa-onnx-qnn-SM8550-binary-nemotron-3.5-asr-streaming-0.6b-80ms/encoder.bin
 sherpa-onnx-qnn-SM8550-binary-nemotron-3.5-asr-streaming-0.6b-80ms/tokens.txt
+# Asset: sherpa-onnx-qnn-SM8650-binary-moonshine-base-10s.tar.bz2
+# updated_at: 2026-07-13T09:07:07Z
+sherpa-onnx-qnn-SM8650-binary-moonshine-base-10s/
+sherpa-onnx-qnn-SM8650-binary-moonshine-base-10s/test_wavs/
+sherpa-onnx-qnn-SM8650-binary-moonshine-base-10s/test_wavs/0.wav
+sherpa-onnx-qnn-SM8650-binary-moonshine-base-10s/info.txt
+sherpa-onnx-qnn-SM8650-binary-moonshine-base-10s/decoder.bin
+sherpa-onnx-qnn-SM8650-binary-moonshine-base-10s/encoder.bin
+sherpa-onnx-qnn-SM8650-binary-moonshine-base-10s/tokens.txt
 # Asset: sherpa-onnx-qnn-SM8650-binary-moonshine-base-5s.tar.bz2
 # updated_at: 2026-07-13T09:08:24Z
 sherpa-onnx-qnn-SM8650-binary-moonshine-base-5s/
